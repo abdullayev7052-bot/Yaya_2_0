@@ -57,6 +57,12 @@ export const PERMISSIONS = [
   { key: 'prod.manage', group: 'Ishlab chiqarish', label: "Tarkiblar, separatsiya, yo'qotish sabablari va limitlarni sozlash" },
 
 
+  // --- sales (Yaya 2.0, stage 11)
+  { key: 'sales.agent', group: 'Savdo', label: "Agent: do'konlarga sotuv, qaytarish, to'lov va buyurtma (telefonda)" },
+  { key: 'sales.view', group: 'Savdo', label: "Do'konlar, agentlar, mashinalar va buyurtmalarni ko'rish" },
+  { key: 'sales.manage', group: 'Savdo', label: "Do'konlar (import bilan), mashinalar, agentlarni biriktirish, savdo sozlamalari" },
+  { key: 'sales.prices', group: 'Savdo', label: "Sotuv narxlarini belgilash (umumiy, do'kon turi, agent, do'kon)", hint: "Do'kon turi narxi qat'iy — odatda faqat admin" },
+
   // --- finance (Yaya 2.0)
   { key: 'finance.view', group: 'Moliya', label: "Kassalar, balanslar, foyda-zarar va moliya hujjatlarini ko'rish" },
   { key: 'finance.cash', group: 'Moliya', label: "Kassa amallari: xarajat, boshqa kirim, kassadan kassaga o'tkazma, boshlang'ich qoldiq" },
@@ -86,7 +92,9 @@ const ALL = PERMISSIONS.map((p) => p.key);
 export const COLLECT_PERMS = ['collect.shift', 'collect.edit_own', 'collect.delete_own', 'collect.copy_cancelled', 'collect.view_own_shifts', 'collect.detail_own'];
 // The admin has every permission except the collector ones, so the mobile app
 // never offers an admin a shift to open. Losing collect.* cannot lock anyone out.
-const ADMIN_PERMS = ALL.filter((k) => !COLLECT_PERMS.includes(k));
+// Selling from a vehicle is a field job too (the agent's screen).
+export const AGENT_PERMS = ['sales.agent'];
+const ADMIN_PERMS = ALL.filter((k) => !COLLECT_PERMS.includes(k) && !AGENT_PERMS.includes(k));
 // What a warehouse or workshop worker needs: hand over / accept, count, write off.
 export const STOCK_WORKER_PERMS = ['stock.transfer', 'stock.inventory', 'stock.writeoff'];
 
@@ -96,7 +104,7 @@ export const BUILTIN_ROLES = [
   { code: 'admin', name: 'Admin', locked: 1, perms: ADMIN_PERMS },
   { code: 'manager', name: 'Menejer', locked: 0,
     perms: ALL.filter((k) => !['panel.access', 'staff.manage', 'settings.manage', 'integrations.manage', 'audit.view', 'data.backup', 'tester.use',
-      ...COLLECT_PERMS].includes(k)) },
+      ...COLLECT_PERMS, ...AGENT_PERMS, 'sales.prices'].includes(k)) },
   { code: 'storekeeper', name: 'Omborchi', locked: 0,
     perms: ['shifts.view_all', 'shifts.accept', 'shifts.cancel', 'shifts.copy', 'diff.view', 'suppliers.view', 'debts.view', 'payments.create', 'reports.view',
       ...STOCK_WORKER_PERMS] },
@@ -109,6 +117,8 @@ export const BUILTIN_ROLES = [
   { code: 'pourer', name: 'Quyuvchi', locked: 0, perms: ['prod.pour', 'stock.transfer', 'stock.writeoff'] },
   { code: 'reprocessor', name: 'Qayta ishlovchi', locked: 0, perms: ['prod.reprocess', 'stock.transfer', 'stock.writeoff'] },
   { code: 'capper', name: 'Qopqoq yopuvchi', locked: 0, perms: ['prod.cap', 'stock.transfer', 'stock.writeoff'] },
+  { code: 'agent', name: 'Agent', locked: 0, perms: ['sales.agent'] },
+  { code: 'supervisor', name: 'Supervayzer', locked: 0, perms: ['sales.agent', 'sales.view'] },
 ];
 
 // v3 permission keys -> v4 keys (used once by the v3 -> v4 migration).
@@ -123,6 +133,13 @@ export const V3_TO_V4 = {
   'app.collect': ['collect.shift'], 'app.edit_own': ['collect.edit_own'], 'app.void_own': ['collect.delete_own'],
   'app.history': ['collect.copy_cancelled'], 'app.pay': ['payments.create', 'suppliers.card_own'],
 };
+
+// A person's permissions: the main role's plus every extra role's (user_roles).
+export function permsOfUser(db, userId, roleId) {
+  const s = permsOf(db, roleId);
+  for (const r of db.prepare('SELECT role_id FROM user_roles WHERE user_id = ? AND role_id <> ?').all(userId, roleId ?? 0)) for (const k of permsOf(db, r.role_id)) s.add(k);
+  return s;
+}
 
 export function permsOf(db, roleId) {
   const r = db.prepare('SELECT code, permissions FROM roles WHERE id = ?').get(roleId);

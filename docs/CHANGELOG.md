@@ -2,6 +2,17 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Savdo 11.1: do'konlar, agentlar, mashinalar, narxlar, 2026-11-29
+- Panelda yangi **Savdo** guruhi: Do'konlar, Agentlar, Mashinalar, Narxlar, Savdo sozlamalari (reja: docs/STAGE11.md).
+- **Do'konlar**: egasi, telefon, manzil, hudud, turi, agenti, keyingi tashrif sanasi, qarz limiti, boshlang'ich qarz; xaritada belgilash;
+  filtrlar; bir nechta do'konni birdan agentga biriktirish; Excel eksport / shablon / import (avval tekshiriladi).
+- **Rollar**: yangi "Agent" va "Supervayzer". Xodimga **qo'shimcha rollar** berish mumkin — ruxsatlari qo'shiladi (masalan Agent + Sut yig'uvchi).
+- **Mashinalar**: har biri alohida ombor ("Mashina" turi); bir vaqtda bitta mas'ul agent, almashtirish tarixi saqlanadi; agent mashina omborining mas'uli bo'ladi.
+- Har bir agentga **agent kassasi** o'zi ochiladi; **Seh kassa** qo'shildi.
+- **Narxlar**: umumiy, agent, do'kon turi (qat'iy), aniq do'kon — eng aniqi ustun; jadvalda tahrirlash va Excel import. Narxni faqat "Sotuv narxlarini belgilash" ruxsati borlar (admin) o'zgartiradi.
+- **Savdo sozlamalari**: do'kon turlari; keyingi buyurtma muddati, tashriflar orasi, buyurtmalar rejaga aylanishi va kun farqi, buyurtmani o'zgartirish muddati.
+- Mashina ombori "Ombor turlari"ga biriktirilmaydi va mahsulot turi o'zgarganda undan mahsulot ko'chirilmaydi. 86 ta test.
+
 ## Yaya 2.0 — Ishlab chiqarish → Smenalar, 2026-11-28
 - "Texnolog smenalari" endi **Smenalar**: Texnolog (smenalar), Quyish, Qopqoq yopish, Qayta ishlash (Yaroqli / Yaroqsiz) — bajarilgan
   topshiriqlar kim bajargani bilan; sana va **Xodim** bo'yicha filtr. "Amaldagi ishni o'chirish"da qayta ishlash bosqichlari ham bor.

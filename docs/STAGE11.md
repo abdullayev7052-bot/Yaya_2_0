@@ -1,156 +1,206 @@
 # 11-bosqich — Sotuv, agentlar, qaytarish: umumiy reja
 
-Holat: **reja** (2026-11-28). Hali qurilmagan. Rahbar tasdiqlagach qismma-qism quriladi (pastda 9-bo'lim).
-Ishlab chiqarish va ombor (10-bosqich) tayyor; endi mahsulot **umumiy ombordan qanday chiqib ketishi** quriladi.
+Holat (2026-11-29): rahbar rejani o'zi qayta yozdi va savollarga javob berdi. **11.1 qurildi**, qolgan qismlar navbat bilan quriladi (9-bo'lim).
+Ishlab chiqarish va ombor (10-bosqich) tayyor; endi mahsulot umumiy ombordan qanday chiqib ketishi quriladi.
 
 ## 1. Zanjir (bitta qarashda)
 
 ```
-Buyurtma (do'kon, sana) ──► Reja (o'sha sana) ──► Ishlab chiqarish ──► Ombor
-                                                                          │ ertalab: o'tkazma (sotuv EMAS)
-                                                                          ▼
-                                                              Agent mashinasi (ombor)
-                                              ┌─────────────── do'konma-do'kon ───────────────┐
-                                              │ 1) Qaytarish  2) Sotuv  3) To'lov  4) Buyurtma │
-                                              └────────────────────────────────────────────────┘
-                                                                          │ kechqurun
-                                          ┌───────────────────────────────┴──────────────┐
-                                          ▼                                              ▼
-                              Omborga qaytarish (toza + muddati o'tgan)        Kassaga naqd topshirish
+Buyurtma (do'kon, sana) ──► Reja (sozlamaga ko'ra, masalan 1 kun oldin) ──► Ishlab chiqarish ──► Ombor
+                                                                                     │ ertalab: o'tkazma (sotuv EMAS)
+                                                                                     ▼
+                                                                         Agent mashinasi (ombor)
+                                                         ┌─────────────── do'konma-do'kon ───────────────┐
+                                                         │ 1) Qaytarish  2) Sotuv  3) To'lov  4) Buyurtma │
+                                                         └────────────────────────────────────────────────┘
+                                                                                     │ kechqurun
+                                                     ┌───────────────────────────────┴──────────────┐
+                                                     ▼                                              ▼
+                                         Omborga qaytarish (toza + muddati o'tgan)        Kassaga naqd topshirish
 ```
 
 Mahsulot ikki yo'l bilan chiqadi:
-- **Agent orqali do'konlarga** (asosiy yo'l — quyida batafsil);
-- **Oddiy sotuv** — ombordan yoki do'kondan to'g'ridan-to'g'ri mijozga (8-bo'lim).
+- **agent orqali do'konlarga** (asosiy yo'l — quyida batafsil);
+- **oddiy sotuv** — ombordan yoki do'kondan to'g'ridan-to'g'ri mijozga (keyingi o'zgarishlarda).
 
 ## 2. Asosiy tushunchalar
 
-**Do'kon** (mijoz). Nomi, egasi, telefon, manzil, joylashuv (xaritadagi nuqta), hudud, **biriktirilgan agent**,
-narx turi, tashrif kunlari (masalan Du-Cho-Ju), muddati o'tgan qaytarish siyosati, kredit (qarz) chegarasi.
-Yuzlab do'konlar — Excel'dan import bilan kiritiladi. Bitta do'kon — bitta agentga biriktiriladi.
+**Do'kon (mijoz).** Nomi, egasi, telefon, manzil, joylashuv (xaritadagi nuqta), hudud, biriktirilgan agent, do'kon turi, qarz limiti, **keyingi tashrif sanasi**.
+- Do'konda bir vaqtda **faqat bitta tashrif sanasi** bo'ladi: agent har safar buyurtmani faqat keyingi tashrif uchun oladi.
+- Keyingi buyurtma muddati sozlamada (standart 3 kun; 4 kun va h.k.).
+- Yuzlab do'konlar Excel'dan import bilan kiritiladi. Bitta do'kon — bitta agentga biriktiriladi.
+- Agent o'ziga biriktirilmagan do'konga sotuv **qila olmaydi**.
 
-**Agent** — xodim, yangi rol **"Agent"**. Har bir agentda:
-- **o'z mashinasi** — tizimda alohida **ombor** (turi "Mashina"), qoldig'i doim ko'rinib turadi;
-- **o'z kassasi** — naqd pul shu yerga tushadi, kechqurun kassirga topshiriladi;
-- **o'z do'konlari** ro'yxati.
+**Mashina.** Tizimda alohida ombor (turi "Mashina"), qoldig'i doim ko'rinib turadi.
+- Bitta mashinaga bitta mas'ul agent biriktiriladi; bir vaqtda bitta mashinada faqat bitta agent ishlaydi.
+- Agent uzrli sabab bilan ishga chiqmasa, mashinani boshqa agent yoki supervayzer haydaydi — mas'ul agent vaqtincha o'zgaradi (buni rahbar/admin belgilaydi).
+- Kim qachon haydagani tarixda qoladi. Hisobotlar **mashina bo'yicha** va **agent bo'yicha** alohida.
 
-**Narxlar.** Mahsulot narxi: umumiy → do'kon turi bo'yicha → aniq do'kon uchun (eng aniqi ustun).
-Narx sotuv paytida hujjatga yozib qo'yiladi (keyin narx o'zgarsa ham eski sotuv o'zgarmaydi).
+**Agent** — xodim, yangi rol "Agent". Har bir agentda: o'z mashinasi, o'z kassasi (naqd shu yerga tushadi, kechqurun kassirga topshiriladi), o'z do'konlari ro'yxati.
+Supervayzer — agentning ishini bajara oladigan, qo'shimcha ko'ruvchi rol.
 
-**Buyurtma.** Do'kon, **yetkazish sanasi**, mahsulotlar va miqdorlar, kim yozgan.
-Holati: *yangi → yuklandi → yetkazildi / qisman / bekor*. Agent do'konda yozadi (odatda **3 kundan keyingi**
-sana uchun), tizim **tavsiya** qiladi, agent o'zgartira oladi (tavsiya qoidasi keyin aytiladi).
+**Rollar.** Rol — yangi xodimga ruxsatlarni bir marta tez sozlash uchun. Bitta xodimga **bir nechta rol** berish mumkin
+(masalan Agent + Sut yig'uvchi): xodim berilgan ruxsatlar orqali bir vaqtning o'zida bir nechta xodimning ishini bajaradi.
 
-**Reja = buyurtmalar.** Kunlik reja (10-bosqichdagi "Reja") **o'sha sanaga yetkazilishi kerak bo'lgan
-buyurtmalar yig'indisidan avtomatik** tuziladi: texnologga quyma kg, quyuvchiga mahsulot bo'yicha. Rahbar
-qo'lda qo'shimcha qo'sha oladi (zaxira, oddiy sotuv uchun).
+**Narxlar.** Umumiy → agent bo'yicha → do'kon turi bo'yicha → aniq do'kon uchun (eng aniqi ustun).
+- Do'kon turi narxi — o'sha turdagi barcha do'konlarga **qat'iy** narx; uni admindan boshqa hech kim o'zgartira olmaydi.
+- Narxlarni Excel'dan (shablon bilan) yuklash mumkin.
+- Narx sotuv paytida hujjatga yozib qo'yiladi (keyin narx o'zgarsa ham eski sotuv o'zgarmaydi).
+- Oddiy sotuv narxlari boshqacha bo'lishi mumkin — keyingi o'zgarishlarda.
+
+**Buyurtma.** Do'kon, yetkazish sanasi, mahsulotlar va miqdorlar, kim yozgan. Holati: yangi → yuklandi → yetkazildi / qisman / bekor.
+Agent do'konda yozadi (keyingi tashrif uchun), tizim tavsiya qiladi, agent o'zgartira oladi. Tavsiya qoidasi — keyingi o'zgarishlarda.
+
+**Reja = buyurtmalar.** Sozlamada yoqilgan bo'lsa, kunlik reja buyurtmalar yig'indisidan avtomatik tuziladi: texnologga quyma kg, quyuvchiga mahsulot bo'yicha.
+Kun farqi sozlamada (masalan "1 kun avval" — 3-dekabr buyurtmasi 2-dekabr rejasiga tushadi, chunki bugun ishlab chiqarilgan mahsulot ertaga sotiladi).
+Rahbar qo'lda qo'shimcha qo'sha oladi (zaxira, oddiy sotuv uchun).
+
+**Zaxira (mashinada).** Ertalab omborchi agentga buyurtmalardan tashqari zaxira mahsulot qo'shib berishi mumkin. Zaxiraga yana:
+- do'kon buyurtmadan kam olsa — ortib qolgani;
+- do'kon keyingi kunga qoldirilsa — uning barcha mahsuloti tushadi.
+
+Do'kon buyurtmadan ko'proq xohlasa — faqat zaxiradan beriladi (bor bo'lsa). **Boshqa do'konning buyurtmasidagi mahsulotni berib bo'lmaydi.**
 
 ## 3. Kunlik jarayon
 
 ### 3.1. Ertalab — omborda yuklash
-1. Agent omborga keladi. Omborchi monoblokida (va agent telefonida) **agentning bugungi yuklama varaqasi** ochiladi:
-   - bugungi tashrif rejasi — qaysi do'konlar, qaysi tartibda;
-   - har bir do'kon uchun alohida buyurtma;
-   - **umumiy**: mahsulotlar bo'yicha jami (hamma do'konlar birlashgan).
-2. **Printer (80 mm)**: har bir do'kon uchun alohida chek (do'konchiga beriladi) + agent uchun bitta **umumiy chek**.
-3. Omborchi mahsulotni beradi → **O'tkazma: Ombor → Agent mashinasi**. Bu **sotuv emas** — mahsulot hali kompaniyaniki,
-   faqat joyi o'zgaradi (tannarxi va partiyalari bilan).
-4. Agent telefonida qabul qiladi (yoki farqni aytadi). Ombordagi qoldiq kamayadi, mashinadagi oshadi.
+1. Agent omborga keladi. Omborchi monoblokida (va agent telefonida) agentning bugungi yuklama varaqasi ochiladi:
+   bugungi tashrif rejasi (qaysi do'konlar, qaysi tartibda); har bir do'kon uchun alohida buyurtma; umumiy jami (hamma do'konlar + zaxira).
+2. Printer (80 mm, monoblokka drayver orqali ulangan): har bir do'kon uchun alohida chek + agent uchun bitta umumiy chek.
+3. Omborchi mahsulotni beradi → **o'tkazma: Ombor → Agent mashinasi**. Bu sotuv emas — mahsulot hali kompaniyaniki (tannarxi va partiyalari bilan).
+4. Agent telefonida **qabul qiladi yoki rad etadi** — "farq" yozilmaydi. Rad etilsa omborchi xatoni to'g'irlab, qayta o'tkazma qiladi. Harakat kam bo'lsin.
+   Agent qabul qilmaguncha mahsulot mashinaga tushmaydi.
 
 ### 3.2. Do'konda — tashrif (qat'iy tartib)
-Agent telefonida do'konni ochadi. Ekranda: do'kon, bugungi buyurtma, do'konning hozirgi qarzi.
+Agent telefonida do'konni ochadi: do'kon, bugungi buyurtma, do'konning hozirgi qarzi.
 
-1. **Qaytarish** (birinchi). Do'konda turgan muddati o'tgan / yaroqsiz mahsulotlarni kiritadi.
-   - Mahsulot agent mashinasiga **"muddati o'tgan"** hisobida tushadi (mashinada toza va muddati o'tgan alohida).
-   - Do'kon balansidan **ayriladi** (do'konning siyosatiga ko'ra — balans qoidalari keyin aytiladi).
+1. **Qaytarish (birinchi).** Do'kondagi muddati o'tgan mahsulotlar kiritiladi → mashinaga "muddati o'tgan" hisobida tushadi → do'kon balansidan **har doim ayriladi**.
+   - **Chegara:** bir mahsulotdan, o'tgan safar shu do'konga sotilgan sonidan ko'p qaytarib bo'lmaydi
+     (1-dekabr 10 ta "5% qatiq" olgan bo'lsa, 8-dekabr 10 tadan ko'p qaytarib bo'lmaydi).
+   - Agent har tashrifda do'kondagi **barcha** eski mahsulotni qaytarib oladi; do'kon bermasa — do'konning muammosi, keyingi safar qaytarib bo'lmaydi.
+     Tashrif 1–2 kun kechiksa ham o'sha tashrifda hammasi olinadi. Shuning uchun tashriflar orasi kamida 3 kun (sozlamada).
+   - Qaytgan mahsulot tannarxi — agent tanlamaydi: **shu do'konga oxirgi sotilgan partiya tannarxi**.
    - Qaytarish bo'lmasligi ham mumkin — o'tkazib yuboriladi.
-2. **Sotuv.** Bugungi buyurtma tayyor ro'yxat bo'lib chiqadi. Agent:
-   - miqdorni o'zgartira oladi, mahsulotni o'chira oladi, **mashinada bor** boshqa mahsulot qo'sha oladi;
-   - tasdiqlaydi → mahsulot **mashinadan chiqadi**, sotuv narxida do'kon qarziga yoziladi; tannarx eng avval kirgan partiyadan olinadi;
-   - do'konchiga ertalab chiqarilgan chek beriladi (o'zgarish bo'lsa — yangisi).
-3. **To'lov.** Do'kon to'lagan pul — agent kassasiga (naqd / karta / o'tkazma — to'lov turlari). Qisman to'lov
-   mumkin, qolgani qarz.
-4. **Yangi buyurtma** (keyingi tashrif uchun, odatda +3 kun). Tavsiya bilan ochiladi, agent o'zgartiradi, saqlaydi.
-5. **Tashrif yakuni** — agent ekranida: qancha qaytarildi, qancha sotildi, qancha to'landi, **qancha qarz qoldi**.
+2. **Sotuv.** Bugungi buyurtma tayyor ro'yxat bo'lib chiqadi. Agent miqdorni o'zgartira oladi, mahsulotni o'chira oladi, **zaxirada bo'lsagina** qo'sha oladi.
+   Tasdiqlaydi → mahsulot mashinadan chiqadi, sotuv narxida do'kon qarziga yoziladi; tannarx eng avval kirgan partiyadan.
+   Do'konchiga ertalab chiqarilgan chek beriladi; o'zgarish bo'lsa agent hozircha ruchkada tuzatadi (agentda printer yo'q).
+3. **To'lov.** Naqd — agent kassasiga. Karta / bank — to'g'ridan-to'g'ri **asosiy kassaga** (agent to'lovni ko'radi, karta/bank balansini ko'rmaydi).
+   Qisman to'lov mumkin, qolgani qarz.
+4. **Yangi buyurtma** (keyingi tashrif uchun, sozlamadagi kun). Tavsiya bilan ochiladi, agent o'zgartiradi.
+   Tavsiyadan oshib yoki tushib ketsa — hisobotda alohida rangda ("tavsiya: X, agent yozdi: Y").
+5. **Tashrif yakuni** — bitta ekranda: qancha qaytarildi, qancha sotildi, qancha to'landi, qancha qarz qoldi (do'konchiga aytish va chekka yozib berish uchun).
 
-**Tashrif bo'lmasa** (do'kon yopiq va h.k.) — agent "tashrif bo'lmadi" + sabab tanlaydi. O'sha do'kon mahsuloti
-mashinada **toza** bo'lib qoladi va kechqurun omborga qaytadi; buyurtma keyingi kunga ko'chiriladi yoki bekor.
+**Do'kon balansi:** amaldagi balans + hozir olgan yuk summasi (o'zgargan bo'lsa — o'zgargani) − qaytarilgan (muddati o'tgan) summa − to'lagan puli (har qanday usulda).
+
+**Tashrif bo'lmasa** (do'kon yopiq va h.k.) — agent "tashrif bo'lmadi" + sabab tanlaydi. O'sha do'kon mahsuloti zaxiraga tushadi; buyurtma keyingi kunga ko'chiriladi yoki bekor.
 
 ### 3.3. Kechqurun — omborga qaytarish
-- Kun oxirida **mashinada hech narsa qolmaydi**. Hammasi omborga qaytadi:
-  - **Toza** — sotilmay qolgan (buyurtma kamaytirilgan, do'konga borilmagan) → tayyor mahsulot omboriga;
-  - **Muddati o'tgan** — do'konlardan qaytarilganlar → Vozvrat bosqichiga (keyin qayta ishlash, 10-bosqich).
-- Tizim **kutilgan miqdorlarni o'zi hisoblaydi** (yuklangan − sotilgan + qaytarilgan) — agent telefonida ham,
-  omborchi monoblokida ham bir xil ro'yxat chiqadi.
-- Omborchi sanab, **tasdiqlaydi**. Farq bo'lsa — sabab bilan: **agent hisobiga** (agent qarzi) yoki **kompaniya
-  hisobiga** hisobdan chiqarish (10-bosqichdagi sabablar kabi).
+Kun oxirida mashinada hech narsa qolmaydi:
+- **toza** (sotilmagan, zaxira) → tayyor mahsulot omboriga; yangi mahsulot bilan bir xil holatda;
+- **muddati o'tgan** (do'konlardan qaytgan) → vozvrat omboriga (keyin qayta ishlash). Statuslar haqida — keyingi o'zgarishlarda.
+
+Tizim kutilgan miqdorni o'zi hisoblaydi (yuklangan − sotilgan + qaytarilgan) — agent telefonida ham, omborchi monoblokida ham bir xil ro'yxat.
+Omborchi sanab tasdiqlaydi. Farq bo'lsa — sabab bilan: agent hisobiga yoki kompaniya hisobiga hisobdan chiqarish.
 
 ### 3.4. Kechqurun — kassa topshirish
-- Agent kassasidagi naqd → **kassirga topshirish**. Kassir qabul qilib tasdiqlaydi.
-- Tizim kutilgan summani ko'rsatadi (kun bo'yi do'konlardan olingan naqd). Kam bo'lsa — agent qarzi.
+- Agent kassasidagi naqd → kassirga. Kassir qabul qilib tasdiqlaydi. Qisman topshirish mumkin — qolgani agent kassasida qoladi (admin ko'radi).
+- Tizim kutilgan summani ko'rsatadi; kam bo'lsa — agent qarzi.
+- **Agent balansi** alohida yuritiladi (agent kassasi bilan aralashmaydi): o'zi uchun mahsulot olishi (oddiy sotuv), o'z aybi bilan yo'qotish yoki aynitish va h.k.
+  Hammasi akt-sverkada ko'rinadi.
 
 ## 4. Hisob qoidalari
-- **Tannarx**: ombordan mashinaga — tannarx bilan (partiyalar o'zi ko'chadi); sotuvda — mashinadagi partiyalardan, eng avval kirgani birinchi chiqadi.
-  Shunda har bir sotuvning **foydasi** (narx − tannarx) aniq ko'rinadi.
-- **Do'kon balansi** = boshlang'ich qarz + sotuvlar − qaytarishlar (siyosatga ko'ra) − to'lovlar. Akt-sverka.
-  *Batafsil qoidalarni rahbar keyingi qismda aytadi.*
-- **Agent balansi**: kassadagi naqd (topshirilmagan), mashinadagi mahsulot, uning aybi bilan kamomadlar.
-- **Qaytgan mahsulot tannarxi** — tanlanadi (ochiq savol): shu do'konga oxirgi sotilgan partiya tannarxi yoki
-  oxirgi N kunlik o'rtacha.
-- Hammasi **oflayn** ishlaydi: agent internetsiz ham sotadi, qaytaradi, to'lov va buyurtma oladi; internet
-  kelganda o'zi yuboriladi (hozirgi sut yig'uvchilar tizimi kabi — har bir yozuvning o'z raqami bor, ikki marta yozilmaydi).
+- Tannarx: ombordan mashinaga — tannarx bilan (partiyalar o'zi ko'chadi); sotuvda — mashinadagi partiyalardan, eng avval kirgani birinchi. Har bir sotuvning foydasi aniq.
+- Do'kon balansi = boshlang'ich qarz + sotuvlar − qaytarishlar − to'lovlar. Akt-sverka.
+- Agent kassasi: kassadagi topshirilmagan naqd.
+- Mahsulot yaroqlilik muddati hozircha tizimda ishlatilmaydi (do'kondan qaytgan mahsulot qaysi partiyadan ekanini bilmaymiz) — keyingi versiyalarda.
+- Hammasi oflayn ishlaydi: internet kelganda o'zi yuboriladi (har bir yozuvning o'z raqami bor, ikki marta yozilmaydi).
+- Har bir do'konning analitikasi muhim — barcha jarayonlarda.
 
-## 5. Kim nimani ko'radi
+## 5. Tizim tuzilmasi
+
+**Kontragentlar (balansi bor):** Xonadon, Ta'minotchi, Do'kon, Shaxs, Xodim, Agent, Supervayzer.
+
+**Mahsulot turadigan joylar:** Omborlar, Bosqichlar, Mashinalar.
+
+| Joy | Kirim | Chiqim |
+|---|---|---|
+| Ombor | xarid (ta'minotchi, xonadon), ishlab chiqarishdan, qaytarish (toza, muddati o'tgan — o'z omboriga), qayta ishlash (yaroqli / yaroqsiz), sotuv bekor bo'lishi, agentga o'tkazma rad / bekor bo'lishi, inventarizatsiyada ortiqcha | xarid bekor / qaytarilishi, ishlab chiqarishga sarf, hisobdan chiqarish, inventarizatsiyada kamomad, omborga tushishdan oldingi bosqich amali bekor bo'lishi |
+| Bosqich | oldingi bosqich bajarilishi, shu bosqichda yakunlangan amal bekor bo'lishi | shu bosqich bajarilishi, hisobdan chiqarish |
+| Mashina | ombordan o'tkazma (buyurtma va zaxira uchun), qaytarishlar, sotuv bekor bo'lishi | sotuv, omborga qaytarish (toza, muddati o'tgan), o'tkazma bekor bo'lishi |
+
+**Kassalar:** Asosiy kassa, Seh kassa, Agent kassasi.
+
+| Kassa | Pul qayerdan keladi |
+|---|---|
+| Asosiy kassa | agent kassasidan o'tkazma; seh kassadan o'tkazma; do'kondan to'lov (faqat karta / bank); shaxsdan to'lov |
+| Seh kassa | shaxsga sotuv, oddiy sotuv (naqd) |
+| Agent kassasi | do'kondan to'lov (faqat naqd) |
+
+Kassalar haqida batafsil — keyingi o'zgarishlarda.
+
+## 6. Kim nimani ko'radi
+
 | Kim | Qayerda | Nima qiladi |
 |---|---|---|
-| **Agent** | telefon | bugungi marshrut va do'konlar, do'kon kartasi (qarz, tarix), qaytarish, sotuv, to'lov, buyurtma, mashina qoldig'i, kassa, kun oxiri qaytarish |
-| **Omborchi** | monoblok | agentlar yuklamasi (chek bilan), yuklash (transfer), kechki qabul (toza / muddati o'tgan), farqlar |
-| **Kassir** | monoblok / panel | agentlardan naqd qabul qilish |
-| **Rahbar** | panel | do'konlar, agentlar, mashinalar, narxlar, buyurtmalar, reja, hisobotlar |
+| Agent | telefon (mobil ilova) | bugungi yo'nalish, do'kon kartasi (qarz, tarix), qaytarish, sotuv, to'lov, buyurtma, mashina qoldig'i, kassasi, kun oxiri qaytarish, o'z balansi |
+| Omborchi | monoblok, telefon | yuklama (chek bilan), o'tkazma, kechki qabul (toza / muddati o'tgan), farqlar |
+| Kassir | monoblok, telefon | agentlardan naqd qabul qilish, do'konlarning umumiy qarzi |
+| Rahbar | panel, telefon | do'konlar, agentlar, mashinalar, narxlar, buyurtmalar, reja, hisobotlar |
 
-Agent tannarxni ko'rmaydi (hozirgi qoida: xodimlar summalarni faqat o'zi uchun kerakli darajada ko'radi —
-sotuv narxi, to'lov va do'kon qarzi ko'rinadi, tannarx yo'q).
+Agent tannarxni ko'rmaydi (sotuv narxi, to'lov va do'kon qarzi ko'rinadi).
 
-## 6. Panel bo'limlari (yangi "Savdo" guruhi)
-- **Do'konlar** — ro'yxat, xarita, agentga biriktirish, tashrif kunlari, Excel import.
-- **Agentlar** — har biri: mashina (ombor), kassa, do'konlari, bugungi holat (yuklandi / yo'lda / qaytdi).
-- **Narxlar** — umumiy, do'kon turi, do'kon.
-- **Buyurtmalar** — sana bo'yicha, agent / do'kon bo'yicha; tahrirlash; Reja bilan bog'liq.
-- **Kunlik yopilish** — har bir agent: yuklandi, sotildi, qaytarildi, qaytib keldi, naqd topshirdi, farqlar.
-- **Hisobotlar** — agentlar bo'yicha sotuv, do'konlar bo'yicha sotuv va qarzdorlik, akt-sverka, qaytarishlar
-  (do'kon / mahsulot bo'yicha), buyurtma ↔ sotuv (qancha buyurtma qilindi, qancha yetkazildi).
+## 7. Panel bo'limlari ("Savdo" guruhi)
+- **Do'konlar** — ro'yxat, filtrlar (agent, tur, hudud), xaritada belgilash, agentga biriktirish (bir nechtasini birdan), Excel import / eksport. *(11.1 — tayyor)*
+- **Agentlar** — mashinasi, kassasi, do'konlari; keyin: bugungi holat (yuklandi / yo'lda / qaytdi). *(11.1 — tayyor)*
+- **Mashinalar** — mas'ul agent, almashtirish tarixi, ichidagi qoldiq. *(11.1 — tayyor)*
+- **Narxlar** — umumiy, do'kon turi, agent, aniq do'kon; Excel shablon bilan. *(11.1 — tayyor)*
+- **Savdo sozlamalari** — do'kon turlari; buyurtma va tashrif sozlamalari; chek sozlamalari (11.3). *(11.1 — tayyor)*
+- **Buyurtmalar** — sana, agent, do'kon bo'yicha; tahrirlash; reja bilan bog'liq. *(11.2)*
+- **Kunlik yopilish** — har bir agent: yuklandi, sotildi, qaytarildi, qaytib keldi, naqd topshirdi. *(11.5)*
+- **Hisobotlar** — agentlar / mashinalar / do'konlar bo'yicha sotuv va qarz, akt-sverka, qaytarishlar, buyurtma ↔ sotuv, tavsiya ↔ agent yozgani. *(11.6)*
 
-## 7. Chek (80 mm)
-Kompaniya nomi va logo, chek turi (yuklama / sotuv / qaytarish), raqam, sana-vaqt, agent, do'kon; mahsulotlar —
-nomi, miqdori, narxi, summasi; jami; to'lov; **do'konning oldingi va keyingi qarzi**; imzo uchun joy.
-Agent uchun umumiy chek — mahsulotlar bo'yicha jami va do'konlar ro'yxati.
+## 8. Chek (80 mm)
+Kompaniya nomi va logo, chek turi (yuklama / sotuv / qaytarish), raqam, sana-vaqt, agent, do'kon; mahsulotlar (nomi, miqdori, narxi, summasi); jami; to'lov;
+do'konning oldingi va keyingi qarzi; imzo uchun joy. Agent uchun umumiy chek — mahsulotlar bo'yicha jami va do'konlar ro'yxati.
+**Chek sozlamasi** alohida: istalgan payt uslubini o'zgartirish, qatorlar tartibi, ko'rsatish / ko'rsatmaslik. Agentning ko'chma printeri hozircha yo'q.
 
-## 8. Oddiy sotuv (agentsiz)
-Ombordan (yoki keyinchalik do'kon-filialdan) to'g'ridan-to'g'ri mijozga: xuddi shu sotuv hujjati, faqat
-mashina o'rniga ombor, agent kassasi o'rniga sotuvchining kassasi. "Sotuv uchun mavjud" belgili quyma kg
-hisobida ham sotiladi (10-bosqichdagi belgi shu yerda ishlaydi).
+## 9. Qurish tartibi
 
-## 9. Qurish tartibi (qismlar)
-| Qism | Nima | Natija |
+| Qism | Nima | Holat |
 |---|---|---|
-| **11.1** | Do'konlar (import bilan), Agent roli, agent mashinasi = ombor, agent kassasi, narxlar | asos tayyor |
-| **11.2** | Buyurtmalar (panel va agent ilovasi), **Reja buyurtmalardan** avtomatik | zanjirning boshi ishlaydi |
-| **11.3** | Ertalab yuklama varaqasi, chek, Ombor → Mashina o'tkazmasi | agent yo'lga chiqadi |
-| **11.4** | Do'konda: qaytarish, sotuv, to'lov, yangi buyurtma, tashrif yakuni (oflayn) | asosiy ish |
-| **11.5** | Kechqurun: omborga qaytarish (toza / muddati o'tgan), farqlar, kassa topshirish | kun yopiladi |
-| **11.6** | Hisobotlar, akt-sverka, buyurtma tavsiyasi | nazorat |
-| **12** | Do'kon balansi qoidalari (rahbar aytadi), oddiy sotuv, ta'minotchidan xarid (turiga qarab omborlarga) | to'liq |
+| 11.1 | Do'konlar (import bilan, xarita), do'kon turlari, Agent va Supervayzer rollari, bir xodimga bir nechta rol, mashina = ombor (mas'ul agent tarixi bilan), agent kassasi, Seh kassa, narxlar (Excel bilan), savdo sozlamalari | **tayyor** |
+| 11.2 | Buyurtmalar (panel va agent ilovasi); reja buyurtmalardan avtomatik (sozlamadagi kun farqi va o'zgartirish muddati bilan) | |
+| 11.3 | Ertalabki yuklama varaqasi, zaxira, cheklar va chek sozlamasi, Ombor → Mashina o'tkazmasi (qabul / rad) | |
+| 11.4 | Agent ilovasi: do'konlar ro'yxati va marshrut (joylashuvga qarab), qaytarish (chegarasi bilan), sotuv, to'lov, yangi buyurtma, tashrif yakuni (oflayn) | |
+| 11.5 | Kechqurun: omborga qaytarish (toza / muddati o'tgan), farqlar, kassa topshirish, agent balansi | |
+| 11.6 | Hisobotlar, akt-sverka, do'kon analitikasi | |
+| 12 | Oddiy sotuv, ta'minotchidan xarid (turiga qarab omborlarga), kassalar batafsil | |
 
-## 10. Ochiq savollar (rahbar javobi kerak)
-1. **Reja sanasi**: buyurtma 1-dekabrga yozilsa — ishlab chiqarish 1-dekabr rejasigami yoki bir kun oldin
-   (30-noyabr) ishlab chiqarilishi kerakmi? (Qatiq issiqxona / sovuqxonadan o'tadi.)
-2. Buyurtmani qachongacha o'zgartirish mumkin (masalan, ishlab chiqarish boshlanguncha / oldingi kun soat 18:00 gacha)?
-3. **Narxlar**: do'kon turlari bo'yicha alohida narx kerakmi yoki faqat umumiy + aniq do'konga?
-4. Agent **o'ziga biriktirilmagan** do'konga sotuv qila oladimi?
-5. Do'konga kelganini **joylashuv (telefon joylashuvi)** bilan tekshirish kerakmi?
-6. Bitta agent — bitta mashina; mashina boshqa agentga o'tishi mumkinmi?
-7. Agent do'konga **buyurtmadan ortiq** (mashinada bor bo'lsa) bera oladimi? Qarz chegarasi oshsa — sotuv to'xtaydimi?
-8. Muddati o'tgan qaytarish **har doim** balansdan ayriladimi, yoki do'konga qarab (siyosat)?
-9. Qaytgan mahsulot tannarxi: oxirgi sotilgan partiya yoki o'rtacha (necha kun)?
-10. Kun oxirida toza mahsulotning muddati yaqin bo'lsa — baribir tayyor mahsulot omboriga qaytadimi?
-11. Ertalab chek: printer monoblokka ulanadimi (omborda)? Agentning ham ko'chma printeri bo'ladimi?
+**Xarita va marshrut (11.4).** Har bir do'konga xaritadan manzil belgilash (sut yig'uvchilardagidek). Agent joylashuvga ruxsat bersa — ro'yxat eng yaqindan eng uzoqqa;
+do'konni chapga sursa — Google xaritada marshrut ochiladi. Yaya 1.0 dagi "ruxsat yo'q" muammosi: Yaya 1.0 ga tegmaymiz, lekin Yaya 2.0 ilovasida joylashuv ruxsatini
+qanday so'rashni 11.4 da tekshirib, ishonchli qilamiz; kerak bo'lsa pullik xarita xizmatini ham ko'rib chiqamiz.
+Do'konga kelganini joylashuv bilan tekshirish — keyingi yangilanishlarda.
+
+## 10. Rahbar javoblari (qisqa)
+1. Reja sanasi — sozlamada: "N kun avval" (1 kun avval → 3-dekabr buyurtmasi 2-dekabr rejasida).
+2. Buyurtmani o'zgartirish muddati — sozlamada: ishlab chiqarish kunidan necha soat oldingacha.
+3. Do'kon turlari bo'yicha qat'iy narx — ha (faqat admin o'zgartiradi); narxlar Excel'dan ham.
+4. O'ziga biriktirilmagan do'konga sotuv — yo'q.
+5. Joylashuv bilan tekshirish — keyinroq; hozircha xaritada manzil va marshrut.
+6. Mashina boshqa agentga o'tishi — ha, rahbar/admin belgilaydi; bir vaqtda bitta agent.
+7. Buyurtmadan ortiq berish — faqat zaxiradan (boshqa do'kon buyurtmasidan emas).
+8. Muddati o'tgan qaytarish — har doim balansdan ayriladi.
+9. Qaytgan mahsulot tannarxi — shu do'konga oxirgi sotilgan partiya tannarxi.
+10. Yaroqlilik muddati — hozircha ishlatilmaydi.
+11. Printer — monoblokka drayver orqali; agentda hozircha yo'q.
+
+## 11. Keyingi o'zgarishlarda aytiladigan mavzular
+1. Oddiy sotuv va uning narxlari.
+2. Buyurtma tavsiyasi qoidasi.
+3. Do'kon qarz limiti oshsa nima bo'ladi.
+4. Muddati o'tgan (qaytgan) mahsulot statuslari.
+5. Mahsulot yaroqlilik muddati.
+6. Kassalar batafsil.
+7. Agentning ko'chma printeri.
+8. Do'konga kelganini joylashuv bilan tekshirish.
+9. Ta'minotchidan xarid turiga qarab omborlarga taqsimlanishi.

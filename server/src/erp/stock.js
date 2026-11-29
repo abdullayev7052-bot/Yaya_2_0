@@ -644,7 +644,7 @@ export function moveToHome(db, productId, actor) {
   const home = homeWarehouse(db, productId);
   if (!home) return [];
   const rows = db.prepare(`SELECT m.warehouse_id, ROUND(SUM(m.qty), 6) AS qty FROM stock_moves m JOIN warehouses w ON w.id = m.warehouse_id
-    WHERE m.product_id = ? AND w.is_stage = 0 AND m.warehouse_id <> ? GROUP BY m.warehouse_id HAVING SUM(m.qty) > ${EPS}`).all(productId, home);
+    WHERE m.product_id = ? AND w.is_stage = 0 AND w.kind <> 'vehicle' AND m.warehouse_id <> ? GROUP BY m.warehouse_id HAVING SUM(m.qty) > ${EPS}`).all(productId, home);
   const out = [];
   for (const r of rows) {
     const d = createDoc(db, { type: 'transfer', from: { warehouseId: r.warehouse_id }, to: { warehouseId: home }, lines: [{ productId, qty: r.qty }],

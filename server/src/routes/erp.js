@@ -279,7 +279,7 @@ export default async function erpRoutes(app, { db }) {
     // the warehouse: an existing one (serving no other type), or "new" — one named after the type
     let wid = b.warehouseId === undefined ? t?.warehouse_id ?? null : b.warehouseId === 'new' ? 'new' : (Number(b.warehouseId) || null);
     if (wid && wid !== 'new') {
-      if (!db.prepare('SELECT 1 FROM warehouses WHERE id = ? AND active = 1').get(wid)) return bad(reply, 'Ombor topilmadi');
+      if (!db.prepare("SELECT 1 FROM warehouses WHERE id = ? AND active = 1 AND kind <> 'vehicle'").get(wid)) return bad(reply, 'Ombor topilmadi (mashina ombor turiga biriktirilmaydi)');
       const other = db.prepare('SELECT name FROM warehouse_types WHERE warehouse_id = ? AND id <> ?').get(wid, t?.id ?? 0);
       if (other) return bad(reply, `Bu ombor "${other.name}" turiga biriktirilgan — bitta omborga bitta tur`);
     }

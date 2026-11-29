@@ -280,6 +280,8 @@ NEW_ROLE_PERMS.manager.push('stock.view_all', 'stock.costs', 'stock.transfer', '
 NEW_ROLE_PERMS.manager.push('prod.view', 'prod.approve');
 // Finance (stage 6): the manager sees money and runs cashboxes and vendors.
 NEW_ROLE_PERMS.manager.push('finance.view', 'finance.cash', 'finance.vendors');
+// Sales (stage 11): the manager sees and runs shops, vehicles and agents (prices stay with the admin).
+NEW_ROLE_PERMS.manager.push('sales.view', 'sales.manage');
 function backfillNewPermissions(db) {
   for (const [code, keys] of Object.entries(NEW_ROLE_PERMS)) {
     const row = db.prepare('SELECT id, permissions FROM roles WHERE code = ?').get(code);

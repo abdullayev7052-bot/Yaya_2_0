@@ -63,7 +63,7 @@ async function api(method, path, body, base = '/api/admin') {
 }
 // File downloads need the auth header, so fetch them instead of following a link.
 async function download(method, path, filename, body) {
-  const res = await request(method, '/api/admin' + path, body);
+  const res = await request(method, (path.startsWith('/api/') ? '' : '/api/admin') + path, body);
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Yuklab bo\'lmadi');
   const url = URL.createObjectURL(await res.blob());
   Object.assign(document.createElement('a'), { href: url, download: filename }).click();
@@ -88,6 +88,9 @@ function openForm({ title, fields, submit = 'Saqlash', onSubmit, intro = '', dan
   dlg.innerHTML = `<form method="dialog">
     <h2>${esc(title)}</h2>${intro}
     ${fields.map((f) => {
+      if (f.type === 'checks') return `<div><div class="muted" style="font-size:13px;margin-bottom:4px">${esc(f.label)}</div><div class="checks">${f.options.map(([v, t]) =>
+        `<label><input type="checkbox" name="${f.name}" value="${esc(v)}" ${(f.value ?? []).map(String).includes(String(v)) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div>
+        ${f.hint ? `<span class="muted">${esc(f.hint)}</span>` : ''}</div>`;
       if (f.type === 'checkbox') return `<label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" name="${f.name}" ${f.value ? 'checked' : ''}> ${esc(f.label)}</label>`;
       if (f.type === 'select') return `<label>${esc(f.label)}<select name="${f.name}" ${f.required ? 'required' : ''}>${f.options.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(f.value ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
       return `<label>${esc(f.label)}<input name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" ${f.required ? 'required' : ''}
@@ -103,6 +106,7 @@ function openForm({ title, fields, submit = 'Saqlash', onSubmit, intro = '', dan
     e.preventDefault();
     const data = {};
     for (const f of fields) {
+      if (f.type === 'checks') { data[f.name] = $$(`input[name="${f.name}"]:checked`, form).map((x) => x.value); continue; }
       const input = form.elements[f.name];
       data[f.name] = f.type === 'checkbox' ? input.checked : input.value;
     }
@@ -899,17 +903,19 @@ const views = {
       { name: 'phone', label: 'Telefon', value: u.phone, inputmode: 'tel' },
       { name: 'password', label: u.id ? 'Yangi parol (o\'zgartirmaslik uchun bo\'sh)' : 'Parol (kamida 6 belgi)', type: 'password', required: !u.id },
       { name: 'roleId', label: 'Rol (ruxsatlar)', type: 'select', options: roleOpts, value: u.role_id ?? roles.find((r) => r.code === 'collector')?.id },
+      { name: 'extraRoleIds', label: "Qo'shimcha rollar (ixtiyoriy)", type: 'checks', options: roleOpts.filter(([id]) => roles.find((r) => r.id === id)?.code !== 'admin'), value: u.extra_roles ?? [],
+        hint: "Ruxsatlari asosiy rolga qo'shiladi: masalan, bir kishi ham Agent, ham Sut yig'uvchi bo'lishi mumkin" },
       { name: 'isTest', label: 'Test xodim (hisobotlarga kirmaydi, qurilma cheklovi yo\'q)', type: 'checkbox', value: u.is_test },
       { name: 'kiosk', label: 'Monoblokdan foydalanadi (PIN bilan kiradi). Belgilanmasa — faqat telefondagi ilovada ishlaydi, PIN so\'ralmaydi', type: 'checkbox', value: !!u.kiosk },
     ];
-    const toBody = (d) => ({ ...d, roleId: Number(d.roleId), password: d.password || undefined });
+    const toBody = (d) => ({ ...d, roleId: Number(d.roleId), extraRoleIds: d.extraRoleIds.map(Number).filter((x) => x !== Number(d.roleId)), password: d.password || undefined });
     v.innerHTML = `
       <div class="card"><div class="row" style="justify-content:space-between"><h2>Xodimlar</h2><button id="add">+ Yangi xodim</button></div>
       <div class="table-wrap"><table>
         <tr><th>Ism</th><th>Login</th><th>Rol</th><th class="num">Yashirilgan</th><th>Qurilmalar</th><th>Oxirgi faollik</th><th></th></tr>
         ${rows.map((u) => `<tr ${u.active ? '' : 'class="muted"'}>
           <td>${esc(u.name)} ${u.is_test ? '<span class="badge test">test</span>' : ''}${u.kiosk ? ' <span class="badge" title="Monoblokdan foydalanadi">🖥</span>' : ''}${u.active ? '' : ' (o\'chirilgan)'}<div class="muted">${esc(u.phone)}</div></td>
-          <td><code>${esc(u.login)}</code></td><td>${esc(u.role_name)}</td>
+          <td><code>${esc(u.login)}</code></td><td>${esc(u.role_name)}${u.extra_role_names?.length ? `<div class="muted">+ ${esc(u.extra_role_names.join(', '))}</div>` : ''}</td>
           <td class="num">${collectRoles.has(u.role_id) ? (u.hidden_count || 0) : '—'}</td>
           <td><a href="#devices?user=${u.id}">${u.devices_bound} / ${u.device_slots}</a></td>
           <td>${esc(fmtDate(u.last_seen_at))}</td>

@@ -138,7 +138,7 @@ export const KEEP_TABLES = [
   'products', 'units', 'warehouses', 'warehouse_keepers', 'warehouse_types', 'product_stages', 'stock_reasons', 'pnl_categories', 'wage_types',
   'recipes', 'recipe_lines', 'recipe_alts', 'recipe_outputs', 'recipe_rates', 'recipe_limits',
   'customer_types', 'customers', 'product_prices', 'return_types', 'payment_methods', 'cashboxes', 'cashbox_keepers', 'vendors',
-  'kiosks', 'kiosk_users',
+  'kiosks', 'kiosk_users', 'vehicles', 'vehicle_agents', 'user_roles',
 ];
 export function wipeHistory(db) {
   const have = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name));
@@ -148,6 +148,7 @@ export function wipeHistory(db) {
       for (const t of HISTORY_TABLES) if (have.has(t)) db.exec(`DELETE FROM ${t}`);
       // households' starting balances are history too: everyone starts from zero
       db.exec('UPDATE suppliers SET opening_balance = 0');
+      if (have.has('customers')) db.exec('UPDATE customers SET opening_balance = 0');
     })();
   } finally {
     db.pragma('foreign_keys = ON');

@@ -483,6 +483,37 @@ CREATE TABLE IF NOT EXISTS recipe_limits (
   out_max REAL,
   sort INTEGER NOT NULL DEFAULT 0
 );
+
+-- ---------------------------------------------------------------- sales (stage 11)
+-- A vehicle (mashina) is a warehouse of kind 'vehicle'. One agent drives it at a
+-- time (agent_id); who drove it when is kept in vehicle_agents, so reports can go
+-- by vehicle or by agent.
+CREATE TABLE IF NOT EXISTS vehicles (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  plate TEXT,
+  warehouse_id INTEGER REFERENCES warehouses(id),
+  agent_id INTEGER REFERENCES users(id),
+  note TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS vehicle_agents (
+  id INTEGER PRIMARY KEY,
+  vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  from_at TEXT NOT NULL DEFAULT (datetime('now')),
+  to_at TEXT,
+  set_by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_vehicle_agents ON vehicle_agents(vehicle_id, from_at);
+-- Extra roles of a staff member: their permissions add to the main role's
+-- (e.g. Agent + Sut yig'uvchi).
+CREATE TABLE IF NOT EXISTS user_roles (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role_id INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, role_id)
+);
 `;
 
 // New columns on the existing products table (the milk products keep kind = 'milk').
@@ -530,6 +561,7 @@ export const PRODUCT_KINDS = {
 };
 
 export const WAREHOUSE_KINDS = {
+  vehicle: 'Mashina (agent)',
   raw_milk: 'Sut ombori',
   raw: 'Xomashyo ombori',
   pack: 'Idish ombori',
@@ -630,6 +662,14 @@ export function setupErp(db, addColumn) {
   addColumn('products', 'as_raw', 'INTEGER NOT NULL DEFAULT 0');
   // the collector shifts chosen by an open technologist shift
   addColumn('prod_shifts', 'milk_shifts', 'TEXT');
+  // Stage 11: shops (customers) get an owner, region, map point, agent, the next
+  // visit date and a credit limit; cashboxes get a kind (main / seh / agent) and,
+  // for an agent's cashbox, its agent.
+  for (const [c, def] of [['owner', 'TEXT'], ['region', 'TEXT'], ['lat', 'REAL'], ['lng', 'REAL'], ['agent_id', 'INTEGER REFERENCES users(id)'],
+    ['next_visit', 'TEXT'], ['credit_limit', 'REAL'], ['code', 'TEXT']]) addColumn('customers', c, def);
+  addColumn('cashboxes', 'kind', 'TEXT');
+  addColumn('cashboxes', 'user_id', 'INTEGER REFERENCES users(id)');
+  db.prepare("UPDATE cashboxes SET kind = CASE WHEN is_main = 1 THEN 'main' ELSE 'other' END WHERE kind IS NULL").run();
   seedErp(db);
 }
 
@@ -775,7 +815,9 @@ export function seedErp(db) {
   seedStages(db);
   seedMainRaw(db);
   fillTexCards(db);
-  if (!db.prepare('SELECT 1 FROM cashboxes WHERE is_main = 1').get()) db.prepare("INSERT INTO cashboxes (name, is_main) VALUES ('Asosiy kassa', 1)").run();
+  if (!db.prepare('SELECT 1 FROM cashboxes WHERE is_main = 1').get()) db.prepare("INSERT INTO cashboxes (name, is_main, kind) VALUES ('Asosiy kassa', 1, 'main')").run();
+  // The workshop's own cashbox (Seh kassa): ordinary sales, money from persons.
+  if (!db.prepare("SELECT 1 FROM cashboxes WHERE kind = 'seh'").get()) db.prepare("INSERT INTO cashboxes (name, kind) VALUES ('Seh kassa', 'seh')").run();
   // Reprocessing: what happened to containers that did not come out.
   if (!db.prepare("SELECT 1 FROM stock_reasons WHERE section = 'reprocess'").get()) {
     const cat = db.prepare("SELECT id FROM pnl_categories WHERE code = 'container_loss'").get().id;

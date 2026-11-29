@@ -390,7 +390,7 @@ const stockTabs = {
           }).join('')}</div>
           <p class="muted" style="margin:4px 0 0">Boshqa turdagi belgini tanlasangiz, avval o'sha turdan olib tashlang.</p></div>
         <label>Ombori<select name="warehouseId" data-plain><option value="">— tanlanmagan —</option><option value="new">+ Shu nomda yangi ombor yaratish</option>
-          ${whs.filter((w) => w.active).map((w) => { const u = usedWh(w); return `<option value="${w.id}" ${w.id === t?.warehouse_id ? 'selected' : ''} ${u ? 'disabled' : ''}>${esc(w.name)}${w.is_stage ? ' (bosqich)' : ''}${u ? ` — ${esc(u.name)}` : ''}</option>`; }).join('')}</select></label>
+          ${whs.filter((w) => w.active && w.kind !== 'vehicle').map((w) => { const u = usedWh(w); return `<option value="${w.id}" ${w.id === t?.warehouse_id ? 'selected' : ''} ${u ? 'disabled' : ''}>${esc(w.name)}${w.is_stage ? ' (bosqich)' : ''}${u ? ` — ${esc(u.name)}` : ''}</option>`; }).join('')}</select></label>
         <p class="err" id="dlgErr"></p>
         <div class="actions">${t ? '<button type="button" class="ghost danger" id="delT">O\'chirish</button>' : ''}<button type="button" class="ghost" value="cancel">Bekor</button><button value="ok">Saqlash</button></div></form>`;
       const form = $('form', dlg);
