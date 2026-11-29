@@ -1,6 +1,6 @@
 # 11-bosqich — Sotuv, agentlar, qaytarish: umumiy reja
 
-Holat (2026-11-29): rahbar rejani o'zi qayta yozdi va savollarga javob berdi. **11.1, 11.2 va 11.3 qurildi**, qolgan qismlar navbat bilan quriladi (9-bo'lim).
+Holat (2026-11-29): rahbar rejani o'zi qayta yozdi va savollarga javob berdi. **11.1–11.4 qurildi**, qolgan qismlar navbat bilan quriladi (9-bo'lim).
 Ishlab chiqarish va ombor (10-bosqich) tayyor; endi mahsulot umumiy ombordan qanday chiqib ketishi quriladi.
 
 ## 1. Zanjir (bitta qarashda)
@@ -87,6 +87,7 @@ Agent telefonida do'konni ochadi: do'kon, bugungi buyurtma, do'konning hozirgi q
      Tashrif 1–2 kun kechiksa ham o'sha tashrifda hammasi olinadi. Shuning uchun tashriflar orasi kamida 3 kun (sozlamada).
    - Qaytgan mahsulot tannarxi — agent tanlamaydi: **shu do'konga oxirgi sotilgan partiya tannarxi**.
    - Qaytarish bo'lmasligi ham mumkin — o'tkazib yuboriladi.
+   - Do'konga tizimda hali hech narsa sotilmagan bo'lsa (birinchi kunlar), qaytarishda cheklov yo'q.
 2. **Sotuv.** Bugungi buyurtma tayyor ro'yxat bo'lib chiqadi. Agent miqdorni o'zgartira oladi, mahsulotni o'chira oladi, **zaxirada bo'lsagina** qo'sha oladi.
    Tasdiqlaydi → mahsulot mashinadan chiqadi, sotuv narxida do'kon qarziga yoziladi; tannarx eng avval kirgan partiyadan.
    Do'konchiga ertalab chiqarilgan chek beriladi; o'zgarish bo'lsa agent hozircha ruchkada tuzatadi (agentda printer yo'q).
@@ -178,7 +179,7 @@ do'konning oldingi va keyingi qarzi; imzo uchun joy. Agent uchun umumiy chek —
 | 11.1 | Do'konlar (import bilan, xarita), do'kon turlari, Agent va Supervayzer rollari, mashina = ombor (mas'ul agent tarixi bilan), agent kassasi, Seh kassa, narxlar (Excel bilan), savdo sozlamalari | **tayyor** |
 | 11.2 | Buyurtmalar (panel va agent ilovasi, internetsiz ham); reja buyurtmalardan avtomatik (sozlamadagi kun farqi va o'zgartirish muddati bilan) + qo'lda qo'shilgan | **tayyor** |
 | 11.3 | Ertalabki yuklama varaqasi, zaxira, cheklar va chek sozlamasi, Ombor → Mashina o'tkazmasi (qabul / rad) — panelda va monoblokda | **tayyor** |
-| 11.4 | Agent ilovasi: do'konlar ro'yxati va marshrut (joylashuvga qarab), qaytarish (chegarasi bilan), sotuv, to'lov, yangi buyurtma, tashrif yakuni (oflayn) | |
+| 11.4 | Agent ilovasi: do'konlar ro'yxati va marshrut (joylashuvga qarab), qaytarish (chegarasi bilan), sotuv, to'lov, yangi buyurtma, tashrif yakuni (oflayn) | **tayyor** |
 | 11.5 | Kechqurun: omborga qaytarish (toza / muddati o'tgan), farqlar, kassa topshirish, agent balansi | |
 | 11.6 | Hisobotlar, akt-sverka, do'kon analitikasi | |
 | 12 | Oddiy sotuv, ta'minotchidan xarid (turiga qarab omborlarga), kassalar batafsil | |

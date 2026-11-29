@@ -7,6 +7,7 @@ import {
   SALES_SETTINGS, assignShops, deleteShop, deleteShopType, importPrices, importShops, listAgents, listShopTypes, listShops, listVehicles, priceGrid,
   pricesXlsx, salesOverview, salesSettings, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setPrice, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
 } from '../erp/sales.js';
+import { listVisits, saveVisit } from '../erp/visits.js';
 import { agentBoard, cancelOrder, listOrders, orderDetail, orderTotals, saveOrder } from '../erp/orders.js';
 import {
   RECEIPT_ROWS, acceptLoad, agentLoads, cancelLoad, listLoads, loadDetail, loadingDay, loadingReceipt, loadingSheet, localDay, receiptSettings, rejectLoad, sampleReceipt,
@@ -183,6 +184,14 @@ export default async function salesRoutes(app, { db }) {
     log(req, 'load.reject', { id: l.id, number: l.number, reason: req.body?.reason });
     return l;
   }));
+  // ---------------------------------------------------------------- visits (11.4)
+  app.post('/visits', need('sales.agent', 'sales.manage'), async (req, reply) => run(reply, () => {
+    const v = saveVisit(db, req.body ?? {}, agentBy(req));
+    log(req, 'visit.save', { id: v.id, shop: v.shop, status: v.status, sale: v.sale_sum, returns: v.returns_sum, paid: v.paid });
+    return v;
+  }));
+  app.get('/visits', need(...VIEW, 'sales.load'), async (req) => listVisits(db, { day: req.query.day, from: req.query.from, to: req.query.to, agentId: req.query.agentId, customerId: req.query.customerId }));
+
   // receipts: HTML to print (80 mm)
   app.get('/print/loading', need(...LOADER, 'sales.view'), async (req, reply) => run(reply, () => ({
     html: loadingReceipt(db, { day: dayOf(req), agentId: req.query.agentId, loadId: req.query.loadId, what: req.query.what || 'all', orderId: req.query.orderId }),

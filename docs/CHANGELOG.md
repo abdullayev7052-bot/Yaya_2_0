@@ -2,6 +2,17 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Savdo 11.4: do'kondagi ish (agent ilovasi), 2026-11-29
+- Agent ilovasi → **Do'konlar**: "Bugungi yo'nalish" (bugungi buyurtmali do'konlar; joylashuvga ruxsat berilsa eng yaqindan) va boshqa do'konlar.
+  Do'konni **chapga sursa** Google xaritada yo'l ochiladi. Tashrif qilinganlar ✓ / ⏭ bilan pastga tushadi.
+- Do'konni ochganda **tashrif**: 1) Qaytarish (muddati o'tgan) — har biridan o'tgan safar sotilganidan ko'p emas, o'tgan sotuv narxida qarzdan ayriladi,
+  mashinaning alohida "muddati o'tgan" omboriga tushadi; 2) Sotuv — bugungi buyurtma tayyor ro'yxat, o'zgartirish mumkin, ortig'i faqat zaxiradan
+  (boshqa do'konlar buyurtmasidan emas); 3) To'lov — naqd agent kassasiga, karta / bank asosiy kassaga; **Tashrif yakuni** — oldingi qarz, qaytarildi,
+  sotildi, to'landi, qolgan qarz bitta ekranda. Yakunlangach keyingi buyurtma ekrani o'zi ochiladi.
+- **Tashrif bo'lmadi**: sabab tanlanadi; bugungi buyurtma ertaga ko'chadi yoki bekor bo'ladi (mahsuloti zaxiraga tushadi).
+- Hammasi **internetsiz** ishlaydi: tashrif navbatda turadi, ro'yxatda ⏳ bilan bajarilgan ko'rinadi, mashina qoldig'i va qarz shu zahoti o'zgaradi.
+- Buyurtma holati: to'liq berilsa "Yetkazildi", kam berilsa "Qisman". Tashrif hujjatlari ombor bo'limidan bekor qilinmaydi. 91 ta test.
+
 ## Yaya 2.0 — Savdo 11.3: ertalabki yuklama, zaxira, cheklar, 2026-11-29
 - Savdo → **Yuklama** (panel) va ilovada **Yuklama** bo'limi (omborchi, monoblok): bugungi agentlar; agentning do'konlari, buyurtmalari,
   summasi va qarzi; mahsulotlar bo'yicha buyurtma, yuklangani va ombordagi qoldiq.

@@ -559,6 +559,36 @@ CREATE TABLE IF NOT EXISTS sales_loads (
   accepted_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sales_loads_day ON sales_loads(day, agent_id);
+-- A visit (tashrif): what the agent did in a shop on a day — returns, sale, payment
+-- (each its own document) or "no visit" with a reason. uuid from the phone.
+CREATE TABLE IF NOT EXISTS sales_visits (
+  id INTEGER PRIMARY KEY,
+  uuid TEXT NOT NULL UNIQUE,
+  number INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  agent_id INTEGER REFERENCES users(id),
+  vehicle_id INTEGER REFERENCES vehicles(id),
+  order_id INTEGER REFERENCES sales_orders(id),
+  status TEXT NOT NULL CHECK (status IN ('done','skipped')),
+  skip_reason TEXT,
+  return_doc INTEGER REFERENCES docs(id),
+  sale_doc INTEGER REFERENCES docs(id),
+  pay_doc INTEGER REFERENCES docs(id),
+  returns_sum REAL NOT NULL DEFAULT 0,
+  sale_sum REAL NOT NULL DEFAULT 0,
+  paid_cash REAL NOT NULL DEFAULT 0,
+  paid_card REAL NOT NULL DEFAULT 0,
+  paid_bank REAL NOT NULL DEFAULT 0,
+  debt_before REAL,
+  debt_after REAL,
+  note TEXT,
+  at TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_sales_visits ON sales_visits(day, agent_id);
+CREATE INDEX IF NOT EXISTS idx_sales_visits_shop ON sales_visits(customer_id, day);
 CREATE TABLE IF NOT EXISTS sales_load_lines (
   id INTEGER PRIMARY KEY,
   load_id INTEGER NOT NULL REFERENCES sales_loads(id) ON DELETE CASCADE,
@@ -722,6 +752,8 @@ export function setupErp(db, addColumn) {
     ['next_visit', 'TEXT'], ['credit_limit', 'REAL'], ['code', 'TEXT']]) addColumn('customers', c, def);
   addColumn('cashboxes', 'kind', 'TEXT');
   addColumn('cashboxes', 'user_id', 'INTEGER REFERENCES users(id)');
+  // 11.4: each vehicle keeps expired returns apart (its own warehouse)
+  addColumn('vehicles', 'expired_warehouse_id', 'INTEGER REFERENCES warehouses(id)');
   db.prepare("UPDATE cashboxes SET kind = CASE WHEN is_main = 1 THEN 'main' ELSE 'other' END WHERE kind IS NULL").run();
   seedErp(db);
 }

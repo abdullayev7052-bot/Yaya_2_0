@@ -11,7 +11,8 @@
 //   managers (sales.manage) may still change an order after that.
 import { randomUUID } from 'node:crypto';
 import { StockError, r3 } from './stock.js';
-import { salesSettings } from './sales.js';
+import { priceFor, salesSettings } from './sales.js';
+import { agentDay, lastSale } from './visits.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
@@ -158,8 +159,12 @@ export function agentBoard(db, userId) {
     FROM customers c LEFT JOIN customer_types t ON t.id = c.type_id WHERE c.agent_id = ? AND c.active = 1 ORDER BY c.next_visit IS NULL, c.next_visit, c.name`).all(userId);
   const open = db.prepare(`${ORDER_SELECT} WHERE o.agent_id = ? AND o.status <> 'cancelled' AND o.delivery_date >= ? ORDER BY o.delivery_date`).all(userId, today).map((o) => withLines(db, o));
   const products = db.prepare(`SELECT id, name, unit FROM products WHERE active = 1 AND kind <> 'milk' AND (kind = 'finished' OR for_sale = 1) AND has_variants = 0 ORDER BY name`).all();
+  const ad = agentDay(db, userId);
   return {
     today, settings: s, defaultDate: addDays(today, s.next_order_days), minDate: addDays(today, s.min_visit_days), products,
-    shops: shops.map((x) => ({ ...x, orders: open.filter((o) => o.customer_id === x.id) })),
+    vehicle: ad.vehicle, skipReasons: ad.skipReasons,
+    shops: shops.map((x) => ({ ...x, orders: open.filter((o) => o.customer_id === x.id),
+      prices: Object.fromEntries(products.map((p) => [p.id, priceFor(db, p.id, { customerId: x.id })?.price ?? null])),
+      last_sale: lastSale(db, x.id), visit: ad.visits.find((vv) => vv.customer_id === x.id) ?? null })),
   };
 }
