@@ -6,7 +6,7 @@ Eng yangisi tepada. Qavs ichida Android `versionCode`.
 - Panelda yangi **Savdo** guruhi: Do'konlar, Agentlar, Mashinalar, Narxlar, Savdo sozlamalari (reja: docs/STAGE11.md).
 - **Do'konlar**: egasi, telefon, manzil, hudud, turi, agenti, keyingi tashrif sanasi, qarz limiti, boshlang'ich qarz; xaritada belgilash;
   filtrlar; bir nechta do'konni birdan agentga biriktirish; Excel eksport / shablon / import (avval tekshiriladi).
-- **Rollar**: yangi "Agent" va "Supervayzer". Xodimga **qo'shimcha rollar** berish mumkin — ruxsatlari qo'shiladi (masalan Agent + Sut yig'uvchi).
+- **Rollar**: yangi "Agent" va "Supervayzer". (Bo'limlar bo'yicha ruxsatlar va xodimga istisnolar — keyinroq, ruxsatlar sahifasi qayta tuzilganda.)
 - **Mashinalar**: har biri alohida ombor ("Mashina" turi); bir vaqtda bitta mas'ul agent, almashtirish tarixi saqlanadi; agent mashina omborining mas'uli bo'ladi.
 - Har bir agentga **agent kassasi** o'zi ochiladi; **Seh kassa** qo'shildi.
 - **Narxlar**: umumiy, agent, do'kon turi (qat'iy), aniq do'kon — eng aniqi ustun; jadvalda tahrirlash va Excel import. Narxni faqat "Sotuv narxlarini belgilash" ruxsati borlar (admin) o'zgartiradi.

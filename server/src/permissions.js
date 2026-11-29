@@ -134,13 +134,6 @@ export const V3_TO_V4 = {
   'app.history': ['collect.copy_cancelled'], 'app.pay': ['payments.create', 'suppliers.card_own'],
 };
 
-// A person's permissions: the main role's plus every extra role's (user_roles).
-export function permsOfUser(db, userId, roleId) {
-  const s = permsOf(db, roleId);
-  for (const r of db.prepare('SELECT role_id FROM user_roles WHERE user_id = ? AND role_id <> ?').all(userId, roleId ?? 0)) for (const k of permsOf(db, r.role_id)) s.add(k);
-  return s;
-}
-
 export function permsOf(db, roleId) {
   const r = db.prepare('SELECT code, permissions FROM roles WHERE id = ?').get(roleId);
   if (!r) return new Set();

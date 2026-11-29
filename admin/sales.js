@@ -167,8 +167,7 @@ views.vehicles = async (v) => {
 views.agents = async (v) => {
   const agents = await salesApi('GET', '/agents');
   v.innerHTML = `<div class="card"><h2>Agentlar</h2>
-    <p class="muted">Agent — "Agent" ruxsati bor xodim. Uni <a href="#staff">Xodimlar</a> sahifasida rol yoki <b>qo'shimcha rol</b> sifatida bering
-      (masalan, bir kishi ham Agent, ham Sut yig'uvchi bo'lishi mumkin). Har bir agentga o'z kassasi o'zi ochiladi — do'konlardan olingan naqd pul shu yerga tushadi.</p></div>
+    <p class="muted">Agent — rolida "Agent" ruxsati bor xodim (<a href="#staff">Xodimlar</a>, <a href="#roles">Rollar va ruxsatlar</a>). Har bir agentga o'z kassasi o'zi ochiladi — do'konlardan olingan naqd pul shu yerga tushadi.</p></div>
     <div class="card table-wrap"><table><thead><tr><th>Agent</th><th>Telefon</th><th>Mashina</th><th class="num">Do'konlari</th><th class="num">Kassasida (naqd)</th></tr></thead><tbody>
     ${agents.map((a) => `<tr><td><b>${esc(a.name)}</b> <span class="muted">${esc(a.login)}</span></td><td>${esc(a.phone ?? '')}</td>
       <td>${a.vehicle ? `${esc(a.vehicle.name)} <code>${esc(a.vehicle.plate ?? '')}</code>` : '<span class="warn">mashina yo\'q</span>'}</td>

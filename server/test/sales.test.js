@@ -20,17 +20,15 @@ async function base() {
   return { app, db, add, b, ok };
 }
 
-test('extra roles add permissions: an agent who also collects milk', async () => {
+test('the Agent role: agents are listed and get a cashbox', async () => {
   const { app, db, add, b, ok } = await base();
   const id = add('aziz', 'collector', 'Aziz');
   const t1 = await login(app, 'aziz', 'pass1234');
   assert.ok(!(await ok(call(app, 'GET', '/api/auth/me', t1), 'me')).permissions.includes('sales.agent'));
-  await ok(call(app, 'PATCH', `/api/admin/staff/${id}`, b, { extraRoleIds: [roleIdByCode(db, 'agent')] }), 'extra role');
+  assert.equal((await ok(call(app, 'GET', '/api/erp/sales/agents', b), 'none')).length, 0);
+  await ok(call(app, 'PATCH', `/api/admin/staff/${id}`, b, { roleId: roleIdByCode(db, 'agent') }), 'agent role');
   const me = await ok(call(app, 'GET', '/api/auth/me', t1), 'me2');
-  assert.ok(me.permissions.includes('sales.agent') && me.permissions.includes('collect.shift'));
-  assert.match(me.role, /Agent/);
-  const staff = await ok(call(app, 'GET', '/api/admin/staff', b), 'staff');
-  assert.deepEqual(staff.find((u) => u.id === id).extra_roles, [roleIdByCode(db, 'agent')]);
+  assert.ok(me.permissions.includes('sales.agent'));
   const agents = await ok(call(app, 'GET', '/api/erp/sales/agents', b), 'agents');
   assert.equal(agents.length, 1);
   assert.ok(agents[0].cashbox_id, 'agent gets a cashbox');

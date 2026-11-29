@@ -507,13 +507,6 @@ CREATE TABLE IF NOT EXISTS vehicle_agents (
   set_by TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_vehicle_agents ON vehicle_agents(vehicle_id, from_at);
--- Extra roles of a staff member: their permissions add to the main role's
--- (e.g. Agent + Sut yig'uvchi).
-CREATE TABLE IF NOT EXISTS user_roles (
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  role_id INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
-  PRIMARY KEY (user_id, role_id)
-);
 `;
 
 // New columns on the existing products table (the milk products keep kind = 'milk').

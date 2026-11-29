@@ -118,19 +118,7 @@ export default async function adminRoutes(app, { db }) {
       (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id) AS device_slots,
       (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id AND d.device_id IS NOT NULL) AS devices_bound,
       (SELECT MAX(last_seen_at) FROM devices d WHERE d.user_id = u.id) AS last_seen_at
-    FROM users u LEFT JOIN roles r ON r.id = u.role_id ORDER BY u.is_test, u.active DESC, u.name, u.login`).all()
-    .map((u) => {
-      const extra = db.prepare('SELECT r.id, r.name FROM user_roles x JOIN roles r ON r.id = x.role_id WHERE x.user_id = ? AND x.role_id <> ? ORDER BY r.name').all(u.id, u.role_id ?? 0);
-      return { ...u, extra_roles: extra.map((r) => r.id), extra_role_names: extra.map((r) => r.name) };
-    }));
-  // Extra roles: their permissions add to the main role's (Agent + Sut yig'uvchi...).
-  const setExtraRoles = (userId, ids, mainId) => {
-    if (!Array.isArray(ids)) return;
-    const clean = [...new Set(ids.map(Number).filter((r) => r && r !== mainId && roleExists(r)))];
-    db.prepare('DELETE FROM user_roles WHERE user_id = ?').run(userId);
-    const ins = db.prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)');
-    for (const r of clean) ins.run(userId, r);
-  };
+    FROM users u LEFT JOIN roles r ON r.id = u.role_id ORDER BY u.is_test, u.active DESC, u.name, u.login`).all());
 
   // Light list for filters and pickers. Only roles that actually use the filters
   // (reports, shifts) or manage staff can read it, so logins are not exposed to
@@ -150,8 +138,7 @@ export default async function adminRoutes(app, { db }) {
     const id = Number(db.prepare('INSERT INTO users (login, name, phone, password_hash, role_id, is_test, kiosk) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(login, str(b.name), str(b.phone, 30)?.replace(/[^\d+]/g, '') || null, bcrypt.hashSync(String(b.password), 10), roleId, Number(!!b.isTest), Number(!!b.kiosk)).lastInsertRowid);
     ensureDeviceSlots(db, id);
-    setExtraRoles(id, b.extraRoleIds, roleId);
-    log(req, 'user.create', { id, login, name: b.name, roleId, extraRoleIds: b.extraRoleIds });
+    log(req, 'user.create', { id, login, name: b.name, roleId });
     return { id };
   });
 
@@ -179,8 +166,7 @@ export default async function adminRoutes(app, { db }) {
         b.isTest == null ? null : Number(!!b.isTest), id);
     // Off the monoblock: the PIN goes too.
     if (b.kiosk != null) db.prepare(`UPDATE users SET kiosk = ?${b.kiosk ? '' : ', pin_hash = NULL'} WHERE id = ?`).run(Number(!!b.kiosk), id);
-    setExtraRoles(id, b.extraRoleIds, roleId ?? target.role_id);
-    log(req, 'user.update', { id, login: login ?? target.login, name: b.name ?? target.name, roleId, extraRoleIds: b.extraRoleIds, active: b.active, passwordChanged: !!b.password });
+    log(req, 'user.update', { id, login: login ?? target.login, name: b.name ?? target.name, roleId, active: b.active, passwordChanged: !!b.password });
     return { ok: true };
   });
 

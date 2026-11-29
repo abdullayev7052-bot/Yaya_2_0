@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { audit, ensureDeviceSlots } from './db/index.js';
 import { createLoginGuard } from './ratelimit.js';
-import { permsOfUser } from './permissions.js';
+import { permsOf } from './permissions.js';
 
 // One sign-in for everybody. Who you are (and so what you see) is decided by
 // the account, not by a "collector/manager" switch on the login screen.
@@ -46,11 +46,7 @@ export function normalizeLogin(v) {
 export function loadUser(db, id) {
   const u = db.prepare(`SELECT u.id, u.login, u.name, u.phone, u.active, u.is_test, u.role_id, r.name AS role_name, r.code AS role_code
     FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.id = ?`).get(id);
-  if (u) {
-    u.perms = permsOfUser(db, u.id, u.role_id);
-    const extra = db.prepare('SELECT r.name FROM user_roles x JOIN roles r ON r.id = x.role_id WHERE x.user_id = ? AND x.role_id <> ? ORDER BY r.name').all(u.id, u.role_id ?? 0).map((r) => r.name);
-    if (extra.length) u.role_name = [u.role_name, ...extra].filter(Boolean).join(' + ');
-  }
+  if (u) u.perms = permsOf(db, u.role_id);
   return u;
 }
 

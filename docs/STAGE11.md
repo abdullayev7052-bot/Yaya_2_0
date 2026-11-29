@@ -39,8 +39,14 @@ Mahsulot ikki yo'l bilan chiqadi:
 **Agent** — xodim, yangi rol "Agent". Har bir agentda: o'z mashinasi, o'z kassasi (naqd shu yerga tushadi, kechqurun kassirga topshiriladi), o'z do'konlari ro'yxati.
 Supervayzer — agentning ishini bajara oladigan, qo'shimcha ko'ruvchi rol.
 
-**Rollar.** Rol — yangi xodimga ruxsatlarni bir marta tez sozlash uchun. Bitta xodimga **bir nechta rol** berish mumkin
-(masalan Agent + Sut yig'uvchi): xodim berilgan ruxsatlar orqali bir vaqtning o'zida bir nechta xodimning ishini bajaradi.
+**Rollar va ruxsatlar.** Rol — yangi xodimga ruxsatlarni bir marta tez sozlash uchun. Bir xodim bir nechta xodimning ishini bajarishi mumkin
+(masalan ham Agent, ham Sut yig'uvchi). Buning uchun ruxsatlar sahifasi keyingi o'zgarishlarda qayta quriladi:
+- har bir bo'lim / bosqich / rol uchun **umumiy ruxsat**, uning ostida shu bo'limning **ichki ruxsatlari**;
+- har bir xodimga rolidan tashqari **istisnolar**: qo'shimcha imkoniyat berish yoki biror imkoniyatni to'sish
+  (masalan: "Qopqoq yopish" — hamma ruxsat; "Sotuv" — faqat agentga o'tkazish, lekin sotuv va omborga qabul o'chirilgan);
+- mobil ilovada bo'limlarni yuqoridagi menyu orqali almashtirish.
+
+"Qo'shimcha rollar" tushunchasi ishlatilmaydi.
 
 **Narxlar.** Umumiy → agent bo'yicha → do'kon turi bo'yicha → aniq do'kon uchun (eng aniqi ustun).
 - Do'kon turi narxi — o'sha turdagi barcha do'konlarga **qat'iy** narx; uni admindan boshqa hech kim o'zgartira olmaydi.
@@ -168,7 +174,7 @@ do'konning oldingi va keyingi qarzi; imzo uchun joy. Agent uchun umumiy chek —
 
 | Qism | Nima | Holat |
 |---|---|---|
-| 11.1 | Do'konlar (import bilan, xarita), do'kon turlari, Agent va Supervayzer rollari, bir xodimga bir nechta rol, mashina = ombor (mas'ul agent tarixi bilan), agent kassasi, Seh kassa, narxlar (Excel bilan), savdo sozlamalari | **tayyor** |
+| 11.1 | Do'konlar (import bilan, xarita), do'kon turlari, Agent va Supervayzer rollari, mashina = ombor (mas'ul agent tarixi bilan), agent kassasi, Seh kassa, narxlar (Excel bilan), savdo sozlamalari | **tayyor** |
 | 11.2 | Buyurtmalar (panel va agent ilovasi); reja buyurtmalardan avtomatik (sozlamadagi kun farqi va o'zgartirish muddati bilan) | |
 | 11.3 | Ertalabki yuklama varaqasi, zaxira, cheklar va chek sozlamasi, Ombor → Mashina o'tkazmasi (qabul / rad) | |
 | 11.4 | Agent ilovasi: do'konlar ro'yxati va marshrut (joylashuvga qarab), qaytarish (chegarasi bilan), sotuv, to'lov, yangi buyurtma, tashrif yakuni (oflayn) | |
@@ -204,3 +210,5 @@ Do'konga kelganini joylashuv bilan tekshirish — keyingi yangilanishlarda.
 7. Agentning ko'chma printeri.
 8. Do'konga kelganini joylashuv bilan tekshirish.
 9. Ta'minotchidan xarid turiga qarab omborlarga taqsimlanishi.
+10. Ruxsatlar sahifasini qayta tuzish: bo'lim → umumiy ruxsat → ichki ruxsatlar, har bir xodimga istisnolar (qo'shish / to'sish).
+11. Mobil ilovada bo'limlarni yuqoridagi menyu orqali almashtirish.
