@@ -2,6 +2,16 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Savdo 11.5: kechki qaytarish, kassa topshirish, agent balansi, 2026-11-29
+- Savdo → **Kunlik yopilish**: har bir agent bo'yicha yuklandi, tashriflar, sotildi, qaytarildi, naqd / karta / bank, topshirdi, kassasida, mashinada qoldi, agent balansi.
+- **Kechki qabul** (panel va monoblok, omborchi): kutilgan miqdor tizimdan (yuklangan − sotilgan + qaytarilgan); omborchi qaytganini yozadi —
+  toza mahsulot o'z omboriga, muddati o'tgani Vozvrat bosqichiga. Kamomad har bir mahsulot uchun **agent hisobiga** (agent balansiga, tannarxda) yoki
+  **kompaniya hisobiga** (hisobdan chiqarish). Kutilganidan ko'p qabul qilinmaydi.
+- **Kassa topshirish** (yangi ruxsat "Kassir"): agent kassasidagi naqd asosiy kassaga — to'liq yoki qisman; kamomad yozilsa agent balansiga tushadi.
+- **Agent balansi** — agent kassasi va ish haqidan alohida; Agentlar sahifasida ustun va **akt-sverka** (qo'lda yozuv: to'lov, tuzatish, o'zi uchun xarid).
+- Agent ilovasida "🚚 Mashina" kartasi: mashinada nima bor (kechqurun nima qaytadi), kassasidagi naqd va o'z balansi.
+- Do'kondagi sotuv va qaytarish endi **foyda-zarar**ga yoziladi (savdo tushumi va sotilgan mahsulot tannarxi). 92 ta test.
+
 ## Yaya 2.0 — Savdo 11.4: do'kondagi ish (agent ilovasi), 2026-11-29
 - Agent ilovasi → **Do'konlar**: "Bugungi yo'nalish" (bugungi buyurtmali do'konlar; joylashuvga ruxsat berilsa eng yaqindan) va boshqa do'konlar.
   Do'konni **chapga sursa** Google xaritada yo'l ochiladi. Tashrif qilinganlar ✓ / ⏭ bilan pastga tushadi.

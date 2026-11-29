@@ -162,7 +162,7 @@ export function agentBoard(db, userId) {
   const ad = agentDay(db, userId);
   return {
     today, settings: s, defaultDate: addDays(today, s.next_order_days), minDate: addDays(today, s.min_visit_days), products,
-    vehicle: ad.vehicle, skipReasons: ad.skipReasons,
+    vehicle: ad.vehicle, skipReasons: ad.skipReasons, cash: ad.cash, balance: ad.balance,
     shops: shops.map((x) => ({ ...x, orders: open.filter((o) => o.customer_id === x.id),
       prices: Object.fromEntries(products.map((p) => [p.id, priceFor(db, p.id, { customerId: x.id })?.price ?? null])),
       last_sale: lastSale(db, x.id), visit: ad.visits.find((vv) => vv.customer_id === x.id) ?? null })),

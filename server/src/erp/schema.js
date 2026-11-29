@@ -126,7 +126,7 @@ CREATE INDEX IF NOT EXISTS idx_moves_doc ON stock_moves(doc_id);
 -- in later stages). amount > 0: the person owes the company; < 0: the company owes them.
 CREATE TABLE IF NOT EXISTS party_entries (
   id INTEGER PRIMARY KEY,
-  party_type TEXT NOT NULL CHECK (party_type IN ('staff','customer','vendor')),
+  party_type TEXT NOT NULL CHECK (party_type IN ('staff','customer','vendor','agent','person')),
   party_id INTEGER NOT NULL,
   amount REAL NOT NULL,
   kind TEXT NOT NULL,
@@ -589,6 +589,36 @@ CREATE TABLE IF NOT EXISTS sales_visits (
 );
 CREATE INDEX IF NOT EXISTS idx_sales_visits ON sales_visits(day, agent_id);
 CREATE INDEX IF NOT EXISTS idx_sales_visits_shop ON sales_visits(customer_id, day);
+-- The evening (kechki qabul): what came back from a vehicle to the warehouse, with
+-- shortages charged to the agent or written off; and the agent's cash hand-overs.
+CREATE TABLE IF NOT EXISTS sales_evenings (
+  id INTEGER PRIMARY KEY,
+  uuid TEXT NOT NULL UNIQUE,
+  number INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  agent_id INTEGER NOT NULL REFERENCES users(id),
+  vehicle_id INTEGER REFERENCES vehicles(id),
+  doc_ids TEXT,
+  lines TEXT,
+  shortage_agent REAL NOT NULL DEFAULT 0,
+  shortage_company REAL NOT NULL DEFAULT 0,
+  note TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS sales_handovers (
+  id INTEGER PRIMARY KEY,
+  uuid TEXT NOT NULL UNIQUE,
+  number INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  agent_id INTEGER NOT NULL REFERENCES users(id),
+  amount REAL NOT NULL DEFAULT 0,
+  shortage REAL NOT NULL DEFAULT 0,
+  doc_id INTEGER REFERENCES docs(id),
+  note TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS sales_load_lines (
   id INTEGER PRIMARY KEY,
   load_id INTEGER NOT NULL REFERENCES sales_loads(id) ON DELETE CASCADE,
@@ -752,6 +782,7 @@ export function setupErp(db, addColumn) {
     ['next_visit', 'TEXT'], ['credit_limit', 'REAL'], ['code', 'TEXT']]) addColumn('customers', c, def);
   addColumn('cashboxes', 'kind', 'TEXT');
   addColumn('cashboxes', 'user_id', 'INTEGER REFERENCES users(id)');
+  migratePartyTypes(db);
   // 11.4: each vehicle keeps expired returns apart (its own warehouse)
   addColumn('vehicles', 'expired_warehouse_id', 'INTEGER REFERENCES warehouses(id)');
   db.prepare("UPDATE cashboxes SET kind = CASE WHEN is_main = 1 THEN 'main' ELSE 'other' END WHERE kind IS NULL").run();
@@ -936,6 +967,25 @@ function retireSellers(db) {
     if (Math.abs(bal) < 0.005) db.prepare('UPDATE cashboxes SET active = 0 WHERE id = ?').run(c.id);
   }
   if (!db.prepare('SELECT 1 FROM users WHERE role_id = ?').get(role.id)) db.prepare('DELETE FROM roles WHERE id = ?').run(role.id);
+}
+
+// Stage 11.5: an agent's own balance (shortages, own purchases) is kept apart from
+// their wages, so party_entries gets the party types 'agent' and 'person'.
+function migratePartyTypes(db) {
+  const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'party_entries'").get()?.sql ?? '';
+  if (sql.includes("'agent'")) return;
+  const def = ERP_SCHEMA.slice(ERP_SCHEMA.indexOf('CREATE TABLE IF NOT EXISTS party_entries ('), ERP_SCHEMA.indexOf('CREATE INDEX IF NOT EXISTS idx_party_entries'));
+  db.pragma('foreign_keys = OFF');
+  try {
+    db.transaction(() => {
+      db.exec(def.replace('CREATE TABLE IF NOT EXISTS party_entries (', 'CREATE TABLE party_entries_v11 ('));
+      db.exec('INSERT INTO party_entries_v11 (id, party_type, party_id, amount, kind, doc_id, note, at, created_at) SELECT id, party_type, party_id, amount, kind, doc_id, note, at, created_at FROM party_entries');
+      db.exec('DROP TABLE party_entries');
+      db.exec('ALTER TABLE party_entries_v11 RENAME TO party_entries');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_party_entries ON party_entries(party_type, party_id, at)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_party ON party_entries(party_type, party_id)');
+    })();
+  } finally { db.pragma('foreign_keys = ON'); }
 }
 
 // Every table the warehouse part adds.

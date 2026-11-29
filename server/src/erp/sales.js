@@ -71,6 +71,7 @@ export function listAgents(db) {
     const cb = ensureAgentCashbox(db, id);
     const v = db.prepare('SELECT id, name, plate FROM vehicles WHERE agent_id = ? AND active = 1').get(id);
     return { ...u, vehicle: v ?? null, cashbox_id: cb, cash: cashBalance(db, cb),
+      balance: r2(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'agent' AND party_id = ?").get(id).a),
       shops: db.prepare('SELECT COUNT(*) n FROM customers WHERE agent_id = ? AND active = 1').get(id).n };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }

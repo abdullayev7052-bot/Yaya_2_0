@@ -62,6 +62,7 @@ export const PERMISSIONS = [
   { key: 'sales.view', group: 'Savdo', label: "Do'konlar, agentlar, mashinalar va buyurtmalarni ko'rish" },
   { key: 'sales.manage', group: 'Savdo', label: "Do'konlar (import bilan), mashinalar, agentlarni biriktirish, savdo sozlamalari" },
   { key: 'sales.load', group: 'Savdo', label: "Omborchi: agentlarga ertalabki yuklama berish va chek chiqarish" },
+  { key: 'sales.cash', group: 'Savdo', label: "Kassir: agentlardan naqd pulni qabul qilish (kassa topshirish)" },
   { key: 'sales.prices', group: 'Savdo', label: "Sotuv narxlarini belgilash (umumiy, do'kon turi, agent, do'kon)", hint: "Do'kon turi narxi qat'iy — odatda faqat admin" },
 
   // --- finance (Yaya 2.0)

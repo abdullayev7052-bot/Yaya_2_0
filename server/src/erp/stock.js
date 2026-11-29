@@ -519,6 +519,7 @@ export function cancelDoc(db, id, actor, reason) {
   if (d.source === 'shift') throw new StockError('Sut kirimi smenadan avtomatik yaratilgan; uni bekor qilib bo\'lmaydi');
   if (d.source === 'production') throw new StockError('Ishlab chiqarish hujjati topshiriq orqali bekor qilinadi');
   if (d.source === 'prod_shift') throw new StockError('Texnolog smenasi yakunini bekor qilib bo\'lmaydi');
+  if (d.source === 'evening') throw new StockError('Kechki qaytarish hujjatini bu yerdan bekor qilib bo\'lmaydi');
   if (d.source === 'visit') throw new StockError('Do\'kon tashrifi hujjatini bu yerdan bekor qilib bo\'lmaydi');
   if (d.source === 'load') throw new StockError('Agent yuklamasi Savdo → Yuklama bo\'limidan bekor qilinadi');
   if (d.status === 'cancelled' || d.status === 'rejected') throw new StockError('Hujjat allaqachon yopilgan');

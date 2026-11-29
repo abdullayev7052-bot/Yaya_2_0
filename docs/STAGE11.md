@@ -1,6 +1,6 @@
 # 11-bosqich — Sotuv, agentlar, qaytarish: umumiy reja
 
-Holat (2026-11-29): rahbar rejani o'zi qayta yozdi va savollarga javob berdi. **11.1–11.4 qurildi**, qolgan qismlar navbat bilan quriladi (9-bo'lim).
+Holat (2026-11-29): rahbar rejani o'zi qayta yozdi va savollarga javob berdi. **11.1–11.5 qurildi**, qolgan qismlar navbat bilan quriladi (9-bo'lim).
 Ishlab chiqarish va ombor (10-bosqich) tayyor; endi mahsulot umumiy ombordan qanday chiqib ketishi quriladi.
 
 ## 1. Zanjir (bitta qarashda)
@@ -107,7 +107,7 @@ Kun oxirida mashinada hech narsa qolmaydi:
 - **muddati o'tgan** (do'konlardan qaytgan) → vozvrat omboriga (keyin qayta ishlash). Statuslar haqida — keyingi o'zgarishlarda.
 
 Tizim kutilgan miqdorni o'zi hisoblaydi (yuklangan − sotilgan + qaytarilgan) — agent telefonida ham, omborchi monoblokida ham bir xil ro'yxat.
-Omborchi sanab tasdiqlaydi. Farq bo'lsa — sabab bilan: agent hisobiga yoki kompaniya hisobiga hisobdan chiqarish.
+Omborchi sanab tasdiqlaydi. Farq bo'lsa — agent hisobiga (agent balansiga, tannarx bo'yicha) yoki kompaniya hisobiga hisobdan chiqarish. Kutilganidan ko'p qaytishi mumkin emas.
 
 ### 3.4. Kechqurun — kassa topshirish
 - Agent kassasidagi naqd → kassirga. Kassir qabul qilib tasdiqlaydi. Qisman topshirish mumkin — qolgani agent kassasida qoladi (admin ko'radi).
@@ -164,7 +164,7 @@ Agent tannarxni ko'rmaydi (sotuv narxi, to'lov va do'kon qarzi ko'rinadi).
 - **Yuklama** — kun bo'yicha agentlar; agentning do'konlari va buyurtmalari, cheklar, yuklash (buyurtma uchun + zaxira), yuklamalar holati. *(11.3 — tayyor)*
 - **Savdo sozlamalari** — do'kon turlari; buyurtma va tashrif sozlamalari; chek sozlamalari. *(11.1, 11.3 — tayyor)*
 - **Buyurtmalar** — yetkazish sanasi, agent, holat, do'kon bo'yicha; mahsulotlar bo'yicha jami; yangi / tahrirlash / bekor qilish; qaysi kun rejasiga tushishi va qulf vaqti. *(11.2 — tayyor)*
-- **Kunlik yopilish** — har bir agent: yuklandi, sotildi, qaytarildi, qaytib keldi, naqd topshirdi. *(11.5)*
+- **Kunlik yopilish** — har bir agent: yuklandi, sotildi, qaytarildi, qaytib keldi, naqd topshirdi; kechki qabul va kassa topshirish shu yerda. Agent balansi (akt-sverka). *(11.5 — tayyor)*
 - **Hisobotlar** — agentlar / mashinalar / do'konlar bo'yicha sotuv va qarz, akt-sverka, qaytarishlar, buyurtma ↔ sotuv, tavsiya ↔ agent yozgani. *(11.6)*
 
 ## 8. Chek (80 mm)
@@ -180,7 +180,7 @@ do'konning oldingi va keyingi qarzi; imzo uchun joy. Agent uchun umumiy chek —
 | 11.2 | Buyurtmalar (panel va agent ilovasi, internetsiz ham); reja buyurtmalardan avtomatik (sozlamadagi kun farqi va o'zgartirish muddati bilan) + qo'lda qo'shilgan | **tayyor** |
 | 11.3 | Ertalabki yuklama varaqasi, zaxira, cheklar va chek sozlamasi, Ombor → Mashina o'tkazmasi (qabul / rad) — panelda va monoblokda | **tayyor** |
 | 11.4 | Agent ilovasi: do'konlar ro'yxati va marshrut (joylashuvga qarab), qaytarish (chegarasi bilan), sotuv, to'lov, yangi buyurtma, tashrif yakuni (oflayn) | **tayyor** |
-| 11.5 | Kechqurun: omborga qaytarish (toza / muddati o'tgan), farqlar, kassa topshirish, agent balansi | |
+| 11.5 | Kechqurun: omborga qaytarish (toza / muddati o'tgan), farqlar, kassa topshirish, agent balansi — panelda va monoblokda | **tayyor** |
 | 11.6 | Hisobotlar, akt-sverka, do'kon analitikasi | |
 | 12 | Oddiy sotuv, ta'minotchidan xarid (turiga qarab omborlarga), kassalar batafsil | |
 

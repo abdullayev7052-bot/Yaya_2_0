@@ -8,6 +8,7 @@ import {
   pricesXlsx, salesOverview, salesSettings, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setPrice, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
 } from '../erp/sales.js';
 import { listVisits, saveVisit } from '../erp/visits.js';
+import { AGENT_KINDS, agentEntry, agentStatement, closeEvening, eveningDay, eveningSheet, handOver } from '../erp/evening.js';
 import { agentBoard, cancelOrder, listOrders, orderDetail, orderTotals, saveOrder } from '../erp/orders.js';
 import {
   RECEIPT_ROWS, acceptLoad, agentLoads, cancelLoad, listLoads, loadDetail, loadingDay, loadingReceipt, loadingSheet, localDay, receiptSettings, rejectLoad, sampleReceipt,
@@ -158,8 +159,8 @@ export default async function salesRoutes(app, { db }) {
   const LOADER = ['sales.load', 'sales.manage'];
   const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
   const dayOf = (req) => (isDay(req.query.day) ? req.query.day : localDay());
-  app.get('/loading', need(...LOADER, 'sales.view'), async (req) => ({ day: dayOf(req), agents: loadingDay(db, dayOf(req)) }));
-  app.get('/loading/:agentId', need(...LOADER, 'sales.view'), async (req, reply) => run(reply, () => loadingSheet(db, { day: dayOf(req), agentId: Number(req.params.agentId) })));
+  app.get('/loading', need(...LOADER, 'sales.view', 'sales.cash'), async (req) => ({ day: dayOf(req), agents: loadingDay(db, dayOf(req)) }));
+  app.get('/loading/:agentId', need(...LOADER, 'sales.view', 'sales.cash'), async (req, reply) => run(reply, () => loadingSheet(db, { day: dayOf(req), agentId: Number(req.params.agentId) })));
   app.get('/loads', need(...LOADER, 'sales.view'), async (req) => listLoads(db, { day: req.query.day, agentId: req.query.agentId }));
   app.post('/loads', need(...LOADER), async (req, reply) => run(reply, () => {
     const l = sendLoad(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
@@ -191,6 +192,32 @@ export default async function salesRoutes(app, { db }) {
     return v;
   }));
   app.get('/visits', need(...VIEW, 'sales.load'), async (req) => listVisits(db, { day: req.query.day, from: req.query.from, to: req.query.to, agentId: req.query.agentId, customerId: req.query.customerId }));
+
+  // ---------------------------------------------------------------- the evening (11.5)
+  const EVENING = ['sales.load', 'sales.cash', 'sales.view', 'sales.manage'];
+  app.get('/evening', need(...EVENING), async (req) => ({ day: dayOf(req), agents: eveningDay(db, dayOf(req)) }));
+  app.get('/evening/:agentId', need(...EVENING), async (req, reply) => run(reply, () => eveningSheet(db, { agentId: Number(req.params.agentId), day: dayOf(req) })));
+  app.get('/my/evening', need('sales.agent'), async (req, reply) => run(reply, () => eveningSheet(db, { agentId: req.me.id, day: localDay() })));
+  app.post('/evening/close', need('sales.load', 'sales.manage'), async (req, reply) => run(reply, () => {
+    const id = closeEvening(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+    const e = db.prepare('SELECT * FROM sales_evenings WHERE id = ?').get(id);
+    log(req, 'evening.close', { id, agentId: e.agent_id, shortageAgent: e.shortage_agent, shortageCompany: e.shortage_company });
+    return { ...e, lines: JSON.parse(e.lines || '[]') };
+  }));
+  app.post('/evening/handover', need('sales.cash', 'sales.manage'), async (req, reply) => run(reply, () => {
+    const id = handOver(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+    const h = db.prepare('SELECT * FROM sales_handovers WHERE id = ?').get(id);
+    log(req, 'cash.handover', { id, agentId: h.agent_id, amount: h.amount, shortage: h.shortage });
+    return h;
+  }));
+  // the agent's own account (akt-sverka)
+  app.get('/agents/:id/statement', need('sales.view', 'sales.manage', 'sales.cash'), async (req) => ({ ...agentStatement(db, Number(req.params.id), { from: req.query.from, to: req.query.to }), kinds: AGENT_KINDS }));
+  app.get('/my/statement', need('sales.agent'), async (req) => agentStatement(db, req.me.id, { from: req.query.from, to: req.query.to }));
+  app.post('/agents/:id/entry', need('sales.manage'), async (req, reply) => run(reply, () => {
+    const balance = agentEntry(db, Number(req.params.id), req.body ?? {}, { actor: req.actor });
+    log(req, 'agent.entry', { agentId: Number(req.params.id), ...req.body });
+    return { balance };
+  }));
 
   // receipts: HTML to print (80 mm)
   app.get('/print/loading', need(...LOADER, 'sales.view'), async (req, reply) => run(reply, () => ({

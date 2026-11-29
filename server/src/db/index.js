@@ -281,7 +281,7 @@ NEW_ROLE_PERMS.manager.push('prod.view', 'prod.approve');
 // Finance (stage 6): the manager sees money and runs cashboxes and vendors.
 NEW_ROLE_PERMS.manager.push('finance.view', 'finance.cash', 'finance.vendors');
 // Sales (stage 11): the manager sees and runs shops, vehicles and agents (prices stay with the admin).
-NEW_ROLE_PERMS.manager.push('sales.view', 'sales.manage', 'sales.load');
+NEW_ROLE_PERMS.manager.push('sales.view', 'sales.manage', 'sales.load', 'sales.cash');
 // 11.3: the storekeeper loads the agents' vehicles in the morning.
 NEW_ROLE_PERMS.storekeeper.push('sales.load');
 function backfillNewPermissions(db) {

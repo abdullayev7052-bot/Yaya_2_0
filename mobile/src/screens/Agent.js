@@ -145,6 +145,7 @@ export function AgentShops({ tick, onOrder, onChanged }) {
     <ScrollView contentContainerStyle={{ padding: 12, gap: 10 }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />} keyboardShouldPersistTaps="handled">
       <Err err={err} />
       <MyLoads tick={tick} onChanged={(m) => { onChanged?.(m); load(); }} />
+      {data && <MyVehicle b={data} />}
       <SearchBar value={q} onChange={setQ} placeholder="🔍  Do'kon, egasi, manzil" />
       {data && !data.shops.length && <Text style={[s.muted, { padding: 12 }]}>Sizga hali do'kon biriktirilmagan.</Text>}
       {!!route.length && <Text style={s.h2}>Bugungi yo'nalish · {route.filter((x) => x.visit).length}/{route.length}</Text>}
@@ -153,6 +154,36 @@ export function AgentShops({ tick, onOrder, onChanged }) {
       {rest.map((x) => <ShopRow key={x.id} x={x} b={data} loc={loc} onOpen={onOrder} />)}
       {data && <Text style={s.muted}>Do'konni chapga suring — xaritada yo'l ochiladi. Buyurtma odatda {data.settings.next_order_days} kundan keyingi tashrif uchun.</Text>}
     </ScrollView>
+  );
+}
+
+// What is in my vehicle now (clean / expired) — in the evening all of it goes back
+// to the warehouse — my cashbox and my own balance.
+function MyVehicle({ b }) {
+  const [open, setOpen] = useState(false);
+  if (!b.vehicle) return <Text style={s.err}>Sizga mashina biriktirilmagan.</Text>;
+  const prod = Object.fromEntries(b.products.map((p) => [p.id, p]));
+  const list = (o) => Object.entries(o ?? {}).filter(([, q]) => Math.abs(q) > 0.0005).map(([pid, q]) => ({ name: prod[pid]?.name ?? `#${pid}`, unit: prod[pid]?.unit ?? '', q }));
+  const clean = list(b.vehicle.stock); const expired = list(b.vehicle.expired);
+  const sum = (l) => l.reduce((a, x) => a + x.q, 0);
+  return (
+    <Pressable onPress={() => setOpen(!open)} style={[s.card, { gap: 4 }]}>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <Text style={[s.text, { flex: 1, fontWeight: '700' }]}>🚚 {b.vehicle.name}</Text>
+        <Text style={s.muted}>{open ? '▲' : '▼'}</Text>
+      </View>
+      <Text style={s.text}>Mashinada: toza <Text style={{ fontWeight: '700' }}>{fmtQty(sum(clean))}</Text> · muddati o'tgan <Text style={{ fontWeight: '700' }}>{fmtQty(sum(expired))}</Text></Text>
+      <Text style={s.text}>Kassamda: <Text style={{ fontWeight: '700' }}>{fmtMoney(b.cash)}</Text> · Balansim: <Text style={{ fontWeight: '700', color: b.balance > 0 ? C.err : C.text }}>{fmtMoney(b.balance)}</Text></Text>
+      {open && (
+        <View style={{ gap: 2, marginTop: 4 }}>
+          <Text style={s.muted}>Kechqurun omborga qaytariladi (omborchi ham shu ro'yxatni ko'radi):</Text>
+          {clean.map((x) => <Text key={`c${x.name}`} style={s.text}>• {x.name}: {fmtQty(x.q)} {x.unit}</Text>)}
+          {expired.map((x) => <Text key={`e${x.name}`} style={[s.text, { color: C.warn }]}>• {x.name} (muddati o'tgan): {fmtQty(x.q)} {x.unit}</Text>)}
+          {!clean.length && !expired.length && <Text style={s.muted}>Mashina bo'sh.</Text>}
+          <Text style={s.muted}>Balans — kamomadlar va o'zingiz uchun olgan mahsulot (kassadan alohida).</Text>
+        </View>
+      )}
+    </Pressable>
   );
 }
 

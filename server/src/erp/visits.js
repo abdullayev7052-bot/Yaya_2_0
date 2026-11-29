@@ -14,8 +14,9 @@
 // - money: cash → the agent's cashbox, card / bank → the main cashbox;
 // - no visit: a reason; the order moves to the next day or is cancelled.
 import { randomUUID } from 'node:crypto';
-import { StockError, addIn, getDoc, nextNumber, productBalance, r3, takeOut } from './stock.js';
+import { StockError, addIn, getDoc, nextNumber, pnl, productBalance, r3, takeOut } from './stock.js';
 import { ensureAgentCashbox, priceFor, shopBalance } from './sales.js';
+import { agentBalance } from './evening.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -143,7 +144,7 @@ export function saveVisit(db, input, { actor, userId, manager = false }) {
   if (!returns.size && !sale.size && !(pay.cash + pay.card + pay.bank > 0)) fail("Tashrifda hech narsa yo'q — qaytarish, sotuv yoki to'lov kiriting (yoki \"Tashrif bo'lmadi\")");
 
   return db.transaction(() => {
-    let returnsSum = 0; let saleSum = 0; let returnDoc = null; let saleDoc = null; let payDoc = null;
+    let returnsSum = 0; let saleSum = 0; let retCost = 0; let saleCost = 0; let returnDoc = null; let saleDoc = null; let payDoc = null;
     if (returns.size) {
       const ew = expiredWarehouse(db, v);
       const d = newDoc(db, { uuid: `${uuid}-r`, type: 'return', toWh: ew, customerId: shop.id, note: `Qaytarish: ${shop.name}`, actor, userId, at });
@@ -157,8 +158,11 @@ export function saveVisit(db, input, { actor, userId, manager = false }) {
           .run(d.id, pid, q, unit, price, JSON.stringify({ expired: true }), i).lastInsertRowid);
         addIn(db, ctx, { productId: pid, h: { warehouseId: ew }, qty: q, cost: r2(q * unit), lineId, kind: 'return', lot: { unitCost: unit, seq: ++i } });
         returnsSum += q * price;
+        retCost += q * unit;
       }
       returnsSum = r2(returnsSum);
+      pnl(db, ctx, 'sales_revenue', -returnsSum, `Qaytarish: ${shop.name}`);
+      pnl(db, ctx, 'cogs', -r2(retCost), `Qaytarish: ${shop.name}`);
       if (returnsSum) db.prepare("INSERT INTO party_entries (party_type, party_id, amount, kind, doc_id, note, at) VALUES ('customer', ?, ?, 'return', ?, ?, ?)").run(shop.id, -returnsSum, d.id, "Muddati o'tgan qaytarish", at);
       postIt(db, d.id, actor);
       returnDoc = d.id;
@@ -172,8 +176,11 @@ export function saveVisit(db, input, { actor, userId, manager = false }) {
         const cost = takeOut(db, ctx, { productId: pid, h: vh, qty: q, lineId, kind: 'sale' }).reduce((a, t) => a + t.cost, 0);
         db.prepare('UPDATE doc_lines SET unit_cost = ? WHERE id = ?').run(q > 0 ? cost / q : 0, lineId);
         saleSum += q * prices[pid];
+        saleCost += cost;
       }
       saleSum = r2(saleSum);
+      pnl(db, ctx, 'sales_revenue', saleSum, `Sotuv: ${shop.name}`);
+      pnl(db, ctx, 'cogs', r2(saleCost), `Sotuv: ${shop.name}`);
       db.prepare("INSERT INTO party_entries (party_type, party_id, amount, kind, doc_id, note, at) VALUES ('customer', ?, ?, 'sale', ?, ?, ?)").run(shop.id, saleSum, d.id, 'Sotuv', at);
       postIt(db, d.id, actor);
       saleDoc = d.id;
@@ -235,5 +242,7 @@ export function agentDay(db, agentId) {
     vehicle: v ? { id: v.id, name: v.name, plate: v.plate, stock: stockOf(v.warehouse_id), expired: stockOf(v.expired_warehouse_id) } : null,
     visits: listVisits(db, { day, agentId }),
     skipReasons: SKIP_REASONS,
+    cash: r2(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ?').get(ensureAgentCashbox(db, agentId)).a),
+    balance: agentBalance(db, agentId),
   };
 }
