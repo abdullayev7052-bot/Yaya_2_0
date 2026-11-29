@@ -2,6 +2,18 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Ta'minot bo'limi, 2026-11-29
+- Panelda yangi **Ta'minot** guruhi: Xaridlar, Qaytarish, Ta'minotchilar (Moliyadagi "Yetkazib beruvchilar" shu yerga ko'chdi, ma'lumotlari saqlandi).
+- **Xarid**: sana, ta'minotchi; mahsulotni qidirib qo'shish — mavjud miqdor, qaysi omborga tushishi, kirim narxi (yonida shu ta'minotchidan oxirgi narx), jami.
+  Har bir mahsulot o'z turidagi omborga yangi partiya bo'lib tushadi — tannarx FIFO. Sut (yig'uvchilar suti va asosiy sut) ta'minotdan olinmaydi.
+- **To'lov**: bir nechta to'lov qo'shish mumkin — kassa (asosiy, seh, agentlar kassasi) va to'lov turi bilan; to'lanmagani ta'minotchiga qarz.
+  Pastda: Balans, Summa, To'landi, Qarz, Keyingi balans.
+- **Ta'minotchiga qaytarish**: ta'minotchi, sabab, mahsulot, miqdor, narx (oxirgi xarid narxi, o'zgartirish mumkin); mahsulot o'z omboridan chiqadi,
+  ta'minotchi qarzidan ayriladi, tannarx bilan farq foyda-zararga yoziladi.
+- Xarid va qaytarishni **bekor qilish** mumkin: mahsulot qaytadi / chiqadi, to'lovlar o'z kassasiga qaytadi, balans tiklanadi (mahsulot ishlatilgan bo'lsa — yo'q).
+- **Ta'minotchilar**: balans (biz qarzdormiz / bizga qarzdor), xaridlar soni, oxirgi xarid; qo'shish, tahrirlash, to'lov, akt-sverka; hujjati va balansi yo'qlarini o'chirish.
+- Yangi ruxsatlar: "Ta'minot: ko'rish" va "Ta'minot: boshqarish" (Menejer roliga berildi). 96 ta test.
+
 ## Yaya 2.0 — Savdo 11.6: hisobotlar, 2026-11-29
 - Savdo → **Hisobotlar** (davr va agent bo'yicha filtr):
   - **Buyurtma ↔ sotuv** — har bir do'kon va mahsulot: buyurtma, sotildi, farq (ko'p — yashil, kam — qizil), tashrif bo'lmagani; agentlar bo'yicha jami va bajarilish %.

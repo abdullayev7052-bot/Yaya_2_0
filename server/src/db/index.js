@@ -284,6 +284,8 @@ NEW_ROLE_PERMS.manager.push('finance.view', 'finance.cash', 'finance.vendors');
 NEW_ROLE_PERMS.manager.push('sales.view', 'sales.manage', 'sales.load', 'sales.cash');
 // 11.3: the storekeeper loads the agents' vehicles in the morning.
 NEW_ROLE_PERMS.storekeeper.push('sales.load');
+// Ta'minot: the manager buys from suppliers.
+NEW_ROLE_PERMS.manager.push('supply.view', 'supply.manage');
 function backfillNewPermissions(db) {
   for (const [code, keys] of Object.entries(NEW_ROLE_PERMS)) {
     const row = db.prepare('SELECT id, permissions FROM roles WHERE code = ?').get(code);

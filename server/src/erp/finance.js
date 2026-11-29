@@ -250,9 +250,9 @@ export function accrueSalaries(db, today = localDay()) {
 }
 
 // ---------------------------------------------------------------- reading
-const FIN_TYPES = ['purchase', 'vendor_pay', 'expense', 'income', 'cash_move', 'cash_open', 'cash_count', 'salary', 'bonus', 'fine', 'staff_pay', 'staff_open'];
+const FIN_TYPES = ['purchase', 'vendor_return', 'vendor_pay', 'expense', 'income', 'cash_move', 'cash_open', 'cash_count', 'salary', 'bonus', 'fine', 'staff_pay', 'staff_open'];
 const LABEL = {
-  purchase: ['XK', 'Xarid (kirim)'], vendor_pay: ['YT', "Yetkazib beruvchiga to'lov"], expense: ['XR', 'Xarajat'], income: ['KR', 'Boshqa kirim'],
+  purchase: ['XK', 'Xarid (kirim)'], vendor_return: ['VQ', "Ta'minotchiga qaytarish"], vendor_pay: ['YT', "Ta'minotchiga to'lov"], expense: ['XR', 'Xarajat'], income: ['KR', 'Boshqa kirim'],
   cash_move: ['KO', 'Kassadan kassaga'], cash_open: ['KB', "Kassa boshlang'ich qoldig'i"], salary: ['OY', 'Oylik'], bonus: ['BN', 'Bonus'],
   fine: ['JR', 'Jarima'], staff_pay: ['IP', "Xodimga to'lov"], staff_open: ['XB', "Xodim boshlang'ich balansi"], cash_count: ['KS', "Kassa sanog'i"],
 };
@@ -260,7 +260,7 @@ export function finDoc(db, id) {
   const d = getDoc(db, id);
   if (!d || !LABEL[d.type]) return null;
   const m = J(d.meta);
-  const lines = d.type === 'purchase' ? db.prepare(`SELECT dl.product_id, p.name AS product, p.unit, dl.qty, dl.price FROM doc_lines dl JOIN products p ON p.id = dl.product_id
+  const lines = d.type === 'purchase' || d.type === 'vendor_return' ? db.prepare(`SELECT dl.product_id, p.name AS product, p.unit, dl.qty, dl.price FROM doc_lines dl JOIN products p ON p.id = dl.product_id
     WHERE dl.doc_id = ? ORDER BY dl.sort`).all(id).map((l) => ({ ...l, sum: r2(l.qty * l.price) })) : [];
   return {
     id: d.id, type: d.type, type_label: LABEL[d.type][1], label: `${LABEL[d.type][0]}-${d.number}`, number: d.number, status: d.status, doc_date: d.doc_date, note: d.note,

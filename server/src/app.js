@@ -10,6 +10,7 @@ import publicRoutes from './routes/public.js';
 import erpRoutes from './routes/erp.js';
 import productionRoutes from './routes/production.js';
 import salesRoutes from './routes/sales.js';
+import supplyRoutes from './routes/supply.js';
 import financeRoutes from './routes/finance.js';
 import kioskRoutes from './routes/kiosk.js';
 import reportsRoutes from './routes/reports.js';
@@ -57,6 +58,7 @@ export function buildApp({ db, jwtSecret, logger = false, rateLimit = true }) {
   app.register(erpRoutes, { prefix: '/api/erp', db });
   app.register(productionRoutes, { prefix: '/api/erp/prod', db });
   app.register(salesRoutes, { prefix: '/api/erp/sales', db });
+  app.register(supplyRoutes, { prefix: '/api/erp/supply', db });
   app.register(financeRoutes, { prefix: '/api/erp/finance', db });
   app.register(kioskRoutes, { prefix: '/api/kiosk', db });
   app.register(reportsRoutes, { prefix: '/api/erp/reports', db });

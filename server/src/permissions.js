@@ -65,6 +65,10 @@ export const PERMISSIONS = [
   { key: 'sales.cash', group: 'Savdo', label: "Kassir: agentlardan naqd pulni qabul qilish (kassa topshirish)" },
   { key: 'sales.prices', group: 'Savdo', label: "Sotuv narxlarini belgilash (umumiy, do'kon turi, agent, do'kon)", hint: "Do'kon turi narxi qat'iy — odatda faqat admin" },
 
+  // --- supply (Ta'minot)
+  { key: 'supply.view', group: "Ta'minot", label: "Xaridlar, qaytarishlar va ta'minotchilarni ko'rish (narxlar bilan)" },
+  { key: 'supply.manage', group: "Ta'minot", label: "Xarid, ta'minotchiga qaytarish, to'lov va ularni bekor qilish; ta'minotchilarni boshqarish" },
+
   // --- finance (Yaya 2.0)
   { key: 'finance.view', group: 'Moliya', label: "Kassalar, balanslar, foyda-zarar va moliya hujjatlarini ko'rish" },
   { key: 'finance.cash', group: 'Moliya', label: "Kassa amallari: xarajat, boshqa kirim, kassadan kassaga o'tkazma, boshlang'ich qoldiq" },
