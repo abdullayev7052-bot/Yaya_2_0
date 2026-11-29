@@ -128,6 +128,90 @@ views.shops = async (v) => {
   });
 };
 
+const ORDER_ST = { new: ['Yangi', 'pending'], loaded: ['Yuklandi', 'sent'], delivered: ['Yetkazildi', 'sent'], partial: ['Qisman', 'pending'], cancelled: ['Bekor', 'error'] };
+const orderBadge = (st) => `<span class="badge ${ORDER_ST[st]?.[1] ?? ''}">${ORDER_ST[st]?.[0] ?? esc(st)}</span>`;
+const dmy = (d) => (d ? d.split('-').reverse().join('.') : '');
+
+// Order form (panel): shop, delivery date, quantities of every sellable product.
+function orderForm(o, ctx) {
+  const { shops, products } = ctx;
+  const dlg = $('#dlg');
+  const qty = Object.fromEntries((o?.lines ?? []).map((l) => [l.product_id, l.qty]));
+  dlg.innerHTML = `<form method="dialog" style="min-width:min(560px,92vw)"><h2>${o ? `Buyurtma №${o.number} — ${esc(o.shop)}` : 'Yangi buyurtma'}</h2>
+    ${o ? '' : `<label>Do'kon<select name="shop" required><option value="">— tanlang —</option>${shops.map((x) => `<option value="${x.id}">${esc(x.name)}${x.agent_name ? ` · ${esc(x.agent_name)}` : ''}</option>`).join('')}</select></label>`}
+    <label>Yetkazish sanasi<input type="date" name="day" required value="${o?.delivery_date ?? addDays(todayLocal(), ctx.settings.next_order_days)}" min="${todayLocal()}"></label>
+    <div class="table-wrap" style="max-height:46vh;overflow:auto"><table><thead><tr><th>Mahsulot</th><th class="num">Miqdor</th></tr></thead><tbody>
+      ${products.map((p) => `<tr><td>${esc(p.name)} <span class="muted">/${esc(p.unit)}</span></td><td class="num"><input type="number" min="0" step="any" data-q="${p.id}" value="${qty[p.id] ?? ''}" style="width:100px" placeholder="0"></td></tr>`).join('')}
+    </tbody></table></div>
+    <label>Izoh<input name="note" value="${esc(o?.note ?? '')}"></label>
+    ${o?.locked ? `<p class="warn">O'zgartirish muddati o'tgan (${esc(o.lock_at)}). Panelda o'zgartirsangiz, ${dmy(o.production_day)} rejasi ham o'zgaradi.</p>` : ''}
+    <p class="err" id="dlgErr"></p>
+    <div class="actions"><button type="button" class="ghost" value="cancel">Bekor</button><button value="ok">Saqlash</button></div></form>`;
+  const form = $('form', dlg);
+  $('button[value=cancel]', dlg).onclick = () => dlg.close();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const lines = $$('[data-q]', form).map((i) => ({ productId: Number(i.dataset.q), qty: Number(i.value || 0) })).filter((l) => l.qty > 0);
+    try {
+      await salesApi('PUT', '/orders', { uuid: o?.uuid, customerId: o ? o.customer_id : Number(form.shop.value), deliveryDate: form.day.value, note: form.note.value, lines });
+      dlg.close();
+      flash('Buyurtma saqlandi');
+      route();
+    } catch (ex) { $('#dlgErr').textContent = ex.message; }
+  };
+  dlg.showModal();
+}
+
+views.orders = async (v) => {
+  const q = hashParams();
+  const today = todayLocal();
+  const f = { from: q.get('from') || today, to: q.get('to') || addDays(today, 7), agentId: q.get('agentId') || '', status: q.get('status') ?? 'active', q: q.get('q') || '' };
+  const qs = new URLSearchParams(Object.entries(f).filter(([, x]) => x));
+  const [orders, totals, agents, st] = await Promise.all([salesApi('GET', `/orders?${qs}`), salesApi('GET', `/orders/totals?${qs}`), salesApi('GET', '/agents'), salesApi('GET', '/settings')]);
+  const manage = can('sales.manage');
+  const go = (patch) => setHash('orders', { ...f, ...patch });
+  v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2>Buyurtmalar <span class="muted">(${orders.length})</span></h2>${manage ? '<button id="add">+ Buyurtma</button>' : ''}</div>
+      <p class="muted">Agent buyurtmani do'konda keyingi tashrif uchun yozadi (ilovada). Bir do'konga bir sanaga bitta buyurtma.
+        ${st.values.orders_to_plan ? `Buyurtmalar yetkazishdan <b>${st.values.plan_offset_days} kun oldingi</b> ishlab chiqarish rejasiga tushadi (<a href="#prod-plans">Reja</a>).` : '<b>Buyurtmalar rejaga aylanmaydi</b> (Savdo sozlamalari).'}
+        Agent buyurtmani ishlab chiqarish kunidan ${st.values.order_lock_hours} soat oldingacha o'zgartira oladi.</p>
+      <div class="row">
+        <label>Yetkazish: dan<input type="date" id="from" value="${f.from}"></label><label>gacha<input type="date" id="to" value="${f.to}"></label>
+        <label>Agent<select id="ag"><option value="">Hammasi</option>${agents.map((a) => `<option value="${a.id}" ${String(a.id) === f.agentId ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
+        <label>Holati<select id="st" data-plain>${[['active', 'Faol (bekorsiz)'], ['', 'Hammasi'], ...Object.entries(ORDER_ST).map(([k, [t]]) => [k, t])].map(([k, t]) => `<option value="${k}" ${k === f.status ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label>Do'kon<input id="q" value="${esc(f.q)}" placeholder="nomi yoki kodi"></label></div></div>
+    <div class="card"><h2>Mahsulotlar bo'yicha jami</h2><div class="table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">Miqdor</th><th class="num">Buyurtmalar</th></tr></thead><tbody>
+      ${totals.map((t) => `<tr><td>${esc(t.product)}</td><td class="num"><b>${fmtNum(t.qty, 3)}</b> ${esc(t.unit)}</td><td class="num">${t.orders}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Yo\'q</td></tr>'}
+    </tbody></table></div></div>
+    <div class="card table-wrap"><table><thead><tr><th>№</th><th>Yetkazish</th><th>Do'kon</th><th>Agent</th><th>Mahsulotlar</th><th class="num">Jami</th><th>Holati</th><th>Kim yozdi</th><th></th></tr></thead><tbody>
+      ${orders.map((o) => `<tr ${o.status === 'cancelled' ? 'class="muted"' : ''}><td>${o.number}</td><td><b>${dmy(o.delivery_date)}</b><div class="muted">reja: ${dmy(o.production_day)}</div></td>
+        <td>${esc(o.shop)}<div class="muted">${esc(o.region ?? '')}</div></td><td>${esc(o.agent ?? '—')}</td>
+        <td>${o.lines.map((l) => `${esc(l.product)}: <b>${fmtNum(l.qty, 3)}</b>${l.suggested != null && Math.abs(l.suggested - l.qty) > 0.0005 ? ` <span class="${l.qty > l.suggested ? 'warn' : 'err'}">(tavsiya ${fmtNum(l.suggested, 3)})</span>` : ''}`).join('<br>')}</td>
+        <td class="num">${fmtNum(o.total, 3)}</td>
+        <td>${orderBadge(o.status)}${o.status === 'new' ? (o.locked ? '<div class="muted">🔒 qulflangan</div>' : `<div class="muted">${esc(o.lock_at)} gacha</div>`) : ''}${o.cancel_reason ? `<div class="err">${esc(o.cancel_reason)}</div>` : ''}</td>
+        <td class="muted">${esc((o.created_by ?? '').replace(/^user:/, ''))} · ${o.source === 'app' ? 'ilova' : 'panel'}${o.updated_by ? `<br>o'zgartirdi: ${esc(o.updated_by.replace(/^user:/, ''))}` : ''}</td>
+        <td class="row">${manage && o.status === 'new' ? `<button class="ghost small" data-edit="${o.id}">Tahrirlash</button><button class="ghost small" data-cancel="${o.id}">Bekor</button>` : ''}</td></tr>`).join('')
+        || '<tr><td colspan="9" class="muted">Bu davrda buyurtma yo\'q</td></tr>'}
+    </tbody></table></div>`;
+  $('#from', v).onchange = (e) => go({ from: e.target.value });
+  $('#to', v).onchange = (e) => go({ to: e.target.value });
+  $('#ag', v).onchange = (e) => go({ agentId: e.target.value });
+  $('#st', v).onchange = (e) => go({ status: e.target.value });
+  $('#q', v).onchange = (e) => go({ q: e.target.value.trim() });
+  if (!manage) return;
+  let ctx = null;
+  const loadCtx = async () => ctx ?? (ctx = await Promise.all([salesApi('GET', '/shops'), salesApi('GET', '/sellable')]).then(([sh, products]) => ({ shops: sh.shops, products, settings: st.values })));
+  $('#add', v).onclick = act(async () => orderForm(null, await loadCtx()));
+  $$('[data-edit]', v).forEach((b) => { b.onclick = act(async () => orderForm(orders.find((o) => o.id === Number(b.dataset.edit)), await loadCtx())); });
+  $$('[data-cancel]', v).forEach((b) => { b.onclick = act(async () => {
+    const o = orders.find((x) => x.id === Number(b.dataset.cancel));
+    const reason = prompt(`№${o.number} (${o.shop}, ${dmy(o.delivery_date)}) bekor qilinsinmi? Sababi:`);
+    if (reason === null) return;
+    await salesApi('POST', `/orders/${o.id}/cancel`, { reason });
+    flash('Bekor qilindi');
+    route();
+  }); });
+};
+
 views.vehicles = async (v) => {
   const [list, agents] = await Promise.all([salesApi('GET', '/vehicles'), salesApi('GET', '/agents')]);
   const manage = can('sales.manage');
@@ -269,6 +353,6 @@ views['sales-settings'] = async (v) => {
 
 GROUPS.splice(GROUPS.findIndex((g) => g[0] === 'stock') + 1, 0, ['sales', 'Savdo']);
 PAGES.push(
-  ['shops', "Do'konlar", SALES_VIEW, 'sales'], ['agents', 'Agentlar', SALES_VIEW, 'sales'], ['vehicles', 'Mashinalar', SALES_VIEW, 'sales'],
+  ['shops', "Do'konlar", SALES_VIEW, 'sales'], ['orders', 'Buyurtmalar', SALES_VIEW, 'sales'],['agents', 'Agentlar', SALES_VIEW, 'sales'], ['vehicles', 'Mashinalar', SALES_VIEW, 'sales'],
   ['prices', 'Narxlar', SALES_VIEW, 'sales'], ['sales-settings', 'Savdo sozlamalari', SALES_VIEW, 'sales'],
 );

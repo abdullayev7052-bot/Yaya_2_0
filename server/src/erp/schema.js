@@ -507,6 +507,39 @@ CREATE TABLE IF NOT EXISTS vehicle_agents (
   set_by TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_vehicle_agents ON vehicle_agents(vehicle_id, from_at);
+-- An order (buyurtma): what a shop wants on a delivery date. One active order per
+-- shop and date. uuid comes from the agent's phone, so an offline re-send never
+-- makes a second order. suggested = what the system suggested (for the report).
+CREATE TABLE IF NOT EXISTS sales_orders (
+  id INTEGER PRIMARY KEY,
+  uuid TEXT NOT NULL UNIQUE,
+  number INTEGER NOT NULL,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  agent_id INTEGER REFERENCES users(id),
+  delivery_date TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','loaded','delivered','partial','cancelled')),
+  note TEXT,
+  source TEXT,
+  created_by TEXT,
+  created_by_id INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_by TEXT,
+  updated_at TEXT,
+  cancelled_by TEXT,
+  cancelled_at TEXT,
+  cancel_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sales_orders_day ON sales_orders(delivery_date, status);
+CREATE INDEX IF NOT EXISTS idx_sales_orders_shop ON sales_orders(customer_id, delivery_date);
+CREATE TABLE IF NOT EXISTS sales_order_lines (
+  id INTEGER PRIMARY KEY,
+  order_id INTEGER NOT NULL REFERENCES sales_orders(id) ON DELETE CASCADE,
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  qty REAL NOT NULL,
+  suggested REAL,
+  sort INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_sales_order_lines ON sales_order_lines(order_id);
 `;
 
 // New columns on the existing products table (the milk products keep kind = 'milk').

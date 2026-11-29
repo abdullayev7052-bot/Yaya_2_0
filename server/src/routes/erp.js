@@ -227,6 +227,7 @@ export default async function erpRoutes(app, { db }) {
       || db.prepare(`SELECT 1 FROM collections WHERE product_id IN ${inList} LIMIT 1`).get(...ids))) {
       why.push("Hujjatlar tarixida bor (kirim, chiqim, ishlab chiqarish) — hisobotlar buzilmasligi uchun o'chirib bo'lmaydi; \"Faol\" belgisini olib qo'ying");
     }
+    if (db.prepare(`SELECT 1 FROM sales_order_lines WHERE product_id IN ${inList} LIMIT 1`).get(...ids)) why.push("Do'konlar buyurtmalarida bor (Savdo → Buyurtmalar)");
     const recs = db.prepare(`SELECT DISTINCT r.name FROM recipes r WHERE r.product_id IN ${inList}
       OR r.id IN (SELECT recipe_id FROM recipe_lines WHERE product_id IN ${inList})
       OR r.id IN (SELECT recipe_id FROM recipe_outputs WHERE product_id IN ${inList})

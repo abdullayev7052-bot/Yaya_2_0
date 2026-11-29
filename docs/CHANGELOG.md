@@ -2,6 +2,16 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Savdo 11.2: buyurtmalar va reja, 2026-11-29
+- Savdo → **Buyurtmalar**: yetkazish sanasi, agent, holat va do'kon bo'yicha filtr; mahsulotlar bo'yicha jami; panelda yangi buyurtma,
+  tahrirlash, bekor qilish. Har bir buyurtmada qaysi kun rejasiga tushishi va qachongacha o'zgartirish mumkinligi ko'rinadi.
+- Bir do'konga bir sanaga bitta buyurtma; do'konning keyingi tashrif sanasi buyurtma sanasiga o'zi o'zgaradi.
+- **Agent ilovasi** — yangi "Do'konlar" bo'limi: o'z do'konlari (keyingi tashrif, qarzi, buyurtmasi), do'konni ochib keyingi tashrif uchun buyurtma
+  berish yoki o'zgartirish. Internet bo'lmasa buyurtma navbatda turadi va keyin o'zi yuboriladi (ikki marta yozilmaydi).
+- Agent faqat o'z do'koniga, kamida "tashriflar orasi" kundan keyingi sanaga va qulf vaqtigacha yoza oladi; panel qulfdan keyin ham o'zgartira oladi.
+- **Reja** endi = buyurtmalar (yetkazishdan "N kun oldin", Savdo sozlamalari) + qo'lda qo'shilgan (zaxira, oddiy sotuv). Reja sahifasida ikkalasi alohida ustunda.
+- Tuzatish: menejer Savdo sahifalarini ko'ra olmas edi (ko'rish ruxsatlarining biri yetarli bo'lishi kerak edi). 89 ta test.
+
 ## Yaya 2.0 — Savdo 11.1: do'konlar, agentlar, mashinalar, narxlar, 2026-11-29
 - Panelda yangi **Savdo** guruhi: Do'konlar, Agentlar, Mashinalar, Narxlar, Savdo sozlamalari (reja: docs/STAGE11.md).
 - **Do'konlar**: egasi, telefon, manzil, hudud, turi, agenti, keyingi tashrif sanasi, qarz limiti, boshlang'ich qarz; xaritada belgilash;

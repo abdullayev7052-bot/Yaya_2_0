@@ -145,3 +145,79 @@ test('sales settings: bounds and saved values', async () => {
   const r = await ok(call(app, 'PUT', '/api/erp/sales/settings', b, { next_order_days: 4, plan_offset_days: 2, order_lock_hours: 10 }), 'put');
   assert.deepEqual([r.values.next_order_days, r.values.plan_offset_days, r.values.order_lock_hours], [4, 2, 10]);
 });
+
+test('orders: agent rules, one order per shop and date, next visit, lock, cancel', async () => {
+  const { app, db, add, b, ok } = await base();
+  const a1 = add('ag1', 'agent', 'Ali'); add('ag2', 'agent', 'Vali');
+  const T1 = await login(app, 'ag1', 'pass1234'); const T2 = await login(app, 'ag2', 'pass1234');
+  const shop = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'Baraka', agentId: a1 }), 'shop')).id;
+  const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq 400', kind: 'finished', unit: 'dona' }), 'p1')).id;
+  const p2 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Tvorog', kind: 'raw', unit: 'kg' }), 'p2')).id;
+  const my = await ok(call(app, 'GET', '/api/erp/sales/my', T1), 'my');
+  assert.equal(my.shops.length, 1);
+  const day = my.defaultDate;
+  const put = (t, body) => call(app, 'PUT', '/api/erp/sales/orders', t, body);
+  // not my shop; too soon; not for sale
+  assert.equal((await put(T2, { uuid: 'x1', customerId: shop, deliveryDate: day, lines: [{ productId: p1, qty: 5 }] })).status, 400);
+  assert.equal((await put(T1, { uuid: 'x1', customerId: shop, deliveryDate: my.today, lines: [{ productId: p1, qty: 5 }] })).status, 400);
+  assert.equal((await put(T1, { uuid: 'x1', customerId: shop, deliveryDate: day, lines: [{ productId: p2, qty: 5 }] })).status, 400);
+  const o = await ok(put(T1, { uuid: 'o-1', customerId: shop, deliveryDate: day, lines: [{ productId: p1, qty: 10, suggested: 8 }] }), 'order');
+  assert.equal(o.total, 10);
+  assert.equal(o.source, 'app');
+  assert.equal(db.prepare('SELECT next_visit FROM customers WHERE id = ?').get(shop).next_visit, day);
+  // re-send (offline) — same order; another device, same shop and date — replaces it
+  await ok(put(T1, { uuid: 'o-1', customerId: shop, deliveryDate: day, lines: [{ productId: p1, qty: 10 }] }), 'resend');
+  await ok(put(b, { uuid: 'o-2', customerId: shop, deliveryDate: day, lines: [{ productId: p1, qty: 12 }] }), 'panel');
+  const list = await ok(call(app, 'GET', `/api/erp/sales/orders?from=${day}&to=${day}`, b), 'list');
+  assert.equal(list.length, 1);
+  assert.equal(list[0].lines[0].qty, 12);
+  assert.equal(list[0].lines[0].suggested, null);
+  // the lock: 72 hours before the production day — the agent can no longer change it, the panel can
+  await ok(call(app, 'PUT', '/api/erp/sales/settings', b, { order_lock_hours: 72 }), 'lock');
+  const r = await put(T1, { uuid: 'o-1', customerId: shop, deliveryDate: day, lines: [{ productId: p1, qty: 3 }] });
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /muddati/);
+  assert.equal((await call(app, 'POST', `/api/erp/sales/orders/${o.id}/cancel`, T1, {})).status, 400);
+  await ok(call(app, 'POST', `/api/erp/sales/orders/${o.id}/cancel`, b, { reason: "do'kon yopildi" }), 'cancel');
+  assert.equal((await ok(call(app, 'GET', `/api/erp/sales/orders/${o.id}`, b), 'get')).status, 'cancelled');
+  assert.equal(db.prepare('SELECT next_visit FROM customers WHERE id = ?').get(shop).next_visit, null);
+});
+
+test('orders make the production plan of an earlier day, plus hand-added lines', async () => {
+  const { app, b, add, ok } = await base();
+  const a1 = add('ag1', 'agent', 'Ali');
+  const s1 = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'A', agentId: a1 }), 's1')).id;
+  const s2 = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'B', agentId: a1 }), 's2')).id;
+  const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq 400', kind: 'finished', unit: 'dona' }), 'p1')).id;
+  const p2 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Smetana', kind: 'finished', unit: 'dona' }), 'p2')).id;
+  const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
+  const plus = (n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+  const delivery = plus(5); const prodDay = plus(4);
+  await ok(call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: s1, deliveryDate: delivery, lines: [{ productId: p1, qty: 10 }] }), 'o1');
+  await ok(call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: s2, deliveryDate: delivery, lines: [{ productId: p1, qty: 5 }, { productId: p2, qty: 4 }] }), 'o2');
+  let plan = await ok(call(app, 'GET', `/api/erp/prod/plans/${prodDay}`, b), 'plan');
+  assert.equal(plan.delivery_day, delivery);
+  assert.deepEqual(plan.lines.map((l) => [l.product, l.orders, l.manual, l.qty]), [['Qatiq 400', 15, 0, 15], ['Smetana', 4, 0, 4]]);
+  // the admin adds a reserve on top
+  await ok(call(app, 'PUT', `/api/erp/prod/plans/${prodDay}`, b, { lines: [{ productId: p1, qty: 6 }] }), 'manual');
+  plan = await ok(call(app, 'GET', `/api/erp/prod/plans/${prodDay}`, b), 'plan2');
+  assert.equal(plan.lines.find((l) => l.product_id === p1).qty, 21);
+  const days = await ok(call(app, 'GET', `/api/erp/prod/plans?from=${today}&to=${plus(10)}`, b), 'list');
+  assert.deepEqual(days.map((d) => d.day), [prodDay]);
+  // offset 2 days: the same orders move to an earlier production day
+  await ok(call(app, 'PUT', '/api/erp/sales/settings', b, { plan_offset_days: 2 }), 'offset');
+  assert.equal((await ok(call(app, 'GET', `/api/erp/prod/plans/${plus(3)}`, b), 'p3')).lines.find((l) => l.product_id === p1).orders, 15);
+  // switched off: only the hand-added part is left
+  await ok(call(app, 'PUT', '/api/erp/sales/settings', b, { orders_to_plan: 0 }), 'off');
+  assert.equal((await call(app, 'GET', `/api/erp/prod/plans/${plus(3)}`, b)).status, 404);
+  assert.equal((await ok(call(app, 'GET', `/api/erp/prod/plans/${prodDay}`, b), 'p4')).lines[0].qty, 6);
+});
+
+test('a manager sees the sales pages (any of the view permissions is enough)', async () => {
+  const { app, add, ok } = await base();
+  add('man', 'manager', 'Menejer');
+  const tm = await login(app, 'man', 'pass1234');
+  await ok(call(app, 'GET', '/api/erp/sales/shops', tm), 'shops');
+  await ok(call(app, 'GET', '/api/erp/sales/prices', tm), 'prices');
+  await ok(call(app, 'GET', '/api/erp/sales/orders', tm), 'orders');
+});

@@ -1,6 +1,7 @@
 // Reja (production plan, stage 10 part 3): for each day, how many of each finished
-// product should be made. Later the plan comes from the agents' orders; for now the
-// admin enters it. A past day's plan cannot be changed.
+// product should be made. Since stage 11.2 the plan of a day is the agents' orders
+// of its delivery date (sales settings: orders_to_plan, plan_offset_days) plus what
+// the admin adds by hand (zaxira, ordinary sales). A past day's plan cannot be changed.
 //
 // The technologist sees the plan as quyma: each finished product's Tex karta names
 // its quyma recipe, and its pouring / packing recipe says how much quyma one unit
@@ -8,22 +9,52 @@
 // The pourer sees it per product, grouped by quyma.
 import { StockError, r3 } from './stock.js';
 import { stageByCode } from './stages.js';
+import { salesSettings } from './sales.js';
 
 const EPS = 0.0005;
 const localDay = (iso = new Date().toISOString()) => new Date(Date.parse(iso) + 5 * 3600e3).toISOString().slice(0, 10);
 export const today = () => localDay();
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
 
+const shiftDay = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+// The orders that make a production day's plan: active orders of its delivery date
+// (production day + offset), finished products only. Empty when switched off.
+function orderPart(db, day) {
+  const s = salesSettings(db);
+  if (!s.orders_to_plan) return { delivery: null, lines: [] };
+  const delivery = shiftDay(day, s.plan_offset_days);
+  const lines = db.prepare(`SELECT l.product_id, pr.name AS product, pr.unit, ROUND(SUM(l.qty), 3) AS qty, COUNT(DISTINCT o.id) AS orders
+    FROM sales_orders o JOIN sales_order_lines l ON l.order_id = o.id JOIN products pr ON pr.id = l.product_id
+    WHERE o.status <> 'cancelled' AND o.delivery_date = ? AND pr.kind = 'finished' GROUP BY l.product_id`).all(delivery);
+  return { delivery, lines };
+}
+// A day's plan: lines with qty = orders + manual (hand-added).
 export function planOf(db, day) {
   const p = db.prepare('SELECT * FROM plans WHERE day = ?').get(day);
-  if (!p) return null;
-  return {
-    ...p, editable: day >= today(),
-    lines: db.prepare('SELECT pl.product_id, pr.name AS product, pr.unit, pl.qty FROM plan_lines pl JOIN products pr ON pr.id = pl.product_id WHERE pl.plan_id = ? ORDER BY pr.name').all(p.id),
-  };
+  const manual = p ? db.prepare('SELECT pl.product_id, pr.name AS product, pr.unit, pl.qty FROM plan_lines pl JOIN products pr ON pr.id = pl.product_id WHERE pl.plan_id = ?').all(p.id) : [];
+  const ord = orderPart(db, day);
+  if (!p && !ord.lines.length) return null;
+  const map = new Map();
+  for (const l of ord.lines) map.set(l.product_id, { product_id: l.product_id, product: l.product, unit: l.unit, orders: l.qty, order_count: l.orders, manual: 0 });
+  for (const l of manual) {
+    const cur = map.get(l.product_id) ?? { product_id: l.product_id, product: l.product, unit: l.unit, orders: 0, order_count: 0, manual: 0 };
+    cur.manual = r3(cur.manual + l.qty);
+    map.set(l.product_id, cur);
+  }
+  const lines = [...map.values()].map((l) => ({ ...l, qty: r3(l.orders + l.manual) })).sort((a, b) => a.product.localeCompare(b.product));
+  return { id: p?.id ?? null, day, suggest: p ? p.suggest : 1, created_by: p?.created_by ?? null, editable: day >= today(), delivery_day: ord.delivery, from_orders: ord.lines.length > 0, lines };
 }
 export function listPlans(db, { from, to } = {}) {
-  return db.prepare('SELECT day FROM plans WHERE day BETWEEN ? AND ? ORDER BY day DESC').all(from ?? '0000', to ?? '9999').map((r) => planOf(db, r.day));
+  const a = from ?? '0000'; const b = to ?? '9999';
+  const days = new Set(db.prepare('SELECT day FROM plans WHERE day BETWEEN ? AND ?').all(a, b).map((r) => r.day));
+  const s = salesSettings(db);
+  if (s.orders_to_plan) {
+    for (const r of db.prepare("SELECT DISTINCT delivery_date d FROM sales_orders WHERE status <> 'cancelled'").all()) {
+      const d = shiftDay(r.d, -s.plan_offset_days);
+      if (d >= a && d <= b) days.add(d);
+    }
+  }
+  return [...days].sort().reverse().map((d) => planOf(db, d)).filter(Boolean);
 }
 export function savePlan(db, day, lines, actor, { suggest } = {}) {
   if (!isDay(day)) throw new StockError("Sana noto'g'ri");
@@ -37,7 +68,7 @@ export function savePlan(db, day, lines, actor, { suggest } = {}) {
     if (!(q > 0)) continue;
     clean.set(p.id, r3((clean.get(p.id) ?? 0) + q));
   }
-  if (!clean.size) throw new StockError('Kamida bitta mahsulot va miqdor kiriting');
+  if (!clean.size && !orderPart(db, day).lines.length) throw new StockError('Kamida bitta mahsulot va miqdor kiriting');
   db.transaction(() => {
     let p = db.prepare('SELECT id FROM plans WHERE day = ?').get(day);
     if (!p) p = { id: Number(db.prepare('INSERT INTO plans (day, created_by) VALUES (?, ?)').run(day, actor).lastInsertRowid) };
@@ -48,10 +79,11 @@ export function savePlan(db, day, lines, actor, { suggest } = {}) {
   })();
   return planOf(db, day);
 }
+// Deletes the hand-added part (orders stay: cancel them in Savdo → Buyurtmalar).
 export function deletePlan(db, day) {
   if (day < today()) throw new StockError("O'tgan kunning rejasini o'chirib bo'lmaydi");
   const p = db.prepare('SELECT id FROM plans WHERE day = ?').get(day);
-  if (!p) throw new StockError('Reja topilmadi');
+  if (!p) throw new StockError("Qo'lda kiritilgan reja yo'q (buyurtmalar Savdo → Buyurtmalar bo'limida)");
   db.transaction(() => { db.prepare('DELETE FROM plan_lines WHERE plan_id = ?').run(p.id); db.prepare('DELETE FROM plans WHERE id = ?').run(p.id); })();
 }
 

@@ -7,9 +7,16 @@ import {
   SALES_SETTINGS, assignShops, deleteShop, deleteShopType, importPrices, importShops, listAgents, listShopTypes, listShops, listVehicles, priceGrid,
   pricesXlsx, salesOverview, salesSettings, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setPrice, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
 } from '../erp/sales.js';
+import { agentBoard, cancelOrder, listOrders, orderDetail, orderTotals, saveOrder } from '../erp/orders.js';
 
 export default async function salesRoutes(app, { db }) {
-  const need = makeGuard(app, db);
+  // need(a, b, ...): signed in and holding ANY of the listed permissions.
+  const signedIn = makeGuard(app, db);
+  const need = (...perms) => ({
+    preHandler: [signedIn().preHandler, async (req, reply) => {
+      if (perms.length && !perms.some((p) => req.me.perms.has(p))) return reply.code(403).send({ error: "Bu amal uchun ruxsatingiz yo'q" });
+    }],
+  });
   const bad = (reply, msg, details) => reply.code(400).send({ error: msg, details });
   const log = (req, action, details) => audit(db, req.actor, action, details);
   const run = (reply, fn) => {
@@ -117,6 +124,30 @@ export default async function salesRoutes(app, { db }) {
     log(req, 'vehicle.agent', { id: Number(req.params.id), agentId: req.body?.agentId ?? null });
     return { ok: true };
   }));
+
+  // ---------------------------------------------------------------- orders (11.2)
+  const by = (req) => ({ id: req.me.id, name: req.actor, manager: req.me.perms.has('sales.manage') });
+  app.get('/orders', need(...VIEW), async (req) => listOrders(db, { from: req.query.from, to: req.query.to, agentId: req.query.agentId, customerId: req.query.customerId, status: req.query.status, q: req.query.q }));
+  app.get('/orders/totals', need(...VIEW), async (req) => orderTotals(db, { from: req.query.from, to: req.query.to || req.query.from, agentId: req.query.agentId }));
+  app.get('/orders/:id', need(...VIEW, 'sales.agent'), async (req, reply) => {
+    const o = orderDetail(db, Number(req.params.id));
+    if (!o) return reply.code(404).send({ error: 'Topilmadi' });
+    if (!req.me.perms.has('sales.view') && !req.me.perms.has('sales.manage') && o.agent_id !== req.me.id) return reply.code(403).send({ error: "Ruxsat yo'q" });
+    return o;
+  });
+  // create or replace (by uuid, or the same shop and date); agents and managers
+  app.put('/orders', need('sales.agent', 'sales.manage'), async (req, reply) => run(reply, () => {
+    const o = saveOrder(db, req.body ?? {}, by(req));
+    log(req, 'order.save', { id: o.id, number: o.number, shop: o.shop, day: o.delivery_date, total: o.total });
+    return o;
+  }));
+  app.post('/orders/:id/cancel', need('sales.agent', 'sales.manage'), async (req, reply) => run(reply, () => {
+    const o = cancelOrder(db, Number(req.params.id), req.body?.reason, by(req));
+    log(req, 'order.cancel', { id: o.id, number: o.number, shop: o.shop, day: o.delivery_date });
+    return o;
+  }));
+  // the agent's phone: my shops, their orders, what can be ordered
+  app.get('/my', need('sales.agent'), async (req) => agentBoard(db, req.me.id));
 
   // ---------------------------------------------------------------- prices
   app.get('/prices', need(...VIEW), async () => priceGrid(db));

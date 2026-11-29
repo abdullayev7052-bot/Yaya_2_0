@@ -8,6 +8,7 @@ import { Debts, MyPayments, Payments, ShiftDetail, Shifts, Today } from './Offic
 import { PaymentForm, SupplierCard } from './Supplier';
 import { InventoryForm, Stock, StockForm, canStock } from './Stock';
 import { CloseShift, MoveScreen, NewTask, Production, TaskScreen, canProduce } from './Production';
+import { AgentOrder, AgentShops, canAgent } from './Agent';
 import { AlertBanner } from '../AlertBanner';
 import { OutboxBadge } from '../Outbox';
 import { C, s } from '../ui';
@@ -17,6 +18,7 @@ import { C, s } from '../ui';
 // debts and payments; a manager sees the day's figures as well.
 const TABS = [
   ['collect', 'Smena', () => api.can('collect.shift')],
+  ['agent', "Do'konlar", canAgent],
   ['today', 'Kun', () => api.can('reports.view')],
   ['shifts', 'Smenalar', () => api.can('shifts.view_all')],
   ['prod', 'Ishlab chiqarish', canProduce],
@@ -40,6 +42,8 @@ export default function Home({ tick, refresh, onLogout }) {
   const [stockForm, setStockForm] = useState(null);
   // Technologist screens: { screen: 'new' | 'task' | 'close', id }.
   const [prodView, setProdView] = useState(null);
+  // Agent: the order screen of one shop.
+  const [orderShop, setOrderShop] = useState(null);
   const [toast, setToast] = useState('');
   // Long-pressing the "Smena" tab (2s) opens the collector's own shift history,
   // even while a shift is open. Bumping this counter signals the request.
@@ -50,7 +54,9 @@ export default function Home({ tick, refresh, onLogout }) {
   let body;
   const stockDone = (m) => { setStockForm(null); setToast(m); setTimeout(() => setToast(''), 4000); refresh(); };
   const prodDone = (m) => { setProdView(null); setToast(m); setTimeout(() => setToast(''), 4000); refresh(); };
-  if (prodView?.screen === 'new') {
+  if (orderShop) {
+    body = <AgentOrder shopId={orderShop} onBack={() => setOrderShop(null)} onDone={(m) => { setOrderShop(null); setToast(m); setTimeout(() => setToast(''), 4000); refresh(); }} />;
+  } else if (prodView?.screen === 'new') {
     body = <NewTask stageId={prodView.stageId} recipeId={prodView.recipeId} productId={prodView.productId} productName={prodView.productName} planKg={prodView.planKg} planUnits={prodView.planUnits} planHint={prodView.planHint !== false} avail={prodView.avail} onBack={() => setProdView(null)} onDone={(id) => setProdView({ screen: 'task', id })} />;
   } else if (prodView?.screen === 'move') {
     body = <MoveScreen stage={prodView.stage} item={prodView.item} onBack={() => setProdView(null)} onDone={prodDone} />;
@@ -70,6 +76,7 @@ export default function Home({ tick, refresh, onLogout }) {
   } else if (shiftId) {
     body = <ShiftDetail id={shiftId} onBack={() => setShiftId(null)} onChanged={refresh} onCard={setCardId} />;
   } else if (current === 'collect') body = <Collector tick={tick} refresh={refresh} setFull={setFull} histReq={histReq} />;
+  else if (current === 'agent') body = <AgentShops tick={tick} onOrder={setOrderShop} />;
   else if (current === 'today') body = <Today onShift={setShiftId} />;
   else if (current === 'shifts') body = <Shifts onShift={setShiftId} tick={tick} />;
   else if (current === 'prod') body = <Production tick={tick} onNew={(x) => setProdView({ screen: 'new', ...x })} onMove={(x) => setProdView({ screen: 'move', ...x })} onTask={(id) => setProdView({ screen: 'task', id })} onClose={() => setProdView({ screen: 'close' })} />;
@@ -79,7 +86,7 @@ export default function Home({ tick, refresh, onLogout }) {
   else if (current === 'mypays') body = <MyPayments />;
   else body = <Profile tick={tick} onLogout={onLogout} setFull={setFull} />;
 
-  const detail = !!(prodView || stockForm || payFor || cardId || shiftId);
+  const detail = !!(orderShop || prodView || stockForm || payFor || cardId || shiftId);
   const chrome = !full && !detail;
   return (
     <View style={{ flex: 1 }}>

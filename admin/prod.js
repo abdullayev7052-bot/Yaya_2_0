@@ -517,23 +517,30 @@ views['prod-plans'] = async (v) => {
   const finished = products.filter((x) => x.kind === 'finished' && !x.has_variants && x.active);
   const editable = day >= today && can('prod.manage');
   const dmy = (d) => d.split('-').reverse().join('.');
-  const lines = (plan?.lines ?? []).map((l) => ({ productId: l.product_id, qty: l.qty, name: l.product }));
+  // what the admin adds by hand (the orders part comes from Savdo → Buyurtmalar)
+  const lines = (plan?.lines ?? []).filter((l) => l.manual > 0).map((l) => ({ productId: l.product_id, qty: l.manual, name: l.product }));
+  const fromOrders = (plan?.lines ?? []).filter((l) => l.orders > 0);
   if (!lines.length && editable) lines.push({ productId: '', qty: '' });
   v.innerHTML = `<div class="grid2">
     <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Rejalar</h2>
         ${can('prod.manage') ? `<label style="flex:none">Yangi kun<input type="date" id="newDay" min="${today}"></label>` : ''}</div>
-      <p class="muted">Reja faqat tayyor mahsulot soni bilan kiritiladi. Texnologga u quyma (kg) bo'lib, quyuvchiga mahsulot bo'yicha ko'rinadi.
-        O'tgan kunning rejasini o'zgartirib bo'lmaydi. Keyinchalik reja agentlar buyurtmasidan to'ladi.</p>
+      <p class="muted">Reja = do'konlar buyurtmalari (Savdo sozlamalariga ko'ra yetkazishdan oldingi kun) + qo'lda qo'shilgan (zaxira, oddiy sotuv).
+        Texnologga u quyma (kg) bo'lib, quyuvchiga mahsulot bo'yicha ko'rinadi. O'tgan kunning rejasini o'zgartirib bo'lmaydi.</p>
       <table><tbody>${plans.map((x) => `<tr><td><a href="#prod-plans?day=${x.day}"><b>${dmy(x.day)}</b></a>${x.day === today ? ' <span class="badge sent">bugun</span>' : ''}${x.day === day ? ' ◀' : ''}</td>
         <td class="muted">${x.lines.length} ta mahsulot · ${fmtNum(x.lines.reduce((a, l) => a + l.qty, 0))} dona</td><td>${x.editable ? '' : '<span class="muted">yopiq</span>'}</td></tr>`).join('') || '<tr><td class="muted">Reja yo&#39;q</td></tr>'}</tbody></table></div>
     <div class="card"><h2>${dmy(day)} — reja</h2>
+      ${plan?.lines.length ? `<table><thead><tr><th>Mahsulot</th><th class="num">Buyurtmalar</th><th class="num">Qo'lda</th><th class="num">Jami</th></tr></thead><tbody>
+        ${plan.lines.map((l) => `<tr><td>${esc(l.product)}</td><td class="num">${l.orders ? `${fmtNum(l.orders)} <span class="muted">(${l.order_count})</span>` : '—'}</td><td class="num">${l.manual ? fmtNum(l.manual) : '—'}</td><td class="num"><b>${fmtNum(l.qty)}</b></td></tr>`).join('')}</tbody></table>
+        ${plan.delivery_day ? `<p class="muted">Buyurtmalar: <a href="#orders?from=${plan.delivery_day}&to=${plan.delivery_day}">${dmy(plan.delivery_day)} ga yetkaziladiganlar</a>${fromOrders.length ? '' : " — hozircha yo'q"}</p>` : ''}` : ''}
+      ${editable ? `<h3 style="margin-top:14px">Qo'lda qo'shish (zaxira, oddiy sotuv)</h3>` : ''}
       <div id="pl"></div>
       ${editable ? `<button class="ghost small" id="addL" style="margin-top:8px">+ Mahsulot</button>
         <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:10px"><input type="checkbox" id="pSuggest" ${plan?.suggest === 0 ? '' : 'checked'}> Reja ishlab chiqarishda tavsiya bo'lib chiqsin — texnolog / quyuvchi ekranida rejaga ko'ra xira raqamlar</label>
-        <div class="row" style="margin-top:12px"><button id="saveP">Saqlash</button>${plan ? '<button class="ghost" id="delP">O&#39;chirish</button>' : ''}</div>` : (plan ? '' : '<p class="muted">Bu kun uchun reja yo&#39;q</p>')}
+        <div class="row" style="margin-top:12px"><button id="saveP">Saqlash</button>${plan?.id ? '<button class="ghost" id="delP">Qo&#39;lda kiritilganni o&#39;chirish</button>' : ''}</div>` : (plan ? '' : '<p class="muted">Bu kun uchun reja yo&#39;q</p>')}
       <p class="err" id="pErr"></p>
       <div id="tv"></div></div></div>`;
   const draw = () => {
+    if (!editable) { $('#pl', v).innerHTML = ''; return; }
     $('#pl', v).innerHTML = lines.length ? `<table><thead><tr><th>Tayyor mahsulot</th><th class="num">Soni</th><th></th></tr></thead><tbody>${lines.map((l, i) => `<tr data-i="${i}">
       <td>${editable ? `<select data-k="productId"><option value="">— tanlang —</option>${finished.map((x) => `<option value="${x.id}" ${String(x.id) === String(l.productId) ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : esc(l.name ?? '')}</td>
       <td class="num">${editable ? `<input data-k="qty" type="number" min="0" step="1" value="${esc(l.qty)}" style="width:110px">` : fmtNum(l.qty)}</td>
@@ -556,7 +563,7 @@ views['prod-plans'] = async (v) => {
     try { await prodApi('PUT', `/plans/${day}`, { suggest: $('#pSuggest', v).checked, lines: lines.filter((l) => l.productId && Number(l.qty) > 0).map((l) => ({ productId: Number(l.productId), qty: Number(l.qty) })) }); flash('Reja saqlandi'); route(); }
     catch (ex) { $('#pErr', v).textContent = ex.message; }
   });
-  $('#delP', v)?.addEventListener('click', act(async () => { if (!confirm("Shu kunning rejasi o'chirilsinmi?")) return; await prodApi('DELETE', `/plans/${day}`); flash("O'chirildi"); setHash('prod-plans', {}); }));
+  $('#delP', v)?.addEventListener('click', act(async () => { if (!confirm("Shu kunning qo'lda kiritilgan rejasi o'chirilsinmi? (Buyurtmalar qoladi.)")) return; await prodApi('DELETE', `/plans/${day}`); flash("O'chirildi"); setHash('prod-plans', {}); }));
 };
 
 views['prod-plan-report'] = async (v) => {
