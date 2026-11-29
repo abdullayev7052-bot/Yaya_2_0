@@ -150,87 +150,54 @@ export function LoadingSheet({ agentId, onBack, onDone }) {
   );
 }
 
-// The evening: count what came back (clean → its warehouse, expired → Vozvrat),
-// shortages to the agent or the company; then take the agent's cash.
+// The evening on the monoblock: the agent's return to the warehouse (storekeeper)
+// and cash hand-overs (cashier) — accept or reject, nothing is counted by hand.
+const EV = { sent: ['Qabul kutilmoqda', C.warn], accepted: ['Qabul qilindi', C.ok], rejected: ['Rad etildi', C.err] };
 function Evening({ agentId, onDone }) {
   const { data: e, load } = useLoad(() => api.erp('GET', `/sales/evening/${agentId}`), [agentId]);
-  const [cnt, setCnt] = useState({});
-  const [chg, setChg] = useState({});
-  const [amount, setAmount] = useState(null);
-  const [shortage, setShortage] = useState('');
   const [busy, setBusy] = useState(false);
   if (!e) return null;
-  const rows = [...e.clean.map((r) => ({ ...r, kind: 'clean' })), ...e.expired.map((r) => ({ ...r, kind: 'expired' }))];
-  const key = (r) => `${r.kind}:${r.product_id}`;
-  const counted = (r) => toNumber(cnt[key(r)] ?? String(r.qty));
-  const short = rows.reduce((a, r) => a + Math.max(0, r.qty - counted(r)), 0);
-  const over = rows.find((r) => counted(r) > r.qty + 0.0005);
-  const close = async () => {
+  const decide = async (path, msg, reject) => {
     setBusy(true);
-    try {
-      const body = { uuid: randomUUID(), agentId, clean: [], expired: [] };
-      for (const r of rows) body[r.kind].push({ productId: r.product_id, qty: counted(r), charge: chg[key(r)] ?? 'agent' });
-      await api.erp('POST', '/sales/evening/close', body);
-      onDone('Kechki qabul saqlandi — mahsulot omborga qaytdi');
-    } catch (er) { notify('Xatolik', er.message); } finally { setBusy(false); }
-  };
-  const take = async () => {
-    setBusy(true);
-    try {
-      await api.erp('POST', '/sales/evening/handover', { uuid: randomUUID(), agentId, amount: toNumber(amount ?? String(e.cash)), shortage: toNumber(shortage || 0) });
-      onDone('Naqd qabul qilindi');
-    } catch (er) { notify('Xatolik', er.message); load(); } finally { setBusy(false); }
+    try { await api.erp('POST', path, reject ? { reason: reject } : {}); onDone(msg); } catch (er) { notify('Xatolik', er.message); load(); } finally { setBusy(false); }
   };
   return (
     <>
-      {api.can('sales.load') && (
-        <View style={[s.card, { gap: 4 }]}>
-          <Text style={s.h2}>Kechki qabul</Text>
-          {!rows.length ? <Text style={s.muted}>Mashina bo'sh.</Text> : <Text style={s.muted}>Kutilgan miqdor tizimdan. Sanab, qaytganini yozing; kam bo'lsa — kim hisobiga.</Text>}
-          {rows.map((r) => {
-            const k = key(r);
-            const lack = r.qty - counted(r) > 0.0005;
-            return (
-              <View key={k} style={{ gap: 4, paddingVertical: 6, borderBottomWidth: 1, borderColor: C.line }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={s.text}>{r.product}{r.kind === 'expired' ? " (muddati o'tgan)" : ''}</Text>
-                    <Text style={s.muted}>Kutilgan {fmtQty(r.qty)} → {r.kind === 'expired' ? (e.returns_to ?? 'Vozvrat') : (r.warehouse ?? 'ombor')}</Text>
-                  </View>
-                  <Num value={cnt[k] ?? String(r.qty)} onChange={(v) => setCnt({ ...cnt, [k]: v })} />
-                </View>
-                {lack && (
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    {[['agent', 'Agent hisobiga'], ['company', 'Kompaniya hisobiga']].map(([c, t]) => (
-                      <Pressable key={c} onPress={() => setChg({ ...chg, [k]: c })} style={[s.btnGhost, { flex: 1, paddingVertical: 8 }, (chg[k] ?? 'agent') === c && { backgroundColor: C.accent }]}>
-                        <Text style={[s.btnGhostText, (chg[k] ?? 'agent') === c && { color: C.accentText }]}>{t}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                )}
+      <View style={[s.card, { gap: 6 }]}>
+        <Text style={s.h2}>Kechki qaytarish</Text>
+        {[...e.clean, ...e.expired].map((r) => (
+          <Text key={`${r.status}${r.product_id}`} style={[s.text, r.status === 'expired' && { color: C.warn }]}>• {r.product}: {fmtQty(r.qty)} {r.unit} — {r.status === 'expired' ? "Muddati o'tgan" : 'Yangi'} → {r.to ?? ''}</Text>
+        ))}
+        {!e.clean.length && !e.expired.length && <Text style={s.muted}>Mashina bo'sh.</Text>}
+        {e.returns.map((r) => (
+          <View key={r.id} style={{ gap: 6, paddingTop: 6, borderTopWidth: 1, borderColor: C.line }}>
+            <Text style={{ fontWeight: '700', color: EV[r.status]?.[1] ?? C.muted }}>Qaytarish №{r.number}: {EV[r.status]?.[0] ?? r.status}{r.reject_reason ? ` — ${r.reject_reason}` : ''}</Text>
+            {r.status === 'sent' && api.can('sales.load') && (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Btn title="Rad etish" kind="ghost" style={{ flex: 1 }} disabled={busy} onPress={() => decide(`/sales/returns/${r.id}/reject`, 'Rad etildi — mahsulot mashinada qoldi', 'Omborchi rad etdi')} />
+                <Btn title="Qabul qilish" style={{ flex: 2 }} disabled={busy} onPress={() => decide(`/sales/returns/${r.id}/accept`, 'Qabul qilindi — mahsulot omborga qaytdi')} />
               </View>
-            );
-          })}
-          {!!over && <Text style={s.err}>{over.product}: kutilganidan ko'p</Text>}
-          {!!rows.length && <Btn title={busy ? '…' : short > 0 ? `Qabul qilish (kamomad ${fmtQty(short)})` : 'Omborga qabul qilish'} onPress={close} disabled={busy || !!over} />}
-        </View>
-      )}
-      {api.can('sales.cash') && (
-        <View style={[s.card, { gap: 6 }]}>
-          <Text style={s.h2}>Kassa topshirish</Text>
-          <Text style={s.text}>Agent kassasida: <Text style={{ fontWeight: '700' }}>{fmtMoney(e.cash)}</Text> (bugun do'konlardan {fmtMoney(e.cash_today)})</Text>
-          <Text style={s.muted}>Agent balansi: {fmtMoney(e.balance)}</Text>
-          {e.cash > 0 && (
-            <>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Text style={[s.text, { flex: 1 }]}>Qabul qilindi</Text>
-                <TextInput style={[s.input, { width: 140, textAlign: 'right' }]} keyboardType="decimal-pad" value={amount ?? String(e.cash)} {...kioskField(amount ?? String(e.cash), setAmount)} /></View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Text style={[s.text, { flex: 1 }]}>Kamomad (agent hisobiga)</Text>
-                <TextInput style={[s.input, { width: 140, textAlign: 'right' }]} keyboardType="decimal-pad" value={shortage} {...kioskField(shortage, setShortage)} placeholder="0" placeholderTextColor={C.placeholder} /></View>
-              <Btn title={busy ? '…' : 'Naqdni qabul qilish'} onPress={take} disabled={busy} />
-            </>
-          )}
-        </View>
-      )}
+            )}
+          </View>
+        ))}
+        {!e.returns.some((r) => r.status === 'sent') && (e.clean.length + e.expired.length > 0) && <Text style={s.muted}>Agent hali qaytarishni yubormagan.</Text>}
+      </View>
+      <View style={[s.card, { gap: 6 }]}>
+        <Text style={s.h2}>Kassa topshirish</Text>
+        <Text style={s.text}>Agent kassasida: <Text style={{ fontWeight: '700' }}>{fmtMoney(e.cash)}</Text> (bugun do'konlardan naqd {fmtMoney(e.day_figures.cash)})</Text>
+        {e.handovers.map((h) => (
+          <View key={h.id} style={{ gap: 6, paddingTop: 6, borderTopWidth: 1, borderColor: C.line }}>
+            <Text style={{ fontWeight: '700', color: EV[h.status]?.[1] ?? C.muted }}>{fmtMoney(h.amount)} so'm: {EV[h.status]?.[0] ?? h.status}{h.reject_reason ? ` — ${h.reject_reason}` : ''}</Text>
+            {h.status === 'sent' && api.can('sales.cash') && (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Btn title="Rad etish" kind="ghost" style={{ flex: 1 }} disabled={busy} onPress={() => decide(`/sales/handovers/${h.id}/reject`, 'Rad etildi — pul agent kassasida qoldi', 'Kassir rad etdi')} />
+                <Btn title="Qabul qilish" style={{ flex: 2 }} disabled={busy} onPress={() => decide(`/sales/handovers/${h.id}/accept`, 'Naqd qabul qilindi')} />
+              </View>
+            )}
+          </View>
+        ))}
+        {!e.handovers.length && <Text style={s.muted}>Agent hali naqd topshirmagan.</Text>}
+      </View>
     </>
   );
 }

@@ -104,16 +104,21 @@ Agent telefonida do'konni ochadi: do'kon, bugungi buyurtma, do'konning hozirgi q
 ### 3.3. Kechqurun — omborga qaytarish
 Kun oxirida mashinada hech narsa qolmaydi:
 - **toza** (sotilmagan, zaxira) → tayyor mahsulot omboriga; yangi mahsulot bilan bir xil holatda;
-- **muddati o'tgan** (do'konlardan qaytgan) → vozvrat omboriga (keyin qayta ishlash). Statuslar haqida — keyingi o'zgarishlarda.
+- **muddati o'tgan** (do'konlardan qaytgan) → Vozvrat omboriga; u yerdan qayta ishlovchi Yaroqli / Yaroqsiz qayta ishlash bosqichlariga oladi.
 
-Tizim kutilgan miqdorni o'zi hisoblaydi (yuklangan − sotilgan + qaytarilgan) — agent telefonida ham, omborchi monoblokida ham bir xil ro'yxat.
-Omborchi sanab tasdiqlaydi. Farq bo'lsa — agent hisobiga (agent balansiga, tannarx bo'yicha) yoki kompaniya hisobiga hisobdan chiqarish. Kutilganidan ko'p qaytishi mumkin emas.
+Tizim mashinadagi miqdorni o'zi hisoblaydi (yuklangan − sotilgan + qaytarilgan − hisobdan chiqarilgan) — agent telefonida ham, omborchi monoblokida ham bir xil ro'yxat.
+Agent "Omborga qaytarish"ni yuboradi; omborchi **qabul qiladi yoki rad etadi** — sanab farq yozilmaydi, "kamomad" tushunchasi hozircha yo'q.
+Rad etilsa mahsulot mashinada qoladi. Agent o'z mashinasidagi mahsulotni sabab bilan **hisobdan chiqarishi** mumkin (singan, buzilgan va h.k.).
+
+**Statuslar.** "Yangi" — ishlab chiqarilgan, mashinada sotilmay qolgan (qaytarilmagan), oddiy sotuvda "toza" sababi bilan qaytgan.
+"Muddati o'tgan" — do'kondan qaytgan (oddiy sotuvda "muddati o'tgan" sababi bilan qaytgan); Vozvrat omborida qayta ishlovchi olguncha shu statusda.
 
 ### 3.4. Kechqurun — kassa topshirish
-- Agent kassasidagi naqd → kassirga. Kassir qabul qilib tasdiqlaydi. Qisman topshirish mumkin — qolgani agent kassasida qoladi (admin ko'radi).
-- Tizim kutilgan summani ko'rsatadi; kam bo'lsa — agent qarzi.
-- **Agent balansi** alohida yuritiladi (agent kassasi bilan aralashmaydi): o'zi uchun mahsulot olishi (oddiy sotuv), o'z aybi bilan yo'qotish yoki aynitish va h.k.
-  Hammasi akt-sverkada ko'rinadi.
+- Agent kassasidagi naqdni (hammasini yoki bir qismini) kassaga yuboradi; kassir **qabul qiladi** (asosiy kassaga) yoki **rad etadi** (agent kassasida qoladi).
+  Ungacha agent "qabul kutilmoqda" holatini ko'radi. Kamomad tushunchasi yo'q.
+- **Agent balansi** alohida (kassa va ish haqidan): hozircha faqat "xodim aybi bilan" hisobdan chiqarish o'zgartiradi. Bugungi ish va hisobot jadvallarida ko'rsatilmaydi;
+  agent o'z balansini keyinchalik "Menyular" qismida ko'radi. Rahbar agentga qo'lda yozuv qo'sha olmaydi.
+- Agent o'zi uchun mahsulot olsa — bu sehdagi oddiy sotuvda (agent mijoz sifatida); shaxs / xodim / ta'minotchi balanslarini birlashtirish — keyingi o'zgarishlarda.
 
 ## 4. Hisob qoidalari
 - Tannarx: ombordan mashinaga — tannarx bilan (partiyalar o'zi ko'chadi); sotuvda — mashinadagi partiyalardan, eng avval kirgani birinchi. Har bir sotuvning foydasi aniq.
@@ -164,7 +169,7 @@ Agent tannarxni ko'rmaydi (sotuv narxi, to'lov va do'kon qarzi ko'rinadi).
 - **Yuklama** — kun bo'yicha agentlar; agentning do'konlari va buyurtmalari, cheklar, yuklash (buyurtma uchun + zaxira), yuklamalar holati. *(11.3 — tayyor)*
 - **Savdo sozlamalari** — do'kon turlari; buyurtma va tashrif sozlamalari; chek sozlamalari. *(11.1, 11.3 — tayyor)*
 - **Buyurtmalar** — yetkazish sanasi, agent, holat, do'kon bo'yicha; mahsulotlar bo'yicha jami; yangi / tahrirlash / bekor qilish; qaysi kun rejasiga tushishi va qulf vaqti. *(11.2 — tayyor)*
-- **Kunlik yopilish** — har bir agent: yuklandi, sotildi, qaytarildi, qaytib keldi, naqd topshirdi; kechki qabul va kassa topshirish shu yerda. Agent balansi (akt-sverka). *(11.5 — tayyor)*
+- **Kunlik yopilish** — har bir agent: yuklandi, sotildi, qaytarildi, qaytib keldi, naqd topshirdi; omborga qaytarish va kassa topshirishni qabul qilish / rad etish. *(11.5 — tayyor)*
 - **Hisobotlar** — agentlar / mashinalar / do'konlar bo'yicha sotuv va qarz, akt-sverka, qaytarishlar, buyurtma ↔ sotuv, tavsiya ↔ agent yozgani. *(11.6)*
 
 ## 8. Chek (80 mm)
@@ -214,3 +219,6 @@ Do'konga kelganini joylashuv bilan tekshirish — keyingi yangilanishlarda.
 9. Ta'minotchidan xarid turiga qarab omborlarga taqsimlanishi.
 10. Ruxsatlar sahifasini qayta tuzish: bo'lim → umumiy ruxsat → ichki ruxsatlar, har bir xodimga istisnolar (qo'shish / to'sish).
 11. Mobil ilovada bo'limlarni yuqoridagi menyu orqali almashtirish.
+12. Agent o'z balansini "Menyular" qismida ko'rishi.
+13. Oddiy sotuv; shaxs va xodim, shaxs va ta'minotchi balanslarini birlashtirish.
+14. "Kamomad" tushunchasi (kechki qabulda farq, kassa kamomadi) — hozircha yo'q.

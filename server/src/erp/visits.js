@@ -16,7 +16,7 @@
 import { randomUUID } from 'node:crypto';
 import { StockError, addIn, getDoc, nextNumber, pnl, productBalance, r3, takeOut } from './stock.js';
 import { ensureAgentCashbox, priceFor, shopBalance } from './sales.js';
-import { agentBalance } from './evening.js';
+import { listHandovers, listReturns } from './evening.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -156,7 +156,8 @@ export function saveVisit(db, input, { actor, userId, manager = false }) {
         const unit = ls?.unit_cost ?? db.prepare('SELECT unit_cost FROM lots WHERE product_id = ? ORDER BY id DESC LIMIT 1').get(pid)?.unit_cost ?? 0;
         const lineId = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, unit_cost, price, meta, sort) VALUES (?, ?, ?, ?, ?, ?, ?)')
           .run(d.id, pid, q, unit, price, JSON.stringify({ expired: true }), i).lastInsertRowid);
-        addIn(db, ctx, { productId: pid, h: { warehouseId: ew }, qty: q, cost: r2(q * unit), lineId, kind: 'return', lot: { unitCost: unit, seq: ++i } });
+        const lotId = addIn(db, ctx, { productId: pid, h: { warehouseId: ew }, qty: q, cost: r2(q * unit), lineId, kind: 'return', lot: { unitCost: unit, seq: ++i } });
+        db.prepare("UPDATE lots SET status = 'expired' WHERE id = ?").run(lotId);
         returnsSum += q * price;
         retCost += q * unit;
       }
@@ -243,6 +244,8 @@ export function agentDay(db, agentId) {
     visits: listVisits(db, { day, agentId }),
     skipReasons: SKIP_REASONS,
     cash: r2(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ?').get(ensureAgentCashbox(db, agentId)).a),
-    balance: agentBalance(db, agentId),
+    // today's returns to the warehouse and cash hand-overs (their status), newest first
+    returns: listReturns(db, { agentId }).filter((r) => r.status === 'sent' || r.day === day).slice(0, 5),
+    handovers: listHandovers(db, { agentId }).filter((h) => h.status === 'sent' || h.day === day).slice(0, 10),
   };
 }

@@ -95,7 +95,7 @@ export function productBalance(db, h, productId) {
 export function lotBalances(db, h, productId) {
   const [cond, v] = holderCond(h, 'm.');
   return db.prepare(`
-    SELECT m.lot_id, ROUND(SUM(m.qty), 3) AS qty, ROUND(SUM(m.cost), 2) AS cost, l.number, l.unit_cost, l.produced_at, l.expires_at, l.provisional
+    SELECT m.lot_id, ROUND(SUM(m.qty), 3) AS qty, ROUND(SUM(m.cost), 2) AS cost, l.number, l.unit_cost, l.produced_at, l.expires_at, l.provisional, l.status
     FROM stock_moves m LEFT JOIN lots l ON l.id = m.lot_id
     WHERE ${cond} AND m.product_id = ?
     GROUP BY m.lot_id
@@ -519,6 +519,7 @@ export function cancelDoc(db, id, actor, reason) {
   if (d.source === 'shift') throw new StockError('Sut kirimi smenadan avtomatik yaratilgan; uni bekor qilib bo\'lmaydi');
   if (d.source === 'production') throw new StockError('Ishlab chiqarish hujjati topshiriq orqali bekor qilinadi');
   if (d.source === 'prod_shift') throw new StockError('Texnolog smenasi yakunini bekor qilib bo\'lmaydi');
+  if (d.source === 'agent' || d.source === 'agent_cash') throw new StockError('Agent hujjatini bu yerdan bekor qilib bo\'lmaydi');
   if (d.source === 'evening') throw new StockError('Kechki qaytarish hujjatini bu yerdan bekor qilib bo\'lmaydi');
   if (d.source === 'visit') throw new StockError('Do\'kon tashrifi hujjatini bu yerdan bekor qilib bo\'lmaydi');
   if (d.source === 'load') throw new StockError('Agent yuklamasi Savdo → Yuklama bo\'limidan bekor qilinadi');
@@ -775,10 +776,19 @@ export function stockReport(db, { holder = null, productId = null, kind = null, 
       qty: r.qty, cost: r.cost, unit_cost: r.qty > EPS ? r2(r.cost / r.qty) : null,
       lots: lots.length, nearest_expiry: expiries[0] ?? null,
       provisional: lots.some((l) => l.provisional) || undefined,
+      // Status: Yangi / Muddati o'tgan (returned from shops; everything in the Vozvrat ombori)
+      expired_qty: expiredPlace(db, h) ? r.qty : r3(lots.filter((l) => l.status === 'expired').reduce((a, l) => a + l.qty, 0)),
       weight_kg: r.netto_g ? r3((r.qty * r.netto_g) / 1000) : null,
       volume: r.volume ? r3(r.qty * r.volume) : null, volume_unit: r.volume_unit,
     };
   });
+}
+
+// Places where everything is "Muddati o'tgan": the Vozvrat ombori and the vehicles' expired stores.
+function expiredPlace(db, h) {
+  if (!h.warehouseId) return false;
+  const w = db.prepare('SELECT stage_code FROM warehouses WHERE id = ?').get(h.warehouseId);
+  return w?.stage_code === 'returns' || !!db.prepare('SELECT 1 FROM vehicles WHERE expired_warehouse_id = ?').get(h.warehouseId);
 }
 
 // Lots of one product at one holder (for the detail view).

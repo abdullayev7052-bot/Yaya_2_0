@@ -2,14 +2,16 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
-## Yaya 2.0 — Savdo 11.5: kechki qaytarish, kassa topshirish, agent balansi, 2026-11-29
-- Savdo → **Kunlik yopilish**: har bir agent bo'yicha yuklandi, tashriflar, sotildi, qaytarildi, naqd / karta / bank, topshirdi, kassasida, mashinada qoldi, agent balansi.
-- **Kechki qabul** (panel va monoblok, omborchi): kutilgan miqdor tizimdan (yuklangan − sotilgan + qaytarilgan); omborchi qaytganini yozadi —
-  toza mahsulot o'z omboriga, muddati o'tgani Vozvrat bosqichiga. Kamomad har bir mahsulot uchun **agent hisobiga** (agent balansiga, tannarxda) yoki
-  **kompaniya hisobiga** (hisobdan chiqarish). Kutilganidan ko'p qabul qilinmaydi.
-- **Kassa topshirish** (yangi ruxsat "Kassir"): agent kassasidagi naqd asosiy kassaga — to'liq yoki qisman; kamomad yozilsa agent balansiga tushadi.
-- **Agent balansi** — agent kassasi va ish haqidan alohida; Agentlar sahifasida ustun va **akt-sverka** (qo'lda yozuv: to'lov, tuzatish, o'zi uchun xarid).
-- Agent ilovasida "🚚 Mashina" kartasi: mashinada nima bor (kechqurun nima qaytadi), kassasidagi naqd va o'z balansi.
+## Yaya 2.0 — Savdo 11.5: kechki qaytarish, kassa topshirish, statuslar, 2026-11-29
+- Savdo → **Kunlik yopilish**: har bir agent bo'yicha yuklandi, tashriflar, sotildi, qaytarildi, naqd / karta / bank, kassaga topshirdi, kassasida, mashinada, qaytarish holati.
+- **Omborga qaytarish**: agent ilovasidan mashinadagi hamma mahsulotni yuboradi (toza — o'z omboriga, muddati o'tgan — Vozvrat omboriga).
+  Omborchi (panel yoki monoblok) **qabul qiladi yoki rad etadi** — sanash va farq yozish yo'q. Qabul qilinmaguncha mahsulot mashinada, agentda "Qabul kutilmoqda".
+- **Kassaga topshirish**: agent summani (hammasi yoki bir qismi) yuboradi; kassir **qabul qiladi** (asosiy kassaga) yoki **rad etadi** (agent kassasida qoladi). Kamomad tushunchasi yo'q.
+- **Agentning hisobdan chiqarishi**: agent o'z mashinasidagi (yangi yoki muddati o'tgan) mahsulotni sabab tanlab hisobdan chiqaradi; "xodim aybi bilan" sabab agent balansiga yoziladi.
+- **Agent balansi** kassadan va ish haqidan alohida; bugungi ish, hisobot jadvallari va mashina qoldig'i bilan birga ko'rsatilmaydi. Akt-sverka faqat ko'rish uchun (Agentlar → Akt-sverka); qo'lda yozuv yo'q.
+- **Statuslar**: "Yangi" va "Muddati o'tgan". Do'kondan qaytgan har bir mahsulot "Muddati o'tgan" (Vozvrat omborida ham, qayta ishlovchi olguncha);
+  ishlab chiqarilgan va mashinada sotilmay qolgani "Yangi". Ombor → Qoldiqlar: Status ustuni va filtri; agent ilovasida mashina qoldig'i statusi bilan.
+- Ertalab agentga yuklama berilgach, o'sha kunning buyurtmasini hech kim (panel ham) o'zgartira yoki bekor qila olmaydi.
 - Do'kondagi sotuv va qaytarish endi **foyda-zarar**ga yoziladi (savdo tushumi va sotilgan mahsulot tannarxi). 92 ta test.
 
 ## Yaya 2.0 — Savdo 11.4: do'kondagi ish (agent ilovasi), 2026-11-29

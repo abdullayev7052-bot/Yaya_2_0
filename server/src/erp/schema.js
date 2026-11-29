@@ -589,8 +589,9 @@ CREATE TABLE IF NOT EXISTS sales_visits (
 );
 CREATE INDEX IF NOT EXISTS idx_sales_visits ON sales_visits(day, agent_id);
 CREATE INDEX IF NOT EXISTS idx_sales_visits_shop ON sales_visits(customer_id, day);
--- The evening (kechki qabul): what came back from a vehicle to the warehouse, with
--- shortages charged to the agent or written off; and the agent's cash hand-overs.
+-- The evening: the agent sends the vehicle's goods back to the warehouse (the
+-- storekeeper accepts or rejects) and hands the cash over (the cashier accepts or
+-- rejects). Nothing is counted by hand. doc_ids: the transfers of a return.
 CREATE TABLE IF NOT EXISTS sales_evenings (
   id INTEGER PRIMARY KEY,
   uuid TEXT NOT NULL UNIQUE,
@@ -600,8 +601,10 @@ CREATE TABLE IF NOT EXISTS sales_evenings (
   vehicle_id INTEGER REFERENCES vehicles(id),
   doc_ids TEXT,
   lines TEXT,
-  shortage_agent REAL NOT NULL DEFAULT 0,
-  shortage_company REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'sent',
+  reject_reason TEXT,
+  decided_by TEXT,
+  decided_at TEXT,
   note TEXT,
   created_by TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -613,7 +616,10 @@ CREATE TABLE IF NOT EXISTS sales_handovers (
   day TEXT NOT NULL,
   agent_id INTEGER NOT NULL REFERENCES users(id),
   amount REAL NOT NULL DEFAULT 0,
-  shortage REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'sent',
+  reject_reason TEXT,
+  decided_by TEXT,
+  decided_at TEXT,
   doc_id INTEGER REFERENCES docs(id),
   note TEXT,
   created_by TEXT,
@@ -652,7 +658,8 @@ export const PRODUCT_COLUMNS = [
 
 // Added to lots: qty0 = quantity the lot was created with; provisional = cost not
 // final yet (the technologist's shift is still open); shift_id = that shift.
-export const LOT_COLUMNS = [['qty0', 'REAL'], ['provisional', 'INTEGER NOT NULL DEFAULT 0'], ['shift_id', 'INTEGER']];
+// status: 'new' (Yangi) or 'expired' (Muddati o'tgan — returned from a shop).
+export const LOT_COLUMNS = [['qty0', 'REAL'], ['provisional', 'INTEGER NOT NULL DEFAULT 0'], ['shift_id', 'INTEGER'], ['status', "TEXT NOT NULL DEFAULT 'new'"]];
 // Added to stock_reasons: section = where the reason is offered (warehouse, tech =
 // technologist, pour, reprocess); effect = cost (raises the batch cost), company
 // (expense) or staff (the person pays); limit = limit_qty per limit_base of milk used.
@@ -783,6 +790,9 @@ export function setupErp(db, addColumn) {
   addColumn('cashboxes', 'kind', 'TEXT');
   addColumn('cashboxes', 'user_id', 'INTEGER REFERENCES users(id)');
   migratePartyTypes(db);
+  for (const t of ['sales_evenings', 'sales_handovers']) {
+    for (const [c, def] of [['status', "TEXT NOT NULL DEFAULT 'sent'"], ['reject_reason', 'TEXT'], ['decided_by', 'TEXT'], ['decided_at', 'TEXT']]) addColumn(t, c, def);
+  }
   // 11.4: each vehicle keeps expired returns apart (its own warehouse)
   addColumn('vehicles', 'expired_warehouse_id', 'INTEGER REFERENCES warehouses(id)');
   db.prepare("UPDATE cashboxes SET kind = CASE WHEN is_main = 1 THEN 'main' ELSE 'other' END WHERE kind IS NULL").run();

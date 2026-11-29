@@ -130,7 +130,7 @@ function MyLoads({ tick, onChanged }) {
   );
 }
 
-export function AgentShops({ tick, onOrder, onChanged }) {
+export function AgentShops({ tick, onOrder, onChanged, onWriteoff }) {
   const { data, err, busy, load } = useLoad(loadBoard, [tick]);
   const [q, setQ] = useState('');
   const loc = useMyLocation();
@@ -145,7 +145,7 @@ export function AgentShops({ tick, onOrder, onChanged }) {
     <ScrollView contentContainerStyle={{ padding: 12, gap: 10 }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />} keyboardShouldPersistTaps="handled">
       <Err err={err} />
       <MyLoads tick={tick} onChanged={(m) => { onChanged?.(m); load(); }} />
-      {data && <MyVehicle b={data} />}
+      {data && <MyVehicle b={data} onWriteoff={onWriteoff} onChanged={(m) => { onChanged?.(m); load(); }} />}
       <SearchBar value={q} onChange={setQ} placeholder="🔍  Do'kon, egasi, manzil" />
       {data && !data.shops.length && <Text style={[s.muted, { padding: 12 }]}>Sizga hali do'kon biriktirilmagan.</Text>}
       {!!route.length && <Text style={s.h2}>Bugungi yo'nalish · {route.filter((x) => x.visit).length}/{route.length}</Text>}
@@ -157,33 +157,124 @@ export function AgentShops({ tick, onOrder, onChanged }) {
   );
 }
 
-// What is in my vehicle now (clean / expired) — in the evening all of it goes back
-// to the warehouse — my cashbox and my own balance.
-function MyVehicle({ b }) {
+// What is in my vehicle now, by status (Yangi / Muddati o'tgan), my cashbox, and the
+// evening: send everything back to the warehouse, hand cash over, write off.
+// The storekeeper / cashier accept or reject; until then it is "qabul kutilmoqda".
+const EV_ST = { sent: ['Qabul kutilmoqda', C.warn], accepted: ['Qabul qilindi', C.ok], rejected: ['Rad etildi', C.err] };
+function MyVehicle({ b, onChanged, onWriteoff }) {
   const [open, setOpen] = useState(false);
+  const [cashFor, setCashFor] = useState(null);
+  const [busy, setBusy] = useState(false);
   if (!b.vehicle) return <Text style={s.err}>Sizga mashina biriktirilmagan.</Text>;
   const prod = Object.fromEntries(b.products.map((p) => [p.id, p]));
   const list = (o) => Object.entries(o ?? {}).filter(([, q]) => Math.abs(q) > 0.0005).map(([pid, q]) => ({ name: prod[pid]?.name ?? `#${pid}`, unit: prod[pid]?.unit ?? '', q }));
   const clean = list(b.vehicle.stock); const expired = list(b.vehicle.expired);
   const sum = (l) => l.reduce((a, x) => a + x.q, 0);
+  const lastRet = (b.returns ?? [])[0];
+  const waitingRet = lastRet?.status === 'sent';
+  const pending = (b.handovers ?? []).filter((h) => h.status === 'sent').reduce((a, h) => a + h.amount, 0);
+  const free = Math.max(0, r2(b.cash - pending));
+  const go = async (method, path, body, label, msg) => {
+    setBusy(true);
+    try {
+      const r = await api.send(method, path, { uuid: randomUUID(), ...body }, label);
+      setCashFor(null);
+      onChanged(r.queued ? `Internet yo'q — navbatga qo'yildi. ${msg}` : msg);
+    } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
+  };
+  const sendBack = () => ask('Omborga qaytarish', `Mashinadagi hamma mahsulot omborga qaytariladi:\ntoza ${fmtQty(sum(clean))}, muddati o'tgan ${fmtQty(sum(expired))}.\nOmborchi qabul qilmaguncha mashinada turadi.`, 'Yuborish',
+    () => go('POST', '/api/erp/sales/my/return', {}, 'Omborga qaytarish', 'Qaytarish yuborildi — omborchi qabul qilishi kerak'));
   return (
-    <Pressable onPress={() => setOpen(!open)} style={[s.card, { gap: 4 }]}>
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <Text style={[s.text, { flex: 1, fontWeight: '700' }]}>🚚 {b.vehicle.name}</Text>
-        <Text style={s.muted}>{open ? '▲' : '▼'}</Text>
-      </View>
-      <Text style={s.text}>Mashinada: toza <Text style={{ fontWeight: '700' }}>{fmtQty(sum(clean))}</Text> · muddati o'tgan <Text style={{ fontWeight: '700' }}>{fmtQty(sum(expired))}</Text></Text>
-      <Text style={s.text}>Kassamda: <Text style={{ fontWeight: '700' }}>{fmtMoney(b.cash)}</Text> · Balansim: <Text style={{ fontWeight: '700', color: b.balance > 0 ? C.err : C.text }}>{fmtMoney(b.balance)}</Text></Text>
+    <View style={[s.card, { gap: 6 }]}>
+      <Pressable onPress={() => setOpen(!open)} style={{ gap: 4 }}>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Text style={[s.text, { flex: 1, fontWeight: '700' }]}>🚚 {b.vehicle.name}</Text>
+          <Text style={s.muted}>{open ? '▲' : '▼'}</Text>
+        </View>
+        <Text style={s.text}>Mashinada: Yangi <Text style={{ fontWeight: '700' }}>{fmtQty(sum(clean))}</Text> · Muddati o'tgan <Text style={{ fontWeight: '700', color: C.warn }}>{fmtQty(sum(expired))}</Text></Text>
+        <Text style={s.text}>Kassamda: <Text style={{ fontWeight: '700' }}>{fmtMoney(b.cash)}</Text>{pending ? <Text style={s.muted}>{`  (topshirishda ${fmtMoney(pending)})`}</Text> : null}</Text>
+      </Pressable>
       {open && (
-        <View style={{ gap: 2, marginTop: 4 }}>
-          <Text style={s.muted}>Kechqurun omborga qaytariladi (omborchi ham shu ro'yxatni ko'radi):</Text>
-          {clean.map((x) => <Text key={`c${x.name}`} style={s.text}>• {x.name}: {fmtQty(x.q)} {x.unit}</Text>)}
-          {expired.map((x) => <Text key={`e${x.name}`} style={[s.text, { color: C.warn }]}>• {x.name} (muddati o'tgan): {fmtQty(x.q)} {x.unit}</Text>)}
+        <View style={{ gap: 2 }}>
+          {clean.map((x) => <Text key={`c${x.name}`} style={s.text}>• {x.name}: {fmtQty(x.q)} {x.unit} — Yangi</Text>)}
+          {expired.map((x) => <Text key={`e${x.name}`} style={[s.text, { color: C.warn }]}>• {x.name}: {fmtQty(x.q)} {x.unit} — Muddati o'tgan</Text>)}
           {!clean.length && !expired.length && <Text style={s.muted}>Mashina bo'sh.</Text>}
-          <Text style={s.muted}>Balans — kamomadlar va o'zingiz uchun olgan mahsulot (kassadan alohida).</Text>
         </View>
       )}
-    </Pressable>
+      {!!lastRet && (
+        <Text style={{ color: EV_ST[lastRet.status]?.[1] ?? C.muted, fontWeight: '600' }}>
+          Omborga qaytarish №{lastRet.number}: {EV_ST[lastRet.status]?.[0] ?? lastRet.status}{lastRet.reject_reason ? ` — ${lastRet.reject_reason}` : ''}</Text>
+      )}
+      {(b.handovers ?? []).map((h) => (
+        <Text key={h.id} style={{ color: EV_ST[h.status]?.[1] ?? C.muted }}>Kassaga {fmtMoney(h.amount)}: {EV_ST[h.status]?.[0] ?? h.status}{h.reject_reason ? ` — ${h.reject_reason}` : ''}</Text>
+      ))}
+      {cashFor != null ? (
+        <View style={{ gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={[s.text, { flex: 1 }]}>Kassaga topshiriladi (ko'pi bilan {fmtMoney(free)})</Text>
+            <TextInput style={[s.input, { width: 130, textAlign: 'right' }]} keyboardType="decimal-pad" value={cashFor} {...kioskField(cashFor, setCashFor)} />
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Btn title="Orqaga" kind="ghost" style={{ flex: 1 }} onPress={() => setCashFor(null)} />
+            <Btn title="Yuborish" style={{ flex: 1 }} disabled={busy || !(toNumber(cashFor) > 0) || toNumber(cashFor) > free + 0.005}
+              onPress={() => go('POST', '/api/erp/sales/my/cash', { amount: toNumber(cashFor) }, 'Kassaga topshirish', `${fmtMoney(toNumber(cashFor))} yuborildi — kassir qabul qilishi kerak`)} />
+          </View>
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+          <Btn title="Omborga qaytarish" kind="ghost" style={{ flexGrow: 1 }} disabled={busy || waitingRet || (!clean.length && !expired.length)} onPress={sendBack} />
+          <Btn title="Kassaga topshirish" kind="ghost" style={{ flexGrow: 1 }} disabled={busy || free <= 0} onPress={() => setCashFor(String(free))} />
+          <Btn title="Hisobdan chiqarish" kind="ghost" style={{ flexGrow: 1 }} disabled={!clean.length && !expired.length} onPress={onWriteoff} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+// Writing goods off my own vehicle, with a reason (Yangi or Muddati o'tgan goods).
+export function AgentWriteoff({ onBack, onDone }) {
+  const { data, err } = useLoad(() => Promise.all([loadBoard(), api.cachedGet('/api/erp/sales/my/reasons')]), []);
+  const [qty, setQty] = useState({});
+  const [reason, setReason] = useState(null);
+  const [busy, setBusy] = useState(false);
+  if (!data) return <View style={{ flex: 1 }}><Header title="Hisobdan chiqarish" onBack={onBack} /><Err err={err} /></View>;
+  const [b, reasons] = data;
+  const prod = Object.fromEntries(b.products.map((p) => [p.id, p]));
+  const rows = [
+    ...Object.entries(b.vehicle?.stock ?? {}).filter(([, q]) => q > 0.0005).map(([pid, q]) => ({ key: `clean:${pid}`, pid: Number(pid), place: 'clean', q })),
+    ...Object.entries(b.vehicle?.expired ?? {}).filter(([, q]) => q > 0.0005).map(([pid, q]) => ({ key: `expired:${pid}`, pid: Number(pid), place: 'expired', q })),
+  ];
+  const lines = rows.map((r) => ({ productId: r.pid, place: r.place, qty: toNumber(qty[r.key] || 0), max: r.q })).filter((l) => l.qty > 0);
+  const over = lines.find((l) => l.qty > l.max + 0.0005);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await api.send('POST', '/api/erp/sales/my/writeoff', { uuid: randomUUID(), reasonId: reason, lines: lines.map(({ max, ...l }) => l) }, 'Hisobdan chiqarish');
+      onDone(r.queued ? "Internet yo'q — navbatga qo'yildi" : 'Hisobdan chiqarildi');
+    } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
+  };
+  return (
+    <View style={{ flex: 1 }}>
+      <Header title="Hisobdan chiqarish" onBack={onBack} />
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
+        <View style={[s.card, { gap: 2 }]}>
+          <Text style={s.muted}>Mashinangizdagi mahsulot (singan, buzilgan va h.k.)</Text>
+          {!rows.length && <Text style={s.muted}>Mashina bo'sh.</Text>}
+          {rows.map((r) => (
+            <Row key={r.key} name={`${prod[r.pid]?.name ?? r.pid}${r.place === 'expired' ? " (muddati o'tgan)" : ''}`} unit={prod[r.pid]?.unit ?? ''}
+              hint={`mashinada ${fmtQty(r.q)}`} value={qty[r.key] ?? ''} onChange={(v) => setQty({ ...qty, [r.key]: v })} warn={toNumber(qty[r.key] || 0) > r.q} />
+          ))}
+        </View>
+        <View style={[s.card, { gap: 8 }]}>
+          <Text style={s.muted}>Sabab</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {reasons.map((x) => <Chip key={x.id} label={`${x.name}${x.charge === 'staff' ? ' (xodim aybi)' : ''}`} on={reason === x.id} onPress={() => setReason(x.id)} />)}
+          </View>
+        </View>
+        {!!over && <Text style={s.err}>Mashinadagidan ko'p</Text>}
+        <Btn title={busy ? '…' : 'Hisobdan chiqarish'} onPress={save} disabled={busy || !lines.length || !reason || !!over} />
+      </ScrollView>
+    </View>
   );
 }
 

@@ -8,7 +8,7 @@ import { Debts, MyPayments, Payments, ShiftDetail, Shifts, Today } from './Offic
 import { PaymentForm, SupplierCard } from './Supplier';
 import { InventoryForm, Stock, StockForm, canStock } from './Stock';
 import { CloseShift, MoveScreen, NewTask, Production, TaskScreen, canProduce } from './Production';
-import { AgentOrder, AgentShop, AgentShops, canAgent } from './Agent';
+import { AgentOrder, AgentShop, AgentShops, AgentWriteoff, canAgent } from './Agent';
 import { LoadingDay, LoadingSheet, canLoad } from './Loading';
 import { AlertBanner } from '../AlertBanner';
 import { OutboxBadge } from '../Outbox';
@@ -48,6 +48,7 @@ export default function Home({ tick, refresh, onLogout }) {
   const [orderShop, setOrderShop] = useState(null);
   // Agent: the visit screen of one shop.
   const [visitShop, setVisitShop] = useState(null);
+  const [agentWo, setAgentWo] = useState(false);
   // Storekeeper: the loading sheet of one agent.
   const [loadAgent, setLoadAgent] = useState(null);
   const [toast, setToast] = useState('');
@@ -63,6 +64,8 @@ export default function Home({ tick, refresh, onLogout }) {
   const say = (m) => { setToast(m); setTimeout(() => setToast(''), 4000); };
   if (loadAgent) {
     body = <LoadingSheet agentId={loadAgent} onBack={() => setLoadAgent(null)} onDone={(m) => { setLoadAgent(null); say(m); refresh(); }} />;
+  } else if (agentWo) {
+    body = <AgentWriteoff onBack={() => setAgentWo(false)} onDone={(m) => { setAgentWo(false); say(m); refresh(); }} />;
   } else if (visitShop) {
     body = <AgentShop shopId={visitShop} onBack={() => setVisitShop(null)} onOrder={(id) => { setVisitShop(null); setOrderShop(id); }}
       onDone={(m, next) => { const id = visitShop; setVisitShop(null); say(m); refresh(); if (next) setOrderShop(id); }} />;
@@ -88,7 +91,7 @@ export default function Home({ tick, refresh, onLogout }) {
   } else if (shiftId) {
     body = <ShiftDetail id={shiftId} onBack={() => setShiftId(null)} onChanged={refresh} onCard={setCardId} />;
   } else if (current === 'collect') body = <Collector tick={tick} refresh={refresh} setFull={setFull} histReq={histReq} />;
-  else if (current === 'agent') body = <AgentShops tick={tick} onOrder={setVisitShop} onChanged={(m) => { say(m); refresh(); }} />;
+  else if (current === 'agent') body = <AgentShops tick={tick} onOrder={setVisitShop} onWriteoff={() => setAgentWo(true)} onChanged={(m) => { say(m); refresh(); }} />;
   else if (current === 'loading') body = <LoadingDay tick={tick} onAgent={setLoadAgent} />;
   else if (current === 'today') body = <Today onShift={setShiftId} />;
   else if (current === 'shifts') body = <Shifts onShift={setShiftId} tick={tick} />;
@@ -99,7 +102,7 @@ export default function Home({ tick, refresh, onLogout }) {
   else if (current === 'mypays') body = <MyPayments />;
   else body = <Profile tick={tick} onLogout={onLogout} setFull={setFull} />;
 
-  const detail = !!(loadAgent || visitShop || orderShop || prodView || stockForm || payFor || cardId || shiftId);
+  const detail = !!(agentWo || loadAgent || visitShop || orderShop || prodView || stockForm || payFor || cardId || shiftId);
   const chrome = !full && !detail;
   return (
     <View style={{ flex: 1 }}>

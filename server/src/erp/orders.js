@@ -29,6 +29,8 @@ export function lockAt(db, delivery) {
 export const lockLocal = (db, delivery) => new Date(Date.parse(lockAt(db, delivery)) + 5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
 export const isLocked = (db, delivery, now = Date.now()) => now >= Date.parse(lockAt(db, delivery));
 
+// A load was sent (or accepted) to this agent for this delivery day.
+const loadedDay = (db, agentId, day) => !!(agentId && db.prepare("SELECT 1 FROM sales_loads WHERE agent_id = ? AND day = ? AND status IN ('sent','accepted')").get(agentId, day));
 const orderableProduct = (db, id) => db.prepare("SELECT id, name, kind, for_sale, active FROM products WHERE id = ? AND kind <> 'milk'").get(id);
 
 function cleanLines(db, lines) {
@@ -71,6 +73,7 @@ export function saveOrder(db, input, by) {
   const same = db.prepare("SELECT * FROM sales_orders WHERE customer_id = ? AND delivery_date = ? AND status <> 'cancelled' AND uuid <> ?").get(shop.id, day, uuid);
   const cur = mine ?? same ?? null;
   if (cur && cur.status !== 'new') fail('Buyurtma yuklangan — endi o\'zgartirib bo\'lmaydi');
+  if (loadedDay(db, shop.agent_id, day) || (cur && loadedDay(db, shop.agent_id, cur.delivery_date))) fail("Bu kunga agentga yuklama berilgan — buyurtmani endi hech kim o'zgartira olmaydi");
   if (cur?.status === 'cancelled') fail('Buyurtma bekor qilingan');
   if (!by.manager) {
     const dateChanged = !cur || cur.delivery_date !== day;
@@ -103,6 +106,7 @@ export function cancelOrder(db, id, reason, by) {
   if (!o) fail('Buyurtma topilmadi');
   if (o.status === 'cancelled') return orderDetail(db, id);
   if (o.status !== 'new') fail('Buyurtma yuklangan — bekor qilib bo\'lmaydi');
+  if (loadedDay(db, db.prepare('SELECT agent_id FROM customers WHERE id = ?').get(o.customer_id)?.agent_id, o.delivery_date)) fail("Bu kunga agentga yuklama berilgan — buyurtmani endi bekor qilib bo'lmaydi");
   if (!by.manager) {
     if (o.agent_id !== by.id) fail("Bu buyurtma sizniki emas");
     if (isLocked(db, o.delivery_date)) fail("Buyurtmani o'zgartirish muddati o'tgan");
@@ -162,7 +166,7 @@ export function agentBoard(db, userId) {
   const ad = agentDay(db, userId);
   return {
     today, settings: s, defaultDate: addDays(today, s.next_order_days), minDate: addDays(today, s.min_visit_days), products,
-    vehicle: ad.vehicle, skipReasons: ad.skipReasons, cash: ad.cash, balance: ad.balance,
+    vehicle: ad.vehicle, skipReasons: ad.skipReasons, cash: ad.cash, returns: ad.returns, handovers: ad.handovers,
     shops: shops.map((x) => ({ ...x, orders: open.filter((o) => o.customer_id === x.id),
       prices: Object.fromEntries(products.map((p) => [p.id, priceFor(db, p.id, { customerId: x.id })?.price ?? null])),
       last_sale: lastSale(db, x.id), visit: ad.visits.find((vv) => vv.customer_id === x.id) ?? null })),

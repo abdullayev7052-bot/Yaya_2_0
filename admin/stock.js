@@ -234,35 +234,43 @@ const stockTabs = {
     const m = await loadMeta(true);
     const place = p.get('place') || '';
     const kind = p.get('kind') || '';
+    const status = p.get('status') || '';
     const h = parseHolderValue(place);
     const q = new URLSearchParams();
     if (h?.warehouseId) q.set('warehouseId', h.warehouseId);
     if (h?.userId) q.set('userId', h.userId);
     if (kind) q.set('kind', kind);
     const r = await erp('GET', `/stock?${q}`);
+    // Status: Yangi / Muddati o'tgan (returned from shops; the Vozvrat ombori)
+    const stOf = (x) => (x.expired_qty > 0.0005 ? (x.qty - x.expired_qty > 0.0005 ? 'both' : 'expired') : 'new');
+    r.rows = r.rows.filter((x) => !status || (status === 'expired' ? stOf(x) !== 'new' : stOf(x) !== 'expired'));
+    const stCell = (x) => ({ new: 'Yangi', expired: '<span class="warn">Muddati o\'tgan</span>',
+      both: `Yangi ${fmtQty(x.qty - x.expired_qty)} · <span class="warn">Muddati o'tgan ${fmtQty(x.expired_qty)}</span>` })[stOf(x)];
     const btn = (type, label, perm) => (can(perm) ? `<button class="small" data-new="${type}">${label}</button>` : '');
     box.innerHTML = `
       <div class="row" style="margin-bottom:12px">
         <label>Joy<select id="place">${holderOptions(m, { empty: 'Hammasi' })}</select></label>
         <label>Mahsulot turi<select id="kind"><option value="">Hammasi</option>${optionsHtml(Object.entries(m.productKinds), kind)}</select></label>
+        <label>Status<select id="status" data-plain><option value="">Hammasi</option>${optionsHtml([['new', 'Yangi'], ['expired', "Muddati o'tgan"]], status)}</select></label>
         <div class="row" style="flex:2;justify-content:flex-end">
           ${btn('opening', '+ Boshlang\'ich qoldiq', 'stock.opening')}
           ${btn('writeoff', '+ Hisobdan chiqarish', 'stock.writeoff')} ${btn('inventory', '+ Inventarizatsiya', 'stock.inventory')}
         </div>
       </div>
       ${costs() ? `<div class="tiles"><div class="tile"><div class="k">Qoldiq qiymati (tannarxda)</div><div class="v">${fmtMoney(r.totals.cost)}</div><div class="s">${r.rows.length} ta qator</div></div></div>` : ''}
-      <div class="card table-wrap"><table><thead><tr><th>Joy</th><th>Mahsulot</th><th>Turi</th><th class="num">Miqdor</th><th class="num">Vazn, kg</th><th>Eng yaqin muddat</th>
+      <div class="card table-wrap"><table><thead><tr><th>Joy</th><th>Mahsulot</th><th>Turi</th><th>Status</th><th class="num">Miqdor</th><th class="num">Vazn, kg</th><th>Eng yaqin muddat</th>
         ${costs() ? '<th class="num">1 birlik</th><th class="num">Summa</th>' : ''}</tr></thead><tbody>
         ${r.rows.map((x) => `<tr data-lots="${holderValue(x.holder)}|${x.product_id}" style="cursor:pointer">
-          <td>${esc(x.holder_name)}${x.holder.userId ? ' <span class="muted">(qo\'lida)</span>' : ''}</td><td>${esc(x.product)}</td><td class="muted">${esc(m.productKinds[x.kind] ?? x.kind)}</td>
+          <td>${esc(x.holder_name)}${x.holder.userId ? ' <span class="muted">(qo\'lida)</span>' : ''}</td><td>${esc(x.product)}</td><td class="muted">${esc(m.productKinds[x.kind] ?? x.kind)}</td><td>${stCell(x)}</td>
           <td class="num" style="${x.qty < 0 ? 'color:var(--err)' : ''}">${fmtQty(x.qty)} ${esc(x.unit)}</td><td class="num">${x.weight_kg == null ? '' : fmtQty(x.weight_kg)}</td>
           <td>${x.nearest_expiry ? fmtDate(x.nearest_expiry).slice(0, 10) : ''}</td>
           ${costs() ? `<td class="num">${fmtMoney(x.unit_cost)}</td><td class="num">${fmtMoney(x.cost)}</td>` : ''}</tr>`).join('')
-          || `<tr><td colspan="8" class="muted">Qoldiq yo'q. Boshlang'ich qoldiqni kiriting yoki Excel'dan import qiling.</td></tr>`}
+          || `<tr><td colspan="9" class="muted">Qoldiq yo'q. Boshlang'ich qoldiqni kiriting yoki Excel'dan import qiling.</td></tr>`}
       </tbody></table></div>`;
     $('#place', box).value = place;
-    $('#place', box).onchange = (e) => setHash('stock', { tab: 'qoldiq', place: e.target.value, kind });
-    $('#kind', box).onchange = (e) => setHash('stock', { tab: 'qoldiq', place, kind: e.target.value });
+    $('#place', box).onchange = (e) => setHash('stock', { tab: 'qoldiq', place: e.target.value, kind, status });
+    $('#kind', box).onchange = (e) => setHash('stock', { tab: 'qoldiq', place, kind: e.target.value, status });
+    $('#status', box).onchange = (e) => setHash('stock', { tab: 'qoldiq', place, kind, status: e.target.value });
     $$('[data-new]', box).forEach((b) => { b.onclick = act(() => openDocForm(b.dataset.new, { preset: h ? { from: h, to: h } : {} })); });
     $$('[data-lots]', box).forEach((tr) => {
       tr.onclick = act(async () => {

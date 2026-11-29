@@ -8,7 +8,7 @@ import {
   pricesXlsx, salesOverview, salesSettings, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setPrice, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
 } from '../erp/sales.js';
 import { listVisits, saveVisit } from '../erp/visits.js';
-import { AGENT_KINDS, agentEntry, agentStatement, closeEvening, eveningDay, eveningSheet, handOver } from '../erp/evening.js';
+import { AGENT_KINDS, agentStatement, agentWriteoff, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
 import { agentBoard, cancelOrder, listOrders, orderDetail, orderTotals, saveOrder } from '../erp/orders.js';
 import {
   RECEIPT_ROWS, acceptLoad, agentLoads, cancelLoad, listLoads, loadDetail, loadingDay, loadingReceipt, loadingSheet, localDay, receiptSettings, rejectLoad, sampleReceipt,
@@ -198,26 +198,49 @@ export default async function salesRoutes(app, { db }) {
   app.get('/evening', need(...EVENING), async (req) => ({ day: dayOf(req), agents: eveningDay(db, dayOf(req)) }));
   app.get('/evening/:agentId', need(...EVENING), async (req, reply) => run(reply, () => eveningSheet(db, { agentId: Number(req.params.agentId), day: dayOf(req) })));
   app.get('/my/evening', need('sales.agent'), async (req, reply) => run(reply, () => eveningSheet(db, { agentId: req.me.id, day: localDay() })));
-  app.post('/evening/close', need('sales.load', 'sales.manage'), async (req, reply) => run(reply, () => {
-    const id = closeEvening(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
-    const e = db.prepare('SELECT * FROM sales_evenings WHERE id = ?').get(id);
-    log(req, 'evening.close', { id, agentId: e.agent_id, shortageAgent: e.shortage_agent, shortageCompany: e.shortage_company });
-    return { ...e, lines: JSON.parse(e.lines || '[]') };
+  // the agent: send the vehicle back, hand cash over, write off from the vehicle
+  app.post('/my/return', need('sales.agent'), async (req, reply) => run(reply, () => {
+    const r = sendReturn(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+    log(req, 'evening.return', { id: r.id, number: r.number });
+    return r;
   }));
-  app.post('/evening/handover', need('sales.cash', 'sales.manage'), async (req, reply) => run(reply, () => {
-    const id = handOver(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
-    const h = db.prepare('SELECT * FROM sales_handovers WHERE id = ?').get(id);
-    log(req, 'cash.handover', { id, agentId: h.agent_id, amount: h.amount, shortage: h.shortage });
+  app.post('/my/cash', need('sales.agent'), async (req, reply) => run(reply, () => {
+    const h = sendCash(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+    log(req, 'cash.send', { id: h.id, amount: h.amount });
     return h;
   }));
-  // the agent's own account (akt-sverka)
+  app.post('/my/writeoff', need('sales.agent'), async (req, reply) => run(reply, () => {
+    const d = agentWriteoff(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+    log(req, 'agent.writeoff', { id: d.id, number: d.number, reasonId: d.reason_id });
+    return d;
+  }));
+  app.get('/my/reasons', need('sales.agent'), async () => db.prepare("SELECT id, name, charge FROM stock_reasons WHERE active = 1 AND section = 'warehouse' ORDER BY sort, id").all());
+  // the storekeeper: accept / reject a return; the cashier: accept / reject cash
+  app.get('/returns', need(...EVENING), async (req) => listReturns(db, { day: req.query.day, agentId: req.query.agentId, status: req.query.status }));
+  app.post('/returns/:id/accept', need('sales.load', 'sales.manage'), async (req, reply) => run(reply, () => {
+    const r = decideReturn(db, Number(req.params.id), true, null, { actor: req.actor });
+    log(req, 'evening.accept', { id: r.id });
+    return r;
+  }));
+  app.post('/returns/:id/reject', need('sales.load', 'sales.manage'), async (req, reply) => run(reply, () => {
+    const r = decideReturn(db, Number(req.params.id), false, req.body?.reason, { actor: req.actor });
+    log(req, 'evening.reject', { id: r.id, reason: req.body?.reason });
+    return r;
+  }));
+  app.get('/handovers', need(...EVENING), async (req) => listHandovers(db, { day: req.query.day, agentId: req.query.agentId, status: req.query.status }));
+  app.post('/handovers/:id/accept', need('sales.cash', 'sales.manage'), async (req, reply) => run(reply, () => {
+    const h = decideCash(db, Number(req.params.id), true, null, { actor: req.actor, userId: req.me.id });
+    log(req, 'cash.accept', { id: h.id, amount: h.amount });
+    return h;
+  }));
+  app.post('/handovers/:id/reject', need('sales.cash', 'sales.manage'), async (req, reply) => run(reply, () => {
+    const h = decideCash(db, Number(req.params.id), false, req.body?.reason, { actor: req.actor, userId: req.me.id });
+    log(req, 'cash.reject', { id: h.id, reason: req.body?.reason });
+    return h;
+  }));
+  // the agent's own account (akt-sverka), read-only
   app.get('/agents/:id/statement', need('sales.view', 'sales.manage', 'sales.cash'), async (req) => ({ ...agentStatement(db, Number(req.params.id), { from: req.query.from, to: req.query.to }), kinds: AGENT_KINDS }));
   app.get('/my/statement', need('sales.agent'), async (req) => agentStatement(db, req.me.id, { from: req.query.from, to: req.query.to }));
-  app.post('/agents/:id/entry', need('sales.manage'), async (req, reply) => run(reply, () => {
-    const balance = agentEntry(db, Number(req.params.id), req.body ?? {}, { actor: req.actor });
-    log(req, 'agent.entry', { agentId: Number(req.params.id), ...req.body });
-    return { balance };
-  }));
 
   // receipts: HTML to print (80 mm)
   app.get('/print/loading', need(...LOADER, 'sales.view'), async (req, reply) => run(reply, () => ({
