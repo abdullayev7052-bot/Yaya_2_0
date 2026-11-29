@@ -8,6 +8,7 @@ import {
   pricesXlsx, salesOverview, salesSettings, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setPrice, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
 } from '../erp/sales.js';
 import { listVisits, saveVisit } from '../erp/visits.js';
+import { orderVsSale, returnsReport, salesReport, shopAnalytics, shopDebts, shopStatement } from '../erp/salesReports.js';
 import { AGENT_KINDS, agentStatement, agentWriteoff, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
 import { agentBoard, cancelOrder, listOrders, orderDetail, orderTotals, saveOrder } from '../erp/orders.js';
 import {
@@ -74,7 +75,7 @@ export default async function salesRoutes(app, { db }) {
   }));
 
   // ---------------------------------------------------------------- shops
-  app.get('/shops', need(...VIEW), async (req) => ({
+  app.get('/shops', need(...VIEW, 'reports.view'), async (req) => ({
     shops: listShops(db, { q: req.query.q, agentId: req.query.agentId, typeId: req.query.typeId, region: req.query.region, all: req.query.all === '1' }),
     regions: shopRegions(db),
   }));
@@ -113,7 +114,7 @@ export default async function salesRoutes(app, { db }) {
   }));
 
   // ---------------------------------------------------------------- agents and vehicles
-  app.get('/agents', need(...VIEW), async () => listAgents(db));
+  app.get('/agents', need(...VIEW, 'reports.view'), async () => listAgents(db));
   app.get('/vehicles', need(...VIEW), async () => listVehicles(db));
   app.post('/vehicles', need('sales.manage'), async (req, reply) => run(reply, () => {
     const id = saveVehicle(db, null, req.body ?? {}, req.actor);
@@ -241,6 +242,22 @@ export default async function salesRoutes(app, { db }) {
   // the agent's own account (akt-sverka), read-only
   app.get('/agents/:id/statement', need('sales.view', 'sales.manage', 'sales.cash'), async (req) => ({ ...agentStatement(db, Number(req.params.id), { from: req.query.from, to: req.query.to }), kinds: AGENT_KINDS }));
   app.get('/my/statement', need('sales.agent'), async (req) => agentStatement(db, req.me.id, { from: req.query.from, to: req.query.to }));
+
+  // ---------------------------------------------------------------- reports (11.6)
+  // Cost of goods and profit only for those who see costs.
+  const REP = ['sales.view', 'sales.manage', 'reports.view'];
+  const noCost = (req, v) => {
+    if (req.me.perms.has('stock.costs')) return v;
+    const strip = (x) => (Array.isArray(x) ? x.map(strip) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'cogs' && k !== 'profit').map(([k, y]) => [k, strip(y)])) : x);
+    return strip(v);
+  };
+  const rq = (req) => ({ from: req.query.from, to: req.query.to, agentId: req.query.agentId, customerId: req.query.customerId, group: req.query.group });
+  app.get('/reports/order-vs-sale', need(...REP), async (req) => orderVsSale(db, rq(req)));
+  app.get('/reports/sales', need(...REP), async (req) => noCost(req, salesReport(db, rq(req))));
+  app.get('/reports/debts', need(...REP, 'sales.cash'), async (req) => shopDebts(db, rq(req)));
+  app.get('/reports/shop/:id', need(...REP, 'sales.cash'), async (req, reply) => shopStatement(db, Number(req.params.id), rq(req)) ?? reply.code(404).send({ error: 'Topilmadi' }));
+  app.get('/reports/returns', need(...REP), async (req) => returnsReport(db, rq(req)));
+  app.get('/reports/shops', need(...REP), async (req) => shopAnalytics(db, rq(req)));
 
   // receipts: HTML to print (80 mm)
   app.get('/print/loading', need(...LOADER, 'sales.view'), async (req, reply) => run(reply, () => ({

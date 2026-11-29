@@ -2,6 +2,17 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Savdo 11.6: hisobotlar, 2026-11-29
+- Savdo → **Hisobotlar** (davr va agent bo'yicha filtr):
+  - **Buyurtma ↔ sotuv** — har bir do'kon va mahsulot: buyurtma, sotildi, farq (ko'p — yashil, kam — qizil), tashrif bo'lmagani; agentlar bo'yicha jami va bajarilish %.
+    "Tavsiya" ustuni tavsiya qoidasi qo'shilgach to'ladi.
+  - **Sotuv** — agentlar, mashinalar, do'konlar, mahsulotlar yoki kunlar kesimida: sotildi, qaytarildi, sof sotuv, naqd / karta / bank; tannarx va foyda faqat
+    "Tannarxni ko'rish" ruxsati borlarga.
+  - **Do'konlar qarzi** — har bir agentga biriktirilgan do'konlar: umumiy qarz va har bir do'kon (limitdan oshgani qizil, oxirgi tashrif / to'lov). Mashina bo'yicha qarz yo'q.
+  - **Do'kon akt-sverkasi** — boshlang'ich qoldiq, har bir sotuv / qaytarish / to'lov mahsulotlari bilan, qoldiq.
+  - **Qaytarishlar** — do'konlar va mahsulotlar bo'yicha qaytish %.
+  - **Do'kon analitikasi** — tashriflar, sof sotuv, o'rtacha, qaytish %, buyurtma bajarilishi, qarz, oxirgi tashrif. 93 ta test.
+
 ## Yaya 2.0 — Savdo 11.5: kechki qaytarish, kassa topshirish, statuslar, 2026-11-29
 - Savdo → **Kunlik yopilish**: har bir agent bo'yicha yuklandi, tashriflar, sotildi, qaytarildi, naqd / karta / bank, kassaga topshirdi, kassasida, mashinada, qaytarish holati.
 - **Omborga qaytarish**: agent ilovasidan mashinadagi hamma mahsulotni yuboradi (toza — o'z omboriga, muddati o'tgan — Vozvrat omboriga).

@@ -556,9 +556,102 @@ views['agent-statement'] = async (v) => {
   $('#to', v).onchange = (e) => setHash('agent-statement', { id, ...f, to: e.target.value });
 };
 
+// ------------------------------------------------------------------ Savdo hisobotlari (11.6)
+const REP_TABS = [['ovs', 'Buyurtma ↔ sotuv'], ['sales', 'Sotuv'], ['debts', "Do'konlar qarzi"], ['shop', "Do'kon akt-sverkasi"], ['returns', 'Qaytarishlar'], ['shops', "Do'kon analitikasi"]];
+const diffCell = (d) => (Math.abs(d) < 0.0005 ? '<span class="muted">0</span>'
+  : `<b style="color:${d > 0 ? 'var(--ok)' : 'var(--err)'}">${d > 0 ? '+' : ''}${fmtNum(d, 3)}</b>`);
+views['sales-reports'] = async (v) => {
+  const q = hashParams();
+  const today = todayLocal();
+  const f = { tab: q.get('tab') || 'ovs', from: q.get('from') || addDays(today, -6), to: q.get('to') || today, agentId: q.get('agentId') || '',
+    group: q.get('group') || 'agent', shopId: q.get('shopId') || '' };
+  const go = (patch) => setHash('sales-reports', { ...f, ...patch });
+  const [agents, shopsList] = await Promise.all([salesApi('GET', '/agents'), salesApi('GET', '/shops?all=1').then((x) => x.shops)]);
+  const qs = new URLSearchParams(Object.entries({ from: f.from, to: f.to, agentId: f.agentId }).filter(([, x]) => x));
+  const head = `<div class="card"><div class="presets">${REP_TABS.map(([k, t]) => `<button class="ghost small ${k === f.tab ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
+    <div class="row" style="margin-top:8px">
+      ${f.tab !== 'debts' ? `<label>Dan<input type="date" id="from" value="${f.from}"></label><label>Gacha<input type="date" id="to" value="${f.to}"></label>` : ''}
+      ${f.tab !== 'shop' ? `<label>Agent<select id="ag"><option value="">Hammasi</option>${agents.map((a) => `<option value="${a.id}" ${String(a.id) === f.agentId ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>` : ''}
+      ${f.tab === 'sales' ? `<label>Kesimi<select id="grp" data-plain>${[['agent', 'Agentlar'], ['vehicle', 'Mashinalar'], ['shop', "Do'konlar"], ['product', 'Mahsulotlar'], ['day', 'Kunlar']].map(([k, t]) => `<option value="${k}" ${k === f.group ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}
+      ${f.tab === 'shop' ? `<label>Do'kon<select id="shop"><option value="">— tanlang —</option>${shopsList.map((s) => `<option value="${s.id}" ${String(s.id) === f.shopId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
+    </div></div>`;
+  let body = '';
+  if (f.tab === 'ovs') {
+    const r = await salesApi('GET', `/reports/order-vs-sale?${qs}`);
+    body = `<div class="card"><h2>Agentlar bo'yicha</h2><p class="muted">Agent sotuvda miqdorni o'zgartira oladi: buyurtmadan <b style="color:var(--ok)">ko'p</b> (faqat zaxiradan) yoki <b style="color:var(--err)">kam</b>.</p>
+      <div class="table-wrap"><table><thead><tr><th>Agent</th><th class="num">Buyurtma</th><th class="num">Sotildi</th><th class="num">Ko'p</th><th class="num">Kam</th><th class="num">Bajarilish</th></tr></thead><tbody>
+      ${r.agents.map((a) => `<tr><td>${esc(a.agent ?? '—')}</td><td class="num">${fmtNum(a.ordered, 3)}</td><td class="num">${fmtNum(a.sold, 3)}</td><td class="num">${a.more ? diffCell(a.more) : '—'}</td><td class="num">${a.less ? diffCell(-a.less) : '—'}</td><td class="num">${a.pct == null ? '—' : `${fmtNum(a.pct, 1)}%`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Yo\'q</td></tr>'}
+      </tbody></table></div></div>
+      <div class="card table-wrap"><table><thead><tr><th>Sana</th><th>Do'kon</th><th>Agent</th><th>Mahsulot</th><th class="num">Tavsiya</th><th class="num">Buyurtma</th><th class="num">Sotildi</th><th class="num">Farq</th><th>Tashrif</th></tr></thead><tbody>
+      ${r.rows.map((x) => `<tr><td>${dmy(x.day)}</td><td>${esc(x.shop)}</td><td class="muted">${esc(x.agent ?? '')}</td><td>${esc(x.product)}</td>
+        <td class="num">${x.suggested == null ? '<span class="muted">—</span>' : `${fmtNum(x.suggested, 3)}${Math.abs(x.suggested - x.ordered) > 0.0005 ? ` <span class="warn">(${x.ordered > x.suggested ? '+' : ''}${fmtNum(x.ordered - x.suggested, 3)})</span>` : ''}`}</td>
+        <td class="num">${fmtNum(x.ordered, 3)}</td><td class="num">${fmtNum(x.sold, 3)}</td><td class="num">${diffCell(x.diff)}</td>
+        <td>${x.visit === 'done' ? '✓' : x.visit === 'skipped' ? `<span class="err">bo'lmadi: ${esc(x.skip_reason ?? '')}</span>` : '<span class="muted">hali yo\'q</span>'}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">Bu davrda buyurtma yo\'q</td></tr>'}
+      </tbody></table></div>`;
+  } else if (f.tab === 'sales') {
+    const r = await salesApi('GET', `/reports/sales?${qs}&group=${f.group}`);
+    const c = costs() && r.total.profit !== undefined;
+    const label = { agent: 'Agent', vehicle: 'Mashina', shop: "Do'kon", product: 'Mahsulot', day: 'Sana' }[r.group];
+    body = `<div class="card tiles"><div class="tile"><div class="k">Sotildi</div><div class="v">${fmtMoney(r.total.sale)}</div></div><div class="tile"><div class="k">Qaytarildi</div><div class="v">${fmtMoney(r.total.ret)}</div></div>
+      <div class="tile"><div class="k">Sof sotuv</div><div class="v">${fmtMoney(r.total.net)}</div></div><div class="tile"><div class="k">To'landi</div><div class="v">${fmtMoney(r.total.paid)}</div></div>
+      ${c ? `<div class="tile"><div class="k">Foyda</div><div class="v">${fmtMoney(r.total.profit)}</div><div class="s">tannarx ${fmtMoney(r.total.cogs)}</div></div>` : ''}</div>
+      <div class="card table-wrap"><table><thead><tr><th>${label}</th>${r.group === 'product' ? '' : '<th class="num">Tashrif</th>'}<th class="num">Sotildi (soni)</th><th class="num">Sotildi</th><th class="num">Qaytdi (soni)</th><th class="num">Qaytarildi</th><th class="num">Sof</th>
+        ${r.group === 'product' ? '' : '<th class="num">Naqd</th><th class="num">Karta</th><th class="num">Bank</th>'}${c ? '<th class="num">Tannarx</th><th class="num">Foyda</th>' : ''}</tr></thead><tbody>
+      ${r.rows.map((x) => `<tr><td>${esc(r.group === 'day' ? dmy(x.label) : x.label ?? '—')}</td>${r.group === 'product' ? '' : `<td class="num">${x.visits}</td>`}<td class="num">${fmtNum(x.sale_qty, 3)}</td><td class="num">${fmtMoney(x.sale)}</td>
+        <td class="num">${fmtNum(x.ret_qty, 3)}</td><td class="num">${fmtMoney(x.ret)}</td><td class="num"><b>${fmtMoney(x.net)}</b></td>
+        ${r.group === 'product' ? '' : `<td class="num">${fmtMoney(x.cash)}</td><td class="num">${fmtMoney(x.card)}</td><td class="num">${fmtMoney(x.bank)}</td>`}${c ? `<td class="num">${fmtMoney(x.cogs)}</td><td class="num"><b>${fmtMoney(x.profit)}</b></td>` : ''}</tr>`).join('')
+        || '<tr><td colspan="12" class="muted">Bu davrda sotuv yo\'q</td></tr>'}
+      </tbody></table></div>`;
+  } else if (f.tab === 'debts') {
+    const r = await salesApi('GET', `/reports/debts?${qs}`);
+    body = `<div class="card tiles"><div class="tile"><div class="k">Do'konlar umumiy qarzi</div><div class="v">${fmtMoney(r.total)}</div><div class="s">${r.debtors} ta qarzdor do'kon</div></div></div>
+      ${r.agents.map((g) => `<div class="card"><div class="row" style="justify-content:space-between"><h2>${esc(g.agent)}</h2><div><b>${fmtMoney(g.total)}</b> <span class="muted">· ${g.debtors} qarzdor${g.over_limit ? ` · <span class="err">${g.over_limit} limitdan oshgan</span>` : ''}</span></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Do'kon</th><th class="num">Qarzi</th><th class="num">Limit</th><th>Oxirgi tashrif</th><th>Oxirgi to'lov</th><th>Keyingi tashrif</th></tr></thead><tbody>
+        ${g.shops.map((s) => `<tr><td><a href="#sales-reports?tab=shop&shopId=${s.id}">${esc(s.name)}</a><div class="muted">${esc(s.region ?? '')}</div></td>
+          <td class="num"><b class="${s.over_limit ? 'err' : ''}">${fmtMoney(s.balance)}</b></td><td class="num">${s.credit_limit == null ? '—' : fmtMoney(s.credit_limit)}</td>
+          <td>${s.last_visit ? dmy(s.last_visit) : '—'}</td><td>${s.last_payment ? fmtDate(s.last_payment).slice(0, 10) : '—'}</td><td>${s.next_visit ? dmy(s.next_visit) : '—'}</td></tr>`).join('')}</tbody></table></div></div>`).join('')}`;
+  } else if (f.tab === 'shop') {
+    if (!f.shopId) body = '<div class="card muted">Do\'konni tanlang.</div>';
+    else {
+      const r = await salesApi('GET', `/reports/shop/${f.shopId}?${new URLSearchParams({ from: f.from, to: f.to })}`);
+      body = `<div class="card"><h2>${esc(r.shop.name)} — akt-sverka</h2><p class="muted">${esc([r.shop.owner, r.shop.phone].filter(Boolean).join(', '))} · Agent: ${esc(r.shop.agent ?? '—')} · ${dmy(f.from)} — ${dmy(f.to)}</p>
+        <div class="table-wrap"><table><thead><tr><th>Sana</th><th>Hujjat</th><th>Nima</th><th class="num">Qarz oshdi</th><th class="num">Qarz kamaydi</th><th class="num">Qoldiq</th></tr></thead><tbody>
+        <tr class="muted"><td colspan="5">Boshlang'ich qoldiq</td><td class="num">${fmtMoney(r.before)}</td></tr>
+        ${r.rows.map((x) => `<tr><td>${fmtDate(x.at)}</td><td>${esc(x.doc ?? '')}</td><td>${esc(x.kind_label)}<div class="muted">${x.lines.map((l) => `${esc(l.product)} ${fmtNum(l.qty, 3)} × ${fmtMoney(l.price)}`).join(', ')}${x.pay ? Object.entries({ cash: 'naqd', card: 'karta', bank: 'bank' }).filter(([k]) => x.pay[k]).map(([k, t]) => `${t} ${fmtMoney(x.pay[k])}`).join(', ') : ''}</div></td>
+          <td class="num">${x.debit ? fmtMoney(x.debit) : ''}</td><td class="num">${x.credit ? fmtMoney(x.credit) : ''}</td><td class="num"><b>${fmtMoney(x.balance)}</b></td></tr>`).join('')}
+        <tr><td colspan="3"><b>Jami</b></td><td class="num"><b>${fmtMoney(r.totals.debit)}</b></td><td class="num"><b>${fmtMoney(r.totals.credit)}</b></td><td class="num"><b>${fmtMoney(r.after)}</b></td></tr>
+        </tbody></table></div></div>`;
+    }
+  } else if (f.tab === 'returns') {
+    const r = await salesApi('GET', `/reports/returns?${qs}`);
+    const tbl = (rows, first) => `<div class="table-wrap"><table><thead><tr><th>${first}</th><th class="num">Sotildi</th><th class="num">Qaytdi</th><th class="num">Qaytish %</th><th class="num">Summa</th></tr></thead><tbody>
+      ${rows.map((x) => `<tr><td>${esc(x.shop ?? x.product)}${x.agent ? `<div class="muted">${esc(x.agent)}</div>` : ''}</td><td class="num">${fmtNum(x.sold, 3)}</td><td class="num">${fmtNum(x.returned, 3)}</td>
+        <td class="num">${x.pct == null ? '—' : `<b style="color:${x.pct >= 20 ? 'var(--err)' : 'inherit'}">${fmtNum(x.pct, 1)}%</b>`}</td><td class="num">${fmtMoney(x.sum)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Yo\'q</td></tr>'}</tbody></table></div>`;
+    body = `<div class="grid2"><div class="card"><h2>Do'konlar bo'yicha</h2>${tbl(r.shops, "Do'kon")}</div><div class="card"><h2>Mahsulotlar bo'yicha</h2>${tbl(r.products, 'Mahsulot')}</div></div>`;
+  } else if (f.tab === 'shops') {
+    const r = await salesApi('GET', `/reports/shops?${qs}`);
+    body = `<div class="card table-wrap"><p class="muted">Davr: ${dmy(r.from)} — ${dmy(r.to)}. Qizil — qaytish 20% dan ko'p, buyurtma bajarilishi 80% dan kam yoki qarz limitdan oshgan.</p>
+      <table><thead><tr><th>Do'kon</th><th>Agent</th><th class="num">Tashrif</th><th class="num">Sof sotuv</th><th class="num">O'rtacha</th><th class="num">Qaytish %</th><th class="num">Buyurtma bajarilishi</th>
+        <th class="num">To'landi</th><th class="num">Qarzi</th><th>Oxirgi tashrif</th></tr></thead><tbody>
+      ${r.rows.map((x) => `<tr><td><a href="#sales-reports?tab=shop&shopId=${x.id}">${esc(x.shop)}</a><div class="muted">${esc(x.region ?? '')}</div></td><td class="muted">${esc(x.agent ?? '—')}</td>
+        <td class="num">${x.visits}${x.skipped ? ` <span class="muted">(+${x.skipped} bo'lmadi)</span>` : ''}</td><td class="num"><b>${fmtMoney(x.net)}</b></td><td class="num">${x.avg == null ? '—' : fmtMoney(x.avg)}</td>
+        <td class="num">${x.return_pct == null ? '—' : `<span style="color:${x.return_pct >= 20 ? 'var(--err)' : 'inherit'}">${fmtNum(x.return_pct, 1)}%</span>`}</td>
+        <td class="num">${x.order_pct == null ? '—' : `<span style="color:${x.order_pct < 80 ? 'var(--err)' : x.order_pct > 100 ? 'var(--ok)' : 'inherit'}">${fmtNum(x.order_pct, 1)}%</span>`}</td>
+        <td class="num">${fmtMoney(x.paid)}</td><td class="num"><span class="${x.over_limit ? 'err' : ''}">${fmtMoney(x.balance)}</span></td><td>${x.last_visit ? dmy(x.last_visit) : '—'}</td></tr>`).join('') || '<tr><td colspan="10" class="muted">Do\'kon yo\'q</td></tr>'}
+      </tbody></table></div>`;
+  }
+  v.innerHTML = head + body;
+  $$('[data-tab]', v).forEach((b) => { b.onclick = () => go({ tab: b.dataset.tab }); });
+  $('#from', v)?.addEventListener('change', (e) => go({ from: e.target.value }));
+  $('#to', v)?.addEventListener('change', (e) => go({ to: e.target.value }));
+  $('#ag', v)?.addEventListener('change', (e) => go({ agentId: e.target.value }));
+  $('#grp', v)?.addEventListener('change', (e) => go({ group: e.target.value }));
+  $('#shop', v)?.addEventListener('change', (e) => go({ shopId: e.target.value }));
+};
+
 Object.assign(PAGE_PARENT, { 'agent-statement': 'agents' });
 GROUPS.splice(GROUPS.findIndex((g) => g[0] === 'stock') + 1, 0, ['sales', 'Savdo']);
 PAGES.push(
   ['shops', "Do'konlar", SALES_VIEW, 'sales'], ['orders', 'Buyurtmalar', SALES_VIEW, 'sales'], ['loading', 'Yuklama', [...SALES_VIEW, 'sales.load'], 'sales'], ['closing', 'Kunlik yopilish', [...SALES_VIEW, 'sales.load', 'sales.cash'], 'sales'],['agents', 'Agentlar', SALES_VIEW, 'sales'], ['vehicles', 'Mashinalar', SALES_VIEW, 'sales'],
-  ['prices', 'Narxlar', SALES_VIEW, 'sales'], ['sales-settings', 'Savdo sozlamalari', SALES_VIEW, 'sales'],
+  ['prices', 'Narxlar', SALES_VIEW, 'sales'], ['sales-reports', 'Hisobotlar', [...SALES_VIEW, 'reports.view'], 'sales'], ['sales-settings', 'Savdo sozlamalari', SALES_VIEW, 'sales'],
 );
