@@ -2,6 +2,18 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Savdo 11.3: ertalabki yuklama, zaxira, cheklar, 2026-11-29
+- Savdo → **Yuklama** (panel) va ilovada **Yuklama** bo'limi (omborchi, monoblok): bugungi agentlar; agentning do'konlari, buyurtmalari,
+  summasi va qarzi; mahsulotlar bo'yicha buyurtma, yuklangani va ombordagi qoldiq.
+- Omborchi buyurtma uchun miqdor va **zaxira** kiritib "Agentga yuborish" ni bosadi: Ombor → Mashina o'tkazmasi (sotuv emas).
+  Omborda yetmasa yuborilmaydi. Mahsulot agent qabul qilmaguncha ombordan chiqmaydi.
+- **Agent ilovasida** yuklama chiqadi: "Qabul qildim" (mahsulot mashinaga o'tadi, bugungi buyurtmalar "Yuklandi") yoki "Rad etish" (sababi bilan) —
+  omborchi to'g'irlab qayta yuboradi. Qabul qilinmagan yuklamani omborchi bekor qila oladi.
+- **Cheklar (80 / 58 mm)**: har bir do'kon uchun (mahsulot, narx, summa, oldingi va keyingi qarz, imzo) va agent uchun jami (zaxira, do'konlar ro'yxati).
+  Yuborgach o'zi chop etiladi (monoblok printeri); istalgan payt qayta chop etish mumkin.
+- Savdo sozlamalari → **Chek sozlamalari**: qatorlarni ↑ ↓ bilan tartiblash, ko'rsatish / yashirish, eni, shrift, yuqori va pastki matn, namuna.
+- Yangi ruxsat "Omborchi: agentlarga yuklama berish" — Omborchi va Menejer rollariga berildi. 90 ta test.
+
 ## Yaya 2.0 — Savdo 11.2: buyurtmalar va reja, 2026-11-29
 - Savdo → **Buyurtmalar**: yetkazish sanasi, agent, holat va do'kon bo'yicha filtr; mahsulotlar bo'yicha jami; panelda yangi buyurtma,
   tahrirlash, bekor qilish. Har bir buyurtmada qaysi kun rejasiga tushishi va qachongacha o'zgartirish mumkinligi ko'rinadi.

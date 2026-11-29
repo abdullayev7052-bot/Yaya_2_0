@@ -221,3 +221,61 @@ test('a manager sees the sales pages (any of the view permissions is enough)', a
   await ok(call(app, 'GET', '/api/erp/sales/prices', tm), 'prices');
   await ok(call(app, 'GET', '/api/erp/sales/orders', tm), 'orders');
 });
+
+test('loading: sheet, send with reserve, agent accepts or rejects, receipts', async () => {
+  const { app, db, add, b, ok } = await base();
+  const a1 = add('ag1', 'agent', 'Ali'); add('keep', 'storekeeper', 'Aziz');
+  const TA = await login(app, 'ag1', 'pass1234'); const TK = await login(app, 'keep', 'pass1234');
+  const fin = (await ok(call(app, 'POST', '/api/erp/warehouses', b, { name: 'Tayyor mahsulot ombori', kind: 'finished' }), 'wh')).id;
+  const types = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types;
+  const ft = types.find((t) => t.product_kinds.includes('finished'));
+  await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${ft.id}`, b, { warehouseId: fin }), 'type wh');
+  const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq 400', kind: 'finished', unit: 'dona' }), 'p1')).id;
+  await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: [{ productId: p1, qty: 100, unitCost: 5000 }] }), 'opening');
+  await ok(call(app, 'PUT', '/api/erp/sales/prices', b, { productId: p1, scope: 'base', price: 9000 }), 'price');
+  const shop = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'Baraka', agentId: a1, openingBalance: 50000 }), 'shop')).id;
+  const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
+  // an order delivered today (written earlier by the panel)
+  await ok(call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: shop, deliveryDate: today, lines: [{ productId: p1, qty: 20 }] }), 'order');
+  // no vehicle yet
+  assert.equal((await call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, lines: [{ productId: p1, orderQty: 20 }] })).status, 400);
+  const veh = (await ok(call(app, 'POST', '/api/erp/sales/vehicles', b, { name: 'Damas', agentId: a1 }), 'veh')).id;
+  const vwh = db.prepare('SELECT warehouse_id FROM vehicles WHERE id = ?').get(veh).warehouse_id;
+  const sheet = await ok(call(app, 'GET', `/api/erp/sales/loading/${a1}?day=${today}`, TK), 'sheet');
+  assert.equal(sheet.shops.length, 1);
+  assert.equal(sheet.shops[0].total_sum, 180000);
+  assert.equal(sheet.totals[0].order_qty, 20);
+  assert.equal(sheet.totals[0].stock, 100);
+  // too much
+  assert.equal((await call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, lines: [{ productId: p1, orderQty: 20, reserveQty: 200 }] })).status, 400);
+  const l1 = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { uuid: 'L1', agentId: a1, lines: [{ productId: p1, orderQty: 20, reserveQty: 5 }] }), 'send');
+  assert.equal(l1.status, 'sent');
+  assert.equal(l1.total, 25);
+  const stockIn = (wh) => db.prepare('SELECT COALESCE(SUM(qty), 0) q FROM stock_moves WHERE warehouse_id = ? AND product_id = ?').get(wh, p1).q;
+  assert.equal(stockIn(vwh), 0, 'nothing moves before the agent accepts');
+  // the agent rejects; the storekeeper sends again; the agent accepts
+  assert.equal((await ok(call(app, 'GET', '/api/erp/sales/my/loads', TA), 'my')).filter((x) => x.status === 'sent').length, 1);
+  await ok(call(app, 'POST', `/api/erp/sales/loads/${l1.id}/reject`, TA, { reason: 'kam' }), 'reject');
+  assert.equal(stockIn(fin), 100);
+  const l2 = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { uuid: 'L2', agentId: a1, lines: [{ productId: p1, orderQty: 20, reserveQty: 10 }] }), 'send2');
+  await ok(call(app, 'POST', `/api/erp/sales/loads/${l2.id}/accept`, TA, {}), 'accept');
+  assert.equal(stockIn(vwh), 30);
+  assert.equal(stockIn(fin), 70);
+  assert.equal(db.prepare('SELECT status FROM sales_orders WHERE customer_id = ?').get(shop).status, 'loaded');
+  // the loaded order can no longer be changed
+  assert.equal((await call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: shop, deliveryDate: today, lines: [{ productId: p1, qty: 2 }] })).status, 400);
+  const s2 = await ok(call(app, 'GET', `/api/erp/sales/loading/${a1}?day=${today}`, TK), 'sheet2');
+  assert.equal(s2.totals[0].loaded, 30);
+  assert.deepEqual(s2.loads.map((x) => x.status), ['accepted', 'rejected']);
+  // the transfer cannot be cancelled from the warehouse documents
+  assert.equal((await call(app, 'POST', `/api/erp/docs/${l2.doc_ids[0]}/cancel`, b, { reason: 'x' })).status, 400);
+  // receipts
+  const pr = await ok(call(app, 'GET', `/api/erp/sales/print/loading?day=${today}&agentId=${a1}&loadId=${l2.id}`, TK), 'print');
+  assert.match(pr.html, /Baraka/);
+  assert.match(pr.html, /180 000/);
+  assert.match(pr.html, /230 000/, 'debt after = 50 000 + 180 000');
+  await ok(call(app, 'PUT', '/api/erp/sales/receipt-settings', b, { width: 58, rows: [{ key: 'title', on: true }, { key: 'items', on: true }, { key: 'debt_before', on: false }] }), 'rs');
+  const pr2 = await ok(call(app, 'GET', `/api/erp/sales/print/loading?day=${today}&agentId=${a1}&what=summary`, TK), 'print2');
+  assert.match(pr2.html, /58mm/);
+  assert.doesNotMatch(pr2.html, /Oldingi qarz/);
+});

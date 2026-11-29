@@ -540,6 +540,33 @@ CREATE TABLE IF NOT EXISTS sales_order_lines (
   sort INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_sales_order_lines ON sales_order_lines(order_id);
+-- A load (yuklama): the morning hand-over Ombor → an agent's vehicle. doc_ids: its
+-- transfer documents (one per source warehouse); the status follows them.
+CREATE TABLE IF NOT EXISTS sales_loads (
+  id INTEGER PRIMARY KEY,
+  uuid TEXT NOT NULL UNIQUE,
+  number INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  agent_id INTEGER NOT NULL REFERENCES users(id),
+  vehicle_id INTEGER REFERENCES vehicles(id),
+  doc_ids TEXT,
+  status TEXT NOT NULL DEFAULT 'sent',
+  note TEXT,
+  reject_reason TEXT,
+  created_by TEXT,
+  created_by_id INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  accepted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sales_loads_day ON sales_loads(day, agent_id);
+CREATE TABLE IF NOT EXISTS sales_load_lines (
+  id INTEGER PRIMARY KEY,
+  load_id INTEGER NOT NULL REFERENCES sales_loads(id) ON DELETE CASCADE,
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  qty REAL NOT NULL,
+  order_qty REAL NOT NULL DEFAULT 0,
+  reserve_qty REAL NOT NULL DEFAULT 0
+);
 `;
 
 // New columns on the existing products table (the milk products keep kind = 'milk').

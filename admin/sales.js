@@ -326,9 +326,10 @@ views['sales-settings'] = async (v) => {
         : `<label>${esc(d.label)}<input type="number" name="${k}" min="${d.min}" max="${d.max}" step="1" value="${s.values[k]}" ${manage ? '' : 'disabled'}></label>`)).join('')}
         <p class="muted" style="grid-column:1/-1">Masalan: "Reja yetkazishdan 1 kun oldin" — 3-dekabrga yozilgan buyurtmalar 2-dekabr ishlab chiqarish rejasiga tushadi.
           "6 soat oldingacha" — ishlab chiqarish kuni 00:00 dan 6 soat oldin, ya'ni oldingi kun soat 18:00 gacha buyurtmani o'zgartirish mumkin.
-          (Buyurtmalar va reja 11.2-qismda ishga tushadi.)</p>
+</p>
         ${manage ? '<div><button>Saqlash</button></div>' : ''}</form></div>
-    <div class="card"><h2>Chek sozlamalari</h2><p class="muted">Chek (80 mm) ko'rinishi — qatorlar tartibi, ko'rsatish / yashirish — 11.3-qismda (ertalabki yuklama va chek bilan birga) shu yerga qo'shiladi.</p></div>`;
+    <div class="card" id="rcpt"></div>`;
+  receiptCard($('#rcpt', v), manage);
   if (!manage) return;
   const tform = (t = {}) => [{ name: 'name', label: 'Nomi', value: t.name, required: true }, ...(t.id ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: t.active }] : [])];
   $('#addT', v).onclick = () => openForm({ title: "Yangi do'kon turi", fields: tform(), onSubmit: (d) => salesApi('POST', '/shop-types', d) });
@@ -351,8 +352,131 @@ views['sales-settings'] = async (v) => {
   });
 };
 
+// ------------------------------------------------------------------ receipts (80 mm)
+// Prints an HTML receipt from the server through a hidden frame.
+function printHtml(html) {
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  document.body.append(f);
+  f.onload = () => { setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 60000); }, 300); };
+  f.srcdoc = html;
+}
+
+// "Chek sozlamalari": order of the rows (↑ ↓), shown or hidden, width, font, texts, preview.
+async function receiptCard(box, manage) {
+  const { settings, rows } = await salesApi('GET', '/receipt-settings');
+  const cur = JSON.parse(JSON.stringify(settings));
+  const draw = () => {
+    box.innerHTML = `<h2>Chek sozlamalari</h2>
+      <p class="muted">Ertalabki yuklama cheki (har bir do'kon uchun) va agent uchun umumiy chek shu ko'rinishda chiqadi. Qatorlarni ↑ ↓ bilan suring, keraksizini o'chiring.</p>
+      <div class="grid2"><div><table><tbody>${cur.rows.map((r, i) => `<tr><td style="width:36px"><input type="checkbox" data-on="${i}" ${r.on ? 'checked' : ''} ${manage ? '' : 'disabled'}></td>
+          <td>${esc(rows[r.key] ?? r.key)}</td><td class="row" style="justify-content:flex-end">${manage ? `<button class="ghost small" data-up="${i}" ${i ? '' : 'disabled'}>↑</button><button class="ghost small" data-down="${i}" ${i < cur.rows.length - 1 ? '' : 'disabled'}>↓</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
+        <div class="row" style="flex-direction:column;align-items:stretch">
+          <label>Chek eni<select id="rW" data-plain ${manage ? '' : 'disabled'}>${[80, 58].map((w) => `<option value="${w}" ${w === cur.width ? 'selected' : ''}>${w} mm</option>`).join('')}</select></label>
+          <label>Shrift o'lchami<input id="rF" type="number" min="8" max="18" value="${cur.fontSize}" ${manage ? '' : 'disabled'}></label>
+          <label>Yuqori matn (manzil, telefon...)<input id="rH" value="${esc(cur.header)}" ${manage ? '' : 'disabled'}></label>
+          <label>Pastki matn<input id="rB" value="${esc(cur.footer)}" ${manage ? '' : 'disabled'}></label>
+          <div class="row"><button class="ghost" id="rPrev">Namuna</button><button class="ghost" id="rPrint">Namunani chop etish</button>${manage ? '<button id="rSave">Saqlash</button>' : ''}</div>
+          <iframe id="rFrame" style="width:${cur.width === 58 ? 240 : 320}px;height:520px;border:1px solid var(--line);background:#fff;border-radius:8px"></iframe>
+        </div></div>`;
+    const read = () => { cur.width = Number($('#rW', box).value); cur.fontSize = Number($('#rF', box).value); cur.header = $('#rH', box).value; cur.footer = $('#rB', box).value; };
+    $$('[data-on]', box).forEach((c) => { c.onchange = () => { cur.rows[c.dataset.on].on = c.checked; }; });
+    const move = (i, d) => { read(); const r = cur.rows.splice(i, 1)[0]; cur.rows.splice(i + d, 0, r); draw(); };
+    $$('[data-up]', box).forEach((b) => { b.onclick = () => move(Number(b.dataset.up), -1); });
+    $$('[data-down]', box).forEach((b) => { b.onclick = () => move(Number(b.dataset.down), 1); });
+    const sample = async () => { read(); return (await salesApi('POST', '/receipt-sample', { settings: cur })).html; };
+    $('#rPrev', box).onclick = act(async () => { $('#rFrame', box).srcdoc = await sample(); });
+    $('#rPrint', box).onclick = act(async () => printHtml(await sample()));
+    $('#rSave', box) && ($('#rSave', box).onclick = act(async () => { read(); await salesApi('PUT', '/receipt-settings', cur); flash('Chek sozlamalari saqlandi'); $('#rFrame', box).srcdoc = await sample(); }));
+    sample().then((h) => { $('#rFrame', box).srcdoc = h; }).catch(() => {});
+  };
+  draw();
+}
+
+// ------------------------------------------------------------------ Yuklama (morning loading)
+const LOAD_ST = { sent: ['Qabul kutmoqda', 'pending'], accepted: ['Qabul qilindi', 'sent'], rejected: ['Rad etildi', 'error'], cancelled: ['Bekor qilindi', 'error'] };
+views.loading = async (v) => {
+  const q = hashParams();
+  const day = q.get('day') || todayLocal();
+  const agentId = q.get('agentId') || '';
+  const { agents } = await salesApi('GET', `/loading?day=${day}`);
+  const loader = can('sales.load') || can('sales.manage');
+  const sheet = agentId ? await salesApi('GET', `/loading/${agentId}?day=${day}`) : null;
+  const products = sheet && loader ? await salesApi('GET', '/sellable') : [];
+  v.innerHTML = `<div class="grid2" style="grid-template-columns:minmax(260px,1fr) minmax(320px,3fr)">
+    <div class="card"><h2>Yuklama</h2>
+      <label>Kun (yetkazish)<input type="date" id="day" value="${day}"></label>
+      <p class="muted">Bugun do'konlarga boradigan agentlar. Agentni tanlang — buyurtmalar, cheklar va yuklash.</p>
+      <table><tbody>${agents.map((a) => `<tr ${String(a.id) === agentId ? 'style="background:var(--accent-bg,#e8f3ee)"' : ''}><td><a href="#loading?day=${day}&agentId=${a.id}"><b>${esc(a.name ?? '—')}</b></a>
+        <div class="muted">${esc(a.vehicle ?? 'mashina yo\'q')} · ${a.shops} do'kon · ${fmtNum(a.qty, 3)}</div></td>
+        <td>${a.accepted ? '<span class="badge sent">yuklandi</span>' : a.waiting ? '<span class="badge pending">kutmoqda</span>' : a.rejected ? '<span class="badge error">rad</span>' : ''}</td></tr>`).join('')
+        || '<tr><td class="muted">Bu kunga buyurtma yo\'q</td></tr>'}</tbody></table></div>
+    <div id="sheet">${sheet ? '' : '<div class="card muted">Chapdan agentni tanlang.</div>'}</div></div>`;
+  $('#day', v).onchange = (e) => setHash('loading', { day: e.target.value, agentId });
+  if (!sheet) return;
+  // quantities to send: order (what is left to load) + reserve
+  const qty = new Map(sheet.totals.map((t) => [t.product_id, { order: t.left, reserve: 0 }]));
+  const extra = [];
+  const box = $('#sheet', v);
+  const draw = () => {
+    const rows = [...sheet.totals, ...extra.map((pid) => { const p = products.find((x) => x.id === pid); return { product_id: pid, product: p.name, unit: p.unit, order_qty: 0, loaded: 0, left: 0, stock: null }; })];
+    box.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2>${esc(sheet.agent.name)} — ${dmy(sheet.day)}</h2>
+        <div class="row"><button class="ghost" id="prAll">🖨 Hammasini chop etish</button><button class="ghost" id="prSum">🖨 Agent uchun jami</button></div></div>
+      <p class="muted">Mashina: <b>${esc(sheet.vehicle ? `${sheet.vehicle.name} ${sheet.vehicle.plate ?? ''}` : "biriktirilmagan — Savdo → Mashinalar")}</b></p>
+      <h3>Do'konlar (${sheet.shops.length})</h3><div class="table-wrap"><table><thead><tr><th>Do'kon</th><th>Buyurtma</th><th class="num">Summa</th><th class="num">Qarzi</th><th></th></tr></thead><tbody>
+      ${sheet.shops.map((s) => `<tr><td><b>${esc(s.shop)}</b><div class="muted">${esc([s.owner, s.phone].filter(Boolean).join(', '))}</div></td>
+        <td>${s.lines.map((l) => `${esc(l.product)}: <b>${fmtNum(l.qty, 3)}</b>`).join('<br>')}${s.no_price.length ? `<div class="warn">Narx yo'q: ${esc(s.no_price.join(', '))}</div>` : ''}</td>
+        <td class="num">${fmtMoney(s.total_sum)}</td><td class="num">${fmtMoney(s.debt)}</td><td><button class="ghost small" data-pr="${s.id}">🖨</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Buyurtma yo\'q</td></tr>'}
+      </tbody></table></div></div>
+    ${loader ? `<div class="card"><h2>Yuklash (Ombor → Mashina)</h2>
+      <p class="muted">Bu sotuv emas — mahsulot mashinaga o'tadi. Agent telefonida qabul qilmaguncha ombordan chiqmaydi. Agent rad etsa, xatoni to'g'irlab qayta yuboring.
+        <b>Zaxira</b> — buyurtmadan tashqari qo'shimcha mahsulot.</p>
+      <div class="table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">Buyurtma</th><th class="num">Yuklangan</th><th class="num">Omborda</th><th class="num">Buyurtma uchun</th><th class="num">Zaxira</th></tr></thead><tbody>
+      ${rows.map((t) => `<tr><td>${esc(t.product)} <span class="muted">/${esc(t.unit)}</span></td><td class="num">${fmtNum(t.order_qty, 3)}</td><td class="num">${t.loaded ? fmtNum(t.loaded, 3) : '—'}</td>
+        <td class="num">${t.stock == null ? '—' : fmtNum(t.stock, 3)}</td>
+        <td class="num"><input type="number" min="0" step="any" style="width:90px" data-o="${t.product_id}" value="${qty.get(t.product_id)?.order || ''}"></td>
+        <td class="num"><input type="number" min="0" step="any" style="width:90px" data-r="${t.product_id}" value="${qty.get(t.product_id)?.reserve || ''}"></td></tr>`).join('')}
+      </tbody></table></div>
+      <div class="row" style="margin-top:8px"><label>Zaxiraga mahsulot qo'shish<select id="addP"><option value="">— tanlang —</option>${products.filter((p) => !rows.some((r) => r.product_id === p.id)).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
+        <button id="send" ${sheet.vehicle ? '' : 'disabled'}>Agentga yuborish</button><label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="autoPr" checked> yuborgach cheklarni chop etish</label></div></div>` : ''}
+    <div class="card"><h2>Yuklamalar</h2><div class="table-wrap"><table><thead><tr><th>№</th><th>Mahsulotlar</th><th>Holati</th><th>Kim</th><th></th></tr></thead><tbody>
+      ${sheet.loads.map((l) => `<tr><td>Y-${l.number}</td><td>${l.lines.map((x) => `${esc(x.product)}: <b>${fmtNum(x.qty, 3)}</b>${x.reserve_qty ? ` <span class="muted">(zaxira ${fmtNum(x.reserve_qty, 3)})</span>` : ''}`).join('<br>')}</td>
+        <td><span class="badge ${LOAD_ST[l.status]?.[1] ?? ''}">${LOAD_ST[l.status]?.[0] ?? esc(l.status)}</span>${l.reject_reason ? `<div class="err">${esc(l.reject_reason)}</div>` : ''}</td>
+        <td class="muted">${esc((l.created_by ?? '').replace(/^user:/, ''))} ${fmtDate(l.created_at)}</td>
+        <td class="row"><button class="ghost small" data-prl="${l.id}">🖨</button>${loader && l.status === 'sent' ? `<button class="ghost small" data-cl="${l.id}">Bekor</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Hali yuklanmagan</td></tr>'}
+    </tbody></table></div></div>`;
+    const pr = (params) => act(async () => printHtml((await salesApi('GET', `/print/loading?${new URLSearchParams({ day, agentId, ...params })}`)).html));
+    $('#prAll', box).onclick = pr({ what: 'all' });
+    $('#prSum', box).onclick = pr({ what: 'summary' });
+    $$('[data-pr]', box).forEach((b) => { b.onclick = pr({ what: 'shop', orderId: b.dataset.pr }); });
+    $$('[data-prl]', box).forEach((b) => { b.onclick = pr({ what: 'all', loadId: b.dataset.prl }); });
+    $$('[data-cl]', box).forEach((b) => { b.onclick = act(async () => {
+      const reason = prompt('Yuklama bekor qilinsinmi? Sababi:');
+      if (reason === null) return;
+      await salesApi('POST', `/loads/${b.dataset.cl}/cancel`, { reason });
+      route();
+    }); });
+    if (!loader) return;
+    const sync = () => {
+      $$('[data-o]', box).forEach((i) => { qty.set(Number(i.dataset.o), { ...(qty.get(Number(i.dataset.o)) ?? {}), order: Number(i.value || 0) }); });
+      $$('[data-r]', box).forEach((i) => { qty.set(Number(i.dataset.r), { ...(qty.get(Number(i.dataset.r)) ?? {}), reserve: Number(i.value || 0) }); });
+    };
+    $('#addP', box).onchange = (e) => { sync(); if (e.target.value) { extra.push(Number(e.target.value)); draw(); } };
+    $('#send', box).onclick = act(async () => {
+      sync();
+      const lines = [...qty].map(([productId, x]) => ({ productId, orderQty: x.order || 0, reserveQty: x.reserve || 0 })).filter((l) => l.orderQty + l.reserveQty > 0);
+      if (!lines.length) { flash('Miqdor kiriting', 'err'); return; }
+      const l = await salesApi('POST', '/loads', { agentId: Number(agentId), day, lines });
+      flash(`Yuklama Y-${l.number} yuborildi — agent telefonida qabul qilishi kerak`);
+      if ($('#autoPr', box).checked) printHtml((await salesApi('GET', `/print/loading?${new URLSearchParams({ day, agentId, loadId: l.id, what: 'all' })}`)).html);
+      route();
+    });
+  };
+  draw();
+};
+
 GROUPS.splice(GROUPS.findIndex((g) => g[0] === 'stock') + 1, 0, ['sales', 'Savdo']);
 PAGES.push(
-  ['shops', "Do'konlar", SALES_VIEW, 'sales'], ['orders', 'Buyurtmalar', SALES_VIEW, 'sales'],['agents', 'Agentlar', SALES_VIEW, 'sales'], ['vehicles', 'Mashinalar', SALES_VIEW, 'sales'],
+  ['shops', "Do'konlar", SALES_VIEW, 'sales'], ['orders', 'Buyurtmalar', SALES_VIEW, 'sales'], ['loading', 'Yuklama', [...SALES_VIEW, 'sales.load'], 'sales'], ['agents', 'Agentlar', SALES_VIEW, 'sales'], ['vehicles', 'Mashinalar', SALES_VIEW, 'sales'],
   ['prices', 'Narxlar', SALES_VIEW, 'sales'], ['sales-settings', 'Savdo sozlamalari', SALES_VIEW, 'sales'],
 );

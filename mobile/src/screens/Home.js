@@ -9,6 +9,7 @@ import { PaymentForm, SupplierCard } from './Supplier';
 import { InventoryForm, Stock, StockForm, canStock } from './Stock';
 import { CloseShift, MoveScreen, NewTask, Production, TaskScreen, canProduce } from './Production';
 import { AgentOrder, AgentShops, canAgent } from './Agent';
+import { LoadingDay, LoadingSheet, canLoad } from './Loading';
 import { AlertBanner } from '../AlertBanner';
 import { OutboxBadge } from '../Outbox';
 import { C, s } from '../ui';
@@ -19,6 +20,7 @@ import { C, s } from '../ui';
 const TABS = [
   ['collect', 'Smena', () => api.can('collect.shift')],
   ['agent', "Do'konlar", canAgent],
+  ['loading', 'Yuklama', canLoad],
   ['today', 'Kun', () => api.can('reports.view')],
   ['shifts', 'Smenalar', () => api.can('shifts.view_all')],
   ['prod', 'Ishlab chiqarish', canProduce],
@@ -44,6 +46,8 @@ export default function Home({ tick, refresh, onLogout }) {
   const [prodView, setProdView] = useState(null);
   // Agent: the order screen of one shop.
   const [orderShop, setOrderShop] = useState(null);
+  // Storekeeper: the loading sheet of one agent.
+  const [loadAgent, setLoadAgent] = useState(null);
   const [toast, setToast] = useState('');
   // Long-pressing the "Smena" tab (2s) opens the collector's own shift history,
   // even while a shift is open. Bumping this counter signals the request.
@@ -54,7 +58,10 @@ export default function Home({ tick, refresh, onLogout }) {
   let body;
   const stockDone = (m) => { setStockForm(null); setToast(m); setTimeout(() => setToast(''), 4000); refresh(); };
   const prodDone = (m) => { setProdView(null); setToast(m); setTimeout(() => setToast(''), 4000); refresh(); };
-  if (orderShop) {
+  const say = (m) => { setToast(m); setTimeout(() => setToast(''), 4000); };
+  if (loadAgent) {
+    body = <LoadingSheet agentId={loadAgent} onBack={() => setLoadAgent(null)} onDone={(m) => { setLoadAgent(null); say(m); refresh(); }} />;
+  } else if (orderShop) {
     body = <AgentOrder shopId={orderShop} onBack={() => setOrderShop(null)} onDone={(m) => { setOrderShop(null); setToast(m); setTimeout(() => setToast(''), 4000); refresh(); }} />;
   } else if (prodView?.screen === 'new') {
     body = <NewTask stageId={prodView.stageId} recipeId={prodView.recipeId} productId={prodView.productId} productName={prodView.productName} planKg={prodView.planKg} planUnits={prodView.planUnits} planHint={prodView.planHint !== false} avail={prodView.avail} onBack={() => setProdView(null)} onDone={(id) => setProdView({ screen: 'task', id })} />;
@@ -76,7 +83,8 @@ export default function Home({ tick, refresh, onLogout }) {
   } else if (shiftId) {
     body = <ShiftDetail id={shiftId} onBack={() => setShiftId(null)} onChanged={refresh} onCard={setCardId} />;
   } else if (current === 'collect') body = <Collector tick={tick} refresh={refresh} setFull={setFull} histReq={histReq} />;
-  else if (current === 'agent') body = <AgentShops tick={tick} onOrder={setOrderShop} />;
+  else if (current === 'agent') body = <AgentShops tick={tick} onOrder={setOrderShop} onChanged={(m) => { say(m); refresh(); }} />;
+  else if (current === 'loading') body = <LoadingDay tick={tick} onAgent={setLoadAgent} />;
   else if (current === 'today') body = <Today onShift={setShiftId} />;
   else if (current === 'shifts') body = <Shifts onShift={setShiftId} tick={tick} />;
   else if (current === 'prod') body = <Production tick={tick} onNew={(x) => setProdView({ screen: 'new', ...x })} onMove={(x) => setProdView({ screen: 'move', ...x })} onTask={(id) => setProdView({ screen: 'task', id })} onClose={() => setProdView({ screen: 'close' })} />;
@@ -86,7 +94,7 @@ export default function Home({ tick, refresh, onLogout }) {
   else if (current === 'mypays') body = <MyPayments />;
   else body = <Profile tick={tick} onLogout={onLogout} setFull={setFull} />;
 
-  const detail = !!(orderShop || prodView || stockForm || payFor || cardId || shiftId);
+  const detail = !!(loadAgent || orderShop || prodView || stockForm || payFor || cardId || shiftId);
   const chrome = !full && !detail;
   return (
     <View style={{ flex: 1 }}>

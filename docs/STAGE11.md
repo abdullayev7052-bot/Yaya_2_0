@@ -1,6 +1,6 @@
 # 11-bosqich — Sotuv, agentlar, qaytarish: umumiy reja
 
-Holat (2026-11-29): rahbar rejani o'zi qayta yozdi va savollarga javob berdi. **11.1 va 11.2 qurildi**, qolgan qismlar navbat bilan quriladi (9-bo'lim).
+Holat (2026-11-29): rahbar rejani o'zi qayta yozdi va savollarga javob berdi. **11.1, 11.2 va 11.3 qurildi**, qolgan qismlar navbat bilan quriladi (9-bo'lim).
 Ishlab chiqarish va ombor (10-bosqich) tayyor; endi mahsulot umumiy ombordan qanday chiqib ketishi quriladi.
 
 ## 1. Zanjir (bitta qarashda)
@@ -160,7 +160,8 @@ Agent tannarxni ko'rmaydi (sotuv narxi, to'lov va do'kon qarzi ko'rinadi).
 - **Agentlar** — mashinasi, kassasi, do'konlari; keyin: bugungi holat (yuklandi / yo'lda / qaytdi). *(11.1 — tayyor)*
 - **Mashinalar** — mas'ul agent, almashtirish tarixi, ichidagi qoldiq. *(11.1 — tayyor)*
 - **Narxlar** — umumiy, do'kon turi, agent, aniq do'kon; Excel shablon bilan. *(11.1 — tayyor)*
-- **Savdo sozlamalari** — do'kon turlari; buyurtma va tashrif sozlamalari; chek sozlamalari (11.3). *(11.1 — tayyor)*
+- **Yuklama** — kun bo'yicha agentlar; agentning do'konlari va buyurtmalari, cheklar, yuklash (buyurtma uchun + zaxira), yuklamalar holati. *(11.3 — tayyor)*
+- **Savdo sozlamalari** — do'kon turlari; buyurtma va tashrif sozlamalari; chek sozlamalari. *(11.1, 11.3 — tayyor)*
 - **Buyurtmalar** — yetkazish sanasi, agent, holat, do'kon bo'yicha; mahsulotlar bo'yicha jami; yangi / tahrirlash / bekor qilish; qaysi kun rejasiga tushishi va qulf vaqti. *(11.2 — tayyor)*
 - **Kunlik yopilish** — har bir agent: yuklandi, sotildi, qaytarildi, qaytib keldi, naqd topshirdi. *(11.5)*
 - **Hisobotlar** — agentlar / mashinalar / do'konlar bo'yicha sotuv va qarz, akt-sverka, qaytarishlar, buyurtma ↔ sotuv, tavsiya ↔ agent yozgani. *(11.6)*
@@ -176,7 +177,7 @@ do'konning oldingi va keyingi qarzi; imzo uchun joy. Agent uchun umumiy chek —
 |---|---|---|
 | 11.1 | Do'konlar (import bilan, xarita), do'kon turlari, Agent va Supervayzer rollari, mashina = ombor (mas'ul agent tarixi bilan), agent kassasi, Seh kassa, narxlar (Excel bilan), savdo sozlamalari | **tayyor** |
 | 11.2 | Buyurtmalar (panel va agent ilovasi, internetsiz ham); reja buyurtmalardan avtomatik (sozlamadagi kun farqi va o'zgartirish muddati bilan) + qo'lda qo'shilgan | **tayyor** |
-| 11.3 | Ertalabki yuklama varaqasi, zaxira, cheklar va chek sozlamasi, Ombor → Mashina o'tkazmasi (qabul / rad) | |
+| 11.3 | Ertalabki yuklama varaqasi, zaxira, cheklar va chek sozlamasi, Ombor → Mashina o'tkazmasi (qabul / rad) — panelda va monoblokda | **tayyor** |
 | 11.4 | Agent ilovasi: do'konlar ro'yxati va marshrut (joylashuvga qarab), qaytarish (chegarasi bilan), sotuv, to'lov, yangi buyurtma, tashrif yakuni (oflayn) | |
 | 11.5 | Kechqurun: omborga qaytarish (toza / muddati o'tgan), farqlar, kassa topshirish, agent balansi | |
 | 11.6 | Hisobotlar, akt-sverka, do'kon analitikasi | |

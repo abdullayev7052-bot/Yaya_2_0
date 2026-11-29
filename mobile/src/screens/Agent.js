@@ -14,7 +14,59 @@ import { C, fmtQty, s } from '../ui';
 export const canAgent = () => api.can('sales.agent');
 const BOARD = '/api/erp/sales/my';
 
-export function AgentShops({ tick, onOrder }) {
+// Morning loads waiting for me: accept the whole load or reject it (with a reason).
+function MyLoads({ tick, onChanged }) {
+  const { data } = useLoad(() => api.cachedGet('/api/erp/sales/my/loads'), [tick]);
+  const [rejectFor, setRejectFor] = useState(null);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const act = async (path, body, okMsg) => {
+    setBusy(true);
+    try {
+      const r = await api.send('POST', path, body, okMsg);
+      onChanged(r.queued ? "Internet yo'q — navbatga qo'yildi" : okMsg);
+      setRejectFor(null); setReason('');
+    } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
+  };
+  const list = (data ?? []).filter((l) => l.status === 'sent');
+  const done = (data ?? []).filter((l) => l.status === 'accepted');
+  if (!list.length && !done.length) return null;
+  return (
+    <View style={{ gap: 10 }}>
+      {list.map((l) => (
+        <View key={l.id} style={[s.card, { gap: 6, borderColor: C.warn, borderWidth: 2 }]}>
+          <Text style={[s.text, { fontWeight: '700' }]}>Yuklama Y-{l.number} — qabul qiling</Text>
+          <Text style={s.muted}>{l.vehicle ?? ''} · {fmtDay(l.day)}</Text>
+          {l.lines.map((x) => (
+            <View key={x.product_id} style={{ flexDirection: 'row' }}>
+              <Text style={[s.text, { flex: 1 }]}>{x.product}</Text>
+              <Text style={[s.text, { fontWeight: '700' }]}>{fmtQty(x.qty)} {x.unit}</Text>
+            </View>
+          ))}
+          <Text style={[s.text, { textAlign: 'right' }]}>Jami: <Text style={{ fontWeight: '700' }}>{fmtQty(l.total)}</Text>
+            {l.lines.some((x) => x.reserve_qty > 0) ? `  (zaxira ${fmtQty(l.lines.reduce((a, x) => a + x.reserve_qty, 0))})` : ''}</Text>
+          {rejectFor === l.id ? (
+            <View style={{ gap: 8 }}>
+              <TextInput style={s.input} value={reason} onChangeText={setReason} placeholder="Sababi (nima noto'g'ri)" placeholderTextColor={C.placeholder} />
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Btn title="Orqaga" kind="ghost" style={{ flex: 1 }} onPress={() => setRejectFor(null)} />
+                <Btn title="Rad etish" kind="danger" style={{ flex: 1 }} disabled={busy} onPress={() => act(`/api/erp/sales/loads/${l.id}/reject`, { reason: reason || 'Agent rad etdi' }, `Yuklama Y-${l.number} rad etildi — omborchi to'g'irlab qayta yuboradi`)} />
+              </View>
+            </View>
+          ) : (
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Btn title="Rad etish" kind="ghost" style={{ flex: 1 }} onPress={() => setRejectFor(l.id)} />
+              <Btn title={busy ? '…' : 'Qabul qildim'} style={{ flex: 2 }} disabled={busy} onPress={() => act(`/api/erp/sales/loads/${l.id}/accept`, {}, `Yuklama Y-${l.number} qabul qilindi — mahsulot mashinada`)} />
+            </View>
+          )}
+        </View>
+      ))}
+      {!!done.length && <Text style={s.muted}>Bugun qabul qilingan: {done.map((l) => `Y-${l.number} (${fmtQty(l.total)})`).join(', ')}</Text>}
+    </View>
+  );
+}
+
+export function AgentShops({ tick, onOrder, onChanged }) {
   const { data, err, busy, load } = useLoad(() => api.cachedGet(BOARD), [tick]);
   const [q, setQ] = useState('');
   const shops = useMemo(() => (data?.shops ?? []).filter((x) => !q || textMatch(`${x.name} ${x.owner ?? ''} ${x.address ?? ''} ${x.phone ?? ''} ${x.code ?? ''}`, q)), [data, q]);
@@ -22,6 +74,7 @@ export function AgentShops({ tick, onOrder }) {
   return (
     <ScrollView contentContainerStyle={{ padding: 12, gap: 10 }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />} keyboardShouldPersistTaps="handled">
       <Err err={err} />
+      <MyLoads tick={tick} onChanged={(m) => { onChanged?.(m); load(); }} />
       <SearchBar value={q} onChange={setQ} placeholder="🔍  Do'kon, egasi, manzil" />
       {data && <Text style={s.muted}>{data.shops.length} ta do'kon · buyurtma odatda {data.settings.next_order_days} kundan keyingi tashrif uchun</Text>}
       {data && !data.shops.length && <Text style={[s.muted, { padding: 12 }]}>Sizga hali do'kon biriktirilmagan.</Text>}

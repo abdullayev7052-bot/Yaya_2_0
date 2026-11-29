@@ -8,6 +8,10 @@ import {
   pricesXlsx, salesOverview, salesSettings, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setPrice, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
 } from '../erp/sales.js';
 import { agentBoard, cancelOrder, listOrders, orderDetail, orderTotals, saveOrder } from '../erp/orders.js';
+import {
+  RECEIPT_ROWS, acceptLoad, agentLoads, cancelLoad, listLoads, loadDetail, loadingDay, loadingReceipt, loadingSheet, localDay, receiptSettings, rejectLoad, sampleReceipt,
+  saveReceiptSettings, sendLoad,
+} from '../erp/loads.js';
 
 export default async function salesRoutes(app, { db }) {
   // need(a, b, ...): signed in and holding ANY of the listed permissions.
@@ -149,9 +153,51 @@ export default async function salesRoutes(app, { db }) {
   // the agent's phone: my shops, their orders, what can be ordered
   app.get('/my', need('sales.agent'), async (req) => agentBoard(db, req.me.id));
 
+  // ---------------------------------------------------------------- loading (11.3)
+  const LOADER = ['sales.load', 'sales.manage'];
+  const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
+  const dayOf = (req) => (isDay(req.query.day) ? req.query.day : localDay());
+  app.get('/loading', need(...LOADER, 'sales.view'), async (req) => ({ day: dayOf(req), agents: loadingDay(db, dayOf(req)) }));
+  app.get('/loading/:agentId', need(...LOADER, 'sales.view'), async (req, reply) => run(reply, () => loadingSheet(db, { day: dayOf(req), agentId: Number(req.params.agentId) })));
+  app.get('/loads', need(...LOADER, 'sales.view'), async (req) => listLoads(db, { day: req.query.day, agentId: req.query.agentId }));
+  app.post('/loads', need(...LOADER), async (req, reply) => run(reply, () => {
+    const l = sendLoad(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+    log(req, 'load.send', { id: l.id, number: l.number, agent: l.agent, total: l.total });
+    return l;
+  }));
+  app.post('/loads/:id/cancel', need(...LOADER), async (req, reply) => run(reply, () => {
+    const l = cancelLoad(db, Number(req.params.id), req.body?.reason, { actor: req.actor });
+    log(req, 'load.cancel', { id: l.id, number: l.number });
+    return l;
+  }));
+  // the agent: loads waiting for me, accept / reject
+  app.get('/my/loads', need('sales.agent'), async (req) => agentLoads(db, req.me.id));
+  const agentBy = (req) => ({ actor: req.actor, userId: req.me.id, manager: req.me.perms.has('sales.manage') });
+  app.post('/loads/:id/accept', need('sales.agent', 'sales.manage'), async (req, reply) => run(reply, () => {
+    const l = acceptLoad(db, Number(req.params.id), agentBy(req));
+    log(req, 'load.accept', { id: l.id, number: l.number });
+    return l;
+  }));
+  app.post('/loads/:id/reject', need('sales.agent', 'sales.manage'), async (req, reply) => run(reply, () => {
+    const l = rejectLoad(db, Number(req.params.id), req.body?.reason, agentBy(req));
+    log(req, 'load.reject', { id: l.id, number: l.number, reason: req.body?.reason });
+    return l;
+  }));
+  // receipts: HTML to print (80 mm)
+  app.get('/print/loading', need(...LOADER, 'sales.view'), async (req, reply) => run(reply, () => ({
+    html: loadingReceipt(db, { day: dayOf(req), agentId: req.query.agentId, loadId: req.query.loadId, what: req.query.what || 'all', orderId: req.query.orderId }),
+  })));
+  app.get('/receipt-settings', need('sales.manage', 'sales.view'), async () => ({ settings: receiptSettings(db), rows: RECEIPT_ROWS }));
+  app.put('/receipt-settings', need('sales.manage'), async (req, reply) => run(reply, () => {
+    const s = saveReceiptSettings(db, req.body ?? {});
+    log(req, 'receipt.settings', { width: s.width, fontSize: s.fontSize });
+    return { settings: s };
+  }));
+  app.post('/receipt-sample', need('sales.manage', 'sales.view'), async (req) => ({ html: sampleReceipt(db, req.body?.settings ? { ...receiptSettings(db), ...req.body.settings } : null) }));
+
   // ---------------------------------------------------------------- prices
   app.get('/prices', need(...VIEW), async () => priceGrid(db));
-  app.get('/sellable', need(...VIEW), async () => sellable(db));
+  app.get('/sellable', need(...VIEW, 'sales.load'), async () => sellable(db));
   app.put('/prices', need('sales.prices'), async (req, reply) => run(reply, () => {
     const b = req.body ?? {};
     const price = setPrice(db, Number(b.productId), String(b.scope ?? ''), b.price, req.actor);
