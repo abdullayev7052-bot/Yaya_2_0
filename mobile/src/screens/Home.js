@@ -12,6 +12,7 @@ import { AgentOrder, AgentShop, AgentShops, AgentWriteoff, canAgent } from './Ag
 import { LoadingDay, LoadingSheet, canLoad } from './Loading';
 import { Pos, canPos } from './Pos';
 import { PosHistory } from './PosHistory';
+import { Oxliq, canOxliq, loadOxliqPlaces } from './Oxliq';
 import { AlertBanner } from '../AlertBanner';
 import { OutboxBadge } from '../Outbox';
 import { C, s } from '../ui';
@@ -25,6 +26,7 @@ const TABS = [
   ['loading', 'Yuklama', canLoad],
   ['pos', 'Sotuv', canPos],
   ['posHist', 'Savdolar', canPos],
+  ['oxliq', 'Oxliq', canOxliq],
   ['today', 'Kun', () => api.can('reports.view')],
   ['shifts', 'Smenalar', () => api.can('shifts.view_all')],
   ['prod', 'Ishlab chiqarish', canProduce],
@@ -37,6 +39,9 @@ const TABS = [
 ];
 
 export default function Home({ tick, refresh, onLogout }) {
+  // the Oxliq tab depends on the warehouses this person keeps (asked once)
+  const [, setOxReady] = useState(0);
+  useEffect(() => { loadOxliqPlaces().then(() => setOxReady((n) => n + 1)); }, []);
   const tabs = TABS.filter((t) => t[2]());
   const [tab, setTab] = useState(tabs[0][0]);
   const [full, setFull] = useState(false);
@@ -101,6 +106,7 @@ export default function Home({ tick, refresh, onLogout }) {
   else if (current === 'loading') body = <LoadingDay tick={tick} onAgent={setLoadAgent} />;
   else if (current === 'pos') body = <Pos preset={posPreset} onPresetUsed={() => setPosPreset(null)} onDone={(m) => { say(m); refresh(); }} />;
   else if (current === 'posHist') body = <PosHistory tick={tick} onDone={(m) => { say(m); refresh(); }} onReturn={(p) => { setPosPreset(p); setTab('pos'); }} />;
+  else if (current === 'oxliq') body = <Oxliq tick={tick} onDone={(m) => { say(m); refresh(); }} />;
   else if (current === 'today') body = <Today onShift={setShiftId} />;
   else if (current === 'shifts') body = <Shifts onShift={setShiftId} tick={tick} />;
   else if (current === 'prod') body = <Production tick={tick} onNew={(x) => setProdView({ screen: 'new', ...x })} onMove={(x) => setProdView({ screen: 'move', ...x })} onTask={(id) => setProdView({ screen: 'task', id })} onClose={() => setProdView({ screen: 'close' })} />;

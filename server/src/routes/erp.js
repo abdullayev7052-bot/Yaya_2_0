@@ -13,6 +13,8 @@ import {
 } from '../erp/stock.js';
 import { erpImport, erpTemplate, importKinds, templateFile } from '../erp/importer.js';
 import { overview } from '../erp/overview.js';
+import { resyncProduct } from '../erp/tex.js';
+import { cancelOxliq, createOxliq, listOxliq, oxliqDetail, oxliqProducts } from '../erp/oxliq.js';
 import { alertsFor } from '../erp/watch.js';
 
 const COST_KEYS = new Set(['cost', 'unit_cost', 'total_cost', 'amount', 'balance', 'loss', 'surplus', 'spread', 'spread_cost']);
@@ -220,6 +222,7 @@ export default async function erpRoutes(app, { db }) {
       } catch (e) { return stockErr(reply, e); }
       if (moved) log(req, 'products.moved_home', { id: p.id, docs: moved });
     }
+    if ((d.kind ?? p.kind) === 'finished') resyncProduct(db, p.id); // netto weight → its pouring / packing
     return { ok: true, moved };
   });
 
@@ -518,6 +521,46 @@ export default async function erpRoutes(app, { db }) {
     return d;
   });
   app.get('/inbox', need(), async (req) => inbox(db, req.me.id));
+
+  // ---------------------------------------------------------------- Oxliq
+  // Places the user may give to Oxliq from: finished-goods warehouses they keep
+  // (fully, or partly with "Oxliqqa berish"); stock.manage — all of them.
+  const oxliqPlaces = (req) => db.prepare("SELECT id, name FROM warehouses WHERE active = 1 AND (kind = 'finished' OR stage_code = 'finished') ORDER BY sort, id").all()
+    .filter((w) => canActFor(req, { warehouseId: w.id }, 'oxliq_out')).map((w) => ({ ...w, sees: canSee(req, { warehouseId: w.id }) }));
+  const oxliqAll = (req) => has(req, 'stock.view_all') || has(req, 'stock.manage');
+  app.get('/oxliq/places', need(), async (req) => oxliqPlaces(req));
+  app.get('/oxliq/products', need(), async (req, reply) => {
+    const h = { warehouseId: Number(req.query.warehouseId) };
+    if (!h.warehouseId || !canActFor(req, h, 'oxliq_out')) return reply.code(403).send({ error: 'Bu ombordan Oxliqqa bera olmaysiz' });
+    return oxliqProducts(db, h.warehouseId, { showStock: canSee(req, h) });
+  });
+  app.get('/oxliq', need(), async (req) => listOxliq(db, { from: req.query.from || null, to: req.query.to || null,
+    warehouseId: Number(req.query.warehouseId) || null, userId: oxliqAll(req) ? null : req.me.id }));
+  app.get('/oxliq/:id', need(), async (req, reply) => {
+    const d = oxliqDetail(db, Number(req.params.id));
+    if (!d) return reply.code(404).send({ error: 'Topilmadi' });
+    if (!oxliqAll(req) && d.created_by_id !== req.me.id) return reply.code(403).send({ error: "Ruxsat yo'q" });
+    return d;
+  });
+  app.post('/oxliq', need(), async (req, reply) => {
+    const h = { warehouseId: Number(req.body?.warehouseId) };
+    if (!h.warehouseId || !canActFor(req, h, 'oxliq_out')) return reply.code(403).send({ error: 'Bu ombordan Oxliqqa bera olmaysiz' });
+    try {
+      const d = createOxliq(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+      log(req, 'oxliq.create', { id: d.id, number: d.number, kg: d.kg });
+      return d;
+    } catch (e) { return stockErr(reply, e); }
+  });
+  app.post('/oxliq/:id/cancel', need(), async (req, reply) => {
+    const d = oxliqDetail(db, Number(req.params.id));
+    if (!d) return reply.code(404).send({ error: 'Topilmadi' });
+    if (!has(req, 'stock.manage') && d.created_by_id !== req.me.id) return reply.code(403).send({ error: 'Faqat kiritgan xodim yoki rahbar bekor qiladi' });
+    try {
+      const x = cancelOxliq(db, d.id, req.body?.reason, req.actor);
+      log(req, 'oxliq.cancel', { id: d.id, number: d.number, reason: req.body?.reason });
+      return x;
+    } catch (e) { return stockErr(reply, e); }
+  });
 
   const TYPE_PERM = { opening: 'stock.opening', transfer: 'stock.transfer', writeoff: 'stock.writeoff', inventory: 'stock.inventory' };
   app.post('/docs', need(), async (req, reply) => {

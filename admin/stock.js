@@ -15,7 +15,7 @@ const DOC_STATUS = {
 const docBadge = (s) => `<span class="badge ${DOC_STATUS[s]?.[1] ?? ''}">${DOC_STATUS[s]?.[0] ?? esc(s)}</span>`;
 const STOCK_TABS = [
   ['qoldiq', 'Qoldiqlar'], ['hujjat', 'Hujjatlar'], ['ombor', 'Omborlar'], ['turlar', 'Ombor turlari'], ['mahsulot', 'Mahsulotlar'],
-  ['ogoh', 'Ogohlantirishlar'], ['sozlama', 'Sozlamalar'], ['import', 'Excel import'],
+  ['oxliq', 'Oxliq'], ['ogoh', 'Ogohlantirishlar'], ['sozlama', 'Sozlamalar'], ['import', 'Excel import'],
 ];
 
 let erpMeta = null;
@@ -241,17 +241,20 @@ const stockTabs = {
     if (h?.userId) q.set('userId', h.userId);
     if (kind) q.set('kind', kind);
     const r = await erp('GET', `/stock?${q}`);
-    // Status: Yangi / Muddati o'tgan (returned from shops; the Vozvrat ombori)
-    const stOf = (x) => (x.expired_qty > 0.0005 ? (x.qty - x.expired_qty > 0.0005 ? 'both' : 'expired') : 'new');
-    r.rows = r.rows.filter((x) => !status || (status === 'expired' ? stOf(x) !== 'new' : stOf(x) !== 'expired'));
-    const stCell = (x) => ({ new: 'Yangi', expired: '<span class="warn">Muddati o\'tgan</span>',
-      both: `Yangi ${fmtQty(x.qty - x.expired_qty)} · <span class="warn">Muddati o'tgan ${fmtQty(x.expired_qty)}</span>` })[stOf(x)];
+    // Status: Yangi / Yuvilgan (containers back from Oxliq) / Muddati o'tgan (returned from shops; the Vozvrat ombori)
+    const parts = (x) => ({ new: x.qty - (x.expired_qty ?? 0) - (x.washed_qty ?? 0), washed: x.washed_qty ?? 0, expired: x.expired_qty ?? 0 });
+    r.rows = r.rows.filter((x) => !status || parts(x)[status] > 0.0005);
+    const ST_HTML = { new: 'Yangi', washed: '<span style="color:#2563eb">Yuvilgan</span>', expired: '<span class="warn">Muddati o\'tgan</span>' };
+    const stCell = (x) => {
+      const on = Object.entries(parts(x)).filter(([, q]) => q > 0.0005);
+      return on.length === 1 ? ST_HTML[on[0][0]] : on.map(([k, q]) => `${ST_HTML[k]} ${fmtQty(q)}`).join(' · ') || 'Yangi';
+    };
     const btn = (type, label, perm) => (can(perm) ? `<button class="small" data-new="${type}">${label}</button>` : '');
     box.innerHTML = `
       <div class="row" style="margin-bottom:12px">
         <label>Joy<select id="place">${holderOptions(m, { empty: 'Hammasi' })}</select></label>
         <label>Mahsulot turi<select id="kind"><option value="">Hammasi</option>${optionsHtml(Object.entries(m.productKinds), kind)}</select></label>
-        <label>Status<select id="status" data-plain><option value="">Hammasi</option>${optionsHtml([['new', 'Yangi'], ['expired', "Muddati o'tgan"]], status)}</select></label>
+        <label>Status<select id="status" data-plain><option value="">Hammasi</option>${optionsHtml([['new', 'Yangi'], ['washed', 'Yuvilgan'], ['expired', "Muddati o'tgan"]], status)}</select></label>
         <div class="row" style="flex:2;justify-content:flex-end">
           ${btn('opening', '+ Boshlang\'ich qoldiq', 'stock.opening')}
           ${btn('writeoff', '+ Hisobdan chiqarish', 'stock.writeoff')} ${btn('inventory', '+ Inventarizatsiya', 'stock.inventory')}
@@ -504,6 +507,32 @@ const stockTabs = {
     }); });
   },
 
+  // Oxliq: finished products taken for the technologist; containers and labels back washed.
+  async oxliq(box) {
+    const p = hashParams();
+    const f = { from: p.get('from') || addDays(todayLocal(), -7), to: p.get('to') || todayLocal() };
+    const [list, places] = await Promise.all([erp('GET', `/oxliq?from=${f.from}&to=${f.to}`), erp('GET', '/oxliq/places')]);
+    box.innerHTML = `
+      <div class="row" style="margin-bottom:12px">
+        <label>Dan<input type="date" id="from" value="${f.from}"></label><label>Gacha<input type="date" id="to" value="${f.to}"></label>
+        <div class="row" style="flex:2;justify-content:flex-end">${places.length ? '<button class="small" id="newOx">+ Oxliqqa berish</button>' : ''}</div>
+      </div>
+      <p class="muted" style="margin-top:0">Texnolog ombordan olgan tayyor mahsulot Oxliq bo'lib texnolog bosqichiga o'tadi; idishi va etiketkasi "Yuvilgan" statusi bilan Idish omboriga qaytadi.</p>
+      <div class="card table-wrap"><table><thead><tr><th>Raqam</th><th>Sana</th><th>Ombor</th><th>Mahsulotlar</th><th class="num">Oxliq, kg</th>${costs() ? '<th class="num">Tannarx</th><th class="num">1 kg</th>' : ''}<th>Holati</th><th>Kim</th></tr></thead><tbody>
+      ${list.map((d) => `<tr><td><a href="#" data-ox="${d.id}">${esc(d.label)}</a></td><td>${fmtDate(d.doc_date)}</td><td>${esc(d.warehouse ?? '')}</td>
+        <td>${d.products.map((x) => `${esc(x.product)} × ${fmtQty(x.qty)}`).join(', ')}</td><td class="num">${fmtQty(d.kg)}</td>
+        ${costs() ? `<td class="num">${fmtMoney(d.cost)}</td><td class="num">${fmtMoney(d.unit_cost)}</td>` : ''}<td>${docBadge(d.status)}</td>
+        <td class="muted">${esc(String(d.created_by ?? '').replace(/^user:/, ''))}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">Oxliq hujjati yo\'q</td></tr>'}
+      </tbody></table></div>`;
+    const go = () => setHash('stock', { tab: 'oxliq', from: $('#from', box).value, to: $('#to', box).value });
+    $$('input', box).forEach((el) => { el.onchange = go; });
+    box.onclick = (e) => {
+      const a = e.target.closest('[data-ox]');
+      if (a) { e.preventDefault(); oxliqView(list.find((d) => d.id === Number(a.dataset.ox))); }
+    };
+    if ($('#newOx', box)) $('#newOx', box).onclick = () => oxliqForm(places);
+  },
+
   async ogoh(box) {
     const all = hashParams().get('all') === '1';
     const list = await erp('GET', `/alerts${all ? '?all=1' : ''}`);
@@ -664,3 +693,63 @@ views['stock-doc'] = async (v) => {
 PAGES.push(['stock', 'Ombor', 'stock.view_all', 'stock']);
 PAGE_PARENT['stock-doc'] = 'stock';
 if (me) show();
+
+// ------------------------------------------------------------------ Oxliq dialogs
+function oxliqView(d) {
+  const dlg = $('#dlg');
+  const row = (x, extra = '') => `<tr><td>${esc(x.product)}</td><td class="num">${fmtQty(x.qty)} ${esc(x.unit)}</td>${extra}${costs() ? `<td class="num">${fmtMoney(x.unit_cost)}</td><td class="num">${fmtMoney(x.cost)}</td>` : ''}</tr>`;
+  const head = (a) => `<tr><th>${a}</th><th class="num">Miqdor</th><th></th>${costs() ? '<th class="num">1 birlik</th><th class="num">Summa</th>' : ''}</tr>`;
+  dlg.innerHTML = `<form method="dialog"><h2>Oxliq ${esc(d.label)} ${docBadge(d.status)}</h2>
+    <p class="muted">${fmtDate(d.doc_date)} · ${esc(d.warehouse ?? '')} → ${esc(d.stage ?? '')} · ${esc(String(d.created_by ?? '').replace(/^user:/, ''))}</p>
+    <div class="table-wrap"><table><thead>${head('Olingan mahsulotlar')}</thead><tbody>${d.products.map((x) => row(x, `<td class="muted">${fmtQty(x.kg)} kg</td>`)).join('')}</tbody>
+      <thead>${head('Omborga qaytdi (Yuvilgan)')}</thead><tbody>${d.washed.map((x) => row(x, `<td class="muted">${esc(x.warehouse ?? '')}</td>`)).join('')}</tbody></table></div>
+    <p style="font-size:16px"><b>Oxliq: ${fmtQty(d.kg)} kg</b>${costs() ? ` · tannarx ${fmtMoney(d.cost)} · 1 kg ${fmtMoney(d.unit_cost)}` : ''}</p>
+    ${d.status === 'cancelled' ? `<p class="err">Bekor qilingan: ${esc(d.cancel_reason ?? '')}</p>` : ''}
+    <p class="err" id="dlgErr"></p><div class="actions"><button type="button" class="ghost" value="cancel">Yopish</button>
+      ${d.status === 'posted' && (can('stock.manage') || d.created_by_id === me?.id) ? '<button type="button" class="danger" id="oxCancel">Bekor qilish</button>' : ''}</div></form>`;
+  $('button[value=cancel]', dlg).onclick = () => dlg.close();
+  const c = $('#oxCancel', dlg);
+  if (c) c.onclick = async () => {
+    const reason = prompt('Bekor qilish sababi');
+    if (!reason) return;
+    try { await erp('POST', `/oxliq/${d.id}/cancel`, { reason }); dlg.close(); flash(`${d.label} bekor qilindi`); route(); } catch (ex) { $('#dlgErr').textContent = ex.message; }
+  };
+  dlg.showModal();
+}
+
+async function oxliqForm(places) {
+  const dlg = $('#dlg');
+  let wh = places[0].id;
+  const qty = {};
+  const draw = async () => {
+    const prods = await erp('GET', `/oxliq/products?warehouseId=${wh}`);
+    const sees = places.find((x) => x.id === wh)?.sees;
+    const kg = prods.reduce((a, x) => a + (Number(qty[x.id]) || 0) * (x.netto_g ?? 0) / 1000, 0);
+    dlg.innerHTML = `<form method="dialog"><h2>Oxliqqa berish</h2>
+      <label>Ombor<select name="wh" data-plain>${places.map((x) => `<option value="${x.id}" ${x.id === wh ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+      <div class="table-wrap" style="max-height:50vh;overflow:auto"><table><thead><tr><th>Mahsulot</th>${sees ? '<th class="num">Bor</th>' : ''}<th class="num">Nechta</th></tr></thead><tbody>
+      ${prods.map((x) => `<tr><td>${esc(x.name)}<div class="muted" style="font-size:12px">${x.ready ? `${esc(x.pack)}${x.label ? ` · ${esc(x.label)}` : ''}` : `<span class="warn">${esc(x.why)}</span>`}</div></td>
+        ${sees ? `<td class="num">${fmtQty(x.qty)}</td>` : ''}<td class="num"><input type="number" min="0" step="1" data-q="${x.id}" value="${qty[x.id] ?? ''}" ${x.ready ? '' : 'disabled'} style="width:90px"></td></tr>`).join('')
+        || `<tr><td colspan="3" class="muted">Tayyor mahsulot yo'q</td></tr>`}</tbody></table></div>
+      <p style="font-size:16px">Chiqadigan Oxliq: <b id="oxKg">${fmtQty(kg)}</b> kg</p>
+      <p class="err" id="dlgErr"></p><div class="actions"><button type="button" class="ghost" value="cancel">Bekor</button><button value="ok">Saqlash</button></div></form>`;
+    const form = $('form', dlg);
+    form.elements.wh.onchange = (e) => { wh = Number(e.target.value); Object.keys(qty).forEach((k) => delete qty[k]); draw(); };
+    form.oninput = (e) => {
+      if (!e.target.dataset.q) return;
+      qty[e.target.dataset.q] = e.target.value;
+      $('#oxKg', dlg).textContent = fmtQty(prods.reduce((a, x) => a + (Number(qty[x.id]) || 0) * (x.netto_g ?? 0) / 1000, 0));
+    };
+    $('button[value=cancel]', dlg).onclick = () => dlg.close();
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const lines = Object.entries(qty).filter(([, v]) => Number(v) > 0).map(([id, v]) => ({ productId: Number(id), qty: Number(v) }));
+      try {
+        const d = await erp('POST', '/oxliq', { uuid: crypto.randomUUID(), warehouseId: wh, lines });
+        dlg.close(); flash(`${d.label}: ${fmtQty(d.kg)} kg Oxliq texnolog bosqichiga o'tdi`); route();
+      } catch (ex) { $('#dlgErr').textContent = ex.message; }
+    };
+  };
+  await draw();
+  if (!dlg.open) dlg.showModal();
+}

@@ -64,7 +64,7 @@ test('full reset: password, arithmetic and the exact phrase; everything goes, on
   assert.deepEqual(db.prepare('SELECT login FROM users').all().map((u) => u.login), ['rahbar'], 'only the new admin');
   // the system starts as new: roles, stages, the main cashbox
   assert.ok(db.prepare("SELECT 1 FROM roles WHERE code = 'admin'").get());
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM warehouses WHERE is_stage = 1').get().n, 10);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM warehouses WHERE is_stage = 1').get().n, 9);
   assert.ok(db.prepare('SELECT 1 FROM cashboxes WHERE is_main = 1').get());
   // the old sign-in no longer works; the new admin signs in
   assert.equal((await call(app, 'GET', '/api/auth/me', b)).status, 401);
@@ -160,7 +160,7 @@ test('migrates a v3 database (separate collectors, warehouses, approved shifts) 
   // The v3 warehouses are gone; the table of that name now is the Yaya 2.0 one, empty.
   assert.ok(db.prepare('PRAGMA table_info(warehouses)').all().some((c) => c.name === 'allow_negative'));
   assert.equal(db.prepare('SELECT COUNT(*) n FROM warehouses WHERE is_stage = 0').get().n, 0);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM warehouses WHERE is_stage = 1').get().n, 10, 'the production stages are created');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM warehouses WHERE is_stage = 1').get().n, 9, 'the production stages are created');
   assert.equal(db.prepare('SELECT COUNT(*) n FROM devices WHERE user_id = ?').get(ali.id).n, 1);
   assert.deepEqual(db.pragma('foreign_key_check'), []);
   const perms = JSON.parse(db.prepare("SELECT permissions FROM roles WHERE code = 'collector'").get().permissions);

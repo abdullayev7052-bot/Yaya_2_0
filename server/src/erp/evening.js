@@ -30,9 +30,7 @@ const stockRows = (db, wh) => (wh ? db.prepare(`SELECT m.product_id, p.name AS p
 // The Vozvrat ombori (the "returns" store of the stage map).
 export function returnsWarehouse(db) {
   const st = stageByCode(db, 'returns');
-  if (st) return st.id;
-  const t = db.prepare("SELECT warehouse_id FROM warehouse_types WHERE product_kinds LIKE '%\"returned\"%' AND warehouse_id IS NOT NULL").get();
-  return t?.warehouse_id ?? null;
+  return st?.id ?? null;
 }
 const vehicleOf = (db, agentId) => db.prepare('SELECT * FROM vehicles WHERE agent_id = ? AND active = 1').get(agentId);
 

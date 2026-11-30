@@ -6,7 +6,7 @@
 
 const KIND_LABEL = {
   main_raw: 'Asosiy xomashyo', raw_milk: 'Yog\'li sut', raw: 'Xomashyo', semi: 'Quyma', pack: 'Idish', label: 'Etiketka', finished: 'Tayyor mahsulot',
-  returned: 'Qaytgan', recycled: 'Qayta ishlangan', other: 'Boshqa', milk: 'Yig\'uvchilar suti',
+  other: 'Boshqa', milk: 'Yig\'uvchilar suti',
 };
 
 views.overview = async (v) => {

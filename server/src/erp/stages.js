@@ -10,6 +10,7 @@
 //   stage below zero (with an alert); the real goods settle it later at real cost.
 // - There is no "in my hands": goods are always in a warehouse or a stage.
 import { STAGE_TYPES } from './schema.js';
+import { TEX_STAGES } from './tex.js';
 import { StockError, getDoc, holderName, moveStock, nextNumber, productBalance, r3, stockReport } from './stock.js';
 import { fullWarehouses, keepersOf, setKeepers } from './keepers.js';
 
@@ -83,7 +84,7 @@ function placeStage(db, sid, after) {
 // stage the recipe it uses (production: the recipe of its quyma; pouring, packing,
 // reprocessing: that recipe).
 export function productMap(db, productId) {
-  return db.prepare(`SELECT w.id, w.name, w.stage_code AS code, w.stage_type AS type, ps.recipe_id, r.name AS recipe, r.product_id AS recipe_product_id
+  return db.prepare(`SELECT w.id, w.name, w.stage_code AS code, w.stage_type AS type, ps.recipe_id, ps.wage_type_id, ps.fill_id, r.name AS recipe, r.product_id AS recipe_product_id
     FROM product_stages ps JOIN warehouses w ON w.id = ps.stage_id LEFT JOIN recipes r ON r.id = ps.recipe_id
     WHERE ps.product_id = ? AND w.is_stage = 1 AND w.active = 1 ORDER BY w.sort, w.id`).all(productId);
 }
@@ -91,6 +92,7 @@ export function productMap(db, productId) {
 // the quyma (cook) recipes; pouring / packing → that stage's recipes made for this
 // product or for any product; reprocessing → the recipes that take this product.
 export function texRecipes(db, productId, stage) {
+  if (TEX_STAGES.has(stage.stage_code)) return []; // set by the container, label and wage instead
   if (stage.stage_code === 'produce') {
     return db.prepare("SELECT r.id, r.name, r.product_id, p.name AS product FROM recipes r LEFT JOIN products p ON p.id = r.product_id WHERE r.stage_id = ? AND r.kind = 'cook' AND r.active = 1 ORDER BY r.name").all(stage.id);
   }
@@ -102,13 +104,29 @@ export function setProductMap(db, productId, entries) {
   const p = db.prepare('SELECT id, name, kind FROM products WHERE id = ?').get(productId);
   if (!p) throw new StockError('Mahsulot topilmadi');
   if (p.kind !== 'finished') throw new StockError('Tex karta faqat tayyor mahsulot uchun');
-  const list = (Array.isArray(entries) ? entries : []).map((e) => (typeof e === 'object' && e ? { stageId: Number(e.stageId), recipeId: e.recipeId ? Number(e.recipeId) : null } : { stageId: Number(e), recipeId: null }));
+  const list = (Array.isArray(entries) ? entries : []).map((e) => (typeof e === 'object' && e
+    ? { stageId: Number(e.stageId), recipeId: e.recipeId === undefined ? undefined : (e.recipeId ? Number(e.recipeId) : null),
+      wageTypeId: e.wageTypeId === undefined ? undefined : (e.wageTypeId ? Number(e.wageTypeId) : null), fillId: e.fillId === undefined ? undefined : (e.fillId ? Number(e.fillId) : null) }
+    : { stageId: Number(e), recipeId: undefined }));
+  // what is not given stays as it was (a plain list of stage ids keeps the recipes)
+  const before = new Map(db.prepare('SELECT stage_id, recipe_id, wage_type_id, fill_id FROM product_stages WHERE product_id = ?').all(productId).map((r) => [r.stage_id, r]));
+  for (const e of list) if (e.recipeId === undefined) e.recipeId = before.get(e.stageId)?.recipe_id ?? null;
   const seen = new Set();
   const rows = [];
   for (const e of list) {
     const st = getStage(db, e.stageId);
     if (!st || seen.has(st.id)) continue;
     seen.add(st.id);
+    // Quyish / Qadoqlash: no recipe to choose — the hidden one is rebuilt from the Tex karta; the wage type is kept here
+    if (TEX_STAGES.has(st.stage_code)) {
+      const wt = e.wageTypeId !== undefined ? e.wageTypeId : before.get(st.id)?.wage_type_id ?? null;
+      if (wt && !db.prepare('SELECT 1 FROM wage_types WHERE id = ?').get(wt)) throw new StockError('Ish bay haq turi topilmadi');
+      const fill = e.fillId !== undefined ? e.fillId : before.get(st.id)?.fill_id ?? null;
+      if (fill && !db.prepare("SELECT 1 FROM products WHERE id = ? AND kind IN ('semi', 'raw', 'main_raw') AND has_variants = 0").get(fill)) throw new StockError("Quyiladigan mahsulot noto'g'ri");
+      const keepR = before.get(st.id)?.recipe_id ?? null;
+      rows.push({ stageId: st.id, recipeId: keepR && db.prepare('SELECT auto FROM recipes WHERE id = ?').get(keepR)?.auto ? keepR : null, wageTypeId: wt, fillId: fill });
+      continue;
+    }
     if (e.recipeId) {
       if (st.stage_type !== 'change') throw new StockError(`"${st.name}" — o'zgarmas bosqich, unda tarkib bo'lmaydi`);
       if (!texRecipes(db, productId, st).some((r) => r.id === e.recipeId)) throw new StockError(`"${st.name}" uchun bu tarkibni tanlab bo'lmaydi`);
@@ -117,9 +135,19 @@ export function setProductMap(db, productId, entries) {
   }
   db.transaction(() => {
     db.prepare('DELETE FROM product_stages WHERE product_id = ?').run(productId);
-    for (const r of rows) db.prepare('INSERT INTO product_stages (product_id, stage_id, recipe_id) VALUES (?, ?, ?)').run(productId, r.stageId, r.recipeId);
+    for (const r of rows) db.prepare('INSERT INTO product_stages (product_id, stage_id, recipe_id, wage_type_id, fill_id) VALUES (?, ?, ?, ?, ?)').run(productId, r.stageId, r.recipeId, r.wageTypeId ?? null, r.fillId ?? null);
   })();
   return productMap(db, productId);
+}
+// The container and label on a finished product's Tex karta.
+export function setProductPack(db, productId, { packId, labelId }) {
+  const pick = (v, kind, what) => {
+    if (v == null || v === '') return null;
+    const p = db.prepare('SELECT id, kind FROM products WHERE id = ?').get(Number(v));
+    if (!p || p.kind !== kind) throw new StockError(`${what} noto'g'ri tanlangan`);
+    return p.id;
+  };
+  db.prepare('UPDATE products SET pack_id = ?, label_id = ? WHERE id = ?').run(pick(packId, 'pack', 'Idish'), pick(labelId, 'label', 'Etiketka'), productId);
 }
 export const texRecipe = (db, productId, stageId) => db.prepare('SELECT recipe_id FROM product_stages WHERE product_id = ? AND stage_id = ?').get(productId, stageId)?.recipe_id ?? null;
 // The stage before / after `stageId` on the product's map (null when there is none,
@@ -202,7 +230,7 @@ export function moveHandsToStages(db) {
   const rows = db.prepare(`SELECT holder_id, product_id, ROUND(SUM(qty), 3) AS q FROM stock_moves WHERE holder_id IS NOT NULL
     GROUP BY holder_id, product_id HAVING SUM(qty) > ${EPS}`).all();
   if (!rows.length) return 0;
-  const byRole = { technologist: 'produce', pourer: 'pour', capper: 'cap', reprocessor: 'reprocess_bad' };
+  const byRole = { technologist: 'produce', pourer: 'pour', capper: 'cap', reprocessor: 'reprocess_ok' };
   const produce = stageByCode(db, 'produce');
   const target = (userId) => {
     const role = db.prepare('SELECT r.code FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?').get(userId)?.code;

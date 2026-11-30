@@ -33,7 +33,7 @@ async function plant() {
   await ok(call(app, 'PUT', '/api/erp/settings/milk-warehouse', b, { warehouseId: wh.raw }), 'milk warehouse');
   const stages = (await ok(call(app, 'GET', '/api/erp/prod/stages', b), 'stages'));
   const S = Object.fromEntries(stages.map((s) => [s.code, s.id]));
-  const keepers = { produce: [u.tech], pour: [u.pour1, u.pour2], incubator: [u.pour1, u.pour2], cold: [u.keep], cap: [u.cap], finished: [u.keep], returns: [u.keep], reprocess_bad: [u.rep], pack: [u.keep] };
+  const keepers = { produce: [u.tech], pour: [u.pour1, u.pour2], incubator: [u.pour1, u.pour2], cold: [u.keep], cap: [u.cap], finished: [u.keep], returns: [u.keep], reprocess_ok: [u.rep], pack: [u.keep] };
   for (const [code, list] of Object.entries(keepers)) await ok(call(app, 'PUT', `/api/erp/prod/stages/${S[code]}`, b, { keepers: list }), `keepers ${code}`);
   await ok(call(app, 'PUT', `/api/erp/prod/stages/${S.cap}`, b, { pieceRate: 90 }), 'cap rate');
   const P = async (body) => (await post(b, '/api/erp/products', body)).id;
@@ -45,7 +45,7 @@ async function plant() {
     tvorog: await P({ name: 'Tvorog quyma', kind: 'semi', unit: 'kg' }),
     jar: await P({ name: 'V idish 400 g', kind: 'pack', unit: 'dona' }),
     qatiq: await P({ name: '5% qatiq 400 g', kind: 'finished', unit: 'dona', netto_g: 400 }),
-    back: await P({ name: 'Vozvrat qatiq', kind: 'returned', unit: 'kg' }),
+    back: await P({ name: 'Vozvrat qatiq', kind: 'other', unit: 'kg' }),
     sepCream: await P({ name: 'Qaymoq (separatsiya)', kind: 'raw', unit: 'kg' }),
     skim: await P({ name: "Yog'siz sut (separatsiya)", kind: 'main_raw', unit: 'kg' }),
   };
@@ -63,15 +63,20 @@ async function plant() {
     tv: await R({ name: 'Tvorog', kind: 'cook', productId: p.tvorog, lines: [{ productId: p.skim, qty: 50 }, { productId: p.starter, qty: 1 }] }),
     sep: await R({ name: 'Separatsiya', kind: 'separation', lines: [{ productId: p.milk, qty: 1000 }],
       outputs: [{ productId: p.sepCream, costMode: 'fixed', costValue: 42000 }, { productId: p.skim, costMode: 'rest' }] }),
-    pour: await R({ name: 'Quyish 400 g', kind: 'pour', productId: p.qatiq, lines: [{ productId: p.siyro, qty: 0.4 }, { productId: p.jar, qty: 1 }], rates: [{ name: 'Quyish', amount: 170 }] }),
-    rep: await R({ name: 'Qayta ishlash', kind: 'reprocess', productId: p.qatiq,
-      outputs: [{ productId: p.jar, perUnit: 1, costValue: 800, isContainer: true }, { productId: p.back, minPerUnit: 0.37, maxPerUnit: 0.45, costValue: 0 }] }),
   };
-  // Tex karta: production makes its quyma with r5, pouring uses the pour recipe, reprocessing the rep recipe
-  const recipeOf = { produce: r.r5.id, pour: r.pour.id, reprocess_bad: r.rep.id };
-  await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { stages: ['produce', 'pour', 'incubator', 'cold', 'cap', 'finished', 'returns', 'reprocess_bad'].map((c) => ({ stageId: S[c], recipeId: recipeOf[c] ?? null })) }), 'tex karta');
+  // Tex karta: production makes its quyma with r5; pouring — the container and the "Quyish" wage (no recipe)
+  const wt = { pour: (await post(b, '/api/erp/prod/wage-types', { name: 'Quyish', amount: 170 })).id };
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { packId: p.jar, stages: ['produce', 'pour', 'incubator', 'cold', 'cap', 'finished', 'returns']
+    .map((c) => ({ stageId: S[c], recipeId: c === 'produce' ? r.r5.id : null, ...(c === 'pour' ? { wageTypeId: wt.pour } : {}) })) }), 'tex karta');
+  r.pour = await texRecipe(app, b, p.qatiq, S.pour);
   const reasons = (await ok(call(app, 'GET', '/api/erp/reasons?section=tech', b), 'reasons'));
-  return { app, db, ids, u, b, T, ok, post, wh, S, p, v, r, reasons };
+  return { app, db, ids, u, b, T, ok, post, wh, S, p, v, r, reasons, wt };
+}
+// The hidden pouring / packing recipe a Tex karta made.
+async function texRecipe(app, b, productId, stageId) {
+  const row = (await call(app, 'GET', `/api/erp/prod/map/${productId}`, b)).body.find((s) => s.id === stageId);
+  assert.ok(row?.recipe_id, 'the Tex karta made a recipe');
+  return (await call(app, 'GET', `/api/erp/prod/recipes/${row.recipe_id}`, b)).body;
 }
 const bal = (db, whId, productId) => db.prepare('SELECT COALESCE(ROUND(SUM(qty), 3), 0) q, COALESCE(ROUND(SUM(cost), 2), 0) c FROM stock_moves WHERE warehouse_id = ? AND product_id = ?').get(whId, productId);
 const pnl = (db, code) => db.prepare('SELECT COALESCE(ROUND(SUM(e.amount), 2), 0) a FROM pnl_entries e JOIN pnl_categories c ON c.id = e.category_id WHERE c.code = ?').get(code).a;
@@ -80,7 +85,7 @@ const near = (a, b, what, eps = 0.05) => assert.ok(Math.abs(a - b) < eps, `${wha
 test('stages: ten stages in order, stages are warehouses, maps decide the previous stage, a new stage can be placed between two', async () => {
   const { app, db, b, S, p, ok } = await plant();
   const stages = (await call(app, 'GET', '/api/erp/prod/stages', b)).body;
-  assert.deepEqual(stages.map((s) => s.code), ['produce', 'pour', 'pack', 'incubator', 'cold', 'cap', 'finished', 'returns', 'reprocess_ok', 'reprocess_bad']);
+  assert.deepEqual(stages.map((s) => s.code), ['produce', 'pour', 'pack', 'incubator', 'cold', 'cap', 'finished', 'returns', 'reprocess_ok']);
   assert.equal(stages.find((s) => s.code === 'cap').piece_rate, 90);
   assert.ok((await call(app, 'GET', '/api/erp/warehouses', b)).body.filter((w) => w.is_stage).every((w) => w.kind_label === 'Bosqich'));
   // a new 'keep' stage between the incubator and the cold room
@@ -89,7 +94,7 @@ test('stages: ten stages in order, stages are warehouses, maps decide the previo
   assert.deepEqual(order.slice(3, 6), ['Issiqxona', 'Sovutish tunneli', 'Sovuqxona']);
   // maps: the stage before the cold room is the incubator; with the incubator off, pouring
   const map = (await call(app, 'GET', `/api/erp/prod/map/${p.qatiq}`, b)).body.map((s) => s.code);
-  assert.deepEqual(map, ['produce', 'pour', 'incubator', 'cold', 'cap', 'finished', 'returns', 'reprocess_bad']);
+  assert.deepEqual(map, ['produce', 'pour', 'incubator', 'cold', 'cap', 'finished', 'returns']);
   const { prevStage } = await import('../src/erp/stages.js');
   assert.equal(prevStage(db, p.qatiq, S.cold), S.incubator);
   await call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { stageIds: [S.produce, S.pour, S.cold, S.cap, S.finished] });
@@ -243,15 +248,9 @@ test('pouring, the keep stages and capping: who-did-it wages, jars taken automat
   near(bal(db, S.cold, p.qatiq).c, 0, 'cold room empty and worth nothing');
   near(bal(db, S.cap, p.qatiq).c, 100 * u1 + 10 * u2 + 9900, 'capped jars at their real cost plus the capping wage');
   assert.ok(Math.abs(pnl(db, 'cost_variance')) < 0.05, `no variance: ${pnl(db, 'cost_variance')}`);
-  // finished goods, then 10 back to the returns stage, reprocessed: 9 jars back to the jar warehouse, 1 broken
+  // finished goods
   await post(T.keep, '/api/erp/prod/moves', { stageId: S.finished, productId: p.qatiq, qty: 110 });
-  await post(T.keep, '/api/erp/prod/moves', { stageId: S.returns, productId: p.qatiq, qty: 10 });
-  const rt = await post(T.rep, '/api/erp/prod/tasks', { recipeId: r.rep.id, units: 10 });
-  const broken = db.prepare("SELECT id FROM stock_reasons WHERE section = 'reprocess' AND name = 'Singan'").get().id;
-  await post(T.rep, `/api/erp/prod/tasks/${rt.id}/complete`, { outputs: [{ productId: p.jar, qty: 9 }, { productId: p.back, qty: 4 }], shortfall: [{ reasonId: broken, qty: 1 }] });
-  assert.equal(bal(db, S.returns, p.qatiq).q, 0);
-  assert.equal(bal(db, wh.pack, p.jar).q, 500 - 110 + 9, 'containers back where jars are kept');
-  assert.equal(bal(db, S.reprocess_bad, p.back).q, 4);
+  assert.equal(bal(db, wh.pack, p.jar).q, 500 - 110);
   // a capped move cannot be cancelled once its jars moved on
   assert.equal((await call(app, 'POST', `/api/erp/prod/tasks/${cap.task.id}/cancel`, T.cap, { reason: 'x' })).status, 400);
   // the journal shows who did what at each stage
@@ -269,9 +268,15 @@ test('packing a bought product (production off), a keep stage without a map entr
   const kg = await post(b, '/api/erp/products', { name: 'Smetana (xarid)', kind: 'raw', unit: 'kg' }).then((x) => x.id);
   const box = await post(b, '/api/erp/products', { name: 'Smetana 1 kg', kind: 'finished', unit: 'dona', netto_g: 1000 }).then((x) => x.id);
   await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: wh.store }, lines: [{ productId: kg, qty: 50, unitCost: 30000 }] });
-  const rp = await post(b, '/api/erp/prod/recipes', { name: 'Qadoqlash 1 kg', kind: 'pack', productId: box, lines: [{ productId: kg, qty: 1 }, { productId: p.jar, qty: 1 }], rates: [{ name: 'Qadoqlash', amount: 100 }] });
+  // no hand-made packing recipe any more
+  assert.equal((await call(app, 'POST', '/api/erp/prod/recipes', b, { name: 'Qadoqlash 1 kg', kind: 'pack', productId: box, lines: [{ productId: kg, qty: 1 }] })).status, 400);
+  const packWage = (await post(b, '/api/erp/prod/wage-types', { name: 'Qadoqlash', amount: 100 })).id;
+  // without the container the Tex karta is refused
+  assert.equal((await call(app, 'PUT', `/api/erp/prod/map/${box}`, b, { packId: null, stages: [{ stageId: S.pack, fillId: kg, wageTypeId: packWage }, { stageId: S.finished }] })).status, 400);
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${box}`, b, { packId: p.jar, stages: [{ stageId: S.pack, fillId: kg, wageTypeId: packWage }, { stageId: S.finished }] }), 'map');
+  const rp = await texRecipe(app, b, box, S.pack);
   assert.equal(rp.stage_id, S.pack);
-  await ok(call(app, 'PUT', `/api/erp/prod/map/${box}`, b, { stageIds: [S.pack, S.finished] }), 'map');
+  assert.deepEqual(rp.lines.map((l) => [l.product_id, l.qty]), [[kg, 1], [p.jar, 1]]);
   const t = await post(T.keep, '/api/erp/prod/tasks', { recipeId: rp.id, units: 20 });
   const d = await post(T.keep, `/api/erp/prod/tasks/${t.id}/complete`, { outputQty: 20 });
   assert.equal(d.task.status, 'done');
@@ -304,8 +309,7 @@ test('"in my hands" is gone: hand-overs to a person are refused; old stock in ha
 
 test('a task past its time limit raises an alert with the worker\'s name; it closes when the task is done', async () => {
   const { app, db, b, T, post, r } = await plant();
-  await call(app, 'PUT', `/api/erp/prod/recipes/${r.pour.id}`, b, { ...r.pour, productId: r.pour.product_id, maxMinutes: 30,
-    lines: r.pour.lines.map((l) => ({ productId: l.product_id, qty: l.qty })), rates: r.pour.rates });
+  db.prepare('UPDATE recipes SET max_minutes = 30 WHERE id = ?').run(r.pour.id);
   const t1 = await post(T.tech, '/api/erp/prod/tasks', { recipeId: r.r5.id, milkQty: 320 });
   await post(T.tech, `/api/erp/prod/tasks/${t1.id}/complete`, { outputQty: 326 });
   const t = await post(T.pour1, '/api/erp/prod/tasks', { recipeId: r.pour.id, units: 10 });
@@ -376,15 +380,17 @@ test('Tex karta: only finished products; production names the quyma recipe, pour
   assert.deepEqual(tex.stages.find((x) => x.code === 'produce').recipes.map((x) => x.name), ['5% siyro', 'Tvorog'], 'quyma recipes');
   assert.equal(tex.stages.find((x) => x.code === 'produce').recipe_id, r.r5.id);
   assert.equal(tex.stages.find((x) => x.code === 'cold').recipes.length, 0, 'a keep stage has none');
+  assert.equal(tex.stages.find((x) => x.code === 'pour').recipes.length, 0, 'pouring has no recipes: the container, label and wage instead');
+  assert.equal(tex.stages.find((x) => x.code === 'pour').wage_type_id, tex.wageTypes.find((x) => x.name === 'Quyish').id);
   // a keep stage cannot take a recipe; a recipe of another stage cannot be chosen
   assert.equal((await call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { stages: [{ stageId: S.cold, recipeId: r.r5.id }] })).status, 400);
-  assert.equal((await call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { stages: [{ stageId: S.pour, recipeId: r.r5.id }] })).status, 400);
   // two more finished products from the same 5% quyma, poured with a general 800 g recipe
   const bochka = await post(b, '/api/erp/products', { name: 'Qatiq bochka 800 g', kind: 'finished', unit: 'dona', netto_g: 800 }).then((x) => x.id);
   const banka = await post(b, '/api/erp/products', { name: 'Qatiq banka 800 g', kind: 'finished', unit: 'dona', netto_g: 800 }).then((x) => x.id);
-  const p800 = await post(b, '/api/erp/prod/recipes', { name: '800 g idishga quyish', kind: 'pour', lines: [{ productId: p.siyro, qty: 0.8 }, { productId: p.jar, qty: 1 }], rates: [{ name: 'Quyish', amount: 200 }] });
-  assert.equal(p800.product_id, null, 'a general pouring recipe');
-  for (const pid of [bochka, banka]) await ok(call(app, 'PUT', `/api/erp/prod/map/${pid}`, b, { stages: [{ stageId: S.produce, recipeId: r.r5.id }, { stageId: S.pour, recipeId: p800.id }, { stageId: S.finished }] }), 'tex');
+  const w800 = (await post(b, '/api/erp/prod/wage-types', { name: 'Quyish 800', amount: 200 })).id;
+  for (const pid of [bochka, banka]) await ok(call(app, 'PUT', `/api/erp/prod/map/${pid}`, b, { packId: p.jar, stages: [{ stageId: S.produce, recipeId: r.r5.id }, { stageId: S.pour, wageTypeId: w800 }, { stageId: S.finished }] }), 'tex');
+  // the quyma per unit is the netto weight
+  assert.deepEqual((await texRecipe(app, b, bochka, S.pour)).lines.map((l) => [l.product_id, l.qty]), [[p.siyro, 0.8], [p.jar, 1]]);
   // one quyma batch; the pouring stage shows three products waiting on the same quyma
   const t1 = await post(T.tech, '/api/erp/prod/tasks', { recipeId: r.r5.id, milkQty: 320 });
   await post(T.tech, `/api/erp/prod/tasks/${t1.id}/complete`, { outputQty: 326 });
@@ -421,8 +427,7 @@ test('no piece wage in production: a quyma recipe cannot have one and "who did i
 test('Reja: finished products per day; the technologist sees quyma kg, the pourer products; past days locked; the report; pouring cannot take more quyma than there is', async () => {
   const { app, db, b, T, ok, post, S, p, r, wh } = await plant();
   const bochka = await post(b, '/api/erp/products', { name: 'Qatiq bochka 800 g', kind: 'finished', unit: 'dona', netto_g: 800 }).then((x) => x.id);
-  const p800 = await post(b, '/api/erp/prod/recipes', { name: '800 g idishga quyish', kind: 'pour', lines: [{ productId: p.siyro, qty: 0.8 }, { productId: p.jar, qty: 1 }], rates: [{ name: 'Quyish', amount: 200 }] });
-  await ok(call(app, 'PUT', `/api/erp/prod/map/${bochka}`, b, { stages: [{ stageId: S.produce, recipeId: r.r5.id }, { stageId: S.pour, recipeId: p800.id }, { stageId: S.finished }] }), 'tex');
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${bochka}`, b, { packId: p.jar, stages: [{ stageId: S.produce, recipeId: r.r5.id }, { stageId: S.pour }, { stageId: S.finished }] }), 'tex');
   const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
   // only finished products; a past day cannot be changed
   assert.equal((await call(app, 'PUT', `/api/erp/prod/plans/${today}`, b, { lines: [{ productId: p.siyro, qty: 10 }] })).status, 400);
@@ -489,23 +494,19 @@ test("piece-wage types (Qo'shimcha xarajatlar): recipes pick them, the rate foll
   const q = types.find((x) => x.name === 'Quyish');
   assert.equal(q.amount, 170);
   assert.equal(q.recipes, 1);
-  // a new type, picked by id; then the rate changes in one place
-  const lid = await post(b, '/api/erp/prod/wage-types', { name: 'Qopqoq yopish', amount: 40 });
-  const pr = (await call(app, 'GET', `/api/erp/prod/recipes/${r.pour.id}`, b)).body;
-  const up = await call(app, 'PUT', `/api/erp/prod/recipes/${r.pour.id}`, b, { name: pr.name, kind: 'pour', productId: p.qatiq,
-    lines: [{ productId: p.siyro, qty: 0.4 }, { productId: p.jar, qty: 1 }], rates: [{ wageTypeId: q.id }, { wageTypeId: lid.id }] });
-  assert.equal(up.status, 200, JSON.stringify(up.body));
+  // the hidden recipe cannot be edited by hand; the rate changes in one place (the type)
+  assert.equal((await call(app, 'PUT', `/api/erp/prod/recipes/${r.pour.id}`, b, { name: 'x', kind: 'cook', productId: p.siyro, lines: [{ productId: p.milk, qty: 1 }] })).status, 400);
   await call(app, 'PATCH', `/api/erp/prod/wage-types/${q.id}`, b, { amount: 200 });
   const rec = (await call(app, 'GET', `/api/erp/prod/recipes/${r.pour.id}`, b)).body;
-  assert.equal(rec.rate_total, 240);
-  // pour 10: 2 400 to Malika, and her statement says which task and product
+  assert.equal(rec.rate_total, 200);
+  // pour 10: 2 000 to Malika, and her statement says which task and product
   const t1 = await post(T.tech, '/api/erp/prod/tasks', { recipeId: r.r5.id, milkQty: 320 });
   await post(T.tech, `/api/erp/prod/tasks/${t1.id}/complete`, { outputQty: 326 });
   const pt = await post(T.pour1, '/api/erp/prod/tasks', { recipeId: r.pour.id, units: 10 });
   await post(T.pour1, `/api/erp/prod/tasks/${pt.id}/complete`, { outputQty: 10 });
   const e = db.prepare("SELECT amount, note FROM party_entries WHERE kind = 'piece' AND party_id = ?").get(u.pour1);
-  assert.equal(e.amount, -2400);
-  assert.match(e.note, /5% qatiq 400 g: Quyish 200 \+ Qopqoq yopish 40/);
+  assert.equal(e.amount, -2000);
+  assert.match(e.note, /5% qatiq 400 g: Quyish 200/);
 });
 
 test('settings: a recipe without suggestions, a plan not used as a suggestion', async () => {

@@ -9,11 +9,12 @@ import { audit } from '../db/index.js';
 import { saveSafety } from '../backup.js';
 import { makeGuard } from '../auth.js';
 import { StockError } from '../erp/stock.js';
+import { TEX_STAGES, syncTexRecipes } from '../erp/tex.js';
 import {
   approvals, approveShift, approveTask, cancelTask, closeShift, completeTask, createTask, deleteActiveWork, keepTask, listRecipes, listShifts, milkShifts, myShift, openShift,
-  recipeDetail, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail,
+  recipeDetail, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply,
 } from '../erp/production.js';
-import { getStage, isKeeper, keptWarehouses, productMap, saveStage, setProductMap, stageBoard, stageList, texRecipes } from '../erp/stages.js';
+import { getStage, isKeeper, keptWarehouses, productMap, saveStage, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
 import { stripCosts } from './erp.js';
 import { deletePlan, listPlans, planOf, planReport, planView, savePlan, today } from '../erp/plans.js';
 
@@ -103,15 +104,26 @@ export default async function productionRoutes(app, { db }) {
   app.get('/map/:productId', need(), async (req) => productMap(db, Number(req.params.productId)));
   // The Tex karta editor: every stage, whether it is on, its recipe and the recipes it may use.
   app.get('/tex/:productId', need(), async (req, reply) => {
-    const p = db.prepare('SELECT id, name, kind FROM products WHERE id = ?').get(Number(req.params.productId));
+    const p = db.prepare('SELECT id, name, kind, pack_id, label_id FROM products WHERE id = ?').get(Number(req.params.productId));
     if (!p) return reply.code(404).send({ error: 'Topilmadi' });
     const on = new Map(productMap(db, p.id).map((s) => [s.id, s]));
-    return { product: p, stages: db.prepare('SELECT * FROM warehouses WHERE is_stage = 1 AND active = 1 ORDER BY sort, id').all().map((w) => ({
+    const list = (kind) => db.prepare('SELECT id, name FROM products WHERE kind = ? AND active = 1 AND has_variants = 0 ORDER BY name').all(kind);
+    const wageTypes = db.prepare('SELECT id, name, amount FROM wage_types WHERE active = 1 ORDER BY sort, name').all();
+    const fills = db.prepare("SELECT id, name FROM products WHERE kind IN ('semi', 'raw', 'main_raw') AND active = 1 AND has_variants = 0 ORDER BY kind = 'semi' DESC, name").all();
+    return { product: p, packs: list('pack'), labels: list('label'), wageTypes, fills, stages: db.prepare('SELECT * FROM warehouses WHERE is_stage = 1 AND active = 1 ORDER BY sort, id').all().map((w) => ({
       id: w.id, name: w.name, code: w.stage_code, type: w.stage_type, on: on.has(w.id), recipe_id: on.get(w.id)?.recipe_id ?? null,
+      tex: TEX_STAGES.has(w.stage_code), wage_type_id: on.get(w.id)?.wage_type_id ?? null, fill_id: on.get(w.id)?.fill_id ?? null,
       recipes: w.stage_type === 'change' ? texRecipes(db, p.id, w) : [] })) };
   });
   app.put('/map/:productId', need('prod.manage'), async (req, reply) => run(reply, () => {
-    const map = setProductMap(db, Number(req.params.productId), req.body?.stages ?? req.body?.stageIds);
+    const map = db.transaction(() => {
+      if (req.body && ('packId' in req.body || 'labelId' in req.body)) setProductPack(db, Number(req.params.productId), req.body);
+      setProductMap(db, Number(req.params.productId), req.body?.stages ?? req.body?.stageIds);
+      // Quyish / Qadoqlash: the hidden recipe from the quyma, container, label and wage
+      // strict (refuse what is missing) when saved from the Tex karta editor (it sends the container)
+      syncTexRecipes(db, Number(req.params.productId), { strict: !!req.body && 'packId' in req.body });
+      return productMap(db, Number(req.params.productId));
+    })();
     log(req, 'product.map', { productId: Number(req.params.productId), stages: map.map((s) => s.name) });
     return map;
   }));
@@ -126,7 +138,8 @@ export default async function productionRoutes(app, { db }) {
     if (viewAll(req) && req.query.mine !== '1') return listRecipes(db, { all: req.query.all === '1' && has(req, 'prod.manage') });
     return listRecipes(db, { stageIds: myStages(req) });
   });
-  app.get('/recipes/:id', need(), async (req, reply) => recipeDetail(db, Number(req.params.id)) ?? reply.code(404).send({ error: 'Topilmadi' }));
+  // ?productId: pouring that product — its Tex karta's container and label in place
+  app.get('/recipes/:id', need(), async (req, reply) => texApply(db, recipeDetail(db, Number(req.params.id)), Number(req.query.productId) || null) ?? reply.code(404).send({ error: 'Topilmadi' }));
   app.post('/recipes', need('prod.manage'), async (req, reply) => run(reply, () => {
     const id = saveRecipe(db, null, req.body ?? {});
     log(req, 'recipe.create', { id, name: req.body?.name });

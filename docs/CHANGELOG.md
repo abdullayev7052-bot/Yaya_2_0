@@ -2,6 +2,29 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Quyish va qadoqlash Tex kartada (tarkibsiz), 2026-11-30
+- **Quyish va Qadoqlash uchun tarkib yo'q.** Mahsulotning Tex kartasida shu bosqich yoqilsa, so'raladi: **Nima quyiladi** (odatda Ishlab chiqarish
+  quymasi; sotib olingan mahsulotni qadoqlashda — o'sha mahsulot), **Idishi**, **Etiketkasi** va **Ish bay haq** ("Qo'shimcha xarajatlar" turlaridan;
+  turning narxi o'zgarsa, hamma mahsulotda o'zgaradi). 1 donaga: quyma netto og'irligicha + 1 idish + 1 etiketka. Idish tanlanmasa saqlanmaydi.
+- **Tarkiblar** endi faqat quyma (Tayyorlash) va Separatsiya uchun. Bazadagi qo'lda yozilgan quyish / qadoqlash / qayta ishlash tarkiblari o'chirildi:
+  ularning idishi, etiketkasi va ish haqi turi Tex kartaga ko'chirildi; tugallanmagan topshiriqlari bekor qilindi (hali hech narsa yozilmagan edi).
+- **"Yaroqsiz qayta ishlash"** bosqichi, **"Qayta ishlash"** tarkib turi va **"Qaytgan mahsulot" / "Qayta ishlangan"** mahsulot turlari olib tashlandi
+  (keyingi qismda qayta ko'riladi). Shu turdagi mahsulotlar "Boshqa" bo'ldi. Bosqich ishlatilgan bo'lsa — o'chmaydi, nofaol bo'ladi.
+- Quyish topshirig'ining vaqt chegarasi (daqiqa) hozircha Tex kartada yo'q. 101 ta test.
+
+## Yaya 2.0 — Oxliq, idish statuslari, Tex kartada idish, 2026-11-30
+- **Oxliq** (ilovada omborchi uchun yangi bo'lim, panelda Ombor → Oxliq): texnolog ombordan olgan tayyor mahsulotlar sotuvga o'xshab kiritiladi
+  (mahsulotni bosish, savat, Saqlash). Mahsulotlar ombordan chiqadi; idishi va etiketkasi **"Yuvilgan"** statusi bilan Idish omboriga
+  oxirgi xarid narxida qaytadi; qolgan tannarx netto og'irlik bo'yicha **Oxliq** (kg) bo'lib texnolog bosqichiga o'tadi
+  (masalan 2 × 5% qatiq + 3 × 25% smetana → 2 kg, 25 700 so'm, 1 kg 12 850). Texnolog uni topshiriqda qo'shimcha xomashyo sifatida ishlatadi.
+  Bekor qilish — aniq teskari (Oxliq yoki yuvilgan idish ishlatilgan bo'lsa bekor qilinmaydi). Ruxsat: to'liq mas'ul yoki "Oxliqqa berish" belgisi bor qisman mas'ul.
+- **Idish va etiketka statuslari:** Yangi / Yuvilgan. Qoldiqlarda status alohida ko'rinadi (masalan "Yangi 90 · Yuvilgan 5") va filtrlanadi.
+  Ta'minotchiga faqat yangi idish qaytariladi.
+- **Tex kartada idish va etiketka:** har bir tayyor mahsulotga tanlanadi. Quyishda idish va etiketka Tex kartadan olinadi
+  (tarkibdagi idish qatori o'rniga; umumiy quyish tarkibiga o'zi qo'shiladi).
+- **Quyish oynasida:** idish va etiketka nomining o'ng tepasida kichik belgi — **Yangi** (yashil) yoki **Yuvilgan** (ko'k). "⇄ Yuvilgan" tugmasi bilan
+  nechtasi yuvilganligi yoziladi, qolgani Yangi (aralash: "Yangi 6 · Yuvilgan 4"). Yuvilgan yetmasa — xato. 103 ta test.
+
 ## Yaya 2.0 — Mas'ul shaxs turlari, 2026-11-30
 - Ombor, bosqich va kassada mas'ul endi ikki xil (docs/MASUL_SHAXS.md):
   **To'liq mas'ul** — qoldiqni real vaqtda ko'radi, hamma amalni qiladi, inventarizatsiya, kamomadga javobgar;

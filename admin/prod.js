@@ -86,8 +86,6 @@ views.prod = async (v) => {
   const go = (patch) => setHash('prod', { ...f, ...patch });
   v.innerHTML = `<div class="card">
       <div class="presets">${SHIFT_STAGES.map(([k, t]) => `<button class="ghost small ${k === f.stage ? 'on' : ''}" data-stage="${k}">${t}</button>`).join('')}</div>
-      ${f.stage === 'reprocess' ? `<div class="presets" style="margin-top:8px">${[['reprocess_ok', 'Yaroqli'], ['reprocess_bad', 'Yaroqsiz']]
-        .map(([k, t]) => `<button class="ghost small ${k === f.sub ? 'on' : ''}" data-sub="${k}">${t}</button>`).join('')}</div>` : ''}
       ${tech ? `<div class="presets" style="margin-top:8px">${[['', 'Hammasi'], ['open', 'Ochiq'], ['approval', 'Tasdiq kutmoqda'], ['closed', 'Yopilgan']]
         .map(([k, t]) => `<button class="ghost small ${k === f.status ? 'on' : ''}" data-st="${k}">${t}</button>`).join('')}</div>` : ''}
       <div class="row" style="margin-top:8px"><label>Dan <input type="date" id="from" value="${f.from}"></label><label>Gacha <input type="date" id="to" value="${f.to}"></label>
@@ -112,7 +110,7 @@ views.prod = async (v) => {
         Mahsulot keyingi bosqichga o'tib bo'lgan bo'lsa, hech narsa o'chmaydi — avval keyingi bosqichdagini o'chiring. Tiklash nusxasi 3 kun saqlanadi.</p>
       <form id="delWork" class="row">
         <label>Bosqich <select name="stage" data-plain>${[['produce', 'Texnolog (Ishlab chiqarish)'], ['pour', 'Quyuvchi (Quyish)'], ['cap', 'Qopqoq yopuvchi (Qopqoq yopish)'], ['pack', 'Qadoqlash'],
-          ['reprocess_ok', 'Qayta ishlash — Yaroqli'], ['reprocess_bad', 'Qayta ishlash — Yaroqsiz']].map(([k, t]) => `<option value="${k}" ${k === code ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+          ['reprocess_ok', 'Qayta ishlash — Yaroqli']].map(([k, t]) => `<option value="${k}" ${k === code ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label>Xodim <select name="userId"><option value="">Hammasi</option>${staff.map((u) => `<option value="${u.id}" ${String(u.id) === f.userId ? 'selected' : ''}>${esc(u.name || u.login)}</option>`).join('')}</select></label>
         <label>Admin paroli <input name="password" type="password" required autocomplete="current-password"></label>
         <button class="danger">O'chirish</button></form></div>` : ''}`;
@@ -165,7 +163,8 @@ views['prod-approvals'] = async (v) => {
 views['prod-recipes'] = async (v) => {
   const list = await prodApi('GET', `/recipes${can('prod.manage') ? '?all=1' : ''}`);
   v.innerHTML = `<div class="row" style="margin-bottom:12px;justify-content:space-between"><p class="muted" style="margin:0;flex:1">Tarkib — bitta asosiy partiya uchun nima va qancha ketadi. Texnolog mahsulotni tanlasa tarkib avtomatik keladi;
-      partiya uchun miqdorni o'zgartirishi yoki alternativni tanlashi mumkin (asl tarkib o'zgarmaydi).</p>
+      partiya uchun miqdorni o'zgartirishi yoki alternativni tanlashi mumkin (asl tarkib o'zgarmaydi).
+      Quyish va qadoqlashda tarkib yo'q — idish, etiketka va ish bay haq mahsulotning Tex kartasida belgilanadi.</p>
       ${can('prod.manage') ? '<a class="btnlike" href="#prod-recipe">+ Tarkib</a>' : ''}</div>
     ${list.map((r) => `<div class="card ${r.active ? '' : 'muted'}"><div class="row" style="justify-content:space-between;align-items:center">
       <h2 style="margin:0">${esc(r.name)} <span class="muted" style="font-size:14px">${esc(r.kind_label)}${r.kind === 'separation' ? '' : ` → ${esc(r.product ?? '')}`}${r.active ? '' : ' · nofaol'}</span></h2>
@@ -182,7 +181,7 @@ views['prod-recipes'] = async (v) => {
 views['prod-recipe'] = async (v) => {
   const id = Number(hashParams().get('id')) || null;
   const [r, products, stages, wageTypes] = await Promise.all([id ? prodApi('GET', `/recipes/${id}`) : null, api('GET', '/products', null, '/api/erp'), prodApi('GET', '/stages'), prodApi('GET', '/wage-types')]);
-  const changeStages = stages.filter((s) => s.type === 'change');
+  const changeStages = stages.filter((s) => s.type === 'change' && !['pour', 'pack'].includes(s.code));
   const lines = (r?.lines ?? []).map((l) => ({ productId: l.product_id, qty: l.qty, alts: l.alts.map((a) => ({ productId: a.product_id, qty: a.qty ?? '' })) }));
   if (!lines.length) lines.push({ productId: '', qty: '', alts: [] });
   const outputs = (r?.outputs ?? []).map((o) => ({ productId: o.product_id, costMode: o.cost_mode, costValue: o.cost_value ?? '' }));
@@ -196,7 +195,7 @@ views['prod-recipe'] = async (v) => {
     <form class="card" id="rf" style="display:grid;gap:12px">
       <h2>${r ? 'Tarkibni tahrirlash' : 'Yangi tarkib'}</h2>
       <div class="row"><label>Nomi<input name="name" required value="${esc(r?.name ?? '')}"></label>
-        <label>Turi<select name="kind">${[['cook', 'Tayyorlash — quyma (kg)'], ['separation', 'Separatsiya'], ['pour', 'Quyish — idishga (1 dona uchun)'], ['pack', 'Qadoqlash (1 dona uchun)'], ['reprocess', "Qayta ishlash — muddati o'tgan (1 dona uchun)"]]
+        <label>Turi<select name="kind">${[['cook', 'Tayyorlash — quyma (kg)'], ['separation', 'Separatsiya']]
           .map(([k, t]) => `<option value="${k}" ${(r?.kind ?? 'cook') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label>Bosqich<select name="stageId"><option value="">— turiga qarab —</option>${changeStages.map((s) => `<option value="${s.id}" ${r?.stage_id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
         <label id="prodWrap"><span id="prodLabel">Chiqadigan mahsulot</span><select name="productId">${popts(r?.product_id, (p) => p.kind !== 'milk' && !p.has_variants).replace('— mahsulot —', '— umumiy (Tex kartada bog\'lanadi) —')}</select></label></div>
@@ -487,23 +486,33 @@ views['prod-stages'] = async (v) => {
 async function texCard(productId) {
   const t = await prodApi('GET', `/tex/${productId}`);
   const dlg = $('#dlg');
-  const HINT = { produce: 'Quyma mahsuloti (quyma tarkibi)', pour: 'Quyish tarkibi', pack: 'Qadoqlash tarkibi', reprocess_bad: 'Qayta ishlash tarkibi', reprocess_ok: 'Qayta ishlash tarkibi' };
+  const HINT = { produce: 'Quyma mahsuloti (quyma tarkibi)', reprocess_ok: 'Qayta ishlash tarkibi' };
   dlg.innerHTML = `<form method="dialog" style="min-width:min(560px,90vw)"><h2>Tex karta — ${esc(t.product.name)}</h2>
     <div style="display:grid;gap:6px">${t.stages.map((s) => `<div class="row" data-s="${s.id}" style="align-items:center;border-bottom:1px solid var(--line);padding:6px 0">
       <label style="display:flex;gap:8px;color:var(--text);flex:1;align-items:center"><input type="checkbox" data-on ${s.on ? 'checked' : ''}> <b>${esc(s.name)}</b></label>
-      ${s.type === 'change' ? `<label style="flex:2">${esc(HINT[s.code] ?? 'Tarkib')}<select data-recipe><option value="">— tanlang —</option>${s.recipes.map((r) => `<option value="${r.id}" ${r.id === s.recipe_id ? 'selected' : ''}>${esc(r.name)}${r.product ? ` → ${esc(r.product)}` : r.product_id ? '' : ' (umumiy)'}</option>`).join('')}</select></label>` : '<span class="muted" style="flex:2">tarkibsiz</span>'}
+      ${s.tex ? `<div style="flex:2;display:grid;gap:4px">
+          <label>Nima quyiladi<select data-fill data-plain><option value="">— Ishlab chiqarish quymasi —</option>${t.fills.map((x) => `<option value="${x.id}" ${x.id === s.fill_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+          <label>Ish bay haq (1 dona)<select data-wage data-plain><option value="">— yo'q —</option>${t.wageTypes.map((x) => `<option value="${x.id}" ${x.id === s.wage_type_id ? 'selected' : ''}>${esc(x.name)} — ${fmtNum(x.amount)} so'm</option>`).join('')}</select></label></div>`
+      : s.type === 'change' ? `<label style="flex:2">${esc(HINT[s.code] ?? 'Tarkib')}<select data-recipe><option value="">— tanlang —</option>${s.recipes.map((r) => `<option value="${r.id}" ${r.id === s.recipe_id ? 'selected' : ''}>${esc(r.name)}${r.product ? ` → ${esc(r.product)}` : r.product_id ? '' : ' (umumiy)'}</option>`).join('')}</select></label>` : '<span class="muted" style="flex:2">tarkibsiz</span>'}
     </div>`).join('')}</div>
+    <div class="row" style="margin-top:10px">
+      <label style="flex:1">Idishi<select name="packId" data-plain><option value="">— tanlanmagan —</option>${t.packs.map((x) => `<option value="${x.id}" ${x.id === t.product.pack_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+      <label style="flex:1">Etiketkasi<select name="labelId" data-plain><option value="">— tanlanmagan —</option>${t.labels.map((x) => `<option value="${x.id}" ${x.id === t.product.label_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+    </div>
+    <p class="muted">Quyish / Qadoqlashda tarkib yo'q: 1 donaga quyma (netto og'irligicha), 1 idish, 1 etiketka va tanlangan ish bay haq. Quyuvchi idishning Yangi yoki Yuvilganini tanlaydi;
+      Oxliqqa olinganda idish va etiketka "Yuvilgan" bo'lib omborga qaytadi.</p>
     <p class="muted">Quyuvchi qaysi mahsulotni quyishni tanlaydi (keyinchalik buyurtma asosidagi reja ko'rsatadi).</p>
     <p class="err" id="dlgErr"></p><div class="actions"><button type="button" class="ghost" value="cancel">Bekor</button><button value="ok">Saqlash</button></div></form>`;
   const form = $('form', dlg);
-  const sync = () => $$('[data-s]', form).forEach((row) => { const sel = $('[data-recipe]', row); if (sel) sel.disabled = !$('[data-on]', row).checked; });
+  const sync = () => $$('[data-s]', form).forEach((row) => { $$('[data-recipe], [data-fill], [data-wage]', row).forEach((sel) => { sel.disabled = !$('[data-on]', row).checked; }); });
   form.onchange = sync; sync();
   $('button[value=cancel]', dlg).onclick = () => dlg.close();
   form.onsubmit = async (e) => {
     e.preventDefault();
     const stages = $$('[data-s]', form).filter((row) => $('[data-on]', row).checked)
-      .map((row) => ({ stageId: Number(row.dataset.s), recipeId: $('[data-recipe]', row)?.value ? Number($('[data-recipe]', row).value) : null }));
-    try { await prodApi('PUT', `/map/${productId}`, { stages }); dlg.close(); flash('Tex karta saqlandi'); route(); } catch (ex) { $('#dlgErr').textContent = ex.message; }
+      .map((row) => ({ stageId: Number(row.dataset.s), recipeId: $('[data-recipe]', row)?.value ? Number($('[data-recipe]', row).value) : null,
+        ...($('[data-wage]', row) ? { wageTypeId: $('[data-wage]', row).value || null, fillId: $('[data-fill]', row).value || null } : {}) }));
+    try { await prodApi('PUT', `/map/${productId}`, { stages, packId: form.elements.packId.value || null, labelId: form.elements.labelId.value || null }); dlg.close(); flash('Tex karta saqlandi'); route(); } catch (ex) { $('#dlgErr').textContent = ex.message; }
   };
   dlg.showModal();
 }

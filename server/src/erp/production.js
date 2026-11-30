@@ -33,8 +33,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   StockError, addAlert, addIn, allowNegative, cancelDocTx, chargeStaff, getDoc, holderName, homeWarehouse, insertMove, linkNegative, milkWarehouse, nextNumber, pnl,
-  negativeAlerts, productBalance, r2, r3, rawMilkProduct, revalueLot, takeOut,
-} from './stock.js';
+  negativeAlerts, productBalance, r2, r3, rawMilkProduct, revalueLot, takeOut, statusBalance } from './stock.js';
 import { getStage, keptWarehouses, prevStage, stageByCode, texRecipe } from './stages.js';
 
 export { revalueLot };
@@ -97,8 +96,28 @@ export function recipeDetail(db, id) {
   return { ...r, kind_label: RECIPE_KINDS[r.kind] ?? r.kind, lines, outputs, rates, limits, rate_total: r2(rates.reduce((a, x) => a + x.amount, 0)), base_weight: baseWeight, base_milk: baseMilk };
 }
 
+// Pouring a finished product: its Tex karta's container and label replace the
+// recipe's (or join it, 1 per unit, when the recipe has none).
+export const PACK_KINDS = new Set(['pack', 'label']);
+export function texApply(db, r, productId) {
+  if (!r || r.kind !== 'pour' || !productId) return r;
+  const p = db.prepare('SELECT pack_id, label_id FROM products WHERE id = ?').get(productId);
+  if (!p?.pack_id && !p?.label_id) return r;
+  const lines = [...r.lines];
+  for (const [kind, pid, synth] of [['pack', p.pack_id, -1], ['label', p.label_id, -2]]) {
+    const q = pid ? product(db, pid) : null;
+    if (!q) continue;
+    const i = lines.findIndex((l) => l.product_kind === kind);
+    const base = { product_id: q.id, product: q.name, unit: q.unit, product_kind: kind, netto_g: q.netto_g, has_variants: 0, variants: [], tex: true };
+    if (i >= 0) lines[i] = { ...lines[i], ...base, alts: lines[i].alts.filter((a) => a.product_id !== q.id) };
+    else lines.push({ id: synth, recipe_id: r.id, qty: 1, sort: 999, alts: [], ...base });
+  }
+  return { ...r, lines };
+}
+
+// Recipes made by hand (quyma, separation); the hidden pouring / packing ones come from the Tex karta.
 export function listRecipes(db, { all = false, kinds = null, stageIds = null } = {}) {
-  return db.prepare(`SELECT id, kind, stage_id FROM recipes ${all ? '' : 'WHERE active = 1'} ORDER BY active DESC, sort, name`).all()
+  return db.prepare(`SELECT id, kind, stage_id FROM recipes WHERE auto = 0 ${all ? '' : 'AND active = 1'} ORDER BY active DESC, sort, name`).all()
     .filter((r) => (!kinds || kinds.includes(r.kind)) && (!stageIds || stageIds.includes(r.stage_id))).map((r) => recipeDetail(db, r.id));
 }
 
@@ -107,7 +126,10 @@ const DEFAULT_STAGE = { cook: 'produce', separation: 'produce', pour: 'pour', pa
 export function saveRecipe(db, id, b) {
   const name = String(b?.name ?? '').trim().slice(0, 120);
   if (!name) throw new StockError('Tarkib nomini yozing');
-  const kind = RECIPE_KINDS[b.kind] && b.kind !== 'cap' ? b.kind : 'cook';
+  // Pouring and packing are set on the Tex karta; only quyma and separation recipes are made here.
+  if (b?.kind && !['cook', 'separation'].includes(b.kind)) throw new StockError("Quyish va qadoqlash tarkibi yo'q — idish, etiketka va ish bay haq mahsulotning Tex kartasida belgilanadi");
+  if (id && db.prepare('SELECT auto FROM recipes WHERE id = ?').get(id)?.auto) throw new StockError('Bu tarkib Tex kartadan yasalgan — Tex kartani o\'zgartiring');
+  const kind = b?.kind === 'separation' ? 'separation' : 'cook';
   const productId = num(b.productId);
   // Pouring / packing recipes may be for any product: the finished product's Tex karta binds them.
   const generic = ['pour', 'pack'].includes(kind) && productId == null;
@@ -391,7 +413,7 @@ function taskRow(db, t) {
     id: t.id, uuid: t.uuid, number: t.number, label: `TQ-${t.number}`, shift_id: t.shift_id, stage_id: t.stage_id, stage: stage?.name ?? null, stage_type: stage?.stage_type ?? null,
     user_id: t.user_id, user_name: t.user_id ? holderName(db, { userId: t.user_id }) : null,
     recipe_id: t.recipe_id, recipe, kind: t.kind, status: t.status, product_id: plan.productId ?? null, product: out?.name ?? null, product_unit: out?.unit ?? null,
-    factor: plan.factor ?? 1, plan: (plan.lines ?? []).map((l) => ({ ...l, product: product(db, l.productId)?.name, unit: product(db, l.productId)?.unit })),
+    factor: plan.factor ?? 1, plan: (plan.lines ?? []).map((l) => ({ ...l, product: product(db, l.productId)?.name, unit: product(db, l.productId)?.unit, product_kind: product(db, l.productId)?.kind })),
     result, outputs, milk_qty: t.milk_qty, doc_id: t.doc_id, created_at: t.created_at, done_at: t.done_at,
     workers: (result?.workers ?? []).map((id) => ({ id, name: holderName(db, { userId: id }) })),
     wages: t.doc_id ? db.prepare("SELECT party_id AS user_id, -SUM(amount) AS amount FROM party_entries WHERE doc_id = ? AND party_type = 'staff' AND kind IN ('piece','reversal') GROUP BY party_id").all(t.doc_id)
@@ -453,7 +475,7 @@ export function createTask(db, { uuid, stageId, recipeId, productId, factor, mil
     if (!recipeId) throw new StockError(`"${p.name}" Tex kartasida bu bosqich uchun tarkib tanlanmagan`);
     outProduct = p.id;
   }
-  const r = recipeDetail(db, Number(recipeId));
+  const r = texApply(db, recipeDetail(db, Number(recipeId)), outProduct);
   if (!r || !r.active) throw new StockError('Tarkib topilmadi');
   const st = getStage(db, stageId ?? r.stage_id);
   if (!st || st.stage_type !== 'change') throw new StockError('Bosqich topilmadi');
@@ -476,7 +498,9 @@ export function createTask(db, { uuid, stageId, recipeId, productId, factor, mil
     const baseQty = alt?.qty ?? l.qty;
     const qty = o?.qty != null && o.qty !== '' ? r3(o.qty) : r3(baseQty * f);
     if (!(qty >= 0)) throw new StockError(`${l.product}: miqdor noto'g'ri`);
-    return { lineId: l.id, productId: pid, qty };
+    // containers / labels: how many of them are washed ("Yuvilgan"); the rest are new
+    const washed = PACK_KINDS.has(product(db, pid)?.kind) && Number(o?.washed) > 0 ? Math.min(r3(o.washed), qty) : 0;
+    return { lineId: l.id, productId: pid, qty, ...(washed > 0 ? { washed } : {}) };
   });
   // Other materials chosen from the list for this batch (not in the recipe).
   for (const x of Array.isArray(extra) ? extra : []) {
@@ -528,7 +552,8 @@ export function outputRange(db, r, inputs) {
 // warehouses the worker keeps, then the stage's own warehouse. The first with enough is used; with not enough
 // anywhere, a previous stage goes below zero; separation outputs may go below zero
 // during the technologist's shift; otherwise the shortage is refused.
-function inputSource(db, { t, r, productId, qty }) {
+function inputSource(db, { t, r, productId, qty, status = null }) {
+  const bal = (id) => (status ? statusBalance(db, { warehouseId: id }, productId, status) : productBalance(db, { warehouseId: id }, productId));
   const out = J(t.plan)?.productId ?? r.product_id;
   const prevs = [prevStage(db, productId, t.stage_id), out ? prevStage(db, out, t.stage_id) : null].filter(Boolean);
   const list = [...new Set(prevs)];
@@ -540,10 +565,10 @@ function inputSource(db, { t, r, productId, qty }) {
   for (const w of keptWarehouses(db, t.user_id)) if (w !== t.stage_id) add(w);
   // Materials kept at the stage itself come last.
   add(t.stage_id);
-  for (const id of list) if (productBalance(db, { warehouseId: id }, productId) >= qty - EPS) return { h: { warehouseId: id } };
+  for (const id of list) if (bal(id) >= qty - EPS) return { h: { warehouseId: id } };
   for (const id of prevs) if (allowNegative(db, { warehouseId: id })) return { h: { warehouseId: id } };
   if (t.shift_id && sepProducts(db).has(productId)) return { h: { warehouseId: sepWarehouse(db, t.user_id) }, allowNeg: true };
-  for (const id of list) if (productBalance(db, { warehouseId: id }, productId) > EPS) return { h: { warehouseId: id } };
+  for (const id of list) if (bal(id) > EPS) return { h: { warehouseId: id } };
   if (!list.length) throw new StockError(`${product(db, productId)?.name}: siz mas'ul bo'lgan omborlarda yo'q`);
   return { h: { warehouseId: list[0] } };
 }
@@ -569,7 +594,8 @@ function cleanQtyLines(db, lines, what) {
     if (!p) throw new StockError(`${what}: mahsulot topilmadi`);
     const qty = r3(l.qty);
     if (!(qty >= 0)) throw new StockError(`${p.name}: miqdor noto'g'ri`);
-    return { productId: p.id, qty, lineId: l.lineId };
+    const washed = PACK_KINDS.has(p.kind) && Number(l.washed) > 0 ? Math.min(r3(l.washed), qty) : 0;
+    return { productId: p.id, qty, lineId: l.lineId, ...(washed > 0 ? { washed } : {}) };
   }).filter((l) => l.qty > 0);
 }
 
@@ -685,10 +711,18 @@ function postProduction(db, t, s, r, inputs, outputs, actor, note, workers, shor
   const insLine = db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, meta, sort) VALUES (?, ?, ?, ?, ?)');
   let total = 0; let milk = 0; const taken = [];
   inputs.forEach((l, i) => {
-    const src = sources?.[i] ?? inputSource(db, { t, r, productId: l.productId, qty: l.qty });
-    const lid = Number(insLine.run(id, l.productId, l.qty, JSON.stringify({ role: 'in', from: src.h.warehouseId }), i).lastInsertRowid);
-    for (const x of takeOut(db, ctx, { productId: l.productId, h: src.h, qty: l.qty, lineId: lid, kind: 'consume', allowNeg: !!src.allowNeg })) { total += x.cost; taken.push({ ...x, productId: l.productId }); }
-    if (product(db, l.productId).kind === 'main_raw') milk += l.qty;
+    const kind = product(db, l.productId).kind;
+    // containers / labels: the washed ones from washed lots, the rest from new ones
+    const w = PACK_KINDS.has(kind) && !sources?.[i] ? r3(Math.min(Number(l.washed) || 0, l.qty)) : 0;
+    const parts = PACK_KINDS.has(kind) && !sources?.[i]
+      ? [{ qty: w, status: 'washed' }, { qty: r3(l.qty - w), status: 'new' }].filter((x) => x.qty > EPS)
+      : [{ qty: l.qty, status: null }];
+    const srcs = parts.map((x) => sources?.[i] ?? inputSource(db, { t, r, productId: l.productId, qty: x.qty, status: x.status }));
+    const lid = Number(insLine.run(id, l.productId, l.qty, JSON.stringify({ role: 'in', from: srcs[0]?.h.warehouseId ?? null, ...(w > 0 ? { washed: w } : {}) }), i).lastInsertRowid);
+    parts.forEach((x, k) => {
+      for (const y of takeOut(db, ctx, { productId: l.productId, h: srcs[k].h, qty: x.qty, lineId: lid, kind: 'consume', allowNeg: !!srcs[k].allowNeg, status: x.status })) { total += y.cost; taken.push({ ...y, productId: l.productId }); }
+    });
+    if (kind === 'main_raw') milk += l.qty;
   });
   // Piece rates: part of the cost, owed to the workers (split equally).
   if (r.kind !== 'separation' && r.rates.length) {

@@ -7,6 +7,7 @@
 // warehouse or a staff member (goods "in someone's hands" while they work on them).
 // Every incoming quantity is a lot with its own unit cost; outgoing quantities take
 // the oldest lots first (FIFO).
+import { migrateTexV2 } from './tex.js';
 
 export const ERP_SCHEMA = `
 CREATE TABLE IF NOT EXISTS units (
@@ -686,8 +687,6 @@ export const PRODUCT_KINDS = {
   pack: 'Idish / tara',
   label: 'Etiketka',
   finished: 'Tayyor mahsulot',
-  returned: 'Qaytgan mahsulot',
-  recycled: 'Qayta ishlangan',
   other: 'Boshqa',
 };
 
@@ -717,7 +716,6 @@ export const STAGE_SEED = [
   ['finished', 'Tayyor mahsulot ombori', 'keep'],
   ['returns', 'Vozvrat ombori', 'keep'],
   ['reprocess_ok', 'Yaroqli qayta ishlash', 'change'],
-  ['reprocess_bad', 'Yaroqsiz qayta ishlash', 'change'],
 ];
 
 export const SHAPES = { round: 'Dumaloq', rect: 'To\'rtburchak', other: 'Boshqa' };
@@ -791,6 +789,10 @@ export function setupErp(db, addColumn) {
   // Nomenclature flags: sold by weight too (semi / finished), usable as a raw material.
   addColumn('products', 'for_sale', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('products', 'as_raw', 'INTEGER NOT NULL DEFAULT 0');
+  // Tex karta of a finished product: its container and label (pouring takes them;
+  // Oxliq gives them back washed).
+  addColumn('products', 'pack_id', 'INTEGER REFERENCES products(id)');
+  addColumn('products', 'label_id', 'INTEGER REFERENCES products(id)');
   // the collector shifts chosen by an open technologist shift
   addColumn('prod_shifts', 'milk_shifts', 'TEXT');
   // Stage 11: shops (customers) get an owner, region, map point, agent, the next
@@ -814,7 +816,14 @@ export function setupErp(db, addColumn) {
   // 11.4: each vehicle keeps expired returns apart (its own warehouse)
   addColumn('vehicles', 'expired_warehouse_id', 'INTEGER REFERENCES warehouses(id)');
   db.prepare("UPDATE cashboxes SET kind = CASE WHEN is_main = 1 THEN 'main' ELSE 'other' END WHERE kind IS NULL").run();
+  // Tex karta v2: pouring / packing recipes are made from the Tex karta (hidden, auto = 1);
+  // the Quyish / Qadoqlash stage of a product names its piece wage type.
+  addColumn('recipes', 'auto', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('product_stages', 'wage_type_id', 'INTEGER REFERENCES wage_types(id)');
+  // what is poured / packed when it is not the production stage's quyma (a bought product...)
+  addColumn('product_stages', 'fill_id', 'INTEGER REFERENCES products(id)');
   seedErp(db);
+  migrateTexV2(db);
 }
 
 // Stages 3 and 5 added recipe kinds ('pour', 'cap', 'reprocess'). A database created in stage 2 has
@@ -881,7 +890,7 @@ export function seedStages(db) {
   });
   const stage = (code) => db.prepare('SELECT id FROM warehouses WHERE stage_code = ?').get(code)?.id;
   // Recipes go to their stage; capping has no recipe any more (it is a 'keep' stage).
-  for (const [kind, code] of [['cook', 'produce'], ['separation', 'produce'], ['pour', 'pour'], ['pack', 'pack'], ['reprocess', 'reprocess_bad']]) {
+  for (const [kind, code] of [['cook', 'produce'], ['separation', 'produce'], ['pour', 'pour'], ['pack', 'pack']]) {
     db.prepare('UPDATE recipes SET stage_id = ? WHERE kind = ? AND stage_id IS NULL').run(stage(code), kind);
   }
   db.prepare("UPDATE recipes SET active = 0 WHERE kind = 'cap'").run();

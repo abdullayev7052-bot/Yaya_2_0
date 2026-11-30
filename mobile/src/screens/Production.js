@@ -212,7 +212,8 @@ function useToday() {
 
 // ---------------------------------------------------------------- start a task at a 'change' stage
 export function NewTask({ stageId, recipeId, productId, productName, planKg, planUnits, planHint = true, avail, onBack, onDone }) {
-  const { data, err } = useLoad(() => Promise.all([prod('GET', `/recipes/${recipeId}`), api.erp('GET', '/products?stock=1')]), [recipeId]);
+  // pouring a product: its Tex karta's container and label come in place of the recipe's
+  const { data, err } = useLoad(() => Promise.all([prod('GET', `/recipes/${recipeId}${productId ? `?productId=${productId}` : ''}`), api.erp('GET', '/products?stock=1')]), [recipeId, productId]);
   const [r, products] = data ?? [null, []];
   const [units, setUnits] = useState('');
   const [over, setOver] = useState({});
@@ -252,8 +253,13 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
     // pouring: the quyma starts as everything the stage before holds
     const semiDefault = perUnit && avail != null && products.find((x) => x.id === pid)?.kind === 'semi' ? String(avail) : null;
     const suggest = !sug ? null : main ? mainSuggest(l) : r3((alt?.qty ?? l.qty) * f);
+    const typed = o.qty ?? semiDefault ?? '';
+    // containers / labels: how many are washed ("Yuvilgan"); the rest are new
+    const pack = PACK.has(l.product_kind);
+    const used = typed !== '' ? toNumber(typed) : (suggest ?? 0);
+    const washed = pack && o.washed != null ? Math.min(toNumber(o.washed || 0), used) : 0;
     return { l, base, pid, main, name: variant?.name ?? base.product, unit: base.unit, variants: base.variants ?? [],
-      typed: o.qty ?? semiDefault ?? '', suggest };
+      typed, suggest, pack, used, washed, washOpen: pack && o.washed != null };
   }) : [];
   const found = search.trim().length >= 2 ? products.filter((x) => textMatch(x.name, search) && !lines.some((l) => l.pid === x.id) && !extra.some((e) => e.productId === x.id)).slice(0, 8) : [];
   const start = async () => {
@@ -263,7 +269,7 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
         uuid: randomUUID(), stageId, recipeId: r.id, ...(productId ? { productId } : {}),
         ...(perUnit ? { units: f } : r.base_milk > 0 ? { milkQty: r3(mainTotal) } : { factor: f }),
         // without suggestions an empty line means nothing of it was used
-        lines: lines.map((x) => ({ lineId: x.l.id, productId: x.pid, ...(x.typed !== '' ? { qty: toNumber(x.typed) } : x.main || !sug ? { qty: x.suggest ?? 0 } : {}) })),
+        lines: lines.map((x) => ({ lineId: x.l.id, productId: x.pid, ...(x.typed !== '' ? { qty: toNumber(x.typed) } : x.main || !sug ? { qty: x.suggest ?? 0 } : {}), ...(x.washed > 0 ? { washed: x.washed } : {}) })),
         extra: extra.filter((e) => toNumber(e.qty || 0) > 0).map((e) => ({ productId: e.productId, qty: toNumber(e.qty) })),
       }, { idempotent: true });
       onDone(t.id);
@@ -289,12 +295,15 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
                 <Num value={units} onChange={setUnits} unit="×" placeholder="1" />
               </View>
             )}
-            <Text style={s.muted}>{sug ? "Tarkib — xira raqamlar tavsiya, bosib o'zgartirasiz:" : 'Tarkib — sarflangan miqdorlarni kiriting:'}</Text>
+            <Text style={s.muted}>{perUnit ? (sug ? "Sarflanadi — xira raqamlar tavsiya, bosib o'zgartirasiz:" : 'Sarflanadi — miqdorlarni kiriting:') : sug ? "Tarkib — xira raqamlar tavsiya, bosib o'zgartirasiz:" : 'Tarkib — sarflangan miqdorlarni kiriting:'}</Text>
             {lines.map((x) => (
               <View key={x.l.id} style={{ gap: 6, paddingVertical: 6, borderBottomWidth: 1, borderColor: C.line }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <Pressable disabled={!(x.l.alts.length || x.variants.length)} onPress={() => setAltFor(x)} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Text style={[s.text, { flexShrink: 1 }, x.main && { fontWeight: '700' }]}>{x.name}{x.main ? '  · asosiy' : ''}</Text>
+                    <View style={{ flexShrink: 1 }}>
+                      {x.pack && <PackBadge used={x.used} washed={x.washed} />}
+                      <Text style={[s.text, x.main && { fontWeight: '700' }]}>{x.name}{x.main ? '  · asosiy' : ''}</Text>
+                    </View>
                     {(x.l.alts.length > 0 || x.variants.length > 0) && (
                       <View style={{ borderWidth: 1, borderColor: C.accent, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}>
                         <Text style={{ color: C.accent, fontSize: 18, fontWeight: '700' }}>⇄</Text>
@@ -305,6 +314,18 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
                     onChange={(v) => setOver((o) => ({ ...o, [x.l.id]: { ...(o[x.l.id] ?? {}), qty: v } }))} />
                 </View>
                 {stageStock[x.pid] != null && <Text style={{ color: C.accent, fontSize: 13, textAlign: 'right' }}>Bosqichda hozir: {fmtQty(stageStock[x.pid])} {x.unit}</Text>}
+                {x.pack && (x.washOpen ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <Text style={{ color: WASHED, flex: 1 }}>Yuvilganlari (qolgani Yangi):</Text>
+                    <Num value={over[x.l.id]?.washed ?? ''} unit={x.unit} onChange={(v) => setOver((o) => ({ ...o, [x.l.id]: { ...(o[x.l.id] ?? {}), washed: v } }))} />
+                    <Pressable onPress={() => setOver((o) => { const y = { ...(o[x.l.id] ?? {}) }; delete y.washed; return { ...o, [x.l.id]: y }; })}><Text style={{ color: C.err, fontSize: 18 }}>✕</Text></Pressable>
+                  </View>
+                ) : (
+                  <Pressable onPress={() => setOver((o) => ({ ...o, [x.l.id]: { ...(o[x.l.id] ?? {}), washed: String(x.used || '') } }))}
+                    style={{ alignSelf: 'flex-end', borderWidth: 1, borderColor: WASHED, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 }}>
+                    <Text style={{ color: WASHED }}>⇄ Yuvilgan</Text>
+                  </Pressable>
+                ))}
                 {x.variants.length > 0 && !x.variants.some((v) => v.id === x.pid) && <Text style={{ color: C.warn, fontSize: 13 }}>⇄ bosib variantini tanlang — tanlanmasa omborda ko'pi olinadi</Text>}
               </View>
             ))}
@@ -337,6 +358,20 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
 
 // The ⇄ list of a recipe line: the material itself, its alternatives, and the
 // variants of whichever is a variant product (e.g. Zakvaska / 499, / 505).
+// Container / label status: Yangi (green) or Yuvilgan (blue), small, top right of the name.
+const PACK = new Set(['pack', 'label']);
+const NEW_C = '#16a34a';
+const WASHED = '#2563eb';
+function PackBadge({ used, washed }) {
+  const fresh = Math.max(0, (used || 0) - (washed || 0));
+  const tag = (t, c) => <Text key={t} style={{ color: c, borderColor: c, borderWidth: 1, borderRadius: 6, paddingHorizontal: 5, fontSize: 11, fontWeight: '700' }}>{t}</Text>;
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 4, marginBottom: 2 }}>
+      {washed > 0 && fresh > 0 ? [tag(`Yangi ${fmtQty(fresh)}`, NEW_C), tag(`Yuvilgan ${fmtQty(washed)}`, WASHED)] : washed > 0 ? tag('Yuvilgan', WASHED) : tag('Yangi', NEW_C)}
+    </View>
+  );
+}
+
 function altOptions(x) {
   const out = [];
   for (const a of [{ product_id: x.l.product_id, product: x.l.product, variants: x.l.variants ?? [] }, ...x.l.alts]) {
@@ -384,7 +419,7 @@ export function TaskScreen({ id, onBack, onDone }) {
   const finish = async () => {
     setBusy(true);
     try {
-      const body = { lines: inputs.map((l) => ({ productId: l.productId, qty: toNumber(l.qty) })), ...(paid ? { workers: team } : {}) };
+      const body = { lines: inputs.map((l) => ({ productId: l.productId, qty: toNumber(l.qty), ...(l.washed ? { washed: Math.min(l.washed, toNumber(l.qty)) } : {}) })), ...(paid ? { workers: team } : {}) };
       if (r.kind !== 'separation') body.outputQty = toNumber(out[outId] ?? (perUnit ? String(t.factor) : 0));
       else body.outputs = outs.map((o) => ({ productId: o.productId, qty: toNumber(out[o.productId] || 0) }));
       const res = await prod('POST', `/tasks/${t.id}/complete`, body);
@@ -405,7 +440,10 @@ export function TaskScreen({ id, onBack, onDone }) {
           <Text style={[s.muted, { marginBottom: 4 }]}>Ishlatildi (ombordan o'zi ayriladi)</Text>
           {inputs.map((l) => (
             <View key={l.productId} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4 }}>
-              <Text style={[s.text, { flex: 1 }]}>{l.product}</Text>
+              <View style={{ flex: 1 }}>
+                {PACK.has(l.product_kind) && <PackBadge used={toNumber(l.qty || 0)} washed={Math.min(l.washed ?? 0, toNumber(l.qty || 0))} />}
+                <Text style={s.text}>{l.product}</Text>
+              </View>
               {editable ? <Num value={l.qty} unit={l.unit} onChange={(v) => setQty((q) => ({ ...q, [l.productId]: v }))} />
                 : <Text style={[s.text, { fontWeight: '700' }]}>{fmtQty((t.result?.lines ?? []).find((x) => x.productId === l.productId)?.qty ?? l.qty)} {l.unit}</Text>}
             </View>

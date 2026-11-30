@@ -38,7 +38,7 @@ test('whole chain: every step works together and the books balance', async () =>
   const pack = await W({ name: 'Idish ombori', kind: 'pack', keepers: [u.keep, u.pour] });
   // stages: who runs which
   const S = Object.fromEntries((await ok(call(app, 'GET', '/api/erp/prod/stages', b), 'stages')).map((x) => [x.code, x.id]));
-  const runBy = { produce: [u.tech], pour: [u.pour], incubator: [u.pour], cold: [u.keep], cap: [u.cap], finished: [u.keep], returns: [u.keep], reprocess_bad: [u.rep] };
+  const runBy = { produce: [u.tech], pour: [u.pour], incubator: [u.pour], cold: [u.keep], cap: [u.cap], finished: [u.keep], returns: [u.keep], reprocess_ok: [u.rep] };
   for (const [code, list] of Object.entries(runBy)) await ok(call(app, 'PUT', `/api/erp/prod/stages/${S[code]}`, b, { keepers: list }), code);
   await ok(call(app, 'PUT', `/api/erp/prod/stages/${S.cap}`, b, { pieceRate: 90 }), 'cap rate');
   const fin = S.finished;
@@ -48,9 +48,9 @@ test('whole chain: every step works together and the books balance', async () =>
     siyro: await P({ name: '5% siyro', kind: 'semi', unit: 'kg' }),
     jar: await P({ name: 'V idish 400 g (qopqoq bilan)', kind: 'pack', unit: 'dona' }),
     qatiq: await P({ name: '5% qatiq 400 g', kind: 'finished', unit: 'dona', netto_g: 400, dwell_hours: 6 }),
-    back: await P({ name: 'Vozvrat qatiq', kind: 'returned', unit: 'kg' }),
+    back: await P({ name: 'Vozvrat qatiq', kind: 'other', unit: 'kg' }),
   };
-  await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { stageIds: ['produce', 'pour', 'incubator', 'cold', 'cap', 'finished', 'returns', 'reprocess_bad'].map((c) => S[c]) }), 'map');
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { stageIds: ['produce', 'pour', 'incubator', 'cold', 'cap', 'finished', 'returns'].map((c) => S[c]) }), 'map');
 
   // ---- 1. milk collection: 60 + 40 kg yog'li, 20 kg yog'siz → 120 kg "Xom sut"
   const a = await ali(app);
@@ -78,7 +78,11 @@ test('whole chain: every step works together and the books balance', async () =>
 
   // ---- 4. pouring 240 jars (0.4 kg + jar) by two people: the quyma from the production
   // stage and the jars from the jar warehouse are taken by themselves
-  const pourR = await post(b, '/api/erp/prod/recipes', { name: 'quyish', kind: 'pour', productId: p.qatiq, lines: [{ productId: p.siyro, qty: 0.4 }, { productId: p.jar, qty: 1 }], rates: [{ name: 'Quyish', amount: 170 }] });
+  // the Tex karta: the quyma recipe, the jar and the "Quyish" wage — the pouring recipe is made from it
+  const wq = (await post(b, '/api/erp/prod/wage-types', { name: 'Quyish', amount: 170 })).id;
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { packId: p.jar, stages: ['produce', 'pour', 'incubator', 'cold', 'cap', 'finished', 'returns']
+    .map((c) => ({ stageId: S[c], ...(c === 'produce' ? { recipeId: cook.id } : {}), ...(c === 'pour' ? { wageTypeId: wq } : {}) })) }), 'tex karta');
+  const pourR = { id: (await ok(call(app, 'GET', `/api/erp/prod/map/${p.qatiq}`, b), 'map')).find((x) => x.id === S.pour).recipe_id };
   const t2 = await post(T.pour, '/api/erp/prod/tasks', { recipeId: pourR.id, units: 240 });
   await post(T.pour, `/api/erp/prod/tasks/${t2.id}/complete`, { workers: [u.pour, u.cap] });
   // 19.64 kg of quyma left in the production stage: spilt, the technologist pays
@@ -95,12 +99,6 @@ test('whole chain: every step works together and the books balance', async () =>
   await post(T.keep, '/api/erp/prod/moves', { stageId: S.returns, productId: p.qatiq, qty: 10 }, 'returns');
   assert.equal(db.prepare('SELECT ROUND(SUM(qty), 3) q FROM stock_moves WHERE product_id = ? AND warehouse_id = ?').get(p.qatiq, S.returns).q, 10);
 
-  // ---- 7. reprocessing the 10 expired jars: 9 jars back, 1 broken; 4 kg of content
-  const repR = await post(b, '/api/erp/prod/recipes', { name: 'qayta', kind: 'reprocess', productId: p.qatiq,
-    outputs: [{ productId: p.jar, perUnit: 1, costValue: 800, isContainer: true }, { productId: p.back, minPerUnit: 0.37, maxPerUnit: 0.45, costValue: 0 }] });
-  const t4 = await post(T.rep, '/api/erp/prod/tasks', { recipeId: repR.id, units: 10 });
-  const broken = db.prepare("SELECT id FROM stock_reasons WHERE section = 'reprocess' AND name = 'Singan'").get().id;
-  await post(T.rep, `/api/erp/prod/tasks/${t4.id}/complete`, { outputs: [{ productId: p.jar, qty: 9 }], shortfall: [{ reasonId: broken, qty: 1 }] });
 
   // ---- 8. a stock count in the finished warehouse finds 2 jars missing; the keeper pays
   const inv = await post(b, '/api/erp/docs', { type: 'inventory', to: { warehouseId: fin }, lines: [{ productId: p.qatiq, qty: 228 }] }, 'count');

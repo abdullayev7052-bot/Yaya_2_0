@@ -138,7 +138,7 @@ export function createVendorReturn(db, b, { actor, userId }) {
     lines.forEach((l, i) => {
       const lid = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, price, meta, sort) VALUES (?, ?, ?, ?, ?, ?)')
         .run(doc.id, l.p.id, l.qty, l.price, JSON.stringify({ warehouseId: l.wh }), i).lastInsertRowid);
-      const c = r2(takeOut(db, ctx, { productId: l.p.id, h: { warehouseId: l.wh }, qty: l.qty, lineId: lid, kind: 'vendor_return' }).reduce((a, t) => a + t.cost, 0));
+      const c = r2(takeOut(db, ctx, { productId: l.p.id, h: { warehouseId: l.wh }, qty: l.qty, lineId: lid, kind: 'vendor_return', status: 'new' }).reduce((a, t) => a + t.cost, 0));
       db.prepare('UPDATE doc_lines SET unit_cost = ? WHERE id = ?').run(l.qty ? c / l.qty : 0, lid);
       total += l.qty * l.price; cost += c;
     });

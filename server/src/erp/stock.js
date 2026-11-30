@@ -56,7 +56,11 @@ export const DOC_TYPES = {
   staff_pay: { label: "Xodimga to'lov", prefix: 'IP' },
   staff_open: { label: "Xodim boshlang'ich balansi", prefix: 'XB' },
   cash_count: { label: 'Kassa sanog\'i', prefix: 'KS' },
+  oxliq: { label: 'Oxliq', prefix: 'OX' },
 };
+// Lot statuses: containers and labels come back "Yuvilgan" (washed) from Oxliq;
+// returned goods are "Muddati o'tgan".
+export const LOT_STATUSES = { new: 'Yangi', washed: 'Yuvilgan', expired: "Muddati o'tgan" };
 // Types a person creates directly; the others come from shifts and production.
 const MANUAL_TYPES = new Set(['opening', 'transfer', 'inventory', 'writeoff']);
 export const docLabel = (d) => `${DOC_TYPES[d.type]?.prefix ?? d.type}-${d.number}`;
@@ -104,6 +108,19 @@ export function lotBalances(db, h, productId) {
     ORDER BY (m.lot_id IS NOT NULL), l.produced_at, l.id`).all(v, productId);
 }
 
+// What a holder has of one status: 'washed' = only washed lots; 'new' = everything else.
+export function statusBalance(db, h, productId, status) {
+  return r3(lotBalances(db, h, productId).filter((l) => l.qty > EPS && (status === 'washed' ? l.status === 'washed' : l.status !== 'washed')).reduce((a, l) => a + l.qty, 0));
+}
+
+// The last bought (or opening) price of a product: what a washed container is worth.
+export function lastPurchaseCost(db, productId) {
+  const row = db.prepare(`SELECT l.unit_cost FROM lots l JOIN docs d ON d.id = l.doc_id
+    WHERE l.product_id = ? AND d.type IN ('purchase', 'opening') AND d.status <> 'cancelled' AND COALESCE(l.status, 'new') <> 'washed'
+    ORDER BY l.produced_at DESC, l.id DESC LIMIT 1`).get(productId);
+  return row?.unit_cost ?? db.prepare("SELECT unit_cost FROM lots WHERE product_id = ? AND COALESCE(status, 'new') <> 'washed' ORDER BY produced_at DESC, id DESC LIMIT 1").get(productId)?.unit_cost ?? 0;
+}
+
 export function lastUnitCost(db, productId) {
   return db.prepare('SELECT unit_cost FROM lots WHERE product_id = ? ORDER BY produced_at DESC, id DESC LIMIT 1').get(productId)?.unit_cost ?? 0;
 }
@@ -137,10 +154,11 @@ export function chargeStaff(db, ctx, userId, amount, kind, note = null) {
 }
 
 // Take qty of a product out of a holder, oldest lots first. Returns what was taken.
-export function takeOut(db, ctx, { productId, h, qty, lineId = null, kind = null, allowNeg = false }) {
+// status: 'washed' takes only washed lots (never below zero); 'new' skips them.
+export function takeOut(db, ctx, { productId, h, qty, lineId = null, kind = null, allowNeg = false, status = null }) {
   let need = r3(qty);
   const taken = [];
-  const lots = lotBalances(db, h, productId);
+  const lots = lotBalances(db, h, productId).filter((l) => !status || (status === 'washed' ? l.status === 'washed' : l.status !== 'washed'));
   for (const l of lots) {
     if (need <= EPS) break;
     if (l.qty <= EPS) continue;
@@ -153,6 +171,10 @@ export function takeOut(db, ctx, { productId, h, qty, lineId = null, kind = null
     need = r3(need - q);
   }
   if (need > EPS) {
+    if (status === 'washed') {
+      throw new StockError(`${productName(db, productId)} (yuvilgan): "${holderName(db, h)}" da yetarli emas (bor: ${r3(r3(qty) - need)}, kerak: ${r3(qty)})`,
+        { productId, holder: h, available: r3(r3(qty) - need), required: r3(qty) });
+    }
     if (!allowNeg && !allowNegative(db, h)) {
       const have = productBalance(db, h, productId);
       throw new StockError(`${productName(db, productId)}: "${holderName(db, h)}" da yetarli emas (bor: ${Math.max(0, r3(have + r3(qty) - need))}, kerak: ${r3(qty)})`,
@@ -523,6 +545,7 @@ export function cancelDoc(db, id, actor, reason) {
   if (d.source === 'agent' || d.source === 'agent_cash') throw new StockError('Agent hujjatini bu yerdan bekor qilib bo\'lmaydi');
   if (d.source === 'evening') throw new StockError('Kechki qaytarish hujjatini bu yerdan bekor qilib bo\'lmaydi');
   if (d.source === 'pos') throw new StockError("Oddiy sotuv hujjati bu yerdan bekor qilinmaydi");
+  if (d.source === 'oxliq') throw new StockError("Oxliq hujjati Oxliq bo'limidan bekor qilinadi");
   if (d.source === 'visit') throw new StockError('Do\'kon tashrifi hujjatini bu yerdan bekor qilib bo\'lmaydi');
   if (d.source === 'load') throw new StockError('Agent yuklamasi Savdo → Yuklama bo\'limidan bekor qilinadi');
   if (d.status === 'cancelled' || d.status === 'rejected') throw new StockError('Hujjat allaqachon yopilgan');
@@ -588,7 +611,7 @@ export function milkWarehouse(db) {
 // The first time, the types are made from how things were kept so far.
 const TYPE_SEED = [
   ['Sut ombori', ['main_raw'], 'raw_milk'], ['Xomashyo ombori', ['raw'], 'raw'], ['Idish ombori', ['pack', 'label'], 'pack'],
-  ['Tayyor mahsulot ombori', ['finished'], 'finished'], ['Qayta ishlash', ['returned', 'recycled'], 'recycle'], ['Boshqa ombor', ['other'], 'general'],
+  ['Tayyor mahsulot ombori', ['finished'], 'finished'], ['Boshqa ombor', ['other'], 'general'],
 ];
 export function ensureWarehouseTypes(db) {
   if (getSetting(db, 'warehouse_types_seeded')) return;
@@ -781,6 +804,7 @@ export function stockReport(db, { holder = null, productId = null, kind = null, 
       provisional: lots.some((l) => l.provisional) || undefined,
       // Status: Yangi / Muddati o'tgan (returned from shops; everything in the Vozvrat ombori)
       expired_qty: expiredPlace(db, h) ? r.qty : r3(lots.filter((l) => l.status === 'expired').reduce((a, l) => a + l.qty, 0)),
+      washed_qty: r3(lots.filter((l) => l.status === 'washed').reduce((a, l) => a + l.qty, 0)),
       weight_kg: r.netto_g ? r3((r.qty * r.netto_g) / 1000) : null,
       volume: r.volume ? r3(r.qty * r.volume) : null, volume_unit: r.volume_unit,
     };

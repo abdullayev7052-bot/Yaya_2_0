@@ -11,12 +11,12 @@ export const KEEPER_ACTIONS = {
     in: [['purchase_in', 'Xarid (ta\'minot)'], ['production_in', 'Ishlab chiqarishdan qabul'], ['transfer_in', "O'tkazmani qabul qilish"],
       ['agent_return_in', 'Agentning kechki qaytarishini qabul qilish'], ['pos_return_in', 'Oddiy sotuvdan qaytgan mahsulot'], ['opening_in', "Boshlang'ich qoldiq"]],
     out: [['production_out', 'Ishlab chiqarishga berish'], ['transfer_out', "Boshqa joyga o'tkazma"], ['load_out', 'Agentga yuklama'],
-      ['pos_out', 'Oddiy sotuv'], ['vendor_return_out', "Ta'minotchiga qaytarish"]],
+      ['pos_out', 'Oddiy sotuv'], ['vendor_return_out', "Ta'minotchiga qaytarish"], ['oxliq_out', 'Oxliqqa berish']],
     other: [['writeoff', 'Hisobdan chiqarish'], ['inventory', 'Inventarizatsiya']],
   },
   stage: {
     in: [['transfer_in', 'Oldingi bosqichdan qabul qilish']],
-    out: [['task_out', 'Topshiriq bajarish (xomashyo olish)'], ['transfer_out', "Keyingi bosqichga o'tkazish"]],
+    out: [['task_out', 'Topshiriq bajarish (xomashyo olish)'], ['transfer_out', "Keyingi bosqichga o'tkazish"], ['oxliq_out', 'Oxliqqa berish (tayyor mahsulot)']],
     other: [['writeoff', 'Hisobdan chiqarish']],
   },
   cashbox: {
