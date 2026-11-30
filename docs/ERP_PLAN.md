@@ -278,3 +278,6 @@ Har bir bosqich serverda testlar bilan yoziladi va panel/ilovada sinab ko'riladi
 2. **Ogohlantirishlar:** hozircha ilova ichida; Telegram bot/guruh keyin, kerak bo'lsa.
 3. **Inventarizatsiya kamomadi:** har safar so'raladi — kompaniya, xodim yoki qisman ikkalasi (9-bo'lim). Serverda tayyor.
 4. **Chek:** 7-bo'limdagi ro'yxat; keyin maydonlar qo'shiladi.
+
+## Mas'ul shaxs turlari
+To'liq va qisman mas'ul (ombor, bosqich, mashina, kassa) — reja: [MASUL_SHAXS.md](MASUL_SHAXS.md). Ruxsatlar sahifasi qayta tuzilganda quriladi.
