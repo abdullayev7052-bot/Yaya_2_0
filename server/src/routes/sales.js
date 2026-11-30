@@ -8,6 +8,7 @@ import {
   pricesXlsx, salesOverview, salesSettings, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setPrice, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
 } from '../erp/sales.js';
 import { listVisits, saveVisit } from '../erp/visits.js';
+import { listPersons, posDoc, posProducts, posReceipt, posReturn, posSale, savePerson } from '../erp/pos.js';
 import { orderVsSale, returnsReport, salesReport, shopAnalytics, shopDebts, shopStatement } from '../erp/salesReports.js';
 import { AGENT_KINDS, agentStatement, agentWriteoff, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
 import { agentBoard, cancelOrder, listOrders, orderDetail, orderTotals, saveOrder } from '../erp/orders.js';
@@ -258,6 +259,28 @@ export default async function salesRoutes(app, { db }) {
   app.get('/reports/shop/:id', need(...REP, 'sales.cash'), async (req, reply) => shopStatement(db, Number(req.params.id), rq(req)) ?? reply.code(404).send({ error: 'Topilmadi' }));
   app.get('/reports/returns', need(...REP), async (req) => returnsReport(db, rq(req)));
   app.get('/reports/shops', need(...REP), async (req) => shopAnalytics(db, rq(req)));
+
+  // ---------------------------------------------------------------- ordinary sales (POS)
+  const POS = ['sales.pos', 'sales.manage'];
+  app.get('/pos/products', need(...POS), async () => posProducts(db));
+  app.get('/pos/persons', need(...POS), async (req) => listPersons(db, { q: req.query.q }));
+  app.post('/pos/persons', need(...POS), async (req, reply) => run(reply, () => {
+    const id = savePerson(db, null, req.body ?? {});
+    log(req, 'person.create', { id, name: req.body?.name });
+    return listPersons(db, { q: req.body?.name, limit: 500 }).find((p) => p.id === id);
+  }));
+  app.post('/pos/sale', need(...POS), async (req, reply) => run(reply, () => {
+    const d = posSale(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+    log(req, 'pos.sale', { id: d.id, label: d.label, total: d.total, person: d.person?.name });
+    return d;
+  }));
+  app.post('/pos/return', need(...POS), async (req, reply) => run(reply, () => {
+    const d = posReturn(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+    log(req, 'pos.return', { id: d.id, label: d.label, total: d.total, kind: d.kind, person: d.person?.name });
+    return d;
+  }));
+  app.get('/pos/docs/:id', need(...POS), async (req, reply) => posDoc(db, Number(req.params.id)) ?? reply.code(404).send({ error: 'Topilmadi' }));
+  app.get('/pos/receipt/:id', need(...POS), async (req, reply) => run(reply, () => ({ html: posReceipt(db, Number(req.params.id), req.me.name || req.me.login) })));
 
   // receipts: HTML to print (80 mm)
   app.get('/print/loading', need(...LOADER, 'sales.view'), async (req, reply) => run(reply, () => ({

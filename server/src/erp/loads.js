@@ -253,22 +253,28 @@ function receiptBody(db, cfg, data) {
     title: () => `<div class="c title">${esc(data.title)}</div>`,
     number: () => (data.number ? kv('№', esc(data.number)) : ''),
     datetime: () => kv('Sana', `${dmy(data.day)} · chop: ${esc(nowLocal())}`),
-    agent: () => (data.agent ? kv('Agent', esc(data.agent)) : ''),
+    agent: () => (data.agent ? kv(data.agentLabel ?? 'Agent', esc(data.agent)) : ''),
     vehicle: () => (data.vehicle ? kv('Mashina', esc(data.vehicle)) : ''),
-    shop: () => (data.shop ? kv("Do'kon", esc(data.shop.name)) : ''),
-    contact: () => (data.shop && (data.shop.owner || data.shop.phone) ? kv('Egasi', esc([data.shop.owner, data.shop.phone].filter(Boolean).join(', '))) : ''),
+    shop: () => (data.shop ? kv(data.shopLabel ?? "Do'kon", esc(data.shop.name)) : ''),
+    contact: () => (data.shop && (data.shop.owner || data.shop.phone) ? kv(data.shopLabel ? 'Telefon' : 'Egasi', esc([data.shop.owner, data.shop.phone].filter(Boolean).join(', '))) : ''),
     address: () => (data.shop?.address ? `<div class="sm">${esc(data.shop.address)}</div>` : ''),
     items: () => `<table><thead><tr><th>Mahsulot</th><th class="r">Soni</th>${data.summary ? '' : '<th class="r">Narx</th><th class="r">Summa</th>'}</tr></thead><tbody>
       ${data.items.map((i) => `<tr><td>${esc(i.name)}</td><td class="r">${num(i.qty, 3)}</td>${data.summary ? '' : `<td class="r">${num(i.price)}</td><td class="r">${num(i.sum)}</td>`}</tr>`).join('')}</tbody></table>`,
     total: () => kv('Jami', data.summary ? `${num(data.totalQty, 3)} birlik` : `${num(data.total)} so'm`),
     debt_before: () => (data.debtBefore != null ? kv('Oldingi qarz', `${num(data.debtBefore)} so'm`) : ''),
     debt_after: () => (data.debtAfter != null ? kv('Keyingi qarz', `${num(data.debtAfter)} so'm`) : ''),
-    payment: () => (data.summary ? '' : `<div class="kv"><span>To'landi</span><span class="line"></span></div>`),
+    payment: () => (data.summary ? '' : data.payments ? data.payments.map((x) => kv(x.label, `${num(x.amount)} so'm`)).join('')
+      : `<div class="kv"><span>To'landi</span><span class="line"></span></div>`),
     signature: () => `<div class="sign"><div>Topshirdi: ________</div><div>Qabul qildi: ________</div></div>`,
     footer: () => (cfg.footer ? `<div class="c sm">${esc(cfg.footer)}</div>` : ''),
   };
   const extra = data.extra ?? '';
   return `<section class="rc">${cfg.rows.filter((r) => r.on).map((r) => (r.key === 'items' ? parts.items() + extra : parts[r.key]())).join('')}</section>`;
+}
+// A single receipt of an ordinary sale / return (the same layout settings).
+export function posReceiptHtml(db, data) {
+  const cfg = receiptSettings(db);
+  return receiptPage(cfg, [receiptBody(db, cfg, data)]);
 }
 function receiptPage(cfg, sections) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>Chek</title><style>

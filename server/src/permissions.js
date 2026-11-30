@@ -63,6 +63,7 @@ export const PERMISSIONS = [
   { key: 'sales.manage', group: 'Savdo', label: "Do'konlar (import bilan), mashinalar, agentlarni biriktirish, savdo sozlamalari" },
   { key: 'sales.load', group: 'Savdo', label: "Omborchi: agentlarga ertalabki yuklama berish va chek chiqarish" },
   { key: 'sales.cash', group: 'Savdo', label: "Kassir: agentlardan naqd pulni qabul qilish (kassa topshirish)" },
+  { key: 'sales.pos', group: 'Savdo', label: "Sotuvchi: oddiy sotuv va qaytarish (monoblokda)" },
   { key: 'sales.prices', group: 'Savdo', label: "Sotuv narxlarini belgilash (umumiy, do'kon turi, agent, do'kon)", hint: "Do'kon turi narxi qat'iy — odatda faqat admin" },
 
   // --- supply (Ta'minot)
@@ -113,7 +114,7 @@ export const BUILTIN_ROLES = [
       ...COLLECT_PERMS, ...AGENT_PERMS, 'sales.prices'].includes(k)) },
   { code: 'storekeeper', name: 'Omborchi', locked: 0,
     perms: ['shifts.view_all', 'shifts.accept', 'shifts.cancel', 'shifts.copy', 'diff.view', 'suppliers.view', 'debts.view', 'payments.create', 'reports.view',
-      ...STOCK_WORKER_PERMS, 'sales.load'] },
+      ...STOCK_WORKER_PERMS, 'sales.load', 'sales.pos'] },
   { code: 'viewer', name: 'Buxgalter', locked: 0,
     perms: ['shifts.view_all', 'shifts.accept', 'shifts.cancel', 'diff.view', 'suppliers.view', 'suppliers.edit', 'suppliers.location',
       'prices.view', 'prices.manage', 'debts.view', 'payments.create', 'payments.void', 'reports.view', 'reports.export'] },

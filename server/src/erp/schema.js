@@ -589,6 +589,17 @@ CREATE TABLE IF NOT EXISTS sales_visits (
 );
 CREATE INDEX IF NOT EXISTS idx_sales_visits ON sales_visits(day, agent_id);
 CREATE INDEX IF NOT EXISTS idx_sales_visits_shop ON sales_visits(customer_id, day);
+-- Customers of ordinary sales (shaxslar). Balance = opening_balance + party
+-- entries ('person'); positive = the customer owes us.
+CREATE TABLE IF NOT EXISTS persons (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  phone TEXT,
+  note TEXT,
+  opening_balance REAL NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 -- The evening: the agent sends the vehicle's goods back to the warehouse (the
 -- storekeeper accepts or rejects) and hands the cash over (the cashier accepts or
 -- rejects). Nothing is counted by hand. doc_ids: the transfers of a return.
@@ -790,6 +801,8 @@ export function setupErp(db, addColumn) {
   addColumn('cashboxes', 'kind', 'TEXT');
   addColumn('cashboxes', 'user_id', 'INTEGER REFERENCES users(id)');
   migratePartyTypes(db);
+  // ordinary sales: the customer (person) of a sale / return
+  addColumn('docs', 'person_id', 'INTEGER REFERENCES persons(id)');
   for (const t of ['sales_evenings', 'sales_handovers']) {
     for (const [c, def] of [['status', "TEXT NOT NULL DEFAULT 'sent'"], ['reject_reason', 'TEXT'], ['decided_by', 'TEXT'], ['decided_at', 'TEXT']]) addColumn(t, c, def);
   }

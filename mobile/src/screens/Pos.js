@@ -1,0 +1,259 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Modal, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { randomUUID } from 'expo-crypto';
+import * as api from '../api';
+import { notify } from '../dialog';
+import { Btn, Err, SearchBar, fmtMoney, kioskField, textMatch, toNumber, useLoad } from '../components';
+import { C, fmtQty, s } from '../ui';
+import { printHtml } from './Loading';
+
+// Oddiy sotuv (POS) on the monoblock: products on the left (search or pick), the
+// cart and the customer on the right. "Sotish" opens the payment (several methods,
+// "Qarzdorlik" needs a customer); "Qaytarish" asks Toza / Muddati o'tgan and takes
+// it off the customer's balance or pays it back from the cashbox. A receipt prints.
+
+export const canPos = () => api.can('sales.pos');
+const r2 = (n) => Math.round(n * 100) / 100;
+const METHODS = [['cash', 'Naqd'], ['card', 'Karta'], ['bank', 'Bank'], ['debt', 'Qarzdorlik']];
+
+function CustomerPicker({ visible, onPick, onClose }) {
+  const [q, setQ] = useState('');
+  const [list, setList] = useState([]);
+  const [adding, setAdding] = useState(null);
+  useEffect(() => {
+    if (!visible) return undefined;
+    const t = setTimeout(() => { api.erp('GET', `/sales/pos/persons?q=${encodeURIComponent(q)}`).then(setList).catch(() => {}); }, 250);
+    return () => clearTimeout(t);
+  }, [q, visible]);
+  useEffect(() => { if (visible) { setQ(''); setAdding(null); } }, [visible]);
+  const save = async () => {
+    try { const p = await api.erp('POST', '/sales/pos/persons', adding); onPick(p); } catch (e) { notify('Xatolik', e.message); }
+  };
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={onClose} />
+      <View style={{ position: 'absolute', top: '10%', left: '15%', right: '15%', maxHeight: '80%', backgroundColor: C.card, borderRadius: 16, padding: 16, gap: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={[s.h2, { flex: 1 }]}>{adding ? 'Yangi mijoz' : 'Mijoz tanlash'}</Text>
+          <Pressable onPress={onClose} hitSlop={12}><Text style={{ fontSize: 20, color: C.muted }}>✕</Text></Pressable>
+        </View>
+        {adding ? (
+          <>
+            <TextInput style={s.input} placeholder="Ism" placeholderTextColor={C.placeholder} value={adding.name} onChangeText={(v) => setAdding({ ...adding, name: v })} />
+            <TextInput style={s.input} placeholder="Telefon" placeholderTextColor={C.placeholder} keyboardType="phone-pad" value={adding.phone} onChangeText={(v) => setAdding({ ...adding, phone: v })} />
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Btn title="Orqaga" kind="ghost" style={{ flex: 1 }} onPress={() => setAdding(null)} />
+              <Btn title="Saqlash" style={{ flex: 1 }} disabled={!adding.name?.trim()} onPress={save} />
+            </View>
+          </>
+        ) : (
+          <>
+            <SearchBar value={q} onChange={setQ} placeholder="🔍  Mijoz ismi yoki telefoni"
+              right={<Btn title="+ Yangi" kind="ghost" onPress={() => setAdding({ name: q, phone: '' })} />} />
+            <ScrollView style={{ maxHeight: 420 }} keyboardShouldPersistTaps="handled">
+              {list.map((p) => (
+                <Pressable key={p.id} onPress={() => onPick(p)} style={{ paddingVertical: 12, borderBottomWidth: 1, borderColor: C.line, flexDirection: 'row' }}>
+                  <View style={{ flex: 1 }}><Text style={s.text}>{p.name}</Text>{!!p.phone && <Text style={s.muted}>{p.phone}</Text>}</View>
+                  <Text style={{ color: p.balance > 0 ? C.err : C.muted, fontWeight: '700' }}>{fmtMoney(p.balance)}</Text>
+                </Pressable>
+              ))}
+              {!list.length && <Text style={[s.muted, { padding: 12 }]}>Topilmadi. "+ Yangi" bilan qo'shing.</Text>}
+            </ScrollView>
+          </>
+        )}
+      </View>
+    </Modal>
+  );
+}
+
+// Payment lines (sale) or refund lines (return without a customer).
+function PayModal({ visible, title, total, allowDebt, onClose, onFinish, busy, extra }) {
+  const [amount, setAmount] = useState('');
+  const [lines, setLines] = useState([]);
+  useEffect(() => { if (visible) { setLines([]); setAmount(String(total)); } }, [visible, total]);
+  const paid = r2(lines.reduce((a, l) => a + l.amount, 0));
+  const left = r2(total - paid);
+  const add = (m) => {
+    const a = Math.min(r2(toNumber(amount || 0)), left);
+    if (!(a > 0)) return;
+    setLines([...lines, { method: m, amount: a }]);
+    const rest = r2(left - a);
+    setAmount(rest > 0 ? String(rest) : '');
+  };
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, flexDirection: 'row' }}>
+        <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={onClose} />
+        <View style={{ width: '50%', minWidth: 360, backgroundColor: C.bg, padding: 16, gap: 12 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Pressable onPress={onClose} hitSlop={12}><Text style={{ fontSize: 22, color: C.text }}>←</Text></Pressable>
+            <Text style={[s.h2, { flex: 1 }]}>{title}</Text>
+          </View>
+          {extra}
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={[s.card, { flex: 1 }]}><Text style={s.muted}>Jami</Text><Text style={[s.h2]}>{fmtMoney(total)}</Text></View>
+            <View style={[s.card, { flex: 1 }]}><Text style={s.muted}>Qoldiq</Text><Text style={[s.h2, { color: left > 0 ? C.err : C.ok }]}>{fmtMoney(left)}</Text></View>
+          </View>
+          <TextInput style={[s.input, { fontSize: 20 }]} keyboardType="decimal-pad" value={amount} {...kioskField(amount, setAmount)} placeholder="Summa" placeholderTextColor={C.placeholder} />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+            {METHODS.filter(([m]) => m !== 'debt' || allowDebt !== undefined).map(([m, t]) => (
+              <Pressable key={m} disabled={left <= 0 || (m === 'debt' && !allowDebt)} onPress={() => add(m)}
+                style={[s.card, { flexBasis: '30%', flexGrow: 1, alignItems: 'center', paddingVertical: 16 }, (left <= 0 || (m === 'debt' && !allowDebt)) && { opacity: 0.4 }]}>
+                <Text style={[s.text, { fontWeight: '700' }]}>{t}</Text>
+                {m === 'debt' && !allowDebt && <Text style={[s.muted, { fontSize: 12 }]}>mijoz tanlang</Text>}
+              </Pressable>
+            ))}
+          </View>
+          <ScrollView style={{ flex: 1 }}>
+            {lines.map((l, i) => (
+              <View key={i} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8 }}>
+                <Text style={[s.text, { flex: 1 }]}>{METHODS.find(([m]) => m === l.method)[1]}</Text>
+                <Text style={[s.text, { fontWeight: '700' }]}>{fmtMoney(l.amount)}</Text>
+                <Pressable onPress={() => setLines(lines.filter((_, j) => j !== i))} hitSlop={10} style={{ marginLeft: 12 }}><Text style={{ color: C.err, fontSize: 20 }}>⊖</Text></Pressable>
+              </View>
+            ))}
+          </ScrollView>
+          <Btn title={busy ? '…' : 'Yakunlash'} disabled={busy || left > 0.005 || !lines.length} onPress={() => onFinish(lines)} />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+export function Pos({ onDone }) {
+  const { width } = useWindowDimensions();
+  const wide = width >= 760;
+  const { data: products, err, load } = useLoad(() => api.erp('GET', '/sales/pos/products'), []);
+  const [q, setQ] = useState('');
+  const [cart, setCart] = useState([]); // { productId, qty }
+  const [person, setPerson] = useState(null);
+  const [picker, setPicker] = useState(false);
+  const [pay, setPay] = useState(false);
+  const [ret, setRet] = useState(null); // null | { kind }
+  const [editQty, setEditQty] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const P = useMemo(() => Object.fromEntries((products ?? []).map((p) => [p.id, p])), [products]);
+  const list = (products ?? []).filter((p) => !q || textMatch(p.name, q));
+  const lines = cart.filter((c) => P[c.productId]).map((c) => ({ ...c, p: P[c.productId], sum: r2(c.qty * (P[c.productId].price ?? 0)) }));
+  const total = r2(lines.reduce((a, l) => a + l.sum, 0));
+  const count = lines.reduce((a, l) => a + l.qty, 0);
+  const add = (p) => {
+    if (p.price == null) { notify('Narx yo\'q', `"${p.name}" uchun narx belgilanmagan (Savdo → Narxlar)`); return; }
+    setCart((c) => (c.some((x) => x.productId === p.id) ? c.map((x) => (x.productId === p.id ? { ...x, qty: x.qty + 1 } : x)) : [...c, { productId: p.id, qty: 1 }]));
+  };
+  const setQty = (pid, qty) => setCart((c) => (qty > 0 ? c.map((x) => (x.productId === pid ? { ...x, qty } : x)) : c.filter((x) => x.productId !== pid)));
+  const finish = async (path, body, msg) => {
+    setBusy(true);
+    try {
+      const d = await api.send('POST', `/api/erp/sales/pos/${path}`, { uuid: randomUUID(), personId: person?.id ?? null, lines: lines.map((l) => ({ productId: l.productId, qty: l.qty })), ...body }, msg);
+      setPay(false); setRet(null); setCart([]); setPerson(null);
+      if (d.queued) { onDone("Internet yo'q — navbatga qo'yildi, internet chiqqanda yuboriladi (chek keyin)"); return; }
+      try { printHtml((await api.erp('GET', `/sales/pos/receipt/${d.id}`)).html); } catch { /* the sale is saved; printing is optional */ }
+      onDone(`${msg} ${d.label}: ${fmtMoney(d.total)}`);
+      load();
+    } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
+  };
+
+  const left = (
+    <View style={{ flex: wide ? 1.2 : undefined, gap: 10 }}>
+      <SearchBar value={q} onChange={setQ} placeholder="🔍  Mahsulot nomi" />
+      <Err err={err} />
+      <ScrollView contentContainerStyle={{ gap: 8, paddingBottom: 12 }} keyboardShouldPersistTaps="handled">
+        {list.map((p) => (
+          <Pressable key={p.id} onPress={() => add(p)} style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }, p.stock <= 0 && { opacity: 0.55 }]}>
+            <View style={{ width: 52, height: 52, borderRadius: 12, backgroundColor: C.line, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ fontSize: 22, fontWeight: '700', color: C.muted }}>{p.name.slice(0, 1).toUpperCase()}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[s.text, { fontWeight: '600' }]} numberOfLines={2}>{p.name}</Text>
+              <Text style={s.muted}>{fmtQty(p.stock)} {p.unit}</Text>
+            </View>
+            <Text style={{ fontSize: 18, fontWeight: '700', color: p.price == null ? C.err : C.text }}>{p.price == null ? "narx yo'q" : `${fmtMoney(p.price)} so'm`}</Text>
+          </Pressable>
+        ))}
+        {products && !list.length && <Text style={s.muted}>Mahsulot topilmadi</Text>}
+      </ScrollView>
+    </View>
+  );
+  const right = (
+    <View style={{ flex: wide ? 1 : undefined, gap: 10 }}>
+      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+        <Pressable onPress={() => setPicker(true)} style={[s.input, { flex: 1, justifyContent: 'center' }]}>
+          <Text style={{ fontSize: 17, color: person ? C.text : C.muted }}>{person ? `👤 ${person.name}` : '🔍  Mijoz (ixtiyoriy)'}</Text>
+        </Pressable>
+        {person ? <Btn title="✕" kind="ghost" onPress={() => setPerson(null)} /> : <Btn title="👤+" kind="ghost" onPress={() => setPicker(true)} />}
+      </View>
+      {!!person && <Text style={s.text}>Balans: <Text style={{ fontWeight: '700', color: person.balance > 0 ? C.err : C.text }}>{fmtMoney(person.balance)}</Text></Text>}
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Text style={[s.text, { flex: 1 }]}>Savat ({lines.length})</Text>
+        {!!lines.length && <Pressable onPress={() => setCart([])}><Text style={{ color: C.err, fontWeight: '600' }}>🗑 Tozalash</Text></Pressable>}
+      </View>
+      <ScrollView style={{ flex: 1, minHeight: 120 }} contentContainerStyle={{ gap: 8 }} keyboardShouldPersistTaps="handled">
+        {lines.map((l) => (
+          <View key={l.productId} style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={[s.text, { fontWeight: '600' }]} numberOfLines={1}>{l.p.name}</Text>
+              <Text style={s.muted}>{fmtMoney(l.p.price)} so'm</Text>
+              <Text style={[s.text, { fontWeight: '700' }]}>{fmtMoney(l.sum)} so'm</Text>
+            </View>
+            <Pressable onPress={() => setQty(l.productId, r2(l.qty - 1))} style={[s.btnGhost, { paddingHorizontal: 14, paddingVertical: 8 }]}><Text style={s.btnGhostText}>−</Text></Pressable>
+            {editQty === l.productId ? (
+              <TextInput autoFocus style={[s.input, { width: 80, textAlign: 'center', paddingVertical: 6 }]} keyboardType="decimal-pad" defaultValue={String(l.qty)}
+                {...kioskField(String(l.qty), (v) => setQty(l.productId, toNumber(v || 0)))} onBlur={() => setEditQty(null)} onSubmitEditing={() => setEditQty(null)} />
+            ) : (
+              <Pressable onPress={() => setEditQty(l.productId)} style={{ minWidth: 50, alignItems: 'center' }}><Text style={{ fontSize: 20, fontWeight: '700', color: C.text }}>{fmtQty(l.qty)}</Text></Pressable>
+            )}
+            <Pressable onPress={() => setQty(l.productId, r2(l.qty + 1))} style={[s.btnGhost, { paddingHorizontal: 14, paddingVertical: 8 }]}><Text style={s.btnGhostText}>+</Text></Pressable>
+            <Pressable onPress={() => setQty(l.productId, 0)} hitSlop={8}><Text style={{ fontSize: 18 }}>🗑</Text></Pressable>
+          </View>
+        ))}
+        {!lines.length && <Text style={[s.muted, { padding: 12 }]}>Chapdan mahsulot tanlang.</Text>}
+      </ScrollView>
+      <View style={[s.card, { gap: 10 }]}>
+        <View style={{ flexDirection: 'row' }}><Text style={[s.text, { flex: 1 }]}>Umumiy miqdor</Text><Text style={[s.text, { fontWeight: '700' }]}>{fmtQty(count)}</Text></View>
+        <View style={{ flexDirection: 'row' }}><Text style={[s.h2, { flex: 1 }]}>Jami:</Text><Text style={s.h2}>{fmtMoney(total)} so'm</Text></View>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Btn title="Qaytarish" kind="ghost" style={{ flex: 1 }} disabled={!lines.length || busy} onPress={() => setRet({ kind: null })} />
+          <Btn title="Sotish" style={{ flex: 1 }} disabled={!lines.length || busy} onPress={() => setPay(true)} />
+        </View>
+      </View>
+    </View>
+  );
+  return (
+    <View style={{ flex: 1, padding: 12, gap: 12, flexDirection: wide ? 'row' : 'column' }}>
+      {left}
+      {wide && <View style={{ width: 1, backgroundColor: C.line }} />}
+      {right}
+      <CustomerPicker visible={picker} onClose={() => setPicker(false)} onPick={(p) => { setPerson(p); setPicker(false); }} />
+      <PayModal visible={pay} title="Yakunlash — sotuv" total={total} allowDebt={!!person} busy={busy} onClose={() => setPay(false)}
+        onFinish={(ls) => finish('sale', { payments: ls }, 'Sotuv')} />
+      {/* return: first Toza / Muddati o'tgan; with a customer off the balance, else paid back */}
+      <Modal visible={!!ret && !ret.kind} transparent animationType="fade" onRequestClose={() => setRet(null)}>
+        <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={() => setRet(null)} />
+        <View style={{ position: 'absolute', top: '25%', left: '25%', right: '25%', backgroundColor: C.card, borderRadius: 16, padding: 18, gap: 12 }}>
+          <Text style={s.h2}>Qaytarish — {fmtMoney(total)} so'm</Text>
+          <Text style={s.muted}>Toza — tayyor mahsulot omboriga ("Yangi"). Muddati o'tgan — Vozvrat omboriga.</Text>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Btn title="Toza" kind="ghost" style={{ flex: 1 }} onPress={() => setRet({ kind: 'clean' })} />
+            <Btn title="Muddati o'tgan" kind="ghost" style={{ flex: 1 }} onPress={() => setRet({ kind: 'expired' })} />
+          </View>
+        </View>
+      </Modal>
+      <Modal visible={!!ret?.kind && !!person} transparent animationType="fade" onRequestClose={() => setRet(null)}>
+        <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={() => setRet(null)} />
+        <View style={{ position: 'absolute', top: '25%', left: '25%', right: '25%', backgroundColor: C.card, borderRadius: 16, padding: 18, gap: 12 }}>
+          <Text style={s.h2}>Qaytarish ({ret?.kind === 'expired' ? "muddati o'tgan" : 'toza'})</Text>
+          <Text style={s.text}>{person?.name}: qarzdan {fmtMoney(total)} so'm ayriladi.</Text>
+          <Text style={s.muted}>Balans: {fmtMoney(person?.balance ?? 0)} → {fmtMoney(r2((person?.balance ?? 0) - total))}</Text>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Btn title="Orqaga" kind="ghost" style={{ flex: 1 }} onPress={() => setRet(null)} />
+            <Btn title={busy ? '…' : 'Yakunlash'} style={{ flex: 1 }} disabled={busy} onPress={() => finish('return', { kind: ret.kind }, 'Qaytarish')} />
+          </View>
+        </View>
+      </Modal>
+      <PayModal visible={!!ret?.kind && !person} title={`Qaytarish (${ret?.kind === 'expired' ? "muddati o'tgan" : 'toza'}) — pulni qaytarish`} total={total} busy={busy}
+        onClose={() => setRet(null)} onFinish={(ls) => finish('return', { kind: ret.kind, payments: ls }, 'Qaytarish')}
+        extra={<Text style={s.muted}>Mijoz tanlanmagan — qaytariladigan pul kassadan beriladi.</Text>} />
+    </View>
+  );
+}

@@ -10,6 +10,7 @@ import { InventoryForm, Stock, StockForm, canStock } from './Stock';
 import { CloseShift, MoveScreen, NewTask, Production, TaskScreen, canProduce } from './Production';
 import { AgentOrder, AgentShop, AgentShops, AgentWriteoff, canAgent } from './Agent';
 import { LoadingDay, LoadingSheet, canLoad } from './Loading';
+import { Pos, canPos } from './Pos';
 import { AlertBanner } from '../AlertBanner';
 import { OutboxBadge } from '../Outbox';
 import { C, s } from '../ui';
@@ -21,6 +22,7 @@ const TABS = [
   ['collect', 'Smena', () => api.can('collect.shift')],
   ['agent', "Do'konlar", canAgent],
   ['loading', 'Yuklama', canLoad],
+  ['pos', 'Sotuv', canPos],
   ['today', 'Kun', () => api.can('reports.view')],
   ['shifts', 'Smenalar', () => api.can('shifts.view_all')],
   ['prod', 'Ishlab chiqarish', canProduce],
@@ -93,6 +95,7 @@ export default function Home({ tick, refresh, onLogout }) {
   } else if (current === 'collect') body = <Collector tick={tick} refresh={refresh} setFull={setFull} histReq={histReq} />;
   else if (current === 'agent') body = <AgentShops tick={tick} onOrder={setVisitShop} onWriteoff={() => setAgentWo(true)} onChanged={(m) => { say(m); refresh(); }} />;
   else if (current === 'loading') body = <LoadingDay tick={tick} onAgent={setLoadAgent} />;
+  else if (current === 'pos') body = <Pos onDone={(m) => { say(m); refresh(); }} />;
   else if (current === 'today') body = <Today onShift={setShiftId} />;
   else if (current === 'shifts') body = <Shifts onShift={setShiftId} tick={tick} />;
   else if (current === 'prod') body = <Production tick={tick} onNew={(x) => setProdView({ screen: 'new', ...x })} onMove={(x) => setProdView({ screen: 'move', ...x })} onTask={(id) => setProdView({ screen: 'task', id })} onClose={() => setProdView({ screen: 'close' })} />;

@@ -138,7 +138,7 @@ export const KEEP_TABLES = [
   'products', 'units', 'warehouses', 'warehouse_keepers', 'warehouse_types', 'product_stages', 'stock_reasons', 'pnl_categories', 'wage_types',
   'recipes', 'recipe_lines', 'recipe_alts', 'recipe_outputs', 'recipe_rates', 'recipe_limits',
   'customer_types', 'customers', 'product_prices', 'return_types', 'payment_methods', 'cashboxes', 'cashbox_keepers', 'vendors',
-  'kiosks', 'kiosk_users', 'vehicles', 'vehicle_agents',
+  'kiosks', 'kiosk_users', 'vehicles', 'vehicle_agents', 'persons',
 ];
 export function wipeHistory(db) {
   const have = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name));

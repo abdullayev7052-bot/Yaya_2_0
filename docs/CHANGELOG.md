@@ -2,6 +2,18 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Oddiy sotuv (monoblok), 2026-11-30
+- Ilovada (monoblok) yangi **Sotuv** bo'limi: chapda mahsulotlar (qidiruv yoki ro'yxatdan tanlash, narxi va qoldig'i bilan), o'ngda mijoz va savat.
+- **Mijoz** ixtiyoriy: qidirish yoki yangi qo'shish (ism, telefon); tanlansa balansi (qarzi) ko'rinadi. Qarzga sotish uchun mijoz shart.
+- **Savat**: − / + yoki miqdorni bosib klaviaturadan kiritish, o'chirish, tozalash; umumiy miqdor va jami hisoblanadi.
+- **Sotish**: to'lov oynasi — Jami va Qoldiq; summani yozib Naqd / Karta / Bank / Qarzdorlik tugmalari bilan bir necha usulda to'lash; Yakunlash.
+  Naqd — Seh kassaga, karta va bank — asosiy kassaga, qarzdorlik — mijoz balansiga. Mahsulot o'z omboridan chiqadi (FIFO), foyda-zararga yoziladi.
+- **Qaytarish**: Toza (o'z omboriga, status "Yangi") yoki Muddati o'tgan (Vozvrat omboriga, status "Muddati o'tgan"). Mijoz tanlangan bo'lsa qarzidan ayriladi,
+  aks holda pul kassadan qaytariladi (to'lov turlari bilan).
+- Amaldan keyin **chek** chiqadi (chek sozlamalari bilan bir xil; do'kon o'rnida mijoz, agent o'rnida sotuvchi, mashina chiqmaydi).
+- Savdo → Narxlar: yangi **"Oddiy sotuv"** narxi ustuni (bo'sh bo'lsa umumiy narx olinadi).
+- Yangi ruxsat "Sotuvchi: oddiy sotuv (monoblokda)" — Omborchi va Menejer rollariga berildi. 98 ta test.
+
 ## Yaya 2.0 — Ta'minot bo'limi, 2026-11-29
 - Panelda yangi **Ta'minot** guruhi: Xaridlar, Qaytarish, Ta'minotchilar (Moliyadagi "Yetkazib beruvchilar" shu yerga ko'chdi, ma'lumotlari saqlandi).
 - **Xarid**: sana, ta'minotchi; mahsulotni qidirib qo'shish — mavjud miqdor, qaysi omborga tushishi, kirim narxi (yonida shu ta'minotchidan oxirgi narx), jami.

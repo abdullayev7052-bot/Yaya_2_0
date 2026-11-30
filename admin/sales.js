@@ -269,12 +269,12 @@ views.prices = async (v) => {
   v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2>Sotuv narxlari</h2>
       <div class="row"><button class="ghost" id="exp">⬇ Excel (shablon)</button>${edit ? '<button class="ghost" id="imp">⬆ Excel\'dan import</button>' : ''}</div></div>
     <p class="muted">Qaysi narx ishlaydi: <b>aniq do'kon narxi</b> → <b>do'kon turi narxi</b> (shu turdagi hamma do'konlarga qat'iy) → <b>agent narxi</b> → <b>umumiy narx</b>.
-      Bo'sh katak — o'sha daraja ishlatilmaydi. Narx sotuv paytida hujjatga yozib qo'yiladi: keyin o'zgarsa ham eski sotuv o'zgarmaydi.
+      Bo'sh katak — o'sha daraja ishlatilmaydi. <b>Oddiy sotuv</b> (monoblokda) — o'z narxi, bo'sh bo'lsa umumiy narx. Narx sotuv paytida hujjatga yozib qo'yiladi: keyin o'zgarsa ham eski sotuv o'zgarmaydi.
       Ro'yxatda "Tayyor mahsulot" turidagi va "Sotuv uchun mavjud" belgili mahsulotlar.${edit ? '' : ' <b>Narxni faqat "Sotuv narxlari" ruxsati borlar o\'zgartiradi.</b>'}</p></div>
-    <div class="card table-wrap"><table><thead><tr><th>Mahsulot</th><th>Umumiy</th>${g.types.map((t) => `<th>Turi: ${esc(t.name)}</th>`).join('')}${g.agents.map((a) => `<th>Agent: ${esc(a.name)}</th>`).join('')}</tr></thead><tbody>
-    ${g.products.map((p) => `<tr><td><b>${esc(p.name)}</b> <span class="muted">/${esc(p.unit)}</span></td><td>${cell(p.id, 'base', p.base)}</td>
+    <div class="card table-wrap"><table><thead><tr><th>Mahsulot</th><th>Umumiy</th><th>Oddiy sotuv</th>${g.types.map((t) => `<th>Turi: ${esc(t.name)}</th>`).join('')}${g.agents.map((a) => `<th>Agent: ${esc(a.name)}</th>`).join('')}</tr></thead><tbody>
+    ${g.products.map((p) => `<tr><td><b>${esc(p.name)}</b> <span class="muted">/${esc(p.unit)}</span></td><td>${cell(p.id, 'base', p.base)}</td><td>${cell(p.id, 'r', p.retail)}</td>
       ${g.types.map((t) => `<td>${cell(p.id, `t:${t.id}`, p.types[t.id])}</td>`).join('')}${g.agents.map((a) => `<td>${cell(p.id, `a:${a.id}`, p.agents[a.id])}</td>`).join('')}</tr>`).join('')
-      || `<tr><td colspan="${2 + g.types.length + g.agents.length}" class="muted">Sotiladigan mahsulot yo'q (Ombor → Mahsulotlar: "Tayyor mahsulot" turi)</td></tr>`}
+      || `<tr><td colspan="${3 + g.types.length + g.agents.length}" class="muted">Sotiladigan mahsulot yo'q (Ombor → Mahsulotlar: "Tayyor mahsulot" turi)</td></tr>`}
     </tbody></table></div>
     <div class="card"><h2>Aniq do'kon narxlari</h2>
       ${edit ? `<form id="shopP" class="row"><label>Do'kon <select name="shop" required>${shops.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></label>

@@ -381,7 +381,7 @@ export function priceGrid(db) {
   const shopName = Object.fromEntries(shops.map((s) => [s.id, s.name]));
   const pName = Object.fromEntries(db.prepare('SELECT id, name, unit FROM products').all().map((p) => [p.id, p]));
   return {
-    products: products.map((p) => ({ ...p, base: map.get(`${p.id}|base`) ?? null,
+    products: products.map((p) => ({ ...p, base: map.get(`${p.id}|base`) ?? null, retail: map.get(`${p.id}|r`) ?? null,
       types: Object.fromEntries(types.map((t) => [t.id, map.get(`${p.id}|t:${t.id}`) ?? null])),
       agents: Object.fromEntries(agents.map((a) => [a.id, map.get(`${p.id}|a:${a.id}`) ?? null])) })),
     types, agents,
@@ -391,7 +391,7 @@ export function priceGrid(db) {
   };
 }
 const validScope = (db, scope) => {
-  if (scope === 'base') return true;
+  if (scope === 'base' || scope === 'r') return true;
   const m = /^([tac]):(\d+)$/.exec(String(scope));
   if (!m) return false;
   const id = Number(m[2]);

@@ -286,6 +286,9 @@ NEW_ROLE_PERMS.manager.push('sales.view', 'sales.manage', 'sales.load', 'sales.c
 NEW_ROLE_PERMS.storekeeper.push('sales.load');
 // Ta'minot: the manager buys from suppliers.
 NEW_ROLE_PERMS.manager.push('supply.view', 'supply.manage');
+// Ordinary sales (POS) on the monoblock: the storekeeper and the manager.
+NEW_ROLE_PERMS.manager.push('sales.pos');
+NEW_ROLE_PERMS.storekeeper.push('sales.pos');
 function backfillNewPermissions(db) {
   for (const [code, keys] of Object.entries(NEW_ROLE_PERMS)) {
     const row = db.prepare('SELECT id, permissions FROM roles WHERE code = ?').get(code);
