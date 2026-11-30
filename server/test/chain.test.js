@@ -40,7 +40,6 @@ test('whole chain: every step works together and the books balance', async () =>
   const S = Object.fromEntries((await ok(call(app, 'GET', '/api/erp/prod/stages', b), 'stages')).map((x) => [x.code, x.id]));
   const runBy = { produce: [u.tech], pour: [u.pour], incubator: [u.pour], cold: [u.keep], cap: [u.cap], finished: [u.keep], returns: [u.keep], reprocess_ok: [u.rep] };
   for (const [code, list] of Object.entries(runBy)) await ok(call(app, 'PUT', `/api/erp/prod/stages/${S[code]}`, b, { keepers: list }), code);
-  await ok(call(app, 'PUT', `/api/erp/prod/stages/${S.cap}`, b, { pieceRate: 90 }), 'cap rate');
   const fin = S.finished;
   await ok(call(app, 'PUT', '/api/erp/settings/milk-warehouse', b, { warehouseId: raw }), 'milk warehouse');
   const P = async (body) => (await post(b, '/api/erp/products', body)).id;
@@ -80,8 +79,9 @@ test('whole chain: every step works together and the books balance', async () =>
   // stage and the jars from the jar warehouse are taken by themselves
   // the Tex karta: the quyma recipe, the jar and the "Quyish" wage — the pouring recipe is made from it
   const wq = (await post(b, '/api/erp/prod/wage-types', { name: 'Quyish', amount: 170 })).id;
+  const wcap = (await post(b, '/api/erp/prod/wage-types', { name: 'Qopqoq yopish', amount: 90 })).id;
   await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { packId: p.jar, stages: ['produce', 'pour', 'incubator', 'cold', 'cap', 'finished', 'returns']
-    .map((c) => ({ stageId: S[c], ...(c === 'produce' ? { recipeId: cook.id } : {}), ...(c === 'pour' ? { wageTypeId: wq } : {}) })) }), 'tex karta');
+    .map((c) => ({ stageId: S[c], ...(c === 'produce' ? { recipeId: cook.id } : {}), ...(c === 'pour' ? { wageTypeId: wq } : c === 'cap' ? { wageTypeId: wcap } : {}) })) }), 'tex karta');
   const pourR = { id: (await ok(call(app, 'GET', `/api/erp/prod/map/${p.qatiq}`, b), 'map')).find((x) => x.id === S.pour).recipe_id };
   const t2 = await post(T.pour, '/api/erp/prod/tasks', { recipeId: pourR.id, units: 240 });
   await post(T.pour, `/api/erp/prod/tasks/${t2.id}/complete`, { workers: [u.pour, u.cap] });

@@ -7,7 +7,8 @@
 // warehouse or a staff member (goods "in someone's hands" while they work on them).
 // Every incoming quantity is a lot with its own unit cost; outgoing quantities take
 // the oldest lots first (FIFO).
-import { migrateTexV2 } from './tex.js';
+import { migrateStageRates, migrateTexV2 } from './tex.js';
+import { mergeFinishedWarehouse } from './stock.js';
 
 export const ERP_SCHEMA = `
 CREATE TABLE IF NOT EXISTS units (
@@ -826,6 +827,8 @@ export function setupErp(db, addColumn) {
   addColumn('product_stages', 'fill_id', 'INTEGER REFERENCES products(id)');
   seedErp(db);
   migrateTexV2(db);
+  migrateStageRates(db);
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").get()) mergeFinishedWarehouse(db);
 }
 
 // Stages 3 and 5 added recipe kinds ('pour', 'cap', 'reprocess'). A database created in stage 2 has

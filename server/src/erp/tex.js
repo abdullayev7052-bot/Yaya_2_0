@@ -61,6 +61,22 @@ export function resyncProduct(db, productId) {
   try { syncTexRecipes(db, productId, { strict: false }); } catch { /* the Tex karta will say what is missing */ }
 }
 
+// Once: the piece rate kept on a keep stage (Qopqoq yopish 90 so'm...) becomes a wage
+// type ("Qo'shimcha xarajatlar"), set on every Tex karta that has that stage.
+export function migrateStageRates(db) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").get()) return;
+  if (db.prepare("SELECT 1 FROM settings WHERE key = 'stage_rates_v2'").get()) return;
+  db.transaction(() => {
+    for (const st of db.prepare("SELECT id, name, piece_rate FROM warehouses WHERE is_stage = 1 AND stage_type = 'keep' AND piece_rate > 0").all()) {
+      let wt = db.prepare('SELECT id FROM wage_types WHERE lower(name) = lower(?)').get(st.name)?.id;
+      if (!wt) wt = Number(db.prepare('INSERT INTO wage_types (name, amount) VALUES (?, ?)').run(st.name, st.piece_rate).lastInsertRowid);
+      db.prepare('UPDATE product_stages SET wage_type_id = ? WHERE stage_id = ? AND wage_type_id IS NULL').run(wt, st.id);
+      db.prepare('UPDATE warehouses SET piece_rate = NULL WHERE id = ?').run(st.id);
+    }
+    db.prepare("INSERT INTO settings (key, value) VALUES ('stage_rates_v2', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run();
+  })();
+}
+
 // Once: pouring / packing recipes made by hand become Tex karta entries; reprocessing
 // ("Yaroqsiz qayta ishlash") and the "Qaytgan / Qayta ishlangan" product kinds go.
 export function migrateTexV2(db) {

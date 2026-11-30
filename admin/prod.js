@@ -425,11 +425,10 @@ views['prod-stages'] = async (v) => {
       ${manage ? '<button id="newSt">+ Bosqich</button>' : ''}</div>
     <p class="muted">Har bir bosqich — ombor ("Bosqich" sifatida Omborlar ro'yxatida ham bor). Bosqichdagi mas'ullar uni boshqaradi: oldingi bosqichdan oladi,
       miqdorni kiritadi, "kim bilan qildingiz"ni belgilaydi. <b>O'zgaradigan</b> bosqichda mahsulot boshqasiga aylanadi (tarkib, xomashyo, chegaralar, ishbay haq);
-      <b>O'zgarmas</b> bosqichda o'sha mahsulot keyingi joyga o'tadi (ishbay haq bo'lishi yoki bo'lmasligi mumkin).
+      <b>O'zgarmas</b> bosqichda o'sha mahsulot keyingi joyga o'tadi. Har bir bosqichning qo'shimcha xarajati mahsulotning Tex kartasida tanlanadi (tanlanmasa — xarajatsiz).
       Oldingi bosqichda yo'q miqdor kiritilsa — u manfiyga tushadi va ogohlantirish chiqadi; keyin kelgan mahsulot uni haqiqiy tannarxda yopadi.</p>
-    <div class="table-wrap"><table><thead><tr><th>#</th><th>Bosqich</th><th>Turi</th><th class="num">Ishbay, so'm</th><th>Mas'ullar</th><th></th></tr></thead><tbody>
+    <div class="table-wrap"><table><thead><tr><th>#</th><th>Bosqich</th><th>Turi</th><th>Mas'ullar</th><th></th></tr></thead><tbody>
     ${stages.map((s, i) => `<tr class="${s.active ? '' : 'voided'}"><td>${i + 1}</td><td><b>${esc(s.name)}</b></td><td>${esc(s.type_label)}</td>
-      <td class="num">${s.type === 'keep' && s.piece_rate ? fmtNum(s.piece_rate) : ''}</td>
       <td>${s.keepers.map(keeperName).join(', ') || '<span class="warn">belgilanmagan</span>'}</td>
       <td style="white-space:nowrap">${manage ? `<button class="ghost small" data-up="${s.id}" ${i ? '' : 'disabled'}>↑</button><button class="ghost small" data-down="${s.id}" ${i < stages.length - 1 ? '' : 'disabled'}>↓</button>
         <button class="ghost small" data-st="${s.id}">Tahrirlash</button>` : ''}</td></tr>`).join('')}
@@ -447,7 +446,7 @@ views['prod-stages'] = async (v) => {
     dlg.innerHTML = `<form method="dialog"><h2>${s ? 'Bosqichni tahrirlash' : 'Yangi bosqich'}</h2>
       <label>Nomi<input name="name" required value="${esc(s?.name ?? '')}"></label>
       <label>Turi<select name="type">${optionsHtml(Object.entries(meta.stageTypes), s?.type ?? 'keep')}</select></label>
-      <label id="rateL">Ishbay haq, 1 dona uchun (bo'sh — hisoblanmaydi)<input name="pieceRate" type="number" min="0" step="0.01" value="${s?.piece_rate ?? ''}"></label>
+      <p class="muted" id="rateL" style="margin:0">Qo'shimcha xarajat (masalan qopqoq yopish 90 so'm) har bir mahsulotning Tex kartasida, shu bosqich qatorida tanlanadi.</p>
       ${s ? '' : `<label>Qayerga qo'yiladi<select name="after"><option value="0">Eng boshiga</option>${stages.map((x) => `<option value="${x.id}" ${x === stages[stages.length - 1] ? 'selected' : ''}>"${esc(x.name)}"dan keyin</option>`).join('')}</select></label>`}
       <div id="keepEd"></div>
       ${s ? `<label style="display:flex;gap:8px;color:var(--text)"><input type="checkbox" name="active" ${s.active ? 'checked' : ''}> Faol</label>` : ''}
@@ -460,7 +459,7 @@ views['prod-stages'] = async (v) => {
     form.onsubmit = async (e) => {
       e.preventDefault();
       const f = form.elements;
-      const body = { name: f.name.value, type: f.type.value, pieceRate: f.pieceRate.value, keepers: readKeepers(),
+      const body = { name: f.name.value, type: f.type.value, keepers: readKeepers(),
         ...(s ? { active: f.active.checked } : { after: Number(f.after.value) }) };
       try { await (s ? prodApi('PUT', `/stages/${s.id}`, body) : prodApi('POST', '/stages', body)); dlg.close(); erpMeta = null; route(); } catch (ex) { $('#dlgErr').textContent = ex.message; }
     };
@@ -492,7 +491,8 @@ async function texCard(productId) {
       <label style="display:flex;gap:8px;color:var(--text);flex:1;align-items:center"><input type="checkbox" data-on ${s.on ? 'checked' : ''}> <b>${esc(s.name)}</b></label>
       ${s.tex ? `<div style="flex:2;display:grid;gap:4px">
           <label>Nima quyiladi<select data-fill data-plain><option value="">— Ishlab chiqarish quymasi —</option>${t.fills.map((x) => `<option value="${x.id}" ${x.id === s.fill_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
-          <label>Ish bay haq (1 dona)<select data-wage data-plain><option value="">— yo'q —</option>${t.wageTypes.map((x) => `<option value="${x.id}" ${x.id === s.wage_type_id ? 'selected' : ''}>${esc(x.name)} — ${fmtNum(x.amount)} so'm</option>`).join('')}</select></label></div>`
+          <label>Qo'shimcha xarajat (1 dona)<select data-wage data-plain><option value="">— yo'q —</option>${t.wageTypes.map((x) => `<option value="${x.id}" ${x.id === s.wage_type_id ? 'selected' : ''}>${esc(x.name)} — ${fmtNum(x.amount)} so'm</option>`).join('')}</select></label></div>`
+      : s.type === 'keep' ? `<label style="flex:2">Qo'shimcha xarajat (1 dona)<select data-wage data-plain><option value="">— yo'q —</option>${t.wageTypes.map((x) => `<option value="${x.id}" ${x.id === s.wage_type_id ? 'selected' : ''}>${esc(x.name)} — ${fmtNum(x.amount)} so'm</option>`).join('')}</select></label>`
       : s.type === 'change' ? `<label style="flex:2">${esc(HINT[s.code] ?? 'Tarkib')}<select data-recipe><option value="">— tanlang —</option>${s.recipes.map((r) => `<option value="${r.id}" ${r.id === s.recipe_id ? 'selected' : ''}>${esc(r.name)}${r.product ? ` → ${esc(r.product)}` : r.product_id ? '' : ' (umumiy)'}</option>`).join('')}</select></label>` : '<span class="muted" style="flex:2">tarkibsiz</span>'}
     </div>`).join('')}</div>
     <div class="row" style="margin-top:10px">
@@ -511,7 +511,8 @@ async function texCard(productId) {
     e.preventDefault();
     const stages = $$('[data-s]', form).filter((row) => $('[data-on]', row).checked)
       .map((row) => ({ stageId: Number(row.dataset.s), recipeId: $('[data-recipe]', row)?.value ? Number($('[data-recipe]', row).value) : null,
-        ...($('[data-wage]', row) ? { wageTypeId: $('[data-wage]', row).value || null, fillId: $('[data-fill]', row).value || null } : {}) }));
+        ...($('[data-wage]', row) ? { wageTypeId: $('[data-wage]', row).value || null } : {}),
+        ...($('[data-fill]', row) ? { fillId: $('[data-fill]', row).value || null } : {}) }));
     try { await prodApi('PUT', `/map/${productId}`, { stages, packId: form.elements.packId.value || null, labelId: form.elements.labelId.value || null }); dlg.close(); flash('Tex karta saqlandi'); route(); } catch (ex) { $('#dlgErr').textContent = ex.message; }
   };
   dlg.showModal();

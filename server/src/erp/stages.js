@@ -127,11 +127,13 @@ export function setProductMap(db, productId, entries) {
       rows.push({ stageId: st.id, recipeId: keepR && db.prepare('SELECT auto FROM recipes WHERE id = ?').get(keepR)?.auto ? keepR : null, wageTypeId: wt, fillId: fill });
       continue;
     }
+    const wtKeep = e.wageTypeId !== undefined ? e.wageTypeId : before.get(st.id)?.wage_type_id ?? null;
+    if (wtKeep && !db.prepare('SELECT 1 FROM wage_types WHERE id = ?').get(wtKeep)) throw new StockError("Qo'shimcha xarajat turi topilmadi");
     if (e.recipeId) {
       if (st.stage_type !== 'change') throw new StockError(`"${st.name}" — o'zgarmas bosqich, unda tarkib bo'lmaydi`);
       if (!texRecipes(db, productId, st).some((r) => r.id === e.recipeId)) throw new StockError(`"${st.name}" uchun bu tarkibni tanlab bo'lmaydi`);
     }
-    rows.push({ stageId: st.id, recipeId: e.recipeId });
+    rows.push({ stageId: st.id, recipeId: e.recipeId, wageTypeId: st.stage_code === 'produce' ? null : wtKeep });
   }
   db.transaction(() => {
     db.prepare('DELETE FROM product_stages WHERE product_id = ?').run(productId);
@@ -172,7 +174,8 @@ export function stageWaiting(db, stage) {
       .map((p) => {
         const from = prevStage(db, p.id, stage.id);
         const qty = from ? productBalance(db, { warehouseId: from }, p.id) : 0;
-        return { product_id: p.id, product: p.name, unit: p.unit, from, from_name: from ? holderName(db, { warehouseId: from }) : null, qty };
+        const paid = !!db.prepare('SELECT 1 FROM product_stages ps JOIN wage_types w ON w.id = ps.wage_type_id WHERE ps.product_id = ? AND ps.stage_id = ? AND w.amount > 0').get(p.id, stage.id);
+        return { product_id: p.id, product: p.name, unit: p.unit, from, from_name: from ? holderName(db, { warehouseId: from }) : null, qty, paid };
       }).filter((x) => x.from && x.qty > EPS);
   }
   if (stage.stage_code !== 'produce') {

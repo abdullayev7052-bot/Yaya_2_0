@@ -620,7 +620,8 @@ export function ensureWarehouseTypes(db) {
       const used = new Set();
       TYPE_SEED.forEach(([name, kinds, wk], i) => {
         let w = wk === 'raw_milk' ? milkWarehouse(db)
-          : db.prepare('SELECT id FROM warehouses WHERE kind = ? AND active = 1 ORDER BY is_stage, sort, id LIMIT 1').get(wk)?.id ?? null;
+          : db.prepare('SELECT id FROM warehouses WHERE kind = ? AND active = 1 ORDER BY is_stage, sort, id LIMIT 1').get(wk)?.id
+            ?? (wk === 'finished' ? db.prepare("SELECT id FROM warehouses WHERE stage_code = 'finished' AND is_stage = 1 AND active = 1").get()?.id : null) ?? null;
         if (w && used.has(w)) w = null;
         if (w) used.add(w);
         db.prepare('INSERT OR IGNORE INTO warehouse_types (name, product_kinds, warehouse_id, sort) VALUES (?, ?, ?, ?)').run(name, JSON.stringify(kinds), w, i);
@@ -636,6 +637,13 @@ export const typeOfKind = (db, kind) => {
 // A type's warehouse; a type without one gets a warehouse of its own name.
 export function typeWarehouse(db, t) {
   if (t.warehouse_id && db.prepare('SELECT 1 FROM warehouses WHERE id = ? AND active = 1').get(t.warehouse_id)) return t.warehouse_id;
+  // finished goods: the "Tayyor mahsulot ombori" stage — never a second warehouse of the same name
+  const fin = JSON.parse(t.product_kinds || '[]').includes('finished')
+    ? db.prepare("SELECT id FROM warehouses WHERE stage_code = 'finished' AND is_stage = 1 AND active = 1").get()?.id : null;
+  if (fin && !db.prepare('SELECT 1 FROM warehouse_types WHERE warehouse_id = ? AND id <> ?').get(fin, t.id)) {
+    db.prepare('UPDATE warehouse_types SET warehouse_id = ? WHERE id = ?').run(fin, t.id);
+    return fin;
+  }
   const id = Number(db.prepare("INSERT INTO warehouses (name, kind) VALUES (?, 'general')").run(
     db.prepare('SELECT 1 FROM warehouses WHERE name = ?').get(t.name) ? `${t.name} (${t.id})` : t.name).lastInsertRowid);
   db.prepare('UPDATE warehouse_types SET warehouse_id = ? WHERE id = ?').run(id, t.id);
@@ -669,6 +677,40 @@ export function createOpeningByKind(db, input, opts) {
 
 // A product's kind changed: what lies in ordinary warehouses (not stages) moves to
 // the new kind's warehouse straight away, as posted transfers.
+// Once: one "Tayyor mahsulot ombori". "Ombor turlari" had made a second warehouse for
+// finished goods next to the "Tayyor mahsulot ombori" stage; the stage becomes the
+// finished goods' warehouse, the other one's stock moves there (posted transfers),
+// its keepers keep it, and it is switched off (its history stays).
+export function mergeFinishedWarehouse(db) {
+  if (getSetting(db, 'finished_merged')) return;
+  const stage = db.prepare("SELECT * FROM warehouses WHERE stage_code = 'finished' AND is_stage = 1 AND active = 1").get();
+  // read the types as they are (never seed them here: that happens once warehouses exist)
+  const types = db.prepare('SELECT * FROM warehouse_types').all();
+  if (!types.length) return;
+  const t = types.find((x) => { try { return JSON.parse(x.product_kinds || '[]').includes('finished'); } catch { return false; } });
+  const old = t?.warehouse_id ? db.prepare('SELECT * FROM warehouses WHERE id = ?').get(t.warehouse_id) : null;
+  if (stage && t && old && old.id !== stage.id && !old.is_stage && old.kind !== 'vehicle') {
+    db.transaction(() => {
+      db.prepare('UPDATE warehouse_types SET warehouse_id = ? WHERE id = ?').run(stage.id, t.id);
+      // the keepers of the old one keep the goods; selling or loading may not go below zero, as before
+      for (const k of db.prepare('SELECT * FROM warehouse_keepers WHERE warehouse_id = ?').all(old.id)) {
+        db.prepare('INSERT OR IGNORE INTO warehouse_keepers (warehouse_id, user_id, kind, actions) VALUES (?, ?, ?, ?)').run(stage.id, k.user_id, k.kind ?? 'full', k.actions ?? null);
+      }
+      db.prepare('UPDATE warehouses SET allow_negative = ? WHERE id = ?').run(old.allow_negative ? 1 : 0, stage.id);
+      const left = db.prepare('SELECT m.product_id, ROUND(SUM(m.qty), 6) q FROM stock_moves m WHERE m.warehouse_id = ? GROUP BY m.product_id HAVING ABS(SUM(m.qty)) > ?').all(old.id, EPS);
+      for (const r of left) {
+        if (r.q < 0) continue; // a negative balance stays to be settled there
+        const d = createDoc(db, { type: 'transfer', from: { warehouseId: old.id }, to: { warehouseId: stage.id }, lines: [{ productId: r.product_id, qty: r.q }],
+          note: "Ikkita \"Tayyor mahsulot ombori\" bittaga birlashtirildi" }, { actor: 'system' });
+        postDoc(db, d.id, 'system');
+      }
+      const still = db.prepare('SELECT 1 FROM stock_moves WHERE warehouse_id = ? GROUP BY product_id HAVING ABS(SUM(qty)) > ? LIMIT 1').get(old.id, EPS);
+      if (!still) db.prepare("UPDATE warehouses SET active = 0, name = name || ' (birlashtirildi)' WHERE id = ?").run(old.id);
+    })();
+  }
+  setSetting(db, 'finished_merged', '1');
+}
+
 export function moveToHome(db, productId, actor) {
   const home = homeWarehouse(db, productId);
   if (!home) return [];

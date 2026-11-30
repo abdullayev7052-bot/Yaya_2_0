@@ -512,7 +512,7 @@ export function MoveScreen({ stage, item, onBack, onDone }) {
           {more && <Text style={{ color: C.err }}>"{item.from_name}"da hisobdagidan ko'p — u manfiyga tushadi va rahbarga xabar boradi</Text>}
           {q > 0 && q < item.qty - 0.0005 && <Text style={s.muted}>Qolgan {fmtQty(r3(item.qty - q))} {item.unit} "{item.from_name}"da qoladi</Text>}
         </View>
-        {!!stage.piece_rate && <Workers staff={meta?.staff} team={team} setTeam={setWorkers} />}
+        {!!item.paid && <Workers staff={meta?.staff} team={team} setTeam={setWorkers} />}
         <Btn title={busy ? '...' : 'Tasdiqlash'} onPress={save} disabled={busy || !(q > 0)} />
       </ScrollView>
     </View>

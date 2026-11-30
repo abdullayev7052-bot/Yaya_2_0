@@ -35,7 +35,6 @@ async function plant() {
   const S = Object.fromEntries(stages.map((s) => [s.code, s.id]));
   const keepers = { produce: [u.tech], pour: [u.pour1, u.pour2], incubator: [u.pour1, u.pour2], cold: [u.keep], cap: [u.cap], finished: [u.keep], returns: [u.keep], reprocess_ok: [u.rep], pack: [u.keep] };
   for (const [code, list] of Object.entries(keepers)) await ok(call(app, 'PUT', `/api/erp/prod/stages/${S[code]}`, b, { keepers: list }), `keepers ${code}`);
-  await ok(call(app, 'PUT', `/api/erp/prod/stages/${S.cap}`, b, { pieceRate: 90 }), 'cap rate');
   const P = async (body) => (await post(b, '/api/erp/products', body)).id;
   const p = {
     milk: await P({ name: 'Xom sut', kind: 'main_raw', unit: 'kg' }),
@@ -65,9 +64,10 @@ async function plant() {
       outputs: [{ productId: p.sepCream, costMode: 'fixed', costValue: 42000 }, { productId: p.skim, costMode: 'rest' }] }),
   };
   // Tex karta: production makes its quyma with r5; pouring — the container and the "Quyish" wage (no recipe)
-  const wt = { pour: (await post(b, '/api/erp/prod/wage-types', { name: 'Quyish', amount: 170 })).id };
+  // capping: an extra cost of 90 per jar (Qo'shimcha xarajat on the Tex karta)
+  const wt = { pour: (await post(b, '/api/erp/prod/wage-types', { name: 'Quyish', amount: 170 })).id, cap: (await post(b, '/api/erp/prod/wage-types', { name: 'Qopqoq yopish', amount: 90 })).id };
   await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { packId: p.jar, stages: ['produce', 'pour', 'incubator', 'cold', 'cap', 'finished', 'returns']
-    .map((c) => ({ stageId: S[c], recipeId: c === 'produce' ? r.r5.id : null, ...(c === 'pour' ? { wageTypeId: wt.pour } : {}) })) }), 'tex karta');
+    .map((c) => ({ stageId: S[c], recipeId: c === 'produce' ? r.r5.id : null, ...(wt[c] ? { wageTypeId: wt[c] } : {}) })) }), 'tex karta');
   r.pour = await texRecipe(app, b, p.qatiq, S.pour);
   const reasons = (await ok(call(app, 'GET', '/api/erp/reasons?section=tech', b), 'reasons'));
   return { app, db, ids, u, b, T, ok, post, wh, S, p, v, r, reasons, wt };
@@ -86,7 +86,8 @@ test('stages: ten stages in order, stages are warehouses, maps decide the previo
   const { app, db, b, S, p, ok } = await plant();
   const stages = (await call(app, 'GET', '/api/erp/prod/stages', b)).body;
   assert.deepEqual(stages.map((s) => s.code), ['produce', 'pour', 'pack', 'incubator', 'cold', 'cap', 'finished', 'returns', 'reprocess_ok']);
-  assert.equal(stages.find((s) => s.code === 'cap').piece_rate, 90);
+  const capRow = (await call(app, 'GET', `/api/erp/prod/tex/${p.qatiq}`, b)).body.stages.find((s) => s.code === 'cap');
+  assert.equal(capRow.wage_type_id != null, true, 'capping cost is on the Tex karta');
   assert.ok((await call(app, 'GET', '/api/erp/warehouses', b)).body.filter((w) => w.is_stage).every((w) => w.kind_label === 'Bosqich'));
   // a new 'keep' stage between the incubator and the cold room
   const st = await ok(call(app, 'POST', '/api/erp/prod/stages', b, { name: 'Sovutish tunneli', type: 'keep', after: S.incubator }), 'new stage');

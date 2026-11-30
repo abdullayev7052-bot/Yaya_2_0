@@ -854,7 +854,10 @@ export function keepTask(db, { uuid, stageId, productId, qty, workers, note }, {
       from = keptWarehouses(db, userId).find((w) => w !== st.id && productBalance(db, { warehouseId: w }, p.id) > EPS) ?? null;
       if (!from) throw new StockError(`"${p.name}" mahsuloti xaritasida "${st.name}"dan oldingi bosqich yo'q`);
     }
-    const ws = cleanWorkers(db, workers, userId);
+    // the extra cost of this stage for this product (Tex karta → "Qo'shimcha xarajat"); none — nothing is paid
+    const wt = db.prepare('SELECT w.* FROM product_stages ps JOIN wage_types w ON w.id = ps.wage_type_id WHERE ps.product_id = ? AND ps.stage_id = ?').get(p.id, st.id);
+    const rate = wt?.amount ?? 0;
+    const ws = rate > 0 ? cleanWorkers(db, workers, userId) : [userId];
     const n = db.prepare('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM prod_tasks').get().n;
     const tid = Number(db.prepare("INSERT INTO prod_tasks (uuid, number, stage_id, user_id, kind, plan, created_by) VALUES (?, ?, ?, ?, 'keep', ?, ?)")
       .run(u, n, st.id, userId, JSON.stringify({ productId: p.id, qty: q }), actor).lastInsertRowid);
@@ -866,7 +869,7 @@ export function keepTask(db, { uuid, stageId, productId, qty, workers, note }, {
     const lin = Number(ins.run(docId, p.id, q, JSON.stringify({ role: 'in', from }), 0).lastInsertRowid);
     const lout = Number(ins.run(docId, p.id, q, JSON.stringify({ role: 'out', mode: 'rest', to: st.id }), 100).lastInsertRowid);
     const taken = takeOut(db, ctx, { productId: p.id, h: { warehouseId: from }, qty: q, lineId: lin, kind: 'consume' });
-    const wage = payWorkers(db, ctx, ws, r2((st.piece_rate ?? 0) * q), `TQ-${n} · ${p.name}: ${st.name} ${st.piece_rate ?? 0} (${q} × ${st.piece_rate ?? 0})`);
+    const wage = rate > 0 ? payWorkers(db, ctx, ws, r2(rate * q), `TQ-${n} · ${p.name}: ${wt.name} ${rate} (${q} × ${rate})`) : 0;
     let wleft = wage;
     taken.forEach((x, i) => {
       const w = i === taken.length - 1 ? r2(wleft) : r2((wage * x.qty) / q);

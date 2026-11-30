@@ -2,6 +2,18 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Tex kartada har bir bosqichga qo'shimcha xarajat, 2026-11-30
+- Tex kartada yoqilgan har bir bosqichga (Issiqxona, Sovuqxona, Qopqoq yopish, Tayyor mahsulot ombori... va Quyish / Qadoqlash) **Qo'shimcha xarajat**
+  tanlanadi ("Qo'shimcha xarajatlar" turlaridan, 1 dona uchun). U mahsulot tannarxiga qo'shiladi va bajargan xodim(lar)ga ishbay sifatida yoziladi.
+  Tanlanmasa — bosqichdan o'tadi, pul sarflanmaydi ("kim bilan qildingiz" ham so'ralmaydi). Ishlab chiqarish bosqichida yo'q (u quyma kg da ishlaydi).
+- Bosqichning o'zidagi "Ishbay haq" maydoni olib tashlandi; jonli bazadagi bosqich narxlari (masalan Qopqoq yopish 90) shu nomli xarajat turiga
+  aylantirilib, shu bosqich yoqilgan hamma Tex kartalarga qo'yildi. 106 ta test.
+
+## Yaya 2.0 — Bitta "Tayyor mahsulot ombori", 2026-11-30
+- Ikkinchi "Tayyor mahsulot ombori (4)" (Ombor turlari o'zi yaratgan, bosqich bilan bir xil nomli) birlashtirildi: tayyor mahsulotlar ombori endi
+  "Tayyor mahsulot ombori" bosqichi; (4) dagi qoldiq o'z tannarxida unga o'tkazildi (o'tkazma hujjati bilan), mas'ullari unga ham mas'ul bo'ldi,
+  (4) o'chirildi (tarixi saqlanadi). Manfiyga ruxsat — avvalgi ombordagidek. Bundan keyin ikkinchisi yaratilmaydi. 104 ta test.
+
 ## Yaya 2.0 — Oxliq: Sovuqxonadan ham, 2026-11-30
 - Oxliqqa tayyor mahsulot faqat "Tayyor mahsulot ombori"dan emas, u turgan istalgan o'zgarmas bosqichdan (Sovuqxona, Qopqoq yopish...) ham olinadi
   (Vozvrat omboridan — yo'q). Mahsuloti bor joy birinchi ochiladi; bir nechta joy bo'lsa tepada tanlanadi. 102 ta test.

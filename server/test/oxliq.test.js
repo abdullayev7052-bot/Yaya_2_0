@@ -174,3 +174,55 @@ test('Oxliq from a "general" warehouse that Ombor turlari made for finished good
   assert.equal(d.kg, 1.2);
   assert.equal(bal(gen, p.qatiq).q, 0);
 });
+
+test('one "Tayyor mahsulot ombori": the second one Ombor turlari made merges into the stage', async () => {
+  const { app, db, b, keep, ok, post, p, S, bal } = await base();
+  const { mergeFinishedWarehouse } = await import('../src/erp/stock.js');
+  // as in the live data: the finished type points to a "general" warehouse with stock and a keeper
+  const old = (await post(b, '/api/erp/warehouses', { name: 'Tayyor mahsulot ombori (4)', kind: 'general', keepers: [keep] })).id;
+  const types = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types;
+  const fin = types.find((t) => t.product_kinds.includes('finished'));
+  db.prepare('UPDATE warehouse_types SET warehouse_id = ? WHERE id = ?').run(old, fin.id);
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: old }, lines: [{ productId: p.qatiq, qty: 2, unitCost: 2700 }, { productId: p.smetana, qty: 3, unitCost: 4500 }] });
+  db.prepare("DELETE FROM settings WHERE key = 'finished_merged'").run();
+  mergeFinishedWarehouse(db);
+  assert.equal(db.prepare('SELECT warehouse_id FROM warehouse_types WHERE id = ?').get(fin.id).warehouse_id, S.finished, 'finished goods live in the stage');
+  assert.deepEqual([bal(S.finished, p.qatiq), bal(S.finished, p.smetana)], [{ q: 2, c: 5400 }, { q: 3, c: 13500 }], 'stock moved at its cost');
+  assert.equal(bal(old, p.qatiq).q, 0);
+  const w = db.prepare('SELECT active, name FROM warehouses WHERE id = ?').get(old);
+  assert.equal(w.active, 0);
+  assert.match(w.name, /birlashtirildi/);
+  assert.ok(db.prepare('SELECT 1 FROM warehouse_keepers WHERE warehouse_id = ? AND user_id = ?').get(S.finished, keep), 'its keeper keeps the goods');
+  // runs once
+  mergeFinishedWarehouse(db);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM docs WHERE note LIKE ?').get('%birlashtirildi%').n, 2);
+});
+
+test('every stage on the Tex karta may carry an extra cost; none chosen — the step is free', async () => {
+  const { app, db, b, ok, post, p, S, bal } = await base();
+  const cap = (await post(b, '/api/erp/prod/wage-types', { name: 'Qopqoq yopish', amount: 90 })).id;
+  // qatiq: capping costs 90; smetana: capping without a cost
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { stages: [{ stageId: S.cold }, { stageId: S.cap, wageTypeId: cap }] }), 'map qatiq');
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${p.smetana}`, b, { stages: [{ stageId: S.cold }, { stageId: S.cap }] }), 'map smetana');
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.cold }, lines: [{ productId: p.qatiq, qty: 10, unitCost: 5000 }, { productId: p.smetana, qty: 10, unitCost: 7000 }] });
+  const { stageWaiting, getStage } = await import('../src/erp/stages.js');
+  const board = { waiting: stageWaiting(db, getStage(db, S.cap)) };
+  assert.deepEqual(board.waiting.map((w) => [w.product_id, w.paid]).sort(), [[p.qatiq, true], [p.smetana, false]].sort());
+  await post(b, '/api/erp/prod/moves', { stageId: S.cap, productId: p.qatiq, qty: 10 });
+  await post(b, '/api/erp/prod/moves', { stageId: S.cap, productId: p.smetana, qty: 10 });
+  assert.deepEqual(bal(S.cap, p.qatiq), { q: 10, c: 50900 }, 'the cost rides on the product');
+  assert.deepEqual(bal(S.cap, p.smetana), { q: 10, c: 70000 }, 'no extra cost chosen — none');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM party_entries WHERE kind = 'piece'").get().n, 1);
+});
+
+test('migration: a keep stage\'s old piece rate becomes a wage type on every map with that stage', async () => {
+  const { db, p, S } = await base();
+  const { migrateStageRates } = await import('../src/erp/tex.js');
+  db.prepare('UPDATE warehouses SET piece_rate = 90 WHERE id = ?').run(S.cap);
+  db.prepare('INSERT INTO product_stages (product_id, stage_id) VALUES (?, ?)').run(p.qatiq, S.cap);
+  db.prepare("DELETE FROM settings WHERE key = 'stage_rates_v2'").run();
+  migrateStageRates(db);
+  const w = db.prepare('SELECT w.name, w.amount FROM product_stages ps JOIN wage_types w ON w.id = ps.wage_type_id WHERE ps.product_id = ? AND ps.stage_id = ?').get(p.qatiq, S.cap);
+  assert.deepEqual([w.name, w.amount], ['Qopqoq yopish', 90]);
+  assert.equal(db.prepare('SELECT piece_rate FROM warehouses WHERE id = ?').get(S.cap).piece_rate, null);
+});
