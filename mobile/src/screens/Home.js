@@ -11,6 +11,7 @@ import { CloseShift, MoveScreen, NewTask, Production, TaskScreen, canProduce } f
 import { AgentOrder, AgentShop, AgentShops, AgentWriteoff, canAgent } from './Agent';
 import { LoadingDay, LoadingSheet, canLoad } from './Loading';
 import { Pos, canPos } from './Pos';
+import { PosHistory } from './PosHistory';
 import { AlertBanner } from '../AlertBanner';
 import { OutboxBadge } from '../Outbox';
 import { C, s } from '../ui';
@@ -23,6 +24,7 @@ const TABS = [
   ['agent', "Do'konlar", canAgent],
   ['loading', 'Yuklama', canLoad],
   ['pos', 'Sotuv', canPos],
+  ['posHist', 'Savdolar', canPos],
   ['today', 'Kun', () => api.can('reports.view')],
   ['shifts', 'Smenalar', () => api.can('shifts.view_all')],
   ['prod', 'Ishlab chiqarish', canProduce],
@@ -51,6 +53,8 @@ export default function Home({ tick, refresh, onLogout }) {
   // Agent: the visit screen of one shop.
   const [visitShop, setVisitShop] = useState(null);
   const [agentWo, setAgentWo] = useState(false);
+  // a return started from the sales history (goes to the Sotuv screen)
+  const [posPreset, setPosPreset] = useState(null);
   // Storekeeper: the loading sheet of one agent.
   const [loadAgent, setLoadAgent] = useState(null);
   const [toast, setToast] = useState('');
@@ -95,7 +99,8 @@ export default function Home({ tick, refresh, onLogout }) {
   } else if (current === 'collect') body = <Collector tick={tick} refresh={refresh} setFull={setFull} histReq={histReq} />;
   else if (current === 'agent') body = <AgentShops tick={tick} onOrder={setVisitShop} onWriteoff={() => setAgentWo(true)} onChanged={(m) => { say(m); refresh(); }} />;
   else if (current === 'loading') body = <LoadingDay tick={tick} onAgent={setLoadAgent} />;
-  else if (current === 'pos') body = <Pos onDone={(m) => { say(m); refresh(); }} />;
+  else if (current === 'pos') body = <Pos preset={posPreset} onPresetUsed={() => setPosPreset(null)} onDone={(m) => { say(m); refresh(); }} />;
+  else if (current === 'posHist') body = <PosHistory tick={tick} onDone={(m) => { say(m); refresh(); }} onReturn={(p) => { setPosPreset(p); setTab('pos'); }} />;
   else if (current === 'today') body = <Today onShift={setShiftId} />;
   else if (current === 'shifts') body = <Shifts onShift={setShiftId} tick={tick} />;
   else if (current === 'prod') body = <Production tick={tick} onNew={(x) => setProdView({ screen: 'new', ...x })} onMove={(x) => setProdView({ screen: 'move', ...x })} onTask={(id) => setProdView({ screen: 'task', id })} onClose={() => setProdView({ screen: 'close' })} />;

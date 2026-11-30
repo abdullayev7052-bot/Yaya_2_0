@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Savdolar (monoblok), 2026-11-30
+- Ilovada (monoblok) yangi **Savdolar** bo'limi: tepada **Sotuv / Qaytarish** almashtirgichi va qidiruv (mijoz yoki raqam); ro'yxatda raqam, holati
+  (Yakunlangan / Bekor qilingan), mijoz, jami, sana. Faqat oddiy sotuvlar — agentlar sotuvi bu yerda ko'rinmaydi.
+- Tanlangan hujjatning **cheki** o'ngda: sotuvchi, mijoz, telefon, sana, mahsulotlar, jami, to'lovlar, mijoz balansi oldin / keyin.
+- **Chop etish**, **Bekor qilish** (sabab bilan: mahsulot omborga qaytadi, pul kassadan chiqadi yoki mijoz balansi tiklanadi; kassada pul yetmasa — bekor qilinmaydi)
+  va sotuvdan **Qaytarish** — Sotuv ekraniga o'tib, shu savdoning mijozi va mahsulotlari bilan qaytarish oynasi ochiladi. 99 ta test.
+
 ## Yaya 2.0 — Oddiy sotuv (monoblok), 2026-11-30
 - Ilovada (monoblok) yangi **Sotuv** bo'limi: chapda mahsulotlar (qidiruv yoki ro'yxatdan tanlash, narxi va qoldig'i bilan), o'ngda mijoz va savat.
 - **Mijoz** ixtiyoriy: qidirish yoki yangi qo'shish (ism, telefon); tanlansa balansi (qarzi) ko'rinadi. Qarzga sotish uchun mijoz shart.

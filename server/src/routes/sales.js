@@ -8,7 +8,7 @@ import {
   pricesXlsx, salesOverview, salesSettings, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setPrice, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
 } from '../erp/sales.js';
 import { listVisits, saveVisit } from '../erp/visits.js';
-import { listPersons, posDoc, posProducts, posReceipt, posReturn, posSale, savePerson } from '../erp/pos.js';
+import { cancelPosDoc, listPersons, listPosDocs, posDoc, posProducts, posReceipt, posReturn, posSale, savePerson } from '../erp/pos.js';
 import { orderVsSale, returnsReport, salesReport, shopAnalytics, shopDebts, shopStatement } from '../erp/salesReports.js';
 import { AGENT_KINDS, agentStatement, agentWriteoff, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
 import { agentBoard, cancelOrder, listOrders, orderDetail, orderTotals, saveOrder } from '../erp/orders.js';
@@ -277,6 +277,12 @@ export default async function salesRoutes(app, { db }) {
   app.post('/pos/return', need(...POS), async (req, reply) => run(reply, () => {
     const d = posReturn(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
     log(req, 'pos.return', { id: d.id, label: d.label, total: d.total, kind: d.kind, person: d.person?.name });
+    return d;
+  }));
+  app.get('/pos/docs', need(...POS), async (req) => listPosDocs(db, { type: req.query.type, q: req.query.q, from: req.query.from, to: req.query.to }));
+  app.post('/pos/docs/:id/cancel', need(...POS), async (req, reply) => run(reply, () => {
+    const d = cancelPosDoc(db, Number(req.params.id), req.body?.reason, req.actor);
+    log(req, 'pos.cancel', { id: d.id, label: d.label, total: d.total, reason: req.body?.reason });
     return d;
   }));
   app.get('/pos/docs/:id', need(...POS), async (req, reply) => posDoc(db, Number(req.params.id)) ?? reply.code(404).send({ error: 'Topilmadi' }));

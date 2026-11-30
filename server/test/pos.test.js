@@ -83,3 +83,28 @@ test('POS return: clean back to its warehouse, expired to the Vozvrat ombori; of
   const rc = await ok(call(app, 'GET', `/api/erp/sales/pos/receipt/${r2.id}`, T), 'receipt');
   assert.match(rc.html, /Qaytarish cheki/);
 });
+
+test('POS history: list of sales / returns (no agent sales), cancel reverses everything', async () => {
+  const { app, T, ok, fin, p1, seh, cash, qty } = await base();
+  const per = await ok(call(app, 'POST', '/api/erp/sales/pos/persons', T, { name: 'Abdulloh', phone: '905010003' }), 'person');
+  const s1 = await ok(call(app, 'POST', '/api/erp/sales/pos/sale', T, { lines: [{ productId: p1, qty: 2 }], payments: [{ method: 'cash', amount: 24000 }] }), 's1');
+  const s2 = await ok(call(app, 'POST', '/api/erp/sales/pos/sale', T, { personId: per.id, lines: [{ productId: p1, qty: 1 }], payments: [{ method: 'debt', amount: 12000 }] }), 's2');
+  await ok(call(app, 'POST', '/api/erp/sales/pos/return', T, { personId: per.id, kind: 'clean', lines: [{ productId: p1, qty: 1 }] }), 'r1');
+  const sales = await ok(call(app, 'GET', '/api/erp/sales/pos/docs?type=sale', T), 'sales');
+  assert.deepEqual(sales.map((d) => d.id), [s2.id, s1.id]);
+  assert.equal(sales[0].seller, 'Aziz');
+  assert.equal((await ok(call(app, 'GET', '/api/erp/sales/pos/docs?type=return', T), 'returns')).length, 1);
+  assert.equal((await ok(call(app, 'GET', '/api/erp/sales/pos/docs?type=sale&q=Abdu', T), 'search')).length, 1);
+  // cancel the cash sale: goods back, cash out of the Seh kassa
+  assert.equal((await call(app, 'POST', `/api/erp/sales/pos/docs/${s1.id}/cancel`, T, {})).status, 400, 'a reason is needed');
+  const c = await ok(call(app, 'POST', `/api/erp/sales/pos/docs/${s1.id}/cancel`, T, { reason: 'xato' }), 'cancel');
+  assert.equal(c.status, 'cancelled');
+  assert.equal(cash(seh), 0);
+  assert.equal(qty(fin, p1), 50 - 1 + 1);
+  // cancel the credit sale: the customer's balance goes back
+  await ok(call(app, 'POST', `/api/erp/sales/pos/docs/${s2.id}/cancel`, T, { reason: 'xato' }), 'cancel 2');
+  assert.equal((await ok(call(app, 'GET', '/api/erp/sales/pos/persons?q=Abdu', T), 'person'))[0].balance, -12000, 'only the return is left on the balance');
+  assert.equal((await call(app, 'POST', `/api/erp/sales/pos/docs/${s2.id}/cancel`, T, { reason: 'x' })).status, 400, 'already cancelled');
+  const rc = await ok(call(app, 'GET', `/api/erp/sales/pos/receipt/${s1.id}`, T), 'receipt');
+  assert.match(rc.html, /BEKOR QILINGAN/);
+});

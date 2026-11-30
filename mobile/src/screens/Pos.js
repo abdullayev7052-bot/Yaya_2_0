@@ -120,7 +120,7 @@ function PayModal({ visible, title, total, allowDebt, onClose, onFinish, busy, e
   );
 }
 
-export function Pos({ onDone }) {
+export function Pos({ onDone, preset, onPresetUsed }) {
   const { width } = useWindowDimensions();
   const wide = width >= 760;
   const { data: products, err, load } = useLoad(() => api.erp('GET', '/sales/pos/products'), []);
@@ -133,6 +133,17 @@ export function Pos({ onDone }) {
   const [editQty, setEditQty] = useState(null);
   const [busy, setBusy] = useState(false);
   const P = useMemo(() => Object.fromEntries((products ?? []).map((p) => [p.id, p])), [products]);
+  // a return started from the sales history: its goods and customer, then Toza / Muddati o'tgan
+  useEffect(() => {
+    if (!preset) return;
+    setCart(preset.lines);
+    if (preset.person) {
+      setPerson(preset.person);
+      api.erp('GET', `/sales/pos/persons?q=${encodeURIComponent(preset.person.name)}`).then((l) => { const p = l.find((x) => x.id === preset.person.id); if (p) setPerson(p); }).catch(() => {});
+    } else setPerson(null);
+    setRet({ kind: null });
+    onPresetUsed?.();
+  }, [preset]);
   const list = (products ?? []).filter((p) => !q || textMatch(p.name, q));
   const lines = cart.filter((c) => P[c.productId]).map((c) => ({ ...c, p: P[c.productId], sum: r2(c.qty * (P[c.productId].price ?? 0)) }));
   const total = r2(lines.reduce((a, l) => a + l.sum, 0));
