@@ -11,6 +11,7 @@
 // - There is no "in my hands": goods are always in a warehouse or a stage.
 import { STAGE_TYPES } from './schema.js';
 import { StockError, getDoc, holderName, moveStock, nextNumber, productBalance, r3, stockReport } from './stock.js';
+import { fullWarehouses, keepersOf, setKeepers } from './keepers.js';
 
 const EPS = 0.0005;
 const nowIso = () => new Date().toISOString();
@@ -24,7 +25,7 @@ export function stageRow(db, w) {
   return {
     id: w.id, name: w.name, code: w.stage_code, type: w.stage_type, type_label: STAGE_TYPES[w.stage_type] ?? w.stage_type, piece_rate: w.piece_rate,
     sort: w.sort, active: w.active,
-    keepers: db.prepare('SELECT u.id, COALESCE(u.name, u.login) AS name FROM warehouse_keepers k JOIN users u ON u.id = k.user_id WHERE k.warehouse_id = ? ORDER BY name').all(w.id),
+    keepers: keepersOf(db, 'stage', w.id),
     recipes: db.prepare('SELECT id, name, kind, product_id, active FROM recipes WHERE stage_id = ? ORDER BY active DESC, sort, name').all(w.id),
     products: db.prepare('SELECT COUNT(*) AS n FROM product_stages WHERE stage_id = ?').get(w.id).n,
   };
@@ -55,9 +56,7 @@ export function saveStage(db, id, b) {
         .run(name ?? null, t, t === 'keep' ? (rate === undefined ? w.piece_rate : rate) : null, b.active == null ? null : Number(!!b.active), sid);
     }
     if (Array.isArray(b.keepers)) {
-      db.prepare('DELETE FROM warehouse_keepers WHERE warehouse_id = ?').run(sid);
-      const ins = db.prepare('INSERT OR IGNORE INTO warehouse_keepers (warehouse_id, user_id) SELECT ?, id FROM users WHERE id = ?');
-      for (const u of b.keepers) ins.run(sid, Number(u));
+      setKeepers(db, 'stage', sid, b.keepers);
     }
     if (Array.isArray(b.recipeIds)) {
       db.prepare('UPDATE recipes SET stage_id = NULL WHERE stage_id = ?').run(sid);
@@ -181,11 +180,13 @@ export function stageWaiting(db, stage) {
 // The stages a person runs (managers: all), each with what is in it and what waits.
 export function stageBoard(db, userId, { all = false } = {}) {
   const mine = new Set(keptWarehouses(db, userId));
+  const full = new Set(fullWarehouses(db, userId));
   return db.prepare('SELECT * FROM warehouses WHERE is_stage = 1 AND active = 1 ORDER BY sort, id').all()
     .filter((w) => all || mine.has(w.id))
     .map((w) => ({
-      ...stageRow(db, w), mine: mine.has(w.id),
-      contents: stockReport(db, { holder: { warehouseId: w.id } }),
+      ...stageRow(db, w), mine: mine.has(w.id), full: all || full.has(w.id),
+      // a partial keeper never sees the balance
+      contents: all || full.has(w.id) ? stockReport(db, { holder: { warehouseId: w.id } }) : [],
       waiting: stageWaiting(db, w),
     }));
 }

@@ -2,6 +2,18 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Mas'ul shaxs turlari, 2026-11-30
+- Ombor, bosqich va kassada mas'ul endi ikki xil (docs/MASUL_SHAXS.md):
+  **To'liq mas'ul** — qoldiqni real vaqtda ko'radi, hamma amalni qiladi, inventarizatsiya, kamomadga javobgar;
+  **Qisman mas'ul** — faqat belgilangan amallar (Kirim / Chiqim / Boshqa ro'yxatidan), qoldiqni ko'rmaydi, hujjatlardan faqat o'zinikini ko'radi.
+- Mas'ullar oynasi (ombor, bosqich, kassa tahrirlashda): xodim qo'shish, To'liq / Qisman, qismanga amallar va andozalar ("Faqat kirim", "Faqat chiqim",
+  "Kirim va chiqim (qoldiqsiz)"). Ro'yxatlarda qisman mas'ullar "(qisman)" deb belgilanadi. Bitta joyda bir nechta to'liq va qisman mas'ul.
+- Qisman mas'ul qoldiqdan ko'p olmoqchi bo'lsa — faqat "omborda yetarli emas" (necha dona borligi aytilmaydi).
+- O'tkazmani faqat to'liq mas'ul yoki "O'tkazmani qabul qilish" belgisi bor qisman mas'ul qabul qiladi (xabar ham faqat ularga).
+- Inventarizatsiya kamomadi faqat shu joyning to'liq mas'uliga yoziladi (har safar tanlanadi).
+- Quyish oynasida quyma qatori yonida "Bosqichda hozir: …" (har 10 soniyada yangilanadi). Ilovada qisman mas'ul joylar qoldiqsiz ko'rinadi, ulardan berish mumkin.
+- Hozirgi barcha mas'ullar to'liq mas'ul bo'lib qoldi. 101 ta test.
+
 ## Yaya 2.0 — Savdolar (monoblok), 2026-11-30
 - Ilovada (monoblok) yangi **Savdolar** bo'limi: tepada **Sotuv / Qaytarish** almashtirgichi va qidiruv (mijoz yoki raqam); ro'yxatda raqam, holati
   (Yakunlangan / Bekor qilingan), mijoz, jami, sana. Faqat oddiy sotuvlar — agentlar sotuvi bu yerda ko'rinmaydi.

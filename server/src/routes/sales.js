@@ -1,5 +1,6 @@
 // Sales API (Yaya 2.0, stage 11), under /api/erp/sales: shops and their types,
 // vehicles, agents, selling prices and the sales settings (part 11.1).
+import { hideStock } from '../erp/keepers.js';
 import { audit } from '../db/index.js';
 import { makeGuard } from '../auth.js';
 import { StockError } from '../erp/stock.js';
@@ -25,7 +26,7 @@ export default async function salesRoutes(app, { db }) {
       if (perms.length && !perms.some((p) => req.me.perms.has(p))) return reply.code(403).send({ error: "Bu amal uchun ruxsatingiz yo'q" });
     }],
   });
-  const bad = (reply, msg, details) => reply.code(400).send({ error: msg, details });
+  const bad = (reply, msg, details) => { const [m, dt] = hideStock(db, reply.request?.me, msg, details); return reply.code(400).send({ error: m, details: dt }); };
   const log = (req, action, details) => audit(db, req.actor, action, details);
   const run = (reply, fn) => {
     try { return fn(); } catch (e) { if (e instanceof StockError) return bad(reply, e.message, e.details); throw e; }

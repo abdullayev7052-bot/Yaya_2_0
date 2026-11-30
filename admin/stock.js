@@ -330,7 +330,7 @@ const stockTabs = {
       <div class="card table-wrap"><table><thead><tr><th>Nomi</th><th>Turi</th><th>Mas'ullar</th><th>Manfiy qoldiq</th><th>Ogohlantirish</th><th></th></tr></thead><tbody>
       ${list.map((w) => `<tr class="${w.active ? '' : 'voided'}"><td><b>${esc(w.name)}</b>${w.note ? `<div class="muted">${esc(w.note)}</div>` : ''}</td>
         <td>${esc(w.kind_label)}${w.is_stage ? ` <span class="muted">· ${esc(w.stage_type_label ?? '')}</span>` : ''}</td>
-        <td>${w.keepers.map((k) => esc(k.name)).join(', ') || '<span class="muted">—</span>'}</td>
+        <td>${w.keepers.map(keeperName).join(', ') || '<span class="muted">—</span>'}</td>
         <td>${w.allow_negative ? '<span class="warn">Ruxsat</span>' : 'Yo\'q'}</td><td>${w.warn_negative ? 'Ha' : 'Yo\'q'}</td>
         <td>${w.is_stage ? '<a href="#prod-stages">Bosqichlar →</a>' : can('stock.manage') ? `<button class="ghost small" data-edit="${w.id}">Tahrirlash</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Ombor yo\'q</td></tr>'}
       </tbody></table></div>
@@ -338,25 +338,24 @@ const stockTabs = {
     $('#milkWh', box).onchange = act(async (e) => { if (e.target.value) { await erp('PUT', '/settings/milk-warehouse', { warehouseId: Number(e.target.value) }); flash('Saqlandi'); } });
     const edit = (w = null) => {
       const dlg = $('#dlg');
-      const keepers = new Set((w?.keepers ?? []).map((k) => k.id));
       dlg.innerHTML = `<form method="dialog"><h2>${w ? 'Omborni tahrirlash' : 'Yangi ombor'}</h2>
         <label>Nomi<input name="name" required value="${esc(w?.name ?? '')}"></label>
         <label>Turi<select name="kind">${optionsHtml(Object.entries(m.warehouseKinds), w?.kind ?? 'general')}</select></label>
         <label style="display:flex;gap:8px;color:var(--text)"><input type="checkbox" name="allowNegative" ${w?.allow_negative ? 'checked' : ''}> Manfiy qoldiqqa ruxsat (kirimdan oldin berish mumkin)</label>
         <label style="display:flex;gap:8px;color:var(--text)"><input type="checkbox" name="warnNegative" ${w == null || w.warn_negative ? 'checked' : ''}> Manfiyga tushganda ogohlantirish</label>
-        <div><div class="muted" style="font-size:13px;margin-bottom:4px">Mas'ul xodimlar (qabul qiladi va beradi)</div>
-          <div class="checks">${staff.map((u) => `<label><input type="checkbox" name="keeper" value="${u.id}" ${keepers.has(u.id) ? 'checked' : ''}> ${esc(u.name)}</label>`).join('')}</div></div>
+        <div id="keepEd"></div>
         <label>Izoh<input name="note" value="${esc(w?.note ?? '')}"></label>
         ${w ? `<label style="display:flex;gap:8px;color:var(--text)"><input type="checkbox" name="active" ${w.active ? 'checked' : ''}> Faol</label>` : ''}
         <p class="err" id="dlgErr"></p>
         <div class="actions"><button type="button" class="ghost" value="cancel">Bekor</button><button value="ok">Saqlash</button></div></form>`;
       const form = $('form', dlg);
+      const readKeepers = keeperEditor($('#keepEd', dlg), 'warehouse', staff, w?.keepers ?? []);
       $('button[value=cancel]', dlg).onclick = () => dlg.close();
       form.onsubmit = async (e) => {
         e.preventDefault();
         const f = form.elements;
         const body = { name: f.name.value, kind: f.kind.value, allowNegative: f.allowNegative.checked, warnNegative: f.warnNegative.checked, note: f.note.value,
-          keepers: $$('input[name=keeper]:checked', form).map((x) => Number(x.value)) };
+          keepers: readKeepers() };
         if (w) body.active = f.active.checked;
         try { await (w ? erp('PATCH', `/warehouses/${w.id}`, body) : erp('POST', '/warehouses', body)); dlg.close(); erpMeta = null; route(); } catch (ex) { $('#dlgErr').textContent = ex.message; }
       };

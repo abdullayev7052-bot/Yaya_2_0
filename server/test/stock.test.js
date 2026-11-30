@@ -205,6 +205,11 @@ test('inventory shortage: asked every time; company, one person, or split by sum
   assert.equal(openAlerts(), 1);
   // more than the shortage cannot be charged
   assert.equal((await call(app, 'POST', `/api/erp/docs/${draft.id}/post`, b, { charges: [{ userId: ids.ali, amount: 30000 }] })).status, 400);
+  // only the warehouse's full keepers can be charged (chosen each time): Ali is not one yet
+  const notKeeper = await call(app, 'POST', `/api/erp/docs/${draft.id}/post`, b, { charges: [{ userId: ids.ali, amount: 15000 }] });
+  assert.equal(notKeeper.status, 400);
+  assert.match(notKeeper.body.error, /to'liq mas'ul/);
+  db.prepare("INSERT OR IGNORE INTO warehouse_keepers (warehouse_id, user_id, kind) VALUES (?, ?, 'full')").run(fin, ids.ali);
   // split: 15 000 to Ali, 4 000 to the storekeeper, the rest (2 000) to the company
   const ok = await call(app, 'POST', `/api/erp/docs/${draft.id}/post`, b, { charges: [{ userId: ids.ali, amount: 15000 }, { userId: ids.store, amount: 4000 }] });
   assert.equal(ok.status, 200);

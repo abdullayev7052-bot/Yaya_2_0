@@ -1507,6 +1507,56 @@ function importFlow(box) {
   });
 }
 
+
+// ------------------------------------------------------------------ Mas'ullar (keepers)
+// The editor of a place's keepers (ombor / bosqich / kassa): each one To'liq
+// (sees the balance, does everything) or Qisman (only the ticked actions, never
+// the balance). Returns a function that reads the list for saving.
+let keeperCat = null;
+const keeperName = (k) => `${esc(k.name)}${k.kind === 'partial' ? ' <span class="muted">(qisman)</span>' : ''}`;
+function keeperEditor(box, type, staff, keepers) {
+  const rows = (keepers ?? []).map((k) => ({ userId: k.id, kind: k.kind ?? 'full', actions: [...(k.actions ?? [])] }));
+  const nameOf = (id) => staff.find((u) => u.id === id)?.name ?? `#${id}`;
+  const draw = () => {
+    const cat = keeperCat;
+    const acts = cat?.actions?.[type];
+    box.innerHTML = `<div class="muted" style="font-size:13px;margin-bottom:4px">Mas'ullar — <b>To'liq</b>: qoldiqni ko'radi, hamma amalni qiladi; <b>Qisman</b>: faqat belgilangan amallar, qoldiqni ko'rmaydi</div>
+      ${rows.map((r, i) => `<div style="border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:6px" data-ki="${i}">
+        <div class="row" style="align-items:center;gap:8px"><b style="flex:1">${esc(nameOf(r.userId))}</b>
+          <select data-kk="kind" data-plain><option value="full" ${r.kind === 'full' ? 'selected' : ''}>To'liq mas'ul</option><option value="partial" ${r.kind === 'partial' ? 'selected' : ''}>Qisman mas'ul</option></select>
+          <button type="button" class="ghost small" data-kdel="${i}">✕</button></div>
+        ${r.kind === 'partial' && acts ? `<div class="row" style="margin-top:6px;align-items:center"><span class="muted">Andoza:</span>
+            ${Object.entries(cat.templates).map(([t, label]) => `<button type="button" class="ghost small" data-ktpl="${t}">${esc(label)}</button>`).join('')}</div>
+          ${[['in', 'Kirim'], ['out', 'Chiqim'], ['other', 'Boshqa']].filter(([g]) => acts[g]?.length).map(([g, gl]) => `<div style="margin-top:4px"><span class="muted" style="font-size:12px">${gl}</span>
+            <div class="checks" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">${acts[g].map(([k, label]) => `<label><input type="checkbox" data-kact="${k}" ${r.actions.includes(k) ? 'checked' : ''}> ${esc(label)}</label>`).join('')}</div></div>`).join('')}
+          ${r.actions.length ? '' : '<p class="warn" style="margin:4px 0 0">Hech bir amal belgilanmagan — bu xodim shu joyda hech narsa qila olmaydi</p>'}` : ''}
+      </div>`).join('') || '<p class="muted" style="margin:0 0 6px">Mas\'ul yo\'q</p>'}
+      <select data-kadd data-plain><option value="">+ Mas'ul qo'shish…</option>${staff.filter((u) => !rows.some((r) => r.userId === u.id)).map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select>`;
+  };
+  box.onchange = (e) => {
+    const card = e.target.closest('[data-ki]');
+    if (e.target.hasAttribute('data-kadd')) { const id = Number(e.target.value); if (id) { rows.push({ userId: id, kind: 'full', actions: [] }); draw(); } return; }
+    if (!card) return;
+    const r = rows[card.dataset.ki];
+    if (e.target.dataset.kk === 'kind') { r.kind = e.target.value; draw(); return; }
+    if (e.target.dataset.kact) { const k = e.target.dataset.kact; r.actions = e.target.checked ? [...new Set([...r.actions, k])] : r.actions.filter((x) => x !== k); draw(); }
+  };
+  box.onclick = (e) => {
+    const del = e.target.closest('[data-kdel]');
+    if (del) { rows.splice(Number(del.dataset.kdel), 1); draw(); return; }
+    const tpl = e.target.closest('[data-ktpl]');
+    if (tpl) {
+      const r = rows[e.target.closest('[data-ki]').dataset.ki];
+      const a = keeperCat.actions[type];
+      r.actions = tpl.dataset.ktpl === 'in_only' ? a.in.map(([k]) => k) : tpl.dataset.ktpl === 'out_only' ? a.out.map(([k]) => k) : [...a.in, ...a.out].map(([k]) => k);
+      draw();
+    }
+  };
+  draw();
+  if (!keeperCat) api('GET', '/keeper-actions', null, '/api/erp').then((c) => { keeperCat = c; draw(); }).catch(() => {});
+  return () => rows.map((r) => ({ userId: r.userId, kind: r.kind, actions: r.kind === 'partial' ? r.actions : [] }));
+}
+
 const route = act(async () => {
   if (!me) return;
   // Section scripts (stock, prod, finance, reports) add their groups as they load: redraw each time.

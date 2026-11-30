@@ -3,6 +3,7 @@
 // purchases and payments, payroll (salary, bonus, fine, payout), profit and loss,
 // and the company-wide balances. A cashbox keeper may hand their own cashbox over
 // to the main cashbox without finance rights.
+import { canCash, keepersOf, setKeepers } from '../erp/keepers.js';
 import { audit } from '../db/index.js';
 import { makeGuard } from '../auth.js';
 import { StockError, cancelDoc } from '../erp/stock.js';
@@ -32,7 +33,7 @@ export default async function financeRoutes(app, { db }) {
   // ---------------------------------------------------------------- cashboxes
   app.get('/cashboxes', guard('finance.view', 'finance.cash'), async () => db.prepare('SELECT * FROM cashboxes ORDER BY is_main DESC, active DESC, name').all()
     .map((c) => ({ ...c, balance: cashboxBalance(db, c.id),
-      keepers: db.prepare('SELECT u.id, COALESCE(u.name, u.login) AS name FROM cashbox_keepers k JOIN users u ON u.id = k.user_id WHERE k.cashbox_id = ?').all(c.id) })));
+      keepers: keepersOf(db, 'cashbox', c.id) })));
   app.get('/cashboxes/:id', guard('finance.view', 'finance.cash'), async (req, reply) => {
     const c = db.prepare('SELECT * FROM cashboxes WHERE id = ?').get(Number(req.params.id));
     if (!c) return reply.code(404).send({ error: 'Topilmadi' });
@@ -46,22 +47,19 @@ export default async function financeRoutes(app, { db }) {
   // Cashboxes and payment methods (were under sales until the sales part was taken out).
   const str = (v, n) => (v == null ? null : String(v).trim().slice(0, n) || null);
   const flag = (v) => (v == null ? null : Number(!!v));
-  const setKeepers = (id, keepers) => {
-    db.prepare('DELETE FROM cashbox_keepers WHERE cashbox_id = ?').run(id);
-    for (const u of keepers) db.prepare('INSERT OR IGNORE INTO cashbox_keepers (cashbox_id, user_id) SELECT ?, id FROM users WHERE id = ?').run(id, Number(u));
-  };
+  const saveKeepers = (id, keepers) => setKeepers(db, 'cashbox', id, keepers);
   app.post('/cashboxes', guard('finance.cash'), async (req, reply) => {
     const name = str(req.body?.name, 60);
     if (!name) return bad(reply, 'Nomi shart');
     const id = Number(db.prepare('INSERT INTO cashboxes (name) VALUES (?)').run(name).lastInsertRowid);
-    setKeepers(id, req.body?.keepers ?? []);
+    saveKeepers(id, req.body?.keepers ?? []);
     log(req, 'finance.cashbox', { id, name });
     return { id };
   });
   app.patch('/cashboxes/:id', guard('finance.cash'), async (req) => {
     const id = Number(req.params.id);
     db.prepare('UPDATE cashboxes SET name = COALESCE(?, name), active = COALESCE(?, active) WHERE id = ?').run(str(req.body?.name, 60), flag(req.body?.active), id);
-    if (Array.isArray(req.body?.keepers)) setKeepers(id, req.body.keepers);
+    if (Array.isArray(req.body?.keepers)) saveKeepers(id, req.body.keepers);
     return { ok: true };
   });
   app.get('/methods', guard('finance.view', 'finance.cash'), async () => db.prepare('SELECT * FROM payment_methods ORDER BY active DESC, sort, id').all());
@@ -84,7 +82,7 @@ export default async function financeRoutes(app, { db }) {
   app.post('/cash-moves', need(), async (req, reply) => {
     const b = req.body ?? {};
     if (!has(req, 'finance.cash')) {
-      const own = db.prepare('SELECT 1 FROM cashbox_keepers WHERE cashbox_id = ? AND user_id = ?').get(Number(b.fromId), req.me.id);
+      const own = canCash(db, req.me.id, Number(b.fromId), 'move_out');
       const main = db.prepare('SELECT 1 FROM cashboxes WHERE id = ? AND is_main = 1').get(Number(b.toId));
       if (!own || !main) return reply.code(403).send({ error: "Faqat o'z kassangizdan asosiy kassaga topshira olasiz" });
     }

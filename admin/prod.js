@@ -431,7 +431,7 @@ views['prod-stages'] = async (v) => {
     <div class="table-wrap"><table><thead><tr><th>#</th><th>Bosqich</th><th>Turi</th><th class="num">Ishbay, so'm</th><th>Mas'ullar</th><th></th></tr></thead><tbody>
     ${stages.map((s, i) => `<tr class="${s.active ? '' : 'voided'}"><td>${i + 1}</td><td><b>${esc(s.name)}</b></td><td>${esc(s.type_label)}</td>
       <td class="num">${s.type === 'keep' && s.piece_rate ? fmtNum(s.piece_rate) : ''}</td>
-      <td>${s.keepers.map((k) => esc(k.name)).join(', ') || '<span class="warn">belgilanmagan</span>'}</td>
+      <td>${s.keepers.map(keeperName).join(', ') || '<span class="warn">belgilanmagan</span>'}</td>
       <td style="white-space:nowrap">${manage ? `<button class="ghost small" data-up="${s.id}" ${i ? '' : 'disabled'}>↑</button><button class="ghost small" data-down="${s.id}" ${i < stages.length - 1 ? '' : 'disabled'}>↓</button>
         <button class="ghost small" data-st="${s.id}">Tahrirlash</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div></div>
@@ -444,23 +444,24 @@ views['prod-stages'] = async (v) => {
         <td>${manage ? `<button class="ghost small" data-tex="${p.id}">Tex karta</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Tayyor mahsulot yo\'q</td></tr>'}
       </tbody></table></div></div>`;
   const stEdit = (s = null) => {
-    const dlg = $('#dlg'); const keep = new Set((s?.keepers ?? []).map((k) => k.id));
+    const dlg = $('#dlg');
     dlg.innerHTML = `<form method="dialog"><h2>${s ? 'Bosqichni tahrirlash' : 'Yangi bosqich'}</h2>
       <label>Nomi<input name="name" required value="${esc(s?.name ?? '')}"></label>
       <label>Turi<select name="type">${optionsHtml(Object.entries(meta.stageTypes), s?.type ?? 'keep')}</select></label>
       <label id="rateL">Ishbay haq, 1 dona uchun (bo'sh — hisoblanmaydi)<input name="pieceRate" type="number" min="0" step="0.01" value="${s?.piece_rate ?? ''}"></label>
       ${s ? '' : `<label>Qayerga qo'yiladi<select name="after"><option value="0">Eng boshiga</option>${stages.map((x) => `<option value="${x.id}" ${x === stages[stages.length - 1] ? 'selected' : ''}>"${esc(x.name)}"dan keyin</option>`).join('')}</select></label>`}
-      <div><div class="muted" style="font-size:13px">Mas'ullar (shu bosqichni boshqaradi)</div><div class="checks">${meta.staff.map((u) => `<label><input type="checkbox" name="k" value="${u.id}" ${keep.has(u.id) ? 'checked' : ''}> ${esc(u.name)}</label>`).join('')}</div></div>
+      <div id="keepEd"></div>
       ${s ? `<label style="display:flex;gap:8px;color:var(--text)"><input type="checkbox" name="active" ${s.active ? 'checked' : ''}> Faol</label>` : ''}
       <p class="err" id="dlgErr"></p><div class="actions"><button type="button" class="ghost" value="cancel">Bekor</button><button value="ok">Saqlash</button></div></form>`;
     const form = $('form', dlg);
+    const readKeepers = keeperEditor($('#keepEd', dlg), 'stage', meta.staff, s?.keepers ?? []);
     const rateView = () => { $('#rateL', dlg).hidden = form.elements.type.value !== 'keep'; };
     form.elements.type.onchange = rateView; rateView();
     $('button[value=cancel]', dlg).onclick = () => dlg.close();
     form.onsubmit = async (e) => {
       e.preventDefault();
       const f = form.elements;
-      const body = { name: f.name.value, type: f.type.value, pieceRate: f.pieceRate.value, keepers: $$('input[name=k]:checked', form).map((x) => Number(x.value)),
+      const body = { name: f.name.value, type: f.type.value, pieceRate: f.pieceRate.value, keepers: readKeepers(),
         ...(s ? { active: f.active.checked } : { after: Number(f.after.value) }) };
       try { await (s ? prodApi('PUT', `/stages/${s.id}`, body) : prodApi('POST', '/stages', body)); dlg.close(); erpMeta = null; route(); } catch (ex) { $('#dlgErr').textContent = ex.message; }
     };

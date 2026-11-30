@@ -27,6 +27,8 @@ const holderQs = (h) => (h.warehouseId ? `warehouseId=${h.warehouseId}` : `userI
 
 export const canStock = () => api.canAny('stock.transfer', 'stock.writeoff', 'stock.inventory', 'stock.view_all');
 
+const PARTIAL_ACT = { transfer_out: "Boshqa joyga o'tkazma", transfer_in: "O'tkazmani qabul qilish", writeoff: 'Hisobdan chiqarish', inventory: 'Inventarizatsiya', production_out: 'Ishlab chiqarishga berish', task_out: 'Topshiriq bajarish', load_out: 'Agentga yuklama', pos_out: 'Oddiy sotuv' };
+
 function StockRows({ rows, empty }) {
   if (!rows?.length) return <Text style={s.muted}>{empty}</Text>;
   return rows.map((r) => (
@@ -92,11 +94,18 @@ export function Stock({ onForm, tick }) {
         </View>
       )}
 
-      {!(mine?.warehouses ?? []).length && (
+      {!(mine?.warehouses ?? []).length && !(mine?.partial ?? []).length && (
         <View style={[s.card, { gap: 4 }]}>
           <Text style={s.muted}>Siz hech bir ombor yoki bosqichga mas'ul emassiz.</Text>
         </View>
       )}
+      {/* partly responsible: what they may do there, never the stock */}
+      {(mine?.partial ?? []).map((w) => (
+        <View key={`p${w.id}`} style={[s.card, { gap: 4 }]}>
+          <Text style={s.h2}>{w.name}<Text style={s.muted}>  · qisman mas'ul</Text></Text>
+          <Text style={s.muted}>Qoldiq ko'rinmaydi. Ruxsat berilgan: {w.actions.map((a) => PARTIAL_ACT[a] ?? a).join(', ') || "hech narsa"}</Text>
+        </View>
+      ))}
       {(mine?.warehouses ?? []).map((w) => (
         <View key={w.id} style={[s.card, { gap: 4 }]}>
           <Text style={s.h2}>{w.name}{w.is_stage ? <Text style={s.muted}>  · bosqich</Text> : null}</Text>
@@ -158,7 +167,11 @@ export function StockForm({ type, onBack, onDone }) {
   const { data, err } = useLoad(() => Promise.all([api.cachedGet('/api/erp/meta'), api.cachedGet('/api/erp/stock/mine')]), []);
   const [meta, mine] = data ?? [null, null];
   // Goods are always in a warehouse or a stage: hand over from one you keep.
-  const sources = useMemo(() => (!meta ? [] : meta.warehouses.filter((w) => meta.myWarehouses.includes(w.id)).map((w) => ({ h: { warehouseId: w.id }, label: w.name }))), [meta]);
+  const need = type === 'writeoff' ? 'writeoff' : 'transfer_out';
+  const partIds = useMemo(() => new Set((meta?.myPartial ?? []).filter((p) => p.actions.includes(need)).map((p) => p.id)), [meta, need]);
+  const sources = useMemo(() => (!meta ? [] : meta.warehouses.filter((w) => meta.myWarehouses.includes(w.id) || partIds.has(w.id))
+    .map((w) => ({ h: { warehouseId: w.id }, label: partIds.has(w.id) ? `${w.name} (qisman)` : w.name }))), [meta, partIds]);
+  const { data: allProducts } = useLoad(() => api.cachedGet('/api/erp/products?stock=1'), []);
   const [fromSel, setFrom] = useState(null);
   const from = fromSel ?? (mine?.warehouses[0] ? { warehouseId: mine.warehouses[0].id } : {});
   const [to, setTo] = useState(null);
@@ -168,14 +181,17 @@ export function StockForm({ type, onBack, onDone }) {
   const [chargeUser, setChargeUser] = useState(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const available = !mine ? [] : (mine.warehouses.find((w) => w.id === from.warehouseId)?.rows ?? []);
+  // a partly kept place: every product, no quantities (the server says "yetarli emas" if short)
+  const partialFrom = partIds.has(from.warehouseId);
+  const available = partialFrom ? (allProducts ?? []).map((p) => ({ product_id: p.id, product: p.name, unit: p.unit, qty: null }))
+    : !mine ? [] : (mine.warehouses.find((w) => w.id === from.warehouseId)?.rows ?? []);
   const reason = meta?.reasons.find((r) => r.id === reasonId);
   const needCharge = type === 'writeoff' && reason?.charge === 'staff';
   const targets = !meta ? [] : [
     ...meta.warehouses.map((w) => ({ h: { warehouseId: w.id }, label: w.name, sub: w.is_stage ? 'Bosqich' : 'Ombor' })),
   ].filter((t) => hKey(t.h) !== hKey(from) && (!toQuery || textMatch(t.label, toQuery)));
   const lines = available.map((r) => ({ productId: r.product_id, qty: toNumber(qty[r.product_id] || 0) })).filter((l) => l.qty > 0);
-  const over = available.find((r) => toNumber(qty[r.product_id] || 0) > r.qty);
+  const over = available.find((r) => r.qty != null && toNumber(qty[r.product_id] || 0) > r.qty);
   const ok = lines.length && !over && (type === 'transfer' ? !!to : !!reasonId && (!needCharge || !!chargeUser));
 
   const submit = async () => {
@@ -202,8 +218,8 @@ export function StockForm({ type, onBack, onDone }) {
         <View style={[s.card, { gap: 2 }]}>
           <Text style={[s.muted, { marginBottom: 4 }]}>Mahsulot va miqdor</Text>
           {!available.length && <Text style={s.muted}>Bu yerda mahsulot yo'q</Text>}
-          {available.filter((r) => r.qty > 0).map((r) => (
-            <QtyRow key={r.product_id} name={r.product} unit={r.unit} hint={`Bor: ${fmtQty(r.qty)} ${r.unit}`}
+          {available.filter((r) => r.qty == null || r.qty > 0).map((r) => (
+            <QtyRow key={r.product_id} name={r.product} unit={r.unit} hint={r.qty == null ? '' : `Bor: ${fmtQty(r.qty)} ${r.unit}`}
               value={qty[r.product_id] ?? ''} onChange={(v) => setQty((q) => ({ ...q, [r.product_id]: v }))} />
           ))}
           {!!over && <Text style={s.err}>{over.product}: bor miqdordan ko'p</Text>}

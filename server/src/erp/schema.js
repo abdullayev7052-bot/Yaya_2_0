@@ -801,6 +801,11 @@ export function setupErp(db, addColumn) {
   addColumn('cashboxes', 'kind', 'TEXT');
   addColumn('cashboxes', 'user_id', 'INTEGER REFERENCES users(id)');
   migratePartyTypes(db);
+  // Mas'ul shaxs turlari: full (To'liq) / partial (Qisman, with its actions)
+  for (const t of ['warehouse_keepers', 'cashbox_keepers']) {
+    addColumn(t, 'kind', "TEXT NOT NULL DEFAULT 'full'");
+    addColumn(t, 'actions', 'TEXT');
+  }
   // ordinary sales: the customer (person) of a sale / return
   addColumn('docs', 'person_id', 'INTEGER REFERENCES persons(id)');
   for (const t of ['sales_evenings', 'sales_handovers']) {

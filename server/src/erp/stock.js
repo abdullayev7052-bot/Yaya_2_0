@@ -749,7 +749,8 @@ export function listDocs(db, { type, status, holder, from, to, limit = 300 } = {
 
 // Hand-overs waiting for this user: addressed to them or to a warehouse they keep.
 export function inbox(db, userId) {
-  const rows = db.prepare(`SELECT * FROM docs WHERE status = 'sent' AND (to_user = ? OR to_wh IN (SELECT warehouse_id FROM warehouse_keepers WHERE user_id = ?))
+  const rows = db.prepare(`SELECT * FROM docs WHERE status = 'sent' AND (to_user = ? OR to_wh IN (SELECT warehouse_id FROM warehouse_keepers WHERE user_id = ?
+      AND (COALESCE(kind, 'full') = 'full' OR actions LIKE '%"transfer_in"%')))
     ORDER BY doc_date`).all(userId, userId);
   return rows.map((d) => docDetail(db, d.id));
 }

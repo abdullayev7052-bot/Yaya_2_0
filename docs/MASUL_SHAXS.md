@@ -1,7 +1,7 @@
 # Mas'ul shaxs turlari — tuzilma (reja)
 
-Holat (2026-11-30): **reja**, hali qurilmagan. Ruxsatlar sahifasi qayta tuzilganda shu tuzilma asosida quriladi
-(keyingi o'zgarishlar ro'yxatidagi "Ruxsatlar sahifasini qayta tuzish" bandi bilan birga).
+Holat (2026-11-30): **asosi qurildi** — ombor, bosqich va kassada To'liq / Qisman mas'ul, amallar ro'yxati, andozalar, qoldiqni yashirish,
+"omborda yetarli emas", kamomad faqat to'liq mas'ullarga. Ruxsatlar sahifasi qayta tuzilganda (keyingi o'zgarishlar) shu tuzilma bilan bog'lanadi.
 
 ## 1. Hozir qanday
 
@@ -69,8 +69,7 @@ Andozani tanlab, keyin qo'shimcha belgilarni o'zgartirish mumkin.
 2. **O'tkazmani kim qabul qiladi:** qabul qiluvchi joyning to'liq mas'ullari va "Kirim: o'tkazmani qabul qilish" belgisi bor qisman mas'ullar.
    Qabul kutayotgan o'tkazma xabari faqat ularga chiqadi.
 3. **Kamomad javobgarligi:** inventarizatsiyada kamomad chiqsa — faqat to'liq mas'ullar orasidan tanlanadi (yoki teng bo'linadi); qisman mas'ul javobgar emas.
-4. **Mas'ullik tarixi:** kim qachondan qachongacha mas'ul bo'lgani saqlanadi (mashinalardagidek). Hisobotlarda "o'sha paytdagi mas'ul" ko'rinadi.
-5. **Mas'ullikni topshirish:** to'liq mas'ul almashganda — ixtiyoriy "topshirish-qabul" inventarizatsiyasi (qoldiq kimdan kimga o'tgani hujjatlanadi).
+4. **Mas'ullik tarixi** va 5. **topshirish-qabul** — hozircha yo'q (keyin): har bir amalni kim qilgani hujjatlarda ko'rinadi.
 6. **Bo'sh qolgan joy:** joyning birorta to'liq mas'uli qolmasa — ogohlantirish chiqadi (kimdir javob berishi kerak).
 7. **Qisman mas'ulning cheklovlari (keyinroq):** bitta amalda eng ko'p summa yoki miqdor; kunlik chegara (masalan kassadan chiqim kuniga X so'mgacha).
 8. **Kassa kunini yopish:** qisman mas'ullar pul kiritadi, kun oxirida to'liq mas'ul kassani sanaydi va farqni ko'radi.
@@ -84,9 +83,11 @@ Andozani tanlab, keyin qo'shimcha belgilarni o'zgartirish mumkin.
 - Xodim kartasida: u qaysi joylarga, qanday turda mas'ul ekanining ro'yxati.
 - "Mas'ullar" hisoboti: har bir joy va uning mas'ullari, bo'sh qolgan joylar.
 
-## 8. Savollar (javobingiz kerak)
+## 8. Rahbar javoblari
 
-1. Kamomad bir nechta to'liq mas'ul orasida qanday bo'linsin: teng bo'linsinmi yoki har safar tanlansinmi?
-2. Qisman mas'ul o'zi kiritgan amallar tarixini ko'rsinmi (masalan, sotuvchi bugun kassaga qancha kiritganini)?
-3. Qisman mas'ulga "bor / yo'q" (sonsiz) ko'rsatilsinmi yoki umuman hech narsa ko'rsatilmasinmi?
-4. Mas'ullik topshirilganda inventarizatsiya majburiy bo'lsinmi yoki ixtiyoriy?
+1. Kamomad — har safar tanlanadi (faqat shu joyning to'liq mas'ullari orasidan).
+2. Qisman mas'ul — faqat o'zi qilgan amallarni ko'radi (joyning hamma amallarini emas).
+3. Qisman mas'ulga hech narsa ko'rsatilmaydi — yetmasa faqat "omborda yetarli emas" (yoki manfiyga ruxsat bo'lsa, manfiyga ishlatadi).
+4. Topshirish-qabul va mas'ullik o'zgarishidagi inventarizatsiya — hozircha yo'q (keyin): har bir amalni kim qilgani tizimda ko'rinib turadi.
+5. Quyuvchi o'z bosqichida to'liq mas'ul: quyish oynasida quyma qatori yonida bosqichdagi qoldiq real vaqtda ko'rinadi;
+   idish omboriga esa qisman mas'ul — idish ishlatadi, qoldig'ini ko'rmaydi.

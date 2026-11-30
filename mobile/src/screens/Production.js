@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
@@ -221,6 +221,15 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
   const [busy, setBusy] = useState(false);
   const [altFor, setAltFor] = useState(null); // the line whose ⇄ list is open
   const perUnit = r && PER_UNIT.has(r.kind);
+  // what this stage holds right now (its keeper sees it): refreshed every 10 s
+  const [stageStock, setStageStock] = useState({});
+  useEffect(() => {
+    let alive = true;
+    const pull = () => api.erp('GET', `/stock?warehouseId=${stageId}`).then((x) => { if (alive) setStageStock(Object.fromEntries(x.rows.map((row) => [row.product_id, row.qty]))); }).catch(() => {});
+    pull();
+    const t = setInterval(pull, 10000);
+    return () => { alive = false; clearInterval(t); };
+  }, [stageId]);
   // Grey suggested numbers: off for a recipe set so in the panel; the plan is used
   // as a suggestion unless that day's plan says not to.
   const sug = r?.suggest !== 0;
@@ -295,6 +304,7 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
                   <Num value={x.typed} placeholder={x.suggest != null ? String(x.suggest) : '0'} unit={x.unit}
                     onChange={(v) => setOver((o) => ({ ...o, [x.l.id]: { ...(o[x.l.id] ?? {}), qty: v } }))} />
                 </View>
+                {stageStock[x.pid] != null && <Text style={{ color: C.accent, fontSize: 13, textAlign: 'right' }}>Bosqichda hozir: {fmtQty(stageStock[x.pid])} {x.unit}</Text>}
                 {x.variants.length > 0 && !x.variants.some((v) => v.id === x.pid) && <Text style={{ color: C.warn, fontSize: 13 }}>⇄ bosib variantini tanlang — tanlanmasa omborda ko'pi olinadi</Text>}
               </View>
             ))}

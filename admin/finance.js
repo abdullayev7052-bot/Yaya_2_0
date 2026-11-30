@@ -40,7 +40,7 @@ views.finance = async (v) => {
       <button data-k="move" class="ghost">⇄ Kassadan kassaga</button><button data-k="count" class="ghost">Kassani sanash</button><button data-k="open" class="ghost">Boshlang'ich qoldiq</button></div>` : ''}
     <div class="card table-wrap"><table><thead><tr><th>Kassa</th><th>Mas'ullar</th><th class="num">Qoldiq</th>${c ? '<th></th>' : ''}</tr></thead><tbody>
       ${boxes.map((b) => `<tr class="${b.active ? '' : 'voided'}"><td><a href="#cashbox?id=${b.id}">${esc(b.name)}</a>${b.is_main ? ' <span class="muted">(asosiy)</span>' : ''}</td>
-        <td class="muted">${b.keepers.map((k) => esc(k.name)).join(', ')}</td><td class="num"><b>${fmtMoney(b.balance)}</b></td>${c ? `<td><button class="ghost small" data-cb="${b.id}">Tahrirlash</button></td>` : ''}</tr>`).join('')}
+        <td class="muted">${b.keepers.map(keeperName).join(', ')}</td><td class="num"><b>${fmtMoney(b.balance)}</b></td>${c ? `<td><button class="ghost small" data-cb="${b.id}">Tahrirlash</button></td>` : ''}</tr>`).join('')}
     </tbody></table>${c ? '<button class="small" id="newCb" style="margin-top:8px">+ Kassa</button>' : ''}
       <p class="muted">Sut yig'uvchi xonadonga dalada to'lasa, pul uning o'z kassasidan chiqadi; mas'ul "Kassadan kassaga" bilan asosiy kassadan oladi yoki unga topshiradi.</p></div>
     <div class="card"><h2>To'lov turlari</h2><table><tbody>${methods.map((x) => `<tr class="${x.active ? '' : 'voided'}"><td>${esc(x.name)}</td><td>${c ? `<button class="ghost small" data-pm="${x.id}">Tahrirlash</button>` : ''}</td></tr>`).join('')}</tbody></table>
@@ -53,14 +53,15 @@ views.finance = async (v) => {
   $$('[data-pm]', v).forEach((b) => { b.onclick = () => pmForm(methods.find((x) => x.id === Number(b.dataset.pm))); });
   const cbForm = async (cb = null) => {
     const staff = (await loadMeta()).staff;
-    const dlg = $('#dlg'); const keep = new Set((cb?.keepers ?? []).map((k) => k.id));
+    const dlg = $('#dlg');
     dlg.innerHTML = `<form method="dialog"><h2>${cb ? 'Kassa' : 'Yangi kassa'}</h2><label>Nomi<input name="name" required value="${esc(cb?.name ?? '')}"></label>
-      <div><div class="muted" style="font-size:13px">Mas'ullar</div><div class="checks">${staff.map((u) => `<label><input type="checkbox" name="k" value="${u.id}" ${keep.has(u.id) ? 'checked' : ''}> ${esc(u.name)}</label>`).join('')}</div></div>
+      <div id="keepEd"></div>
       ${cb ? `<label style="display:flex;gap:8px;color:var(--text)"><input type="checkbox" name="active" ${cb.active ? 'checked' : ''}> Faol</label>` : ''}
       <p class="err" id="dlgErr"></p><div class="actions"><button type="button" class="ghost" value="cancel">Bekor</button><button value="ok">Saqlash</button></div></form>`;
     const form = $('form', dlg); $('button[value=cancel]', dlg).onclick = () => dlg.close();
+    const readKeepers = keeperEditor($('#keepEd', dlg), 'cashbox', staff, cb?.keepers ?? []);
     form.onsubmit = async (e) => { e.preventDefault();
-      const body = { name: form.elements.name.value, keepers: $$('input[name=k]:checked', form).map((x) => Number(x.value)), ...(cb ? { active: form.elements.active.checked } : {}) };
+      const body = { name: form.elements.name.value, keepers: readKeepers(), ...(cb ? { active: form.elements.active.checked } : {}) };
       try { await (cb ? finApi('PATCH', `/cashboxes/${cb.id}`, body) : finApi('POST', '/cashboxes', body)); dlg.close(); route(); } catch (ex) { $('#dlgErr').textContent = ex.message; } };
     dlg.showModal();
   };

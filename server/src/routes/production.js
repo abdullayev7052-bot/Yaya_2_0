@@ -4,6 +4,7 @@
 // over-limit tasks and shifts (prod.approve) and set stages, maps and recipes
 // (prod.manage). Sums are stripped for anyone without stock.costs.
 import bcrypt from 'bcryptjs';
+import { hideStock } from '../erp/keepers.js';
 import { audit } from '../db/index.js';
 import { saveSafety } from '../backup.js';
 import { makeGuard } from '../auth.js';
@@ -19,7 +20,7 @@ import { deletePlan, listPlans, planOf, planReport, planView, savePlan, today } 
 export default async function productionRoutes(app, { db }) {
   const need = makeGuard(app, db);
   const has = (req, p) => req.me.perms.has(p);
-  const bad = (reply, msg, details) => reply.code(400).send({ error: msg, details });
+  const bad = (reply, msg, details) => { const [m, dt] = hideStock(db, reply.request?.me, msg, details); return reply.code(400).send({ error: m, details: dt }); };
   const deny = (reply) => reply.code(403).send({ error: "Ruxsat yo'q" });
   const log = (req, action, details) => audit(db, req.actor, action, details);
   const run = (reply, fn) => {

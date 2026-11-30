@@ -2,6 +2,7 @@
 // Excel import. Used by the panel (admin) and by the workplace app (staff), each
 // within their permissions. Costs and sums are removed from every answer for users
 // without stock.costs, so ordinary staff never receive them.
+import { KEEPER_ACTIONS, KEEPER_TEMPLATES, canKeep, fullKeepersOf, fullWarehouses, hideStock, isFullKeeper, keepersOf, partialWarehouses, setKeepers } from '../erp/keepers.js';
 import { audit } from '../db/index.js';
 import { makeGuard } from '../auth.js';
 import { getSetting, setSetting } from '../settings.js';
@@ -34,18 +35,32 @@ export default async function erpRoutes(app, { db }) {
   const optNum = (v) => (v == null || v === '' ? null : (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : NaN));
   const flag = (v, dflt) => (v == null ? dflt : Number(!!v));
   const stockErr = (reply, e) => {
-    if (e instanceof StockError) return bad(reply, e.message, e.details);
+    if (e instanceof StockError) { const [m, dt] = hideStock(db, reply.request?.me, e.message, e.details); return bad(reply, m, dt); }
     throw e;
   };
 
   app.addHook('preSerialization', async (req, reply, payload) => (req.me && !req.me.perms.has('stock.costs') ? stripCosts(payload) : payload));
 
-  // Warehouses this user is responsible for.
-  const keeperOf = (userId) => db.prepare('SELECT warehouse_id FROM warehouse_keepers WHERE user_id = ?').all(userId).map((r) => r.warehouse_id);
-  // May the user act for this place (hand out its goods, count it)? A warehouse or
-  // stage they keep, or anything with stock.manage. (Nothing is "in hands" any more.)
-  const canActFor = (req, h) => !!h && (has(req, 'stock.manage') || (h.userId === req.me.id) || (h.warehouseId && keeperOf(req.me.id).includes(h.warehouseId)));
-  const canSee = (req, h) => has(req, 'stock.view_all') || canActFor(req, h);
+  // Warehouses this user answers for in full (To'liq mas'ul) — the ones whose stock they see.
+  const keeperOf = (userId) => fullWarehouses(db, userId);
+  // May the user do this action for this place? stock.manage anywhere; a full keeper
+  // everything there; a partial keeper only the actions ticked for them.
+  const canActFor = (req, h, action) => !!h && (has(req, 'stock.manage') || (h.userId === req.me.id)
+    || (h.warehouseId && (isFullKeeper(db, req.me.id, h.warehouseId) || (action && canKeep(db, req.me.id, h.warehouseId, action)))));
+  // Seeing a place's balance: stock.view_all, or a full keeper of it (never a partial one).
+  const canSee = (req, h) => has(req, 'stock.view_all') || has(req, 'stock.manage') || (!!h && (h.userId === req.me.id || (h.warehouseId && isFullKeeper(db, req.me.id, h.warehouseId))));
+
+  // An inventory shortage may be charged only to the place's full keepers (chosen each time).
+  const chargedNotFull = (whId, charges) => {
+    if (!whId || !Array.isArray(charges) || !charges.length) return null;
+    const full = new Set(fullKeepersOf(db, whId).map((k) => k.id));
+    if (!full.size) return null;
+    const bad2 = charges.find((c) => Number(c.amount) > 0 && !full.has(Number(c.userId)));
+    return bad2 ? `Kamomad faqat shu omborning to'liq mas'uliga yoziladi: ${fullKeepersOf(db, whId).map((k) => k.name).join(', ')}` : null;
+  };
+  // Mas'ul shaxs: the actions a partial keeper may be given, per kind of place.
+  app.get('/keeper-actions', need(), async () => ({ actions: KEEPER_ACTIONS, templates: KEEPER_TEMPLATES }));
+  app.get('/warehouses/:id/keepers', need(), async (req) => keepersOf(db, 'warehouse', Number(req.params.id)));
 
   // ---------------------------------------------------------------- reference data
   app.get('/meta', need(), async (req) => ({
@@ -61,6 +76,8 @@ export default async function erpRoutes(app, { db }) {
     techReasons: db.prepare("SELECT id, name, COALESCE(effect, 'company') AS effect, limit_qty, limit_base FROM stock_reasons WHERE active = 1 AND section = 'tech' ORDER BY sort, id").all(),
     reasonSections: REASON_SECTIONS, reasonEffects: REASON_EFFECTS,
     myWarehouses: keeperOf(req.me.id),
+    // partly responsible: [{id, actions}] — they may act there but not see the stock
+    myPartial: partialWarehouses(db, req.me.id),
     milkWarehouseId: Number(getSetting(db, 'erp_milk_warehouse')) || null,
   }));
 
@@ -329,17 +346,13 @@ export default async function erpRoutes(app, { db }) {
   // ---------------------------------------------------------------- warehouses
   const warehouseRow = (w) => ({
     ...w, kind_label: w.is_stage ? 'Bosqich' : WAREHOUSE_KINDS[w.kind] ?? w.kind, stage_type_label: w.is_stage ? STAGE_TYPES[w.stage_type] : null,
-    keepers: db.prepare('SELECT u.id, COALESCE(u.name, u.login) AS name FROM warehouse_keepers k JOIN users u ON u.id = k.user_id WHERE k.warehouse_id = ? ORDER BY name').all(w.id),
+    keepers: keepersOf(db, 'warehouse', w.id),
   });
   app.get('/warehouses', need(), async (req) => db.prepare('SELECT * FROM warehouses ORDER BY active DESC, is_stage, sort, name').all()
     .filter((w) => canSee(req, { warehouseId: w.id }) || w.active).map(warehouseRow));
 
-  const setKeepers = (id, list) => {
-    if (!Array.isArray(list)) return;
-    db.prepare('DELETE FROM warehouse_keepers WHERE warehouse_id = ?').run(id);
-    const ins = db.prepare('INSERT OR IGNORE INTO warehouse_keepers (warehouse_id, user_id) SELECT ?, id FROM users WHERE id = ?');
-    for (const u of list) ins.run(id, Number(u));
-  };
+  // keepers: user ids (→ To'liq) or {userId, kind: 'full'|'partial', actions}
+  const saveKeepers = (id, list) => { if (Array.isArray(list)) setKeepers(db, 'warehouse', id, list); };
   app.post('/warehouses', need('stock.manage'), async (req, reply) => {
     const name = str(req.body?.name, 80);
     if (!name) return bad(reply, 'Nomi shart');
@@ -347,7 +360,7 @@ export default async function erpRoutes(app, { db }) {
     if (!WAREHOUSE_KINDS[kind]) return bad(reply, 'Ombor turi noto\'g\'ri');
     const id = Number(db.prepare('INSERT INTO warehouses (name, kind, allow_negative, warn_negative, note, sort) VALUES (?, ?, ?, ?, ?, ?)')
       .run(name, kind, flag(req.body?.allowNegative, 0), flag(req.body?.warnNegative, 1), str(req.body?.note, 300), Number(req.body?.sort) || 0).lastInsertRowid);
-    setKeepers(id, req.body?.keepers);
+    saveKeepers(id, req.body?.keepers);
     log(req, 'warehouse.create', { id, name });
     return { id };
   });
@@ -363,7 +376,7 @@ export default async function erpRoutes(app, { db }) {
       warn_negative = COALESCE(?, warn_negative), note = COALESCE(?, note), sort = COALESCE(?, sort), active = COALESCE(?, active) WHERE id = ?`)
       .run(str(b.name, 80), b.kind ?? null, b.allowNegative == null ? null : Number(!!b.allowNegative), b.warnNegative == null ? null : Number(!!b.warnNegative),
         b.note === undefined ? null : (str(b.note, 300) ?? ''), b.sort == null ? null : Number(b.sort) || 0, b.active == null ? null : Number(!!b.active), w.id);
-    setKeepers(w.id, b.keepers);
+    saveKeepers(w.id, b.keepers);
     log(req, 'warehouse.update', { id: w.id, name: b.name ?? w.name });
     return { ok: true };
   });
@@ -455,7 +468,7 @@ export default async function erpRoutes(app, { db }) {
     if ((req.query.warehouseId || req.query.userId) && !h) return bad(reply, 'Joy topilmadi');
     if (h && !canSee(req, h)) return reply.code(403).send({ error: 'Bu joy qoldig\'ini ko\'rishga ruxsatingiz yo\'q' });
     let rows = stockReport(db, { holder: h, productId: Number(req.query.productId) || null, kind: req.query.kind || null });
-    if (!h && !has(req, 'stock.view_all')) rows = rows.filter((r) => canActFor(req, r.holder));
+    if (!h && !has(req, 'stock.view_all')) rows = rows.filter((r) => canSee(req, r.holder));
     const totals = { cost: rows.reduce((a, r) => a + r.cost, 0) };
     return { rows, totals };
   });
@@ -466,6 +479,8 @@ export default async function erpRoutes(app, { db }) {
       const w = db.prepare('SELECT name, is_stage, active FROM warehouses WHERE id = ?').get(id);
       return { id, name: w?.name, is_stage: !!w?.is_stage, active: w?.active, rows: stockReport(db, { holder: { warehouseId: id } }) };
     }).filter((w) => w.active),
+    // places they answer for partly: what they may do there (no stock)
+    partial: partialWarehouses(db, req.me.id).map((p) => ({ ...p, name: db.prepare('SELECT name FROM warehouses WHERE id = ?').get(p.id)?.name })),
     inbox: inbox(db, req.me.id),
     balance: staffBalance(db, req.me.id),
   }));
@@ -490,12 +505,14 @@ export default async function erpRoutes(app, { db }) {
     const mine = [{ userId: req.me.id }, ...keeperOf(req.me.id).map((id) => ({ warehouseId: id }))];
     const seen = new Map();
     for (const x of mine) for (const d of listDocs(db, { ...q, holder: x })) seen.set(d.id, d);
+    // a partial keeper sees only what they did themselves
+    for (const d of listDocs(db, q)) if (d.created_by === req.actor) seen.set(d.id, d);
     return [...seen.values()].sort((a, b) => b.doc_date.localeCompare(a.doc_date) || b.id - a.id);
   });
   app.get('/docs/:id', need(), async (req, reply) => {
     const d = docDetail(db, Number(req.params.id));
     if (!d) return reply.code(404).send({ error: 'Topilmadi' });
-    if (!has(req, 'stock.view_all') && !canActFor(req, d.from) && !canActFor(req, d.to) && d.created_by !== req.actor) {
+    if (!has(req, 'stock.view_all') && !canSee(req, d.from) && !canSee(req, d.to) && d.created_by !== req.actor) {
       return reply.code(403).send({ error: 'Ruxsat yo\'q' });
     }
     return d;
@@ -511,12 +528,14 @@ export default async function erpRoutes(app, { db }) {
     // Handing out / writing off / counting is done for a place the user answers for.
     if (b.type === 'transfer' || b.type === 'writeoff') {
       const from = parseHolder(db, b.from);
-      if (from && !canActFor(req, from)) return reply.code(403).send({ error: 'Bu joy nomidan ishlay olmaysiz' });
+      if (from && !canActFor(req, from, b.type === 'writeoff' ? 'writeoff' : 'transfer_out')) return reply.code(403).send({ error: 'Bu joy nomidan ishlay olmaysiz' });
     }
     if (b.type === 'inventory') {
       const to = parseHolder(db, b.to);
-      if (to && !canActFor(req, to)) return reply.code(403).send({ error: 'Bu omborda inventarizatsiya qila olmaysiz' });
+      if (to && !canActFor(req, to, 'inventory')) return reply.code(403).send({ error: 'Bu omborda inventarizatsiya qila olmaysiz' });
       if (b.charges !== undefined && !has(req, 'stock.costs')) return reply.code(403).send({ error: "Kamomadni taqsimlash uchun ruxsat yo'q" });
+      const wrong = chargedNotFull(to?.warehouseId, b.charges);
+      if (wrong) return bad(reply, wrong);
     }
     try {
       // Opening stock "by kind": every line goes to its product's own warehouse.
@@ -545,7 +564,9 @@ export default async function erpRoutes(app, { db }) {
     if (d.status !== 'draft') return bad(reply, 'Faqat qoralamani o\'tkazish mumkin');
     const perm = TYPE_PERM[d.type];
     if (!perm || !has(req, perm)) return reply.code(403).send({ error: 'Ruxsat yo\'q' });
-    if (d.type === 'inventory' && !canActFor(req, { warehouseId: d.to_wh })) return reply.code(403).send({ error: 'Ruxsat yo\'q' });
+    if (d.type === 'inventory' && !canActFor(req, { warehouseId: d.to_wh }, 'inventory')) return reply.code(403).send({ error: 'Ruxsat yo\'q' });
+    const wrongCharge = d.type === 'inventory' ? chargedNotFull(d.to_wh, req.body?.charges) : null;
+    if (wrongCharge) return bad(reply, wrongCharge);
     // Who pays an inventory shortage (company / staff / split) is decided with the sums,
     // so only someone who sees costs decides it; others save the count as a draft.
     const charges = req.body?.charges;
@@ -566,11 +587,11 @@ export default async function erpRoutes(app, { db }) {
   // What posting an inventory count would change (differences; the value only with stock.costs).
   app.get('/docs/:id/preview', need('stock.inventory'), async (req, reply) => {
     const d = loadDoc(req, reply); if (!d) return reply;
-    if (!canActFor(req, { warehouseId: d.to_wh })) return reply.code(403).send({ error: "Ruxsat yo'q" });
+    if (!canActFor(req, { warehouseId: d.to_wh }, 'inventory')) return reply.code(403).send({ error: "Ruxsat yo'q" });
     try { return inventoryPreview(db, d.id); } catch (e) { return stockErr(reply, e); }
   });
   // The receiver accepts a hand-over: only now does it move.
-  const isReceiver = (req, d) => (d.to_user === req.me.id) || (d.to_wh && keeperOf(req.me.id).includes(d.to_wh)) || has(req, 'stock.manage');
+  const isReceiver = (req, d) => (d.to_user === req.me.id) || (d.to_wh && canActFor(req, { warehouseId: d.to_wh }, 'transfer_in')) || has(req, 'stock.manage');
   app.post('/docs/:id/accept', need('stock.transfer'), async (req, reply) => {
     const d = loadDoc(req, reply); if (!d) return reply;
     if (d.type !== 'transfer' || d.status !== 'sent') return bad(reply, 'Qabul kutayotgan topshirish emas');
