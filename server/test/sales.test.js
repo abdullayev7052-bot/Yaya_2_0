@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
 import ExcelJS from 'exceljs';
-import { setup, call, login, boss } from './helpers.js';
+import { setup, call, login, boss, putPrice } from './helpers.js';
 import { roleIdByCode, ensureDeviceSlots } from '../src/db/index.js';
 import { priceFor } from '../src/erp/sales.js';
 
@@ -96,44 +96,33 @@ test('shops: create, assign, import from Excel, prices by scope', async () => {
   assert.equal(nw.agent_id, a1);
   assert.equal(nw.type_name, 'Kichik');
 
-  // prices: shop > shop type > agent > base
+  // price types: chosen shop > its shop type > all shops; "Sotuvda mavjud" needs a price
   const p = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq 400', kind: 'finished', unit: 'dona' }), 'product')).id;
-  const put = (scope, price) => ok(call(app, 'PUT', '/api/erp/sales/prices', b, { productId: p, scope, price }), `price ${scope}`);
-  await put('base', 10000);
+  const p2 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Ayron', kind: 'finished', unit: 'dona' }), 'product 2')).id;
+  const all = await ok(call(app, 'POST', '/api/erp/sales/price-types', b, { name: "Do'kon narxi", target: 'layer', targets: ['shops'],
+    items: [{ productId: p, price: 10000, onSale: true }, { productId: p2, price: 5000, onSale: false }] }), 'all shops');
   assert.equal(priceFor(db, p, { customerId: s2 }).price, 10000);
-  await put(`a:${a1}`, 9800);
-  assert.equal(priceFor(db, p, { customerId: s2 }).price, 9800);
-  await put(`t:${tA}`, 9500);
+  assert.equal(priceFor(db, p2, { customerId: s2 }), null, 'not on sale — not offered');
+  const noPrice = await call(app, 'POST', '/api/erp/sales/price-types', b, { name: 'X', target: 'layer', targets: [`shop_type:${tA}`], items: [{ productId: p, price: null, onSale: true }] });
+  assert.equal(noPrice.status, 400, 'on sale without a price');
+  const dup = await call(app, 'POST', '/api/erp/sales/price-types', b, { name: 'Y', target: 'layer', targets: ['shops'] });
+  assert.equal(dup.status, 400, 'one price type per layer');
+  await ok(call(app, 'POST', '/api/erp/sales/price-types', b, { name: 'Supermarket narxi', target: 'layer', targets: [`shop_type:${tA}`], items: [{ productId: p, price: 9500, onSale: true }] }), 'type');
   assert.equal(priceFor(db, p, { customerId: s1 }).price, 9500);
-  await put(`c:${s1}`, 9000);
+  const one = await ok(call(app, 'POST', '/api/erp/sales/price-types', b, { name: 'Nur narxi', target: 'customers', targets: [`c:${s1}`], items: [{ productId: p, price: 9000, onSale: true }] }), 'chosen shop');
   assert.equal(priceFor(db, p, { customerId: s1 }).price, 9000);
-  await put(`c:${s1}`, null);
-  assert.equal(priceFor(db, p, { customerId: s1 }).scope, `t:${tA}`);
-  const grid = await ok(call(app, 'GET', '/api/erp/sales/prices', b), 'grid');
-  assert.equal(grid.products.find((x) => x.id === p).types[tA], 9500);
+  await ok(call(app, 'DELETE', `/api/erp/sales/price-types/${one.id}`, b), 'delete');
+  assert.equal(priceFor(db, p, { customerId: s1 }).price, 9500);
+  const list = await ok(call(app, 'GET', '/api/erp/sales/price-types', b), 'list');
+  assert.equal(list.list.length, 2);
+  assert.equal((await ok(call(app, 'GET', `/api/erp/sales/price-types/${all.id}`, b), 'detail')).products.find((x) => x.id === p2).on_sale, false);
 
   // a manager may run shops but not set prices
   const m = add('man', 'manager', 'Menejer');
   const tm = await login(app, 'man', 'pass1234');
-  assert.equal((await call(app, 'PUT', '/api/erp/sales/prices', tm, { productId: p, scope: 'base', price: 1 })).status, 403);
+  assert.equal((await call(app, 'PUT', `/api/erp/sales/price-types/${all.id}`, tm, { name: 'Z', target: 'layer', targets: ['shops'] })).status, 403);
   await ok(call(app, 'PATCH', `/api/erp/sales/shops/${s2}`, tm, { note: 'ok' }), 'manager edits shop');
   assert.ok(m);
-
-  // prices from Excel
-  assert.equal((await call(app, 'GET', '/api/erp/sales/prices.xlsx', b)).status, 200);
-  const x = new ExcelJS.Workbook();
-  const sh = x.addWorksheet('Narxlar');
-  sh.addRow(['Mahsulot', 'Birlik', 'Umumiy narx', 'Turi: Supermarket', 'Agent: Ali']);
-  sh.addRow(['Qatiq 400', 'dona', 11000, '', '-']);
-  const sh2 = x.addWorksheet("Do'kon narxlari");
-  sh2.addRow(["Do'kon", 'Mahsulot', 'Narx']);
-  sh2.addRow(['Nur', 'Qatiq 400', 8800]);
-  const pf = Buffer.from(await x.xlsx.writeBuffer()).toString('base64');
-  const pr = await ok(call(app, 'POST', '/api/erp/sales/prices-import', b, { file: pf, dryRun: false }), 'price import');
-  assert.deepEqual([pr.summary.set, pr.summary.removed, pr.summary.errorRows], [2, 1, 0]);
-  assert.equal(priceFor(db, p, { customerId: s2 }).price, 8800);
-  assert.equal(priceFor(db, p, { customerId: s1 }).price, 9500, 'empty cell keeps the type price');
-  assert.equal(db.prepare("SELECT 1 FROM product_prices WHERE scope = ?").get(`a:${a1}`), undefined, '"-" removes');
 });
 
 test('sales settings: bounds and saved values', async () => {
@@ -153,6 +142,7 @@ test('orders: agent rules, one order per shop and date, next visit, lock, cancel
   const shop = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'Baraka', agentId: a1 }), 'shop')).id;
   const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq 400', kind: 'finished', unit: 'dona' }), 'p1')).id;
   const p2 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Tvorog', kind: 'raw', unit: 'kg' }), 'p2')).id;
+  await ok(putPrice(app, b, p1, 'base', 9000), 'price');
   const my = await ok(call(app, 'GET', '/api/erp/sales/my', T1), 'my');
   assert.equal(my.shops.length, 1);
   const day = my.defaultDate;
@@ -193,6 +183,7 @@ test('orders make the production plan of an earlier day, plus hand-added lines',
   const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
   const plus = (n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
   const delivery = plus(5); const prodDay = plus(4);
+  for (const p of [p1, p2]) await ok(putPrice(app, b, p, 'base', 9000), 'price');
   await ok(call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: s1, deliveryDate: delivery, lines: [{ productId: p1, qty: 10 }] }), 'o1');
   await ok(call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: s2, deliveryDate: delivery, lines: [{ productId: p1, qty: 5 }, { productId: p2, qty: 4 }] }), 'o2');
   let plan = await ok(call(app, 'GET', `/api/erp/prod/plans/${prodDay}`, b), 'plan');
@@ -218,7 +209,7 @@ test('a manager sees the sales pages (any of the view permissions is enough)', a
   add('man', 'manager', 'Menejer');
   const tm = await login(app, 'man', 'pass1234');
   await ok(call(app, 'GET', '/api/erp/sales/shops', tm), 'shops');
-  await ok(call(app, 'GET', '/api/erp/sales/prices', tm), 'prices');
+  await ok(call(app, 'GET', '/api/erp/sales/price-types', tm), 'prices');
   await ok(call(app, 'GET', '/api/erp/sales/orders', tm), 'orders');
 });
 
@@ -232,7 +223,7 @@ test('loading: sheet, send with reserve, agent accepts or rejects, receipts', as
   await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${ft.id}`, b, { warehouseId: fin }), 'type wh');
   const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq 400', kind: 'finished', unit: 'dona' }), 'p1')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: [{ productId: p1, qty: 100, unitCost: 5000 }] }), 'opening');
-  await ok(call(app, 'PUT', '/api/erp/sales/prices', b, { productId: p1, scope: 'base', price: 9000 }), 'price');
+  await ok(putPrice(app, b, p1, 'base', 9000), 'price');
   const shop = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'Baraka', agentId: a1, openingBalance: 50000 }), 'shop')).id;
   const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
   // an order delivered today (written earlier by the panel)
@@ -289,7 +280,7 @@ test('visits: returns limited by the last sale, sale only from order + reserve, 
   await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${ft.id}`, b, { warehouseId: fin }), 'type wh');
   const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq', kind: 'finished', unit: 'dona' }), 'p1')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: [{ productId: p1, qty: 100, unitCost: 5000 }] }), 'opening');
-  await ok(call(app, 'PUT', '/api/erp/sales/prices', b, { productId: p1, scope: 'base', price: 9000 }), 'price');
+  await ok(putPrice(app, b, p1, 'base', 9000), 'price');
   const sA = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'A', agentId: a1 }), 'A')).id;
   const sB = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'B', agentId: a1 }), 'B')).id;
   const sC = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'C', agentId: a1 }), 'C')).id;
@@ -355,7 +346,7 @@ test('evening: the agent sends the vehicle back and the cash; storekeeper / cash
   const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq', kind: 'finished', unit: 'dona' }), 'p1')).id;
   const p2 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Smetana', kind: 'finished', unit: 'dona' }), 'p2')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: [{ productId: p1, qty: 100, unitCost: 5000 }, { productId: p2, qty: 100, unitCost: 8000 }] }), 'opening');
-  for (const p of [p1, p2]) await ok(call(app, 'PUT', '/api/erp/sales/prices', b, { productId: p, scope: 'base', price: 10000 }), 'price');
+  for (const p of [p1, p2]) await ok(putPrice(app, b, p, 'base', 10000), 'price');
   const sA = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'A', agentId: a1 }), 'A')).id;
   await ok(call(app, 'POST', '/api/erp/sales/vehicles', b, { name: 'Damas', agentId: a1 }), 'veh');
   const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
@@ -427,7 +418,7 @@ test('reports: order vs sale, sales by agent / shop / product, debts per agent, 
   await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${ft.id}`, b, { warehouseId: fin }), 'type wh');
   const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq', kind: 'finished', unit: 'dona' }), 'p1')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: [{ productId: p1, qty: 100, unitCost: 5000 }] }), 'opening');
-  await ok(call(app, 'PUT', '/api/erp/sales/prices', b, { productId: p1, scope: 'base', price: 10000 }), 'price');
+  await ok(putPrice(app, b, p1, 'base', 10000), 'price');
   const sA = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'A', agentId: a1, creditLimit: 50000 }), 'A')).id;
   const sB = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'B', agentId: a1 }), 'B')).id;
   await ok(call(app, 'POST', '/api/erp/sales/vehicles', b, { name: 'Damas', agentId: a1 }), 'veh');

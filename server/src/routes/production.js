@@ -12,7 +12,7 @@ import { StockError } from '../erp/stock.js';
 import { TEX_STAGES, syncTexRecipes } from '../erp/tex.js';
 import {
   approvals, approveShift, approveTask, cancelTask, closeShift, completeTask, createTask, deleteActiveWork, keepTask, listRecipes, listShifts, milkShifts, myShift, openShift,
-  recipeDetail, setShiftCream, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply,
+  recipeDetail, setShiftCream, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, setPourLimit,
 } from '../erp/production.js';
 import { getStage, isKeeper, keptWarehouses, productMap, saveStage, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
 import { stripCosts } from './erp.js';
@@ -139,7 +139,23 @@ export default async function productionRoutes(app, { db }) {
     return listRecipes(db, { stageIds: myStages(req) });
   });
   // ?productId: pouring that product — its Tex karta's container and label in place
-  app.get('/recipes/:id', need(), async (req, reply) => texApply(db, recipeDetail(db, Number(req.params.id)), Number(req.query.productId) || null) ?? reply.code(404).send({ error: 'Topilmadi' }));
+  app.get('/recipes/:id', need(), async (req, reply) => {
+    const pid = Number(req.query.productId) || null;
+    const r = texApply(db, recipeDetail(db, Number(req.params.id)), pid);
+    if (!r) return reply.code(404).send({ error: 'Topilmadi' });
+    // pouring: the limit (grams a unit around the product's netto weight)
+    if (r.kind === 'pour') {
+      const out = db.prepare('SELECT netto_g FROM products WHERE id = ?').get(pid ?? r.product_id);
+      return { ...r, pour_limit: pourLimit(db), out_netto_g: out?.netto_g ?? null };
+    }
+    return r;
+  });
+  app.get('/pour-limit', need(), async () => pourLimit(db) ?? { minus: null, plus: null });
+  app.put('/pour-limit', need('prod.manage'), async (req, reply) => run(reply, () => {
+    const v = setPourLimit(db, req.body ?? {});
+    log(req, 'prod.pour_limit', v);
+    return v ?? { minus: null, plus: null };
+  }));
   app.post('/recipes', need('prod.manage'), async (req, reply) => run(reply, () => {
     const id = saveRecipe(db, null, req.body ?? {});
     log(req, 'recipe.create', { id, name: req.body?.name });

@@ -55,6 +55,7 @@ async function callOnce(method, path, body, timeoutMs, token = null, extraHeader
     if (!res.ok) {
       const err = new Error(data.error || `Server xatosi (${res.status})`);
       err.status = res.status;
+      err.details = data.details;
       // Account switched off or this phone was removed from its device slots.
       if (res.status === 401 && session && !token && !path.endsWith('/login')) logout(err.message);
       throw err;

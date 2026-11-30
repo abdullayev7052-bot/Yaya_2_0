@@ -324,7 +324,9 @@ export function AgentOrder({ shopId, onBack, onDone }) {
   if (!data || !shop) return <View style={{ flex: 1 }}><Header title="Buyurtma" onBack={onBack} /><Err err={err || (data ? "Do'kon topilmadi" : '')} /></View>;
   const date = day ?? cur?.delivery_date ?? data.defaultDate;
   const values = qty ?? Object.fromEntries((cur?.lines ?? []).map((l) => [l.product_id, String(l.qty)]));
-  const lines = data.products.map((p) => ({ productId: p.id, qty: toNumber(values[p.id] || 0) })).filter((l) => l.qty > 0);
+  // only what is on sale for this shop (its price type)
+  const offer = data.products.filter((p) => shop.prices?.[p.id] != null || toNumber(values[p.id] || 0) > 0);
+  const lines = offer.map((p) => ({ productId: p.id, qty: toNumber(values[p.id] || 0) })).filter((l) => l.qty > 0);
   const locked = !!cur?.locked;
   const minDay = cur && date === cur.delivery_date ? cur.delivery_date : data.minDate;
   const total = lines.reduce((a, l) => a + l.qty, 0);
@@ -366,7 +368,7 @@ export function AgentOrder({ shopId, onBack, onDone }) {
         </View>
         <View style={[s.card, { gap: 2 }]}>
           <Text style={[s.muted, { marginBottom: 4 }]}>Mahsulotlar</Text>
-          {data.products.map((p) => (
+          {offer.map((p) => (
             <QtyLine key={p.id} name={p.name} unit={p.unit} value={values[p.id] ?? ''}
               onChange={(v) => !locked && setQty({ ...values, [p.id]: v })} />
           ))}
@@ -414,8 +416,8 @@ export function AgentShop({ shopId, onBack, onDone, onOrder }) {
   const orderQty = (pid) => (order ? order.lines.filter((l) => l.product_id === pid).reduce((a, l) => a + l.qty, 0) : 0);
   const saleVals = sale ?? Object.fromEntries((order?.lines ?? []).map((l) => [l.product_id, String(l.qty)]));
   // returns: what the shop got last time (no limit if it never bought in the system)
-  const retList = sh.last_sale ? Object.keys(sh.last_sale).map(Number).filter((pid) => prod[pid]) : b.products.map((p) => p.id);
-  const saleList = [...new Set([...(order?.lines ?? []).map((l) => l.product_id), ...b.products.map((p) => p.id).filter((pid) => allowedFor(b, sh, pid) > 0)])].filter((pid) => prod[pid]);
+  const retList = (sh.last_sale ? Object.keys(sh.last_sale).map(Number).filter((pid) => prod[pid]) : b.products.map((p) => p.id)).filter((pid) => sh.prices[pid] != null);
+  const saleList = [...new Set([...(order?.lines ?? []).map((l) => l.product_id), ...b.products.map((p) => p.id).filter((pid) => allowedFor(b, sh, pid) > 0 && sh.prices[pid] != null)])].filter((pid) => prod[pid]);
   const retLines = retList.map((pid) => ({ productId: pid, qty: toNumber(ret[pid] || 0) })).filter((l) => l.qty > 0);
   const saleLines = saleList.map((pid) => ({ productId: pid, qty: toNumber(saleVals[pid] || 0) })).filter((l) => l.qty > 0);
   const retPrice = (pid) => sh.last_sale?.[pid]?.price ?? sh.prices[pid] ?? 0;

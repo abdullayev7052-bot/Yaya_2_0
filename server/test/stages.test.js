@@ -447,11 +447,11 @@ test('Reja: finished products per day; the technologist sees quyma kg, the poure
   // the pourer: products by quyma with the plan
   const pb = (await call(app, 'GET', '/api/erp/prod/board', T.pour1)).body.plan.pour;
   assert.deepEqual(pb.map((x) => [x.product, x.plan, x.quyma]).sort(), [['5% qatiq 400 g', 100, '5% siyro'], ['Qatiq bochka 800 g', 150, '5% siyro']]);
-  // pouring cannot take more quyma than the stage before holds
+  // pouring far more quyma than the units hold is caught by the pouring limit
   const big = await post(T.pour1, '/api/erp/prod/tasks', { stageId: S.pour, productId: bochka, units: 150 });
   const no = await call(app, 'POST', `/api/erp/prod/tasks/${big.id}/complete`, T.pour1, { outputQty: 150, lines: big.plan.map((l) => ({ productId: l.productId, qty: l.productId === p.siyro ? 200 : l.qty })) });
   assert.equal(no.status, 400);
-  assert.match(no.body.error, /bosqichda faqat 163 bor/);
+  assert.ok(no.body.details.pourLimit);
   await post(T.pour1, `/api/erp/prod/tasks/${big.id}/complete`, { outputQty: 150 });
   const pt = await post(T.pour1, '/api/erp/prod/tasks', { stageId: S.pour, productId: p.qatiq, units: 40 });
   await post(T.pour1, `/api/erp/prod/tasks/${pt.id}/complete`, { outputQty: 40 });

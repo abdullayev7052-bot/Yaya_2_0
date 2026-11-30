@@ -99,6 +99,31 @@ export function recipeDetail(db, id) {
 // Pouring a finished product: its Tex karta's container and label replace the
 // recipe's (or join it, 1 per unit, when the recipe has none).
 export const PACK_KINDS = new Set(['pack', 'label']);
+
+// Pouring limit (one range for the whole stage for now): how far one unit may be from
+// the product's netto weight, in grams — e.g. 400 g, -10 / +20 → 390…420 g a unit.
+export const POUR_LIMIT_DEFAULT = { minus: 10, plus: 20 };
+export function pourLimit(db) {
+  const row = db.prepare("SELECT value FROM settings WHERE key = 'pour_limit'").get();
+  if (!row) return POUR_LIMIT_DEFAULT;
+  const v = J(row.value);
+  return v && (v.minus != null || v.plus != null) ? v : null;
+}
+export function setPourLimit(db, { minus, plus }) {
+  const num = (x) => (x === '' || x == null ? null : Number(x));
+  const v = { minus: num(minus), plus: num(plus) };
+  for (const x of [v.minus, v.plus]) if (x != null && !(x >= 0)) throw new StockError("Limit gramm bo'lib, manfiy bo'lmasin");
+  db.prepare("INSERT INTO settings (key, value) VALUES ('pour_limit', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(v));
+  return pourLimit(db);
+}
+// The allowed number of units for this much quyma (kg); null when there is no limit.
+export function pourRange(lim, nettoG, quymaKg) {
+  if (!lim || !(nettoG > 0) || !(quymaKg > 0)) return null;
+  const lo = lim.minus != null ? nettoG - lim.minus : null;
+  const hi = lim.plus != null ? nettoG + lim.plus : null;
+  const g = quymaKg * 1000;
+  return { lo, hi, min: hi ? Math.ceil(g / hi - 1e-9) : 1, max: lo > 0 ? Math.floor(g / lo + 1e-9) : null };
+}
 export function texApply(db, r, productId) {
   if (!r || r.kind !== 'pour' || !productId) return r;
   const p = db.prepare('SELECT pack_id, label_id FROM products WHERE id = ?').get(productId);
@@ -527,7 +552,8 @@ export function createTask(db, { uuid, stageId, recipeId, productId, factor, mil
     const pid = o?.productId ? Number(o.productId) : l.product_id;
     const { alt } = allowedChoice(db, l, pid);
     const baseQty = alt?.qty ?? l.qty;
-    const qty = o?.qty != null && o.qty !== '' ? r3(o.qty) : r3(baseQty * f);
+    const fixed = ['pour', 'pack'].includes(r.kind) && PACK_KINDS.has(product(db, pid)?.kind);
+    const qty = fixed ? r3(baseQty * f) : o?.qty != null && o.qty !== '' ? r3(o.qty) : r3(baseQty * f);
     if (!(qty >= 0)) throw new StockError(`${l.product}: miqdor noto'g'ri`);
     // containers / labels: how many of them are washed ("Yuvilgan"); the rest are new
     const washed = PACK_KINDS.has(product(db, pid)?.kind) && Number(o?.washed) > 0 ? Math.min(r3(o.washed), qty) : 0;
@@ -583,25 +609,41 @@ export function outputRange(db, r, inputs) {
 // warehouses the worker keeps, then the stage's own warehouse. The first with enough is used; with not enough
 // anywhere, a previous stage goes below zero; separation outputs may go below zero
 // during the technologist's shift; otherwise the shortage is refused.
+// Where a task takes each material from (the rule: a stage keeps only what it made):
+//  - milk: the milk warehouse (and the shift's separation);
+//  - the product the stage before made (quyma for pouring...): that stage — using
+//    more than it holds takes it below zero there;
+//  - raw materials, containers, labels: their own warehouse (Ombor turlari), or
+//    another warehouse the worker keeps that has enough — never the stage itself;
+//  - what lives at stages (quyma, Oxliq, cream...): the stage before, else this stage.
 function inputSource(db, { t, r, productId, qty, status = null }) {
   const bal = (id) => (status ? statusBalance(db, { warehouseId: id }, productId, status) : productBalance(db, { warehouseId: id }, productId));
+  const p = product(db, productId);
+  const isStage = (id) => !!db.prepare('SELECT is_stage FROM warehouses WHERE id = ?').get(id)?.is_stage;
   const out = J(t.plan)?.productId ?? r.product_id;
-  const prevs = [prevStage(db, productId, t.stage_id), out ? prevStage(db, out, t.stage_id) : null].filter(Boolean);
-  const list = [...new Set(prevs)];
-  const add = (id) => { if (id && !list.includes(id)) list.push(id); };
-  if (product(db, productId)?.kind === 'main_raw') { add(milkWarehouse(db)); add(sepWarehouse(db, t.user_id)); }
-  // the material's own warehouse (raw materials, packaging, labels...)
-  if (product(db, productId)?.kind !== 'main_raw') add(homeWarehouse(db, productId));
-  for (const w of keptWarehouses(db, t.user_id)) if (w !== t.stage_id && !db.prepare('SELECT is_stage FROM warehouses WHERE id = ?').get(w)?.is_stage) add(w);
-  for (const w of keptWarehouses(db, t.user_id)) if (w !== t.stage_id) add(w);
-  // Materials kept at the stage itself come last.
-  add(t.stage_id);
+  const prevs = [...new Set([prevStage(db, productId, t.stage_id), out ? prevStage(db, out, t.stage_id) : null].filter(Boolean))];
+  if (p?.kind === 'main_raw') {
+    const list = [...new Set([milkWarehouse(db), sepWarehouse(db, t.user_id), ...prevs].filter(Boolean))];
+    for (const id of list) if (bal(id) >= qty - EPS) return { h: { warehouseId: id } };
+    if (t.shift_id && sepProducts(db).has(productId)) return { h: { warehouseId: sepWarehouse(db, t.user_id) }, allowNeg: true };
+    if (!list.length) throw new StockError(`${p.name}: sut ombori topilmadi`);
+    return { h: { warehouseId: list.find((id) => bal(id) > EPS) ?? list[0] } };
+  }
+  if (t.shift_id && sepProducts(db).has(productId) && bal(sepWarehouse(db, t.user_id)) >= qty - EPS) return { h: { warehouseId: sepWarehouse(db, t.user_id) } };
+  // made by the stage before: from there, below zero if more is used
+  const prevHas = prevs.find((id) => bal(id) > EPS) ?? (p?.kind === 'semi' ? prevs[0] : null);
+  if (prevHas) return { h: { warehouseId: prevHas }, allowNeg: true };
+  const home = homeWarehouse(db, productId);
+  if (home && !isStage(home)) {
+    if (bal(home) >= qty - EPS) return { h: { warehouseId: home } };
+    for (const w of keptWarehouses(db, t.user_id)) if (w !== home && !isStage(w) && bal(w) >= qty - EPS) return { h: { warehouseId: w } };
+    return { h: { warehouseId: home } };
+  }
+  // lives at stages (or has no warehouse of its own): the warehouses the worker keeps, then this stage
+  const list = [...new Set([...keptWarehouses(db, t.user_id).filter((w) => !isStage(w)), t.stage_id])];
   for (const id of list) if (bal(id) >= qty - EPS) return { h: { warehouseId: id } };
-  for (const id of prevs) if (allowNegative(db, { warehouseId: id })) return { h: { warehouseId: id } };
   if (t.shift_id && sepProducts(db).has(productId)) return { h: { warehouseId: sepWarehouse(db, t.user_id) }, allowNeg: true };
-  for (const id of list) if (bal(id) > EPS) return { h: { warehouseId: id } };
-  if (!list.length) throw new StockError(`${product(db, productId)?.name}: siz mas'ul bo'lgan omborlarda yo'q`);
-  return { h: { warehouseId: list[0] } };
+  return { h: { warehouseId: list.find((id) => bal(id) > EPS) ?? t.stage_id } };
 }
 
 // "Zakvaska" in the plan becomes the variant with the most stock where the worker
@@ -687,16 +729,28 @@ export function completeTask(db, taskId, body, { actor, approve = false }) {
       outputs = r.outputs.map((o) => ({ productId: o.product_id, qty: given.get(o.product_id) ?? 0, mode: o.cost_mode, value: o.cost_value }));
       if (!outputs.some((o) => o.qty > 0)) throw new StockError('Chiqqan mahsulotlar miqdorini kiriting');
     }
-    // Pouring / packing: the quyma comes from the stage before and cannot be more than it holds.
+    // Pouring / packing: containers and labels are always as many as came out (the
+    // worker only splits them into new / washed).
     if (['pour', 'pack'].includes(r.kind)) {
-      const out = plan.productId ?? r.product_id;
-      const from = out ? prevStage(db, out, t.stage_id) : null;
-      if (from) {
-        for (const l of inputs) {
-          if (product(db, l.productId)?.kind !== 'semi') continue;
-          const have = productBalance(db, { warehouseId: from }, l.productId);
-          if (l.qty > have + EPS) throw new StockError(`${product(db, l.productId).name}: bosqichda faqat ${Math.max(0, have)} bor`, { available: have });
+      const n = outputs[0].qty;
+      for (const l of inputs) {
+        if (!PACK_KINDS.has(product(db, l.productId)?.kind)) continue;
+        l.qty = n;
+        if (l.washed) l.washed = Math.min(r3(l.washed), n);
+      }
+    }
+    // Pouring limit: grams a unit (quyma ÷ units) against the netto weight.
+    if (r.kind === 'pour') {
+      const p = product(db, outputs[0].productId);
+      const kg = r3(inputs.filter((l) => product(db, l.productId)?.kind === 'semi').reduce((a, l) => a + weightKg(product(db, l.productId), l.qty), 0));
+      const pr = pourRange(pourLimit(db), p?.netto_g, kg);
+      const n = outputs[0].qty;
+      if (pr && (n < pr.min || (pr.max != null && n > pr.max))) {
+        const per = Math.round((kg * 1000) / n);
+        if (!approve && !b?.force) {
+          throw new StockError(`${pr.min} va ${pr.max ?? '∞'} dona orasida bo'lishi kerak (1 donaga ${per} gr chiqyapti, ruxsat ${pr.lo ?? 0}–${pr.hi ?? '∞'} gr). Mahsulot vazniga yoki soniga e'tibor bering`, { pourLimit: { min: pr.min, max: pr.max, per } });
         }
+        outsideOut ??= { product: p.name, qty: n, min: pr.min, max: pr.max, unit: 'dona', per_g: per, quyma_kg: kg };
       }
     }
     const range = outputRange(db, r, inputs);
@@ -709,7 +763,7 @@ export function completeTask(db, taskId, body, { actor, approve = false }) {
     if (outside && !approve) {
       db.prepare("UPDATE prod_tasks SET status = 'approval', result = ? WHERE id = ?").run(JSON.stringify({ ...stored, range: outsideOut ?? range, outWeight }), t.id);
       addAlert(db, 'prod.limit', outsideOut
-        ? `TQ-${t.number} (${r.name}): ${outsideOut.product} ${outsideOut.qty}, ruxsat ${outsideOut.min ?? '—'}–${outsideOut.max ?? '—'}. Tasdiqlang yoki rad eting.`
+        ? `TQ-${t.number} (${r.name}): ${outsideOut.product} ${outsideOut.qty}${outsideOut.unit ? ` ${outsideOut.unit}` : ''}, ruxsat ${outsideOut.min ?? '—'}–${outsideOut.max ?? '—'}${outsideOut.per_g ? ` (1 donaga ${outsideOut.per_g} gr)` : ''}. Tasdiqlang yoki rad eting.`
         : `TQ-${t.number} (${r.name}): chiqish ${outWeight} kg, ruxsat ${range.min ?? '—'}–${range.max ?? '—'} kg${range.rule ? ` (shartli limit: ${range.rule})` : ''}. Tasdiqlang yoki rad eting.`,
         { taskId: t.id, shiftId: s?.id ?? null, userIds: [t.user_id] });
       return { needApproval: true, range: outsideOut ? { min: outsideOut.min, max: outsideOut.max } : range, outWeight, task: taskRow(db, getTask(db, t.id)) };
@@ -756,9 +810,10 @@ function postProduction(db, t, s, r, inputs, outputs, actor, note, workers, shor
     if (kind === 'main_raw') milk += l.qty;
   });
   // Piece rates: part of the cost, owed to the workers (split equally).
+  let wagePaid = 0;
   if (r.kind !== 'separation' && r.rates.length) {
     const units = r.kind === 'reprocess' ? inputs.reduce((a, l) => a + l.qty, 0) : outputs.reduce((a, o) => a + o.qty, 0);
-    total += payWorkers(db, ctx, workers, r2(r.rate_total * units), `TQ-${t.number} · ${outName(db, t, r)}: ${r.rates.map((x) => `${x.name} ${x.amount}`).join(' + ')} (${r3(units)} × ${r.rate_total})`);
+    total += wagePaid = payWorkers(db, ctx, workers, r2(r.rate_total * units), `TQ-${t.number} · ${outName(db, t, r)}: ${r.rates.map((x) => `${x.name} ${x.amount}`).join(' + ')} (${r3(units)} × ${r.rate_total})`);
   }
   total = r2(total);
   // Cost of each output.
@@ -802,6 +857,12 @@ function postProduction(db, t, s, r, inputs, outputs, actor, note, workers, shor
     const lot = addIn(db, ctx, { productId: o.productId, h: dest, qty: o.qty, cost: c, lineId: lid, kind: 'produce',
       lot: { unitCost: c / o.qty, seq: i + 1, provisional: provisional ? 1 : 0, shiftId: s?.id ?? null } });
     const share = o.qty / outQty;
+    // extra costs carried on: this task's piece wage and what the inputs already carried
+    if (o.mode === 'rest' && r.kind !== 'separation') {
+      const carried = taken.reduce((a, x) => a + (x.lotId ? (db.prepare('SELECT extra_cost FROM lots WHERE id = ?').get(x.lotId)?.extra_cost ?? 0) * x.qty : 0), 0);
+      const extra = ((wagePaid + carried) * share) / o.qty;
+      if (extra > 0) db.prepare('UPDATE lots SET extra_cost = ? WHERE id = ?').run(Math.min(extra, c / o.qty), lot);
+    }
     const ins = db.prepare('INSERT INTO lot_sources (lot_id, source_lot_id, qty, doc_id) VALUES (?, ?, ?, ?)');
     for (const x of taken) {
       if (x.lotId) ins.run(lot, x.lotId, r3(x.qty * share), id);
@@ -880,6 +941,8 @@ export function keepTask(db, { uuid, stageId, productId, qty, workers, note }, {
         lot: { unitCost: cost / x.qty, seq: i + 1, producedAt: src?.produced_at, expiresAt: src?.expires_at, provisional: src ? src.provisional : 1 } });
       if (x.lotId) db.prepare('INSERT INTO lot_sources (lot_id, source_lot_id, qty, doc_id) VALUES (?, ?, ?, ?)').run(lot, x.lotId, x.qty, docId);
       else linkNegative(db, ctx, x, lot);
+      const extra = (src?.extra_cost ?? 0) + w / x.qty;
+      if (extra > 0) db.prepare('UPDATE lots SET extra_cost = ? WHERE id = ?').run(extra, lot);
     });
     db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ? WHERE id = ?").run(actor, nowIso(), docId);
     negativeAlerts(db, ctx);

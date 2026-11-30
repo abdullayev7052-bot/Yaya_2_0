@@ -37,7 +37,7 @@ views.finance = async (v) => {
       <div class="tile"><div class="k">Biz xodimlarga qarz (oylik, ishbay)</div><div class="v">${fmtMoney(sum.we_owe_staff)}</div><div class="s">xodimlar bizga: ${fmtMoney(sum.staff_owe)}</div></div>
     </div>
     ${c ? `<div class="row" style="margin-bottom:12px"><button data-k="expense">− Xarajat</button><button data-k="income" class="ghost">+ Boshqa kirim</button>
-      <button data-k="move" class="ghost">⇄ Kassadan kassaga</button><button data-k="count" class="ghost">Kassani sanash</button><button data-k="open" class="ghost">Boshlang'ich qoldiq</button></div>` : ''}
+      <button data-k="move" class="ghost">⇄ Kassadan kassaga</button><button data-k="count" class="ghost">Kassani sanash</button></div>` : ''}
     <div class="card table-wrap"><table><thead><tr><th>Kassa</th><th>Mas'ullar</th><th class="num">Qoldiq</th>${c ? '<th></th>' : ''}</tr></thead><tbody>
       ${boxes.map((b) => `<tr class="${b.active ? '' : 'voided'}"><td><a href="#cashbox?id=${b.id}">${esc(b.name)}</a>${b.is_main ? ' <span class="muted">(asosiy)</span>' : ''}</td>
         <td class="muted">${b.keepers.map(keeperName).join(', ')}</td><td class="num"><b>${fmtMoney(b.balance)}</b></td>${c ? `<td><button class="ghost small" data-cb="${b.id}">Tahrirlash</button></td>` : ''}</tr>`).join('')}
@@ -177,7 +177,6 @@ views['fin-docs'] = async (v) => {
 function vendorForm(x = null) {
   openForm({ title: x ? 'Yetkazib beruvchi' : 'Yangi yetkazib beruvchi',
     fields: [{ name: 'name', label: 'Nomi', value: x?.name, required: true }, { name: 'phone', label: 'Telefon', value: x?.phone },
-      { name: 'openingBalance', label: "Boshlang'ich qarz (biz unga qarzdor — musbat)", type: 'number', step: '0.01', value: x?.opening_balance ?? 0 },
       { name: 'note', label: 'Izoh', value: x?.note }, ...(x ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: !!x.active }] : [])],
     onSubmit: (d) => (x ? finApi('PUT', `/vendors/${x.id}`, d) : finApi('POST', '/vendors', d)) });
 }
@@ -289,7 +288,7 @@ views['staff-fin'] = async (v) => {
   const KIND = { salary: 'Oylik', bonus: 'Bonus', fine: 'Jarima', pay: "To'landi", opening: "Boshlang'ich", piece: 'Ishbay haq', writeoff: 'Xodim aybi bilan', inventory: 'Inventarizatsiya kamomadi', production: 'Ishlab chiqarish', reprocess: 'Qayta ishlash', reversal: 'Bekor qilindi' };
   v.innerHTML = `<p><a href="#payroll">← Oylik</a></p>
     <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(u.name)}</h2>
-      ${can('finance.payroll') ? '<div class="row"><button class="ghost small" data-a="bonus">Bonus</button><button class="ghost small" data-a="fine">Jarima</button><button class="small" data-a="pay">To\'lash</button><button class="ghost small" data-a="open">Boshlang\'ich balans</button></div>' : ''}</div>
+      ${can('finance.payroll') ? '<div class="row"><button class="ghost small" data-a="bonus">Bonus</button><button class="ghost small" data-a="fine">Jarima</button><button class="small" data-a="pay">To\'lash</button></div>' : ''}</div>
       <p>${u.balance < 0 ? `Kompaniya xodimga qarzdor: <b style="font-size:20px;color:var(--ok)">${fmtMoney(-u.balance)}</b>` : u.balance > 0 ? `Xodim kompaniyaga qarzdor: <b style="font-size:20px;color:var(--err)">${fmtMoney(u.balance)}</b>` : 'Hisob-kitob yopiq'}
         · oklad ${u.salary ? `${fmtMoney(u.salary)}, har oyning ${u.salary_day}-kuni` : 'yo\'q'}</p></div>
     <div class="card table-wrap"><h2>Hisob varag'i</h2><table><thead><tr><th>Vaqt</th><th>Amal</th><th>Izoh</th><th class="num">Summa</th><th class="num">Balans</th></tr></thead><tbody>

@@ -115,15 +115,21 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {data.plan.tech.map((t) => {
               const left = Math.max(0, r3(t.qty - t.made));
+              // grey — not started; yellow — a batch is cooking; dark green — the plan is made
+              // (or more); light green — finished, but less than planned
+              const [bg, fg, label] = t.started ? ['#E3B341', '#2A1F00', 'jarayonda']
+                : t.made >= t.qty - 0.001 && t.made > 0 ? ['#1B6B47', '#FFFFFF', 'bajarildi']
+                : t.made > 0 ? ['#8FD3A8', '#0B3320', 'rejadan kam']
+                : ['#9AA3A0', '#FFFFFF', 'boshlanmagan'];
               return (
                 <Pressable key={t.recipe_id} onPress={() => onNew({ stageId: produce.id, recipeId: t.recipe_id, planKg: left || t.qty, planHint: data.plan.suggest !== false })}
-                  style={({ pressed }) => [s.card, { minWidth: 150, flexGrow: 1, flexDirection: 'row', gap: 10, alignItems: 'center', padding: 12, borderColor: left > 0 ? C.accent : C.line }, pressed && { opacity: 0.6 }]}>
-                  <View style={{ backgroundColor: left > 0 ? C.accent : C.line, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 6, minWidth: 64, alignItems: 'center' }}>
-                    <Text style={{ color: left > 0 ? C.accentText : C.text, fontWeight: '700' }}>{fmtQty(t.qty)} {t.unit}</Text>
+                  style={({ pressed }) => [s.card, { minWidth: 150, flexGrow: 1, flexDirection: 'row', gap: 10, alignItems: 'center', padding: 12, borderColor: bg, borderWidth: 2 }, pressed && { opacity: 0.6 }]}>
+                  <View style={{ backgroundColor: bg, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 6, minWidth: 64, alignItems: 'center' }}>
+                    <Text style={{ color: fg, fontWeight: '700' }}>{fmtQty(t.qty)} {t.unit}</Text>
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={[s.text, { fontWeight: '700' }]}>{t.quyma}</Text>
-                    <Text style={s.muted}>{t.made ? `chiqdi ${fmtQty(t.made)} · ` : ''}{t.products.map((x) => `${x.product} ${fmtQty(x.plan)}`).join(', ')}</Text>
+                    <Text style={s.muted}>{t.made ? `chiqdi ${fmtQty(t.made)} · ` : ''}{label}</Text>
                   </View>
                 </Pressable>
               );
@@ -269,10 +275,12 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
     const typed = o.qty ?? semiDefault ?? '';
     // containers / labels: how many are washed ("Yuvilgan"); the rest are new
     const pack = PACK.has(l.product_kind);
-    const used = typed !== '' ? toNumber(typed) : (suggest ?? 0);
+    const fixed = pack && perUnit; // pouring / packing: as many as the units, never typed
+    const used = fixed ? r3((alt?.qty ?? l.qty) * f) : typed !== '' ? toNumber(typed) : (suggest ?? 0);
+    const semi = products.find((x) => x.id === pid)?.kind === 'semi';
     const washed = pack && o.washed != null ? Math.min(toNumber(o.washed || 0), used) : 0;
     return { l, base, pid, main, name: variant?.name ?? base.product, unit: base.unit, variants: base.variants ?? [],
-      typed, suggest, pack, used, washed, washOpen: pack && o.washed != null };
+      typed, suggest, pack, fixed, semi, used, washed, washOpen: pack && o.washed != null };
   }) : [];
   const found = search.trim().length >= 2 ? products.filter((x) => textMatch(x.name, search) && !lines.some((l) => l.pid === x.id) && !extra.some((e) => e.productId === x.id)).slice(0, 8) : [];
   const start = async () => {
@@ -316,6 +324,7 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
                     <View style={{ flexShrink: 1 }}>
                       {x.pack && <PackBadge used={x.used} washed={x.washed} />}
                       <Text style={[s.text, x.main && { fontWeight: '700' }]}>{x.name}{x.main ? '  · asosiy' : ''}</Text>
+                      {perUnit && x.semi && avail != null && <Text style={{ color: C.accent, fontSize: 13 }}>Bosqichda: {fmtQty(avail)} {x.unit}</Text>}
                     </View>
                     {(x.l.alts.length > 0 || x.variants.length > 0) && (
                       <View style={{ borderWidth: 1, borderColor: C.accent, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}>
@@ -323,10 +332,11 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
                       </View>
                     )}
                   </Pressable>
-                  <Num value={x.typed} placeholder={x.suggest != null ? String(x.suggest) : '0'} unit={x.unit}
-                    onChange={(v) => setOver((o) => ({ ...o, [x.l.id]: { ...(o[x.l.id] ?? {}), qty: v } }))} />
+                  {x.fixed ? <Text style={[s.text, { fontWeight: '700' }]}>{fmtQty(x.used)} {x.unit}</Text>
+                    : <Num value={x.typed} placeholder={x.suggest != null ? String(x.suggest) : '0'} unit={x.unit}
+                    onChange={(v) => setOver((o) => ({ ...o, [x.l.id]: { ...(o[x.l.id] ?? {}), qty: v } }))} />}
                 </View>
-                {stageStock[x.pid] != null && <Text style={{ color: C.accent, fontSize: 13, textAlign: 'right' }}>Bosqichda hozir: {fmtQty(stageStock[x.pid])} {x.unit}</Text>}
+                {!perUnit && x.semi && stageStock[x.pid] != null && <Text style={{ color: C.accent, fontSize: 13, textAlign: 'right' }}>Bosqichda hozir: {fmtQty(stageStock[x.pid])} {x.unit}</Text>}
                 {x.pack && (x.washOpen ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <Text style={{ color: WASHED, flex: 1 }}>Yuvilganlari (qolgani Yangi):</Text>
@@ -385,6 +395,15 @@ function PackBadge({ used, washed }) {
   );
 }
 
+// The allowed number of units for this much quyma (same as the server's pourRange).
+function pourRangeOf(lim, nettoG, quymaKg) {
+  if (!lim || !(nettoG > 0) || !(quymaKg > 0)) return null;
+  const lo = lim.minus != null ? nettoG - lim.minus : null;
+  const hi = lim.plus != null ? nettoG + lim.plus : null;
+  const g = quymaKg * 1000;
+  return { lo, hi, min: hi ? Math.ceil(g / hi - 1e-9) : 1, max: lo > 0 ? Math.floor(g / lo + 1e-9) : null };
+}
+
 function altOptions(x) {
   const out = [];
   for (const a of [{ product_id: x.l.product_id, product: x.l.product, variants: x.l.variants ?? [] }, ...x.l.alts]) {
@@ -399,7 +418,7 @@ function altOptions(x) {
 export function TaskScreen({ id, onBack, onDone }) {
   const { data, err, load } = useLoad(async () => {
     const t = await prod('GET', `/tasks/${id}`);
-    const [r, meta] = await Promise.all([t.recipe_id ? prod('GET', `/recipes/${t.recipe_id}`) : null, api.erp('GET', '/meta')]);
+    const [r, meta] = await Promise.all([t.recipe_id ? prod('GET', `/recipes/${t.recipe_id}${t.product_id ? `?productId=${t.product_id}` : ''}`) : null, api.erp('GET', '/meta')]);
     return { t, r, meta };
   }, [id]);
   const me = api.me();
@@ -407,10 +426,19 @@ export function TaskScreen({ id, onBack, onDone }) {
   const [qty, setQty] = useState({});
   const [out, setOut] = useState({});
   const [busy, setBusy] = useState(false);
+  const [warn, setWarn] = useState(null); // over the pouring limit: the message, then "Baribir saqlash"
+  const [count, setCount] = useState(0);
+  useEffect(() => { if (count <= 0) return undefined; const id = setTimeout(() => setCount((c) => c - 1), 1000); return () => clearTimeout(id); }, [count]);
   const t = data?.t; const r = data?.r; const meta = data?.meta;
   const perUnit = r && PER_UNIT.has(r.kind);
   const team = workers ?? [me?.id];
-  const inputs = useMemo(() => (t ? t.plan.map((l) => ({ ...l, qty: qty[l.productId] ?? String(l.qty) })) : []), [t, qty]);
+  const outCount = perUnit && t ? toNumber(out[t.product_id ?? r?.product_id] ?? String(t.factor)) : 0;
+  // pouring / packing: containers and labels are as many as came out (washed ones kept)
+  const inputs = useMemo(() => (t ? t.plan.map((l) => (perUnit && PACK.has(l.product_kind)
+    ? { ...l, qty: String(outCount), fixed: true, washed: l.washed ? Math.min(l.washed, outCount) : 0 }
+    : { ...l, qty: qty[l.productId] ?? String(l.qty) })) : []), [t, qty, perUnit, outCount]);
+  const quymaKg = inputs.filter((l) => l.product_kind === 'semi').reduce((a, l) => a + weightKg(l.unit, toNumber(l.qty || 0)), 0);
+  useEffect(() => { setWarn(null); setCount(0); }, [outCount, quymaKg]);
   if (!t) return <View style={{ flex: 1 }}><Header title="Topshiriq" onBack={onBack} /><Err err={err} /></View>;
   if (r?.kind === 'reprocess') return <ReprocessTask t={t} r={r} onBack={onBack} onDone={onDone} reload={load} />;
   const inWeight = inputs.reduce((a, l) => a + weightKg(l.unit, toNumber(l.qty || 0)), 0);
@@ -429,15 +457,22 @@ export function TaskScreen({ id, onBack, onDone }) {
   const outside = range && outWeight > 0 && ((range.min != null && outWeight < range.min - 0.0005) || (range.max != null && outWeight > range.max + 0.0005));
   const editable = t.status === 'open';
 
+  // the pouring limit: grams a unit around the netto weight
+  const pr = r?.kind === 'pour' ? pourRangeOf(r.pour_limit, r.out_netto_g, quymaKg) : null;
+  const pourBad = !!pr && outCount > 0 && (outCount < pr.min || (pr.max != null && outCount > pr.max));
+  const pourMsg = (x) => `${x.min} va ${x.max ?? '∞'} dona orasida bo'lishi kerak — 1 donaga ${x.per} gr chiqyapti. Mahsulot vazniga yoki soniga e'tibor bering.`;
   const finish = async () => {
+    if (pourBad && !warn) { setWarn(pourMsg({ ...pr, per: Math.round((quymaKg * 1000) / outCount) })); setCount(3); return; }
     setBusy(true);
     try {
-      const body = { lines: inputs.map((l) => ({ productId: l.productId, qty: toNumber(l.qty), ...(l.washed ? { washed: Math.min(l.washed, toNumber(l.qty)) } : {}) })), ...(paid ? { workers: team } : {}) };
+      const body = { lines: inputs.map((l) => ({ productId: l.productId, qty: toNumber(l.qty), ...(l.washed ? { washed: Math.min(l.washed, toNumber(l.qty)) } : {}) })), ...(paid ? { workers: team } : {}), ...(warn ? { force: true } : {}) };
       if (r.kind !== 'separation') body.outputQty = toNumber(out[outId] ?? (perUnit ? String(t.factor) : 0));
       else body.outputs = outs.map((o) => ({ productId: o.productId, qty: toNumber(out[o.productId] || 0) }));
       const res = await prod('POST', `/tasks/${t.id}/complete`, body);
       onDone(res.needApproval ? `${t.label}: chiqish limitdan tashqarida — rahbar tasdig'iga yuborildi` : `${t.label} bajarildi`);
-    } catch (e) { notify('Xatolik', e.message); load(); } finally { setBusy(false); }
+    } catch (e) {
+      if (e.details?.pourLimit) { setWarn(pourMsg(e.details.pourLimit)); setCount(3); } else { notify('Xatolik', e.message); load(); }
+    } finally { setBusy(false); }
   };
   const cancel = () => ask('Bekor qilish', `${t.label} bekor qilinsinmi? Ishlatilgan mahsulot qayerdan olingan bo'lsa, o'sha yerga qaytadi.`, 'Ha', async () => {
     try { await prod('POST', `/tasks/${t.id}/cancel`, { reason: 'Xodim bekor qildi' }); onDone(`${t.label} bekor qilindi`); } catch (e) { notify('Xatolik', e.message); }
@@ -457,7 +492,8 @@ export function TaskScreen({ id, onBack, onDone }) {
                 {PACK.has(l.product_kind) && <PackBadge used={toNumber(l.qty || 0)} washed={Math.min(l.washed ?? 0, toNumber(l.qty || 0))} />}
                 <Text style={s.text}>{l.product}</Text>
               </View>
-              {editable ? <Num value={l.qty} unit={l.unit} onChange={(v) => setQty((q) => ({ ...q, [l.productId]: v }))} />
+              {editable && !l.fixed ? <Num value={l.qty} unit={l.unit} onChange={(v) => setQty((q) => ({ ...q, [l.productId]: v }))} />
+                : editable ? <Text style={[s.text, { fontWeight: '700' }]}>{fmtQty(toNumber(l.qty))} {l.unit}</Text>
                 : <Text style={[s.text, { fontWeight: '700' }]}>{fmtQty((t.result?.lines ?? []).find((x) => x.productId === l.productId)?.qty ?? l.qty)} {l.unit}</Text>}
             </View>
           ))}
@@ -474,7 +510,11 @@ export function TaskScreen({ id, onBack, onDone }) {
           {t.status === 'approval' && <Text style={{ color: C.warn }}>Chiqish chegaradan tashqarida. Rahbar tasdiqlashini kuting.</Text>}
         </View>
         {editable && paid && <Workers staff={meta?.staff} team={team} setTeam={setWorkers} />}
-        {editable && <Btn title={busy ? '...' : 'Yakunlash'} onPress={finish} disabled={busy || !(outWeight > 0 || outs.some((o) => toNumber(out[o.productId] || 0) > 0))} />}
+        {pr && editable && <Text style={{ color: pourBad ? C.err : C.muted }}>Ruxsat: {pr.min} – {pr.max ?? '∞'} dona ({pr.lo ?? 0}–{pr.hi ?? '∞'} gr donasiga)</Text>}
+        {!!warn && editable && <View style={[s.card, { borderColor: C.err, gap: 4 }]}><Text style={{ color: C.err, fontWeight: '700' }}>{warn}</Text>
+          <Text style={s.muted}>"Baribir saqlash" bosilsa — admin tasdig'iga boradi. Tasdiqlansa keyingi bosqichga o'tadi, rad etilsa hammasi shu bosqichda qoladi.</Text></View>}
+        {editable && <Btn title={busy ? '...' : warn ? (count > 0 ? `Baribir saqlash (${count})` : 'Baribir saqlash') : 'Yakunlash'} kind={warn ? 'warn' : undefined} onPress={finish}
+          disabled={busy || (!!warn && count > 0) || !(outWeight > 0 || outs.some((o) => toNumber(out[o.productId] || 0) > 0))} />}
         {(t.status === 'open' || t.status === 'done' || t.status === 'approval') && <Btn title="Bekor qilish" kind="warn" onPress={cancel} />}
       </ScrollView>
     </View>
@@ -622,7 +662,7 @@ export function CloseShift({ onBack, onDone }) {
     setBusy(true);
     try {
       const res = await prod('POST', `/shifts/${shift.id}/close`, { losses: reasons.map((x) => ({ reasonId: x.id, qty: toNumber(loss[x.id] || 0) })).filter((l) => l.qty > 0) });
-      onDone(res.needApproval ? 'Limitdan oshgan — smena rahbar tasdig\'iga yuborildi' : `${shift.label} yopildi — haqiqiy tannarx hisoblandi`);
+      onDone(res.needApproval ? 'Limitdan oshgan — smena rahbar tasdig\'iga yuborildi' : `${shift.label} yopildi`);
     } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
   };
   const Row = ({ label, value, bold, sub, color }) => (

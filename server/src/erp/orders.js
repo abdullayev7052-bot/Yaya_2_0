@@ -11,7 +11,8 @@
 //   managers (sales.manage) may still change an order after that.
 import { randomUUID } from 'node:crypto';
 import { StockError, r3 } from './stock.js';
-import { priceFor, salesSettings } from './sales.js';
+import { priceFor, salesSettings, sellable } from './sales.js';
+import { pricesFor } from './prices.js';
 import { agentDay, lastSale } from './visits.js';
 
 const fail = (msg) => { throw new StockError(msg); };
@@ -33,12 +34,12 @@ export const isLocked = (db, delivery, now = Date.now()) => now >= Date.parse(lo
 const loadedDay = (db, agentId, day) => !!(agentId && db.prepare("SELECT 1 FROM sales_loads WHERE agent_id = ? AND day = ? AND status IN ('sent','accepted')").get(agentId, day));
 const orderableProduct = (db, id) => db.prepare("SELECT id, name, kind, for_sale, active FROM products WHERE id = ? AND kind <> 'milk'").get(id);
 
-function cleanLines(db, lines) {
+function cleanLines(db, lines, customerId = null) {
   const out = new Map();
   for (const l of Array.isArray(lines) ? lines : []) {
     const p = orderableProduct(db, Number(l?.productId));
     if (!p) fail('Mahsulot topilmadi');
-    if (p.kind !== 'finished' && !p.for_sale) fail(`"${p.name}" sotilmaydi`);
+    if (customerId && !priceFor(db, p.id, { customerId }) && Number(l.qty) > 0) fail(`"${p.name}" bu do'konga sotuvda yo'q (Savdo → Narxlar)`);
     const q = r3(Number(l.qty));
     if (!Number.isFinite(q) || q < 0) fail(`"${p.name}": miqdor noto'g'ri`);
     if (q <= 0) continue;
@@ -80,7 +81,7 @@ export function saveOrder(db, input, by) {
     if (dateChanged && daysBetween(today, day) < s.min_visit_days) fail(`Keyingi tashrif kamida ${s.min_visit_days} kundan keyin bo'lishi kerak (${addDays(today, s.min_visit_days)} dan)`);
     if (isLocked(db, day) || (cur && isLocked(db, cur.delivery_date))) fail(`Buyurtmani o'zgartirish muddati o'tgan (${lockLocal(db, cur?.delivery_date ?? day)} gacha edi)`);
   }
-  const lines = cleanLines(db, b.lines);
+  const lines = cleanLines(db, b.lines, shop.id);
   if (!lines.length) fail('Kamida bitta mahsulot va miqdor kiriting');
   const note = b.note == null ? cur?.note ?? null : String(b.note).trim().slice(0, 300) || null;
   return db.transaction(() => {
@@ -162,13 +163,14 @@ export function agentBoard(db, userId) {
       ROUND(c.opening_balance + COALESCE((SELECT SUM(amount) FROM party_entries p WHERE p.party_type = 'customer' AND p.party_id = c.id), 0), 2) AS balance
     FROM customers c LEFT JOIN customer_types t ON t.id = c.type_id WHERE c.agent_id = ? AND c.active = 1 ORDER BY c.next_visit IS NULL, c.next_visit, c.name`).all(userId);
   const open = db.prepare(`${ORDER_SELECT} WHERE o.agent_id = ? AND o.status <> 'cancelled' AND o.delivery_date >= ? ORDER BY o.delivery_date`).all(userId, today).map((o) => withLines(db, o));
-  const products = db.prepare(`SELECT id, name, unit FROM products WHERE active = 1 AND kind <> 'milk' AND (kind = 'finished' OR for_sale = 1) AND has_variants = 0 ORDER BY name`).all();
+  const products = sellable(db).map((p) => ({ id: p.id, name: p.name, unit: p.unit }));
   const ad = agentDay(db, userId);
   return {
     today, settings: s, defaultDate: addDays(today, s.next_order_days), minDate: addDays(today, s.min_visit_days), products,
     vehicle: ad.vehicle, skipReasons: ad.skipReasons, cash: ad.cash, returns: ad.returns, handovers: ad.handovers,
     shops: shops.map((x) => ({ ...x, orders: open.filter((o) => o.customer_id === x.id),
-      prices: Object.fromEntries(products.map((p) => [p.id, priceFor(db, p.id, { customerId: x.id })?.price ?? null])),
+      // only what is on sale for this shop (its price type) — the rest is not offered
+      prices: Object.fromEntries(pricesFor(db, { customerId: x.id })),
       last_sale: lastSale(db, x.id), visit: ad.visits.find((vv) => vv.customer_id === x.id) ?? null })),
   };
 }

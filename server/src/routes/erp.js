@@ -2,10 +2,11 @@
 // Excel import. Used by the panel (admin) and by the workplace app (staff), each
 // within their permissions. Costs and sums are removed from every answer for users
 // without stock.costs, so ordinary staff never receive them.
-import { KEEPER_ACTIONS, KEEPER_TEMPLATES, canKeep, fullKeepersOf, fullWarehouses, hideStock, isFullKeeper, keepersOf, partialWarehouses, setKeepers } from '../erp/keepers.js';
+import { KEEPER_ACTIONS, KEEPER_TEMPLATES, canKeep, fullKeepersOf, fullWarehouses, hideStock, isFullKeeper, keepersOf, partialWarehouses, setKeepers, balanceWarehouses, seesBalance, KEEPER_GROUPS } from '../erp/keepers.js';
 import { audit } from '../db/index.js';
 import { makeGuard } from '../auth.js';
 import { getSetting, setSetting } from '../settings.js';
+import { lotCostReport } from '../erp/lotcost.js';
 import { PRODUCT_KINDS, REASON_EFFECTS, REASON_SECTIONS, SHAPES, STAGE_TYPES, WAREHOUSE_KINDS } from '../erp/schema.js';
 import {
   DOC_TYPES, StockError, addAlert, cancelDoc, createDoc, createOpeningByKind, docDetail, ensureWarehouseTypes, homeWarehouse, moveToHome, typeOfKind, inbox, inventoryPreview, listDocs, lotReport, milkWarehouse, parseHolder, postDoc,
@@ -17,7 +18,7 @@ import { resyncProduct } from '../erp/tex.js';
 import { OXLIQ_PLACE, oxliqShown, cancelOxliq, createOxliq, finishedQty, listOxliq, oxliqDetail, oxliqProducts } from '../erp/oxliq.js';
 import { alertsFor } from '../erp/watch.js';
 
-const COST_KEYS = new Set(['cost', 'unit_cost', 'total_cost', 'amount', 'balance', 'loss', 'surplus', 'spread', 'spread_cost']);
+const COST_KEYS = new Set(['cost', 'unit_cost', 'total_cost', 'amount', 'balance', 'loss', 'surplus', 'spread', 'spread_cost', 'suggest_cost', 'cost_base']);
 export function stripCosts(v) {
   if (Array.isArray(v)) return v.map(stripCosts);
   if (v && typeof v === 'object' && !(v instanceof Buffer)) {
@@ -44,13 +45,13 @@ export default async function erpRoutes(app, { db }) {
   app.addHook('preSerialization', async (req, reply, payload) => (req.me && !req.me.perms.has('stock.costs') ? stripCosts(payload) : payload));
 
   // Warehouses this user answers for in full (To'liq mas'ul) — the ones whose stock they see.
-  const keeperOf = (userId) => fullWarehouses(db, userId);
+  const keeperOf = (userId) => balanceWarehouses(db, userId);
   // May the user do this action for this place? stock.manage anywhere; a full keeper
   // everything there; a partial keeper only the actions ticked for them.
   const canActFor = (req, h, action) => !!h && (has(req, 'stock.manage') || (h.userId === req.me.id)
     || (h.warehouseId && (isFullKeeper(db, req.me.id, h.warehouseId) || (action && canKeep(db, req.me.id, h.warehouseId, action)))));
   // Seeing a place's balance: stock.view_all, or a full keeper of it (never a partial one).
-  const canSee = (req, h) => has(req, 'stock.view_all') || has(req, 'stock.manage') || (!!h && (h.userId === req.me.id || (h.warehouseId && isFullKeeper(db, req.me.id, h.warehouseId))));
+  const canSee = (req, h) => has(req, 'stock.view_all') || has(req, 'stock.manage') || (!!h && (h.userId === req.me.id || (h.warehouseId && seesBalance(db, req.me.id, h.warehouseId))));
 
   // An inventory shortage may be charged only to the place's full keepers (chosen each time).
   const chargedNotFull = (whId, charges) => {
@@ -61,7 +62,7 @@ export default async function erpRoutes(app, { db }) {
     return bad2 ? `Kamomad faqat shu omborning to'liq mas'uliga yoziladi: ${fullKeepersOf(db, whId).map((k) => k.name).join(', ')}` : null;
   };
   // Mas'ul shaxs: the actions a partial keeper may be given, per kind of place.
-  app.get('/keeper-actions', need(), async () => ({ actions: KEEPER_ACTIONS, templates: KEEPER_TEMPLATES }));
+  app.get('/keeper-actions', need(), async () => ({ actions: KEEPER_ACTIONS, templates: KEEPER_TEMPLATES, groups: KEEPER_GROUPS }));
   app.get('/warehouses/:id/keepers', need(), async (req) => keepersOf(db, 'warehouse', Number(req.params.id)));
 
   // ---------------------------------------------------------------- reference data
@@ -466,6 +467,8 @@ export default async function erpRoutes(app, { db }) {
 
   // ---------------------------------------------------------------- stock
   const holderQuery = (q) => parseHolder(db, { warehouseId: q.warehouseId, userId: q.userId });
+  // "Mahsulotlar tannarxi": lots with their status and cost (costs only)
+  app.get('/lot-costs', need('stock.costs'), async (req) => lotCostReport(db, req.query ?? {}));
   app.get('/stock', need(), async (req, reply) => {
     const h = holderQuery(req.query);
     if ((req.query.warehouseId || req.query.userId) && !h) return bad(reply, 'Joy topilmadi');
@@ -483,7 +486,7 @@ export default async function erpRoutes(app, { db }) {
       return { id, name: w?.name, is_stage: !!w?.is_stage, active: w?.active, rows: stockReport(db, { holder: { warehouseId: id } }) };
     }).filter((w) => w.active),
     // places they answer for partly: what they may do there (no stock)
-    partial: partialWarehouses(db, req.me.id).map((p) => ({ ...p, name: db.prepare('SELECT name FROM warehouses WHERE id = ?').get(p.id)?.name })),
+    partial: partialWarehouses(db, req.me.id).filter((p) => !p.balance).map((p) => ({ ...p, name: db.prepare('SELECT name FROM warehouses WHERE id = ?').get(p.id)?.name })),
     inbox: inbox(db, req.me.id),
     balance: staffBalance(db, req.me.id),
   }));
@@ -616,9 +619,10 @@ export default async function erpRoutes(app, { db }) {
     // Who pays an inventory shortage (company / staff / split) is decided with the sums,
     // so only someone who sees costs decides it; others save the count as a draft.
     const charges = req.body?.charges;
-    if (charges !== undefined && !has(req, 'stock.costs')) return reply.code(403).send({ error: "Kamomadni taqsimlash uchun ruxsat yo'q" });
+    const surplusCosts = req.body?.surplusCosts;
+    if ((charges !== undefined || surplusCosts !== undefined) && !has(req, 'stock.costs')) return reply.code(403).send({ error: "Kamomad / ortiqcha summasi uchun ruxsat yo'q" });
     try {
-      postDoc(db, d.id, req.actor, charges === undefined ? {} : { charges });
+      postDoc(db, d.id, req.actor, { ...(charges === undefined ? {} : { charges }), ...(surplusCosts === undefined ? {} : { surplusCosts }) });
       log(req, 'doc.post', { id: d.id, charges });
       return docDetail(db, d.id);
     } catch (e) {

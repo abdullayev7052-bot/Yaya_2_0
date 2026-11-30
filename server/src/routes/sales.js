@@ -5,11 +5,11 @@ import { audit } from '../db/index.js';
 import { makeGuard } from '../auth.js';
 import { StockError } from '../erp/stock.js';
 import {
-  SALES_SETTINGS, assignShops, deleteShop, deleteShopType, importPrices, importShops, listAgents, listShopTypes, listShops, listVehicles, priceGrid,
-  pricesXlsx, salesOverview, salesSettings, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setPrice, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
+  SALES_SETTINGS, assignShops, deleteRegion, deleteShop, deleteShopType, importShops, listAgents, listRegions, listShopTypes, listShops, listVehicles, moveRegion,
+  salesOverview, salesSettings, saveRegion, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
 } from '../erp/sales.js';
 import { listVisits, saveVisit } from '../erp/visits.js';
-import { cancelPosDoc, listPersons, listPosDocs, posDoc, posProducts, posReceipt, posReturn, posSale, savePerson } from '../erp/pos.js';
+import { cancelPosDoc, listPersons, listPosDocs, personDetail, posDoc, posProducts, posReceipt, posReturn, posSale, savePerson } from '../erp/pos.js';
 import { orderVsSale, returnsReport, salesReport, shopAnalytics, shopDebts, shopStatement } from '../erp/salesReports.js';
 import { AGENT_KINDS, agentStatement, agentWriteoff, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
 import { agentBoard, cancelOrder, listOrders, orderDetail, orderTotals, saveOrder } from '../erp/orders.js';
@@ -17,6 +17,7 @@ import {
   RECEIPT_ROWS, acceptLoad, agentLoads, cancelLoad, listLoads, loadDetail, loadingDay, loadingReceipt, loadingSheet, localDay, receiptSettings, rejectLoad, sampleReceipt,
   saveReceiptSettings, sendLoad,
 } from '../erp/loads.js';
+import { PRICE_TARGETS, deletePriceType, listPriceTypes, priceTargetOptions, priceTypeDetail, savePriceType } from '../erp/prices.js';
 
 export default async function salesRoutes(app, { db }) {
   // need(a, b, ...): signed in and holding ANY of the listed permissions.
@@ -263,8 +264,22 @@ export default async function salesRoutes(app, { db }) {
 
   // ---------------------------------------------------------------- ordinary sales (POS)
   const POS = ['sales.pos', 'sales.manage'];
-  app.get('/pos/products', need(...POS), async () => posProducts(db));
+  app.get('/pos/products', need(...POS), async (req) => posProducts(db, { personId: Number(req.query.personId) || null }));
   app.get('/pos/persons', need(...POS), async (req) => listPersons(db, { q: req.query.q }));
+  // "Mijozlar": the customers of the till (the panel and the monoblock)
+  const CUST = [...POS, ...VIEW];
+  app.get('/customers', need(...CUST), async (req) => listPersons(db, { q: req.query.q, all: req.query.all === '1', limit: 1000 }));
+  app.get('/customers/:id', need(...CUST), async (req, reply) => personDetail(db, Number(req.params.id)) ?? reply.code(404).send({ error: 'Topilmadi' }));
+  app.post('/customers', need(...POS, 'sales.manage'), async (req, reply) => run(reply, () => {
+    const id = savePerson(db, null, req.body ?? {});
+    log(req, 'person.create', { id, name: req.body?.name });
+    return personDetail(db, id);
+  }));
+  app.put('/customers/:id', need(...POS, 'sales.manage'), async (req, reply) => run(reply, () => {
+    const id = savePerson(db, Number(req.params.id), req.body ?? {});
+    log(req, 'person.update', { id, name: req.body?.name });
+    return personDetail(db, id);
+  }));
   app.post('/pos/persons', need(...POS), async (req, reply) => run(reply, () => {
     const id = savePerson(db, null, req.body ?? {});
     log(req, 'person.create', { id, name: req.body?.name });
@@ -301,19 +316,29 @@ export default async function salesRoutes(app, { db }) {
   }));
   app.post('/receipt-sample', need('sales.manage', 'sales.view'), async (req) => ({ html: sampleReceipt(db, req.body?.settings ? { ...receiptSettings(db), ...req.body.settings } : null) }));
 
-  // ---------------------------------------------------------------- prices
-  app.get('/prices', need(...VIEW), async () => priceGrid(db));
+  // ---------------------------------------------------------------- prices: price types
   app.get('/sellable', need(...VIEW, 'sales.load'), async () => sellable(db));
-  app.put('/prices', need('sales.prices'), async (req, reply) => run(reply, () => {
-    const b = req.body ?? {};
-    const price = setPrice(db, Number(b.productId), String(b.scope ?? ''), b.price, req.actor);
-    log(req, 'price.set', { productId: Number(b.productId), scope: b.scope, price });
-    return { price };
+  app.get('/price-types', need(...VIEW), async () => ({ list: listPriceTypes(db), targets: PRICE_TARGETS, options: priceTargetOptions(db) }));
+  app.get('/price-types/:id', need(...VIEW), async (req, reply) => priceTypeDetail(db, Number(req.params.id)) ?? reply.code(404).send({ error: 'Topilmadi' }));
+  app.post('/price-types', need('sales.prices'), async (req, reply) => run(reply, () => {
+    const id = savePriceType(db, null, req.body ?? {}, req.actor);
+    log(req, 'price_type.create', { id, name: req.body?.name });
+    return priceTypeDetail(db, id);
   }));
-  app.get('/prices.xlsx', need(...VIEW), async (req, reply) => xlsx(reply, 'yaya_narxlar.xlsx', await pricesXlsx(db)));
-  app.post('/prices-import', { ...need('sales.prices'), bodyLimit: 12 * 1024 * 1024 }, async (req, reply) => runAsync(reply, async () => {
-    const r = await importPrices(db, fileOf(req), { dryRun: req.body?.dryRun !== false, actor: req.actor });
-    if (!r.dryRun) log(req, 'price.import', r.summary);
-    return r;
+  app.put('/price-types/:id', need('sales.prices'), async (req, reply) => run(reply, () => {
+    const id = savePriceType(db, Number(req.params.id), req.body ?? {}, req.actor);
+    log(req, 'price_type.update', { id, name: req.body?.name, items: req.body?.items?.length ?? 0 });
+    return priceTypeDetail(db, id);
   }));
+  app.delete('/price-types/:id', need('sales.prices'), async (req, reply) => run(reply, () => {
+    deletePriceType(db, Number(req.params.id));
+    log(req, 'price_type.delete', { id: Number(req.params.id) });
+    return { ok: true };
+  }));
+  // ---------------------------------------------------------------- regions
+  app.get('/regions', need(...VIEW), async (req) => listRegions(db, { all: req.query.all === '1' }));
+  app.post('/regions', need('sales.manage'), async (req, reply) => run(reply, () => ({ id: saveRegion(db, null, req.body ?? {}) })));
+  app.put('/regions/:id', need('sales.manage'), async (req, reply) => run(reply, () => ({ id: saveRegion(db, Number(req.params.id), req.body ?? {}) })));
+  app.post('/regions/:id/move', need('sales.manage'), async (req, reply) => run(reply, () => { moveRegion(db, Number(req.params.id), req.body?.dir); return { ok: true }; }));
+  app.delete('/regions/:id', need('sales.manage'), async (req, reply) => run(reply, () => { deleteRegion(db, Number(req.params.id)); return { ok: true }; }));
 }

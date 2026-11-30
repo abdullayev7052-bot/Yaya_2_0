@@ -3,7 +3,7 @@ import { Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View 
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
 import { notify } from '../dialog';
-import { Btn, Err, Header, fmtDay, fmtMoney, kioskField, todayLocal, toNumber, useLoad } from '../components';
+import { Btn, Chip, Err, Header, fmtDay, fmtMoney, kioskField, textMatch, todayLocal, toNumber, useLoad } from '../components';
 import { C, fmtQty, s } from '../ui';
 
 // The storekeeper's morning loading (stage 11.3), on the monoblock: today's agents,
@@ -66,11 +66,18 @@ export function LoadingSheet({ agentId, onBack, onDone }) {
   const [vals, setVals] = useState({});
   const [busy, setBusy] = useState(false);
   const [autoPrint, setAutoPrint] = useState(Platform.OS === 'web');
+  // products not in any order, added as reserve (found by name)
+  const { data: all } = useLoad(() => api.erp('GET', '/products?stock=1'), []);
+  const [extra, setExtra] = useState([]);
+  const [search, setSearch] = useState('');
   if (!sh) return <View style={{ flex: 1 }}><Header title="Yuklama" onBack={onBack} /><Err err={err} /></View>;
   const val = (pid, k, def) => (vals[pid]?.[k] ?? (def ? String(def) : ''));
   const set = (pid, k, v) => setVals((x) => ({ ...x, [pid]: { ...(x[pid] ?? {}), [k]: v } }));
-  const lines = sh.totals.map((t) => ({ productId: t.product_id, orderQty: toNumber(val(t.product_id, 'o', t.left) || 0), reserveQty: toNumber(val(t.product_id, 'r') || 0) }))
+  const lines = [...sh.totals.map((t) => ({ productId: t.product_id, orderQty: toNumber(val(t.product_id, 'o', t.left) || 0), reserveQty: toNumber(val(t.product_id, 'r') || 0) })),
+    ...extra.map((x) => ({ productId: x.id, orderQty: 0, reserveQty: toNumber(val(x.id, 'r') || 0) }))]
     .filter((l) => l.orderQty + l.reserveQty > 0);
+  const found = search.trim().length >= 2 ? (all ?? []).filter((p) => ['finished', 'semi'].includes(p.kind) && !p.has_variants && textMatch(p.name, search)
+    && !sh.totals.some((t) => t.product_id === p.id) && !extra.some((x) => x.id === p.id)).slice(0, 8) : [];
   const send = async () => {
     setBusy(true);
     try {
@@ -118,6 +125,20 @@ export function LoadingSheet({ agentId, onBack, onDone }) {
               <Num value={val(t.product_id, 'r')} onChange={(v) => set(t.product_id, 'r', v)} />
             </View>
           ))}
+          {extra.map((x) => (
+            <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, borderBottomWidth: 1, borderColor: C.line }}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.text}>{x.name}</Text>
+                <Text style={s.muted}>Buyurtmada yo'q · faqat zaxira</Text>
+              </View>
+              <Pressable onPress={() => setExtra((xs) => xs.filter((y) => y.id !== x.id))}><Text style={{ color: C.err, fontSize: 18, paddingHorizontal: 8 }}>✕</Text></Pressable>
+              <Num value={val(x.id, 'r')} onChange={(v) => set(x.id, 'r', v)} />
+            </View>
+          ))}
+          <TextInput style={[s.input, { paddingVertical: 8, marginTop: 6 }]} value={search} onChangeText={setSearch} placeholder="+ Boshqa mahsulot (zaxira) qidirish" placeholderTextColor={C.placeholder} />
+          {found.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {found.map((p) => <Chip key={p.id} label={p.name} on={false} onPress={() => { setExtra((xs) => [...xs, { id: p.id, name: p.name, unit: p.unit }]); setSearch(''); }} />)}
+          </View>}
           <Text style={[s.muted, { textAlign: 'right' }]}>chap: buyurtma uchun · o'ng: zaxira</Text>
           {Platform.OS === 'web' && (
             <Pressable onPress={() => setAutoPrint(!autoPrint)} style={{ flexDirection: 'row', gap: 8, alignItems: 'center', paddingVertical: 6 }}>

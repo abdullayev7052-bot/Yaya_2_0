@@ -125,7 +125,9 @@ export function planView(db, day = today()) {
   }
   // quyma made today by the production stage
   const tech = [...groups.values()].map((g) => ({ ...g, made: r3(db.prepare(`SELECT COALESCE(SUM(dl.qty), 0) AS q FROM prod_tasks t JOIN doc_lines dl ON dl.doc_id = t.doc_id
-    WHERE t.status = 'done' AND t.recipe_id = ? AND date(t.done_at, '+5 hours') = ? AND dl.product_id = ? AND json_extract(dl.meta, '$.role') = 'out'`).get(g.recipe_id, day, g.quyma_id).q) }));
+    WHERE t.status = 'done' AND t.recipe_id = ? AND date(t.done_at, '+5 hours') = ? AND dl.product_id = ? AND json_extract(dl.meta, '$.role') = 'out'`).get(g.recipe_id, day, g.quyma_id).q),
+    // a batch of this quyma started and not finished yet
+    started: !!db.prepare("SELECT 1 FROM prod_tasks WHERE recipe_id = ? AND status IN ('open','approval')").get(g.recipe_id) }));
   return { day, tech, pour, suggest: !!plan.suggest };
 }
 

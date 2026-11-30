@@ -12,6 +12,7 @@ import { AgentOrder, AgentShop, AgentShops, AgentWriteoff, canAgent } from './Ag
 import { LoadingDay, LoadingSheet, canLoad } from './Loading';
 import { Pos, canPos } from './Pos';
 import { PosHistory } from './PosHistory';
+import { Customers } from './Customers';
 import { Oxliq, canOxliq, loadOxliqPlaces } from './Oxliq';
 import { AlertBanner } from '../AlertBanner';
 import { OutboxBadge } from '../Outbox';
@@ -26,6 +27,7 @@ const TABS = [
   ['loading', 'Yuklama', canLoad],
   ['pos', 'Sotuv', canPos],
   ['posHist', 'Savdolar', canPos],
+  ['customers', 'Mijozlar', canPos],
   ['oxliq', 'Oxliq', canOxliq],
   ['today', 'Kun', () => api.can('reports.view')],
   ['shifts', 'Smenalar', () => api.can('shifts.view_all')],
@@ -105,6 +107,7 @@ export default function Home({ tick, refresh, onLogout }) {
   else if (current === 'agent') body = <AgentShops tick={tick} onOrder={setVisitShop} onWriteoff={() => setAgentWo(true)} onChanged={(m) => { say(m); refresh(); }} />;
   else if (current === 'loading') body = <LoadingDay tick={tick} onAgent={setLoadAgent} />;
   else if (current === 'pos') body = <Pos preset={posPreset} onPresetUsed={() => setPosPreset(null)} onDone={(m) => { say(m); refresh(); }} />;
+  else if (current === 'customers') body = <Customers tick={tick} />;
   else if (current === 'posHist') body = <PosHistory tick={tick} onDone={(m) => { say(m); refresh(); }} onReturn={(p) => { setPosPreset(p); setTab('pos'); }} />;
   else if (current === 'oxliq') body = <Oxliq tick={tick} onDone={(m) => { say(m); refresh(); }} />;
   else if (current === 'today') body = <Today onShift={setShiftId} />;

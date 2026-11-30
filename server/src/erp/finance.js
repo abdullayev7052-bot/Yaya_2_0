@@ -126,7 +126,8 @@ export function createCashOpening(db, b, { actor, userId }) {
 export function saveVendor(db, id, b) {
   const name = String(b?.name ?? '').trim().slice(0, 120);
   if (!name) throw new StockError('Nomini yozing');
-  const opening = num(b.openingBalance) ?? 0;
+  const cur = id ? db.prepare('SELECT opening_balance FROM vendors WHERE id = ?').get(id) : null;
+  const opening = b.openingBalance === undefined ? cur?.opening_balance ?? 0 : num(b.openingBalance) ?? 0;
   const phone = b.phone ? String(b.phone).replace(/[^\d+]/g, '').slice(0, 20) : null;
   if (id) {
     db.prepare('UPDATE vendors SET name = ?, phone = ?, note = ?, opening_balance = ?, active = COALESCE(?, active) WHERE id = ?')

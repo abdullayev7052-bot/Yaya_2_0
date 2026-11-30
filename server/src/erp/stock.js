@@ -387,7 +387,7 @@ export function createDoc(db, input, { actor, userId = null }) {
     lines.forEach((l, i) => ins.run(id, l.productId, l.qty, l.unitCost, l.expiresAt, l.meta ? JSON.stringify(l.meta) : null, i));
     // Inventory counts start as drafts unless asked to post; the rest post right away unless asked not to.
     const shouldPost = status === 'draft' && (type === 'inventory' ? input.post === true : input.post !== false);
-    if (shouldPost) postDocTx(db, id, actor, input.charges === undefined ? {} : { charges: input.charges });
+    if (shouldPost) postDocTx(db, id, actor, { ...(input.charges === undefined ? {} : { charges: input.charges }), ...(input.surplusCosts === undefined ? {} : { surplusCosts: input.surplusCosts }) });
     return id;
   });
   return getDoc(db, run());
@@ -490,12 +490,19 @@ function postDocTx(db, id, actor, opts = {}) {
       }
     }
     let loss = 0; let surplus = 0; let seq = 0;
+    // A surplus comes in at a cost someone who sees costs enters (the last purchase
+    // price is offered); without it the count waits as a draft.
+    const given = opts.surplusCosts && typeof opts.surplusCosts === 'object' ? opts.surplusCosts : null;
+    const noCost = [];
     for (const l of counted.values()) {
       const book = productBalance(db, wh, l.product_id);
       const diff = r3(l.qty - book);
-      db.prepare('UPDATE doc_lines SET meta = ? WHERE id = ?').run(JSON.stringify({ book, diff }), l.id);
+      const suggest = diff > EPS ? lastPurchaseCost(db, l.product_id) : null;
+      db.prepare('UPDATE doc_lines SET meta = ? WHERE id = ?').run(JSON.stringify({ book, diff, ...(suggest != null ? { suggest_cost: suggest } : {}) }), l.id);
       if (diff > EPS) {
-        const unit = lastUnitCost(db, l.product_id);
+        const g = given?.[l.product_id] ?? given?.[String(l.product_id)];
+        if (actor !== 'preview' && !(g !== undefined && g !== null && g !== '' && Number(g) >= 0)) { noCost.push(productName(db, l.product_id)); continue; }
+        const unit = actor === 'preview' && (g === undefined || g === null || g === '') ? suggest : r2(Number(g));
         const cost = r2(diff * unit);
         addIn(db, ctx, { productId: l.product_id, h: wh, qty: diff, cost, lineId: l.id, kind: 'surplus', lot: { unitCost: unit, seq: ++seq } });
         surplus += cost;
@@ -503,6 +510,7 @@ function postDocTx(db, id, actor, opts = {}) {
         loss += takeOut(db, ctx, { productId: l.product_id, h: wh, qty: -diff, lineId: l.id, kind: 'shortage' }).reduce((a, t) => a + t.cost, 0);
       }
     }
+    if (noCost.length) throw new StockError(`Ortiqcha chiqdi — tannarxini kiriting: ${noCost.join(', ')}`, { needDecision: true, needCost: true });
     loss = r2(loss); surplus = r2(surplus);
     if (loss > 0.004) {
       let charges = opts.charges;
@@ -772,7 +780,7 @@ export function docDetail(db, id) {
       const m = meta(l.meta);
       const cost = db.prepare("SELECT ROUND(SUM(ABS(cost)), 2) AS c FROM stock_moves WHERE line_id = ? AND qty < 0 AND COALESCE(kind, '') NOT IN ('reversal','settle')").get(l.id)?.c
         ?? db.prepare("SELECT ROUND(SUM(cost), 2) AS c FROM stock_moves WHERE line_id = ? AND qty > 0 AND COALESCE(kind, '') NOT IN ('reversal','settle')").get(l.id)?.c;
-      return { id: l.id, product_id: l.product_id, product: l.product, unit: l.unit, qty: l.qty, unit_cost: l.unit_cost, expires_at: l.expires_at, book: m.book, diff: m.diff, cost: cost ?? null };
+      return { id: l.id, product_id: l.product_id, product: l.product, unit: l.unit, qty: l.qty, unit_cost: l.unit_cost, expires_at: l.expires_at, book: m.book, diff: m.diff, suggest_cost: m.suggest_cost ?? null, cost: cost ?? null };
     });
   return {
     ...summarize(db, d),

@@ -87,12 +87,12 @@ views.shops = async (v) => {
     { name: 'owner', label: 'Egasi', value: s.owner },
     { name: 'phone', label: 'Telefon', value: s.phone, inputmode: 'tel' },
     { name: 'address', label: 'Manzil', value: s.address },
-    { name: 'region', label: 'Hudud', value: s.region, hint: regions.length ? `Mavjud: ${regions.join(', ')}` : '' },
+    { name: 'region', label: 'Hudud', type: 'select', options: [['', '— tanlanmagan —'], ...[...new Set([...regions, ...(s.region ? [s.region] : [])])].map((x) => [x, x])], value: s.region ?? '',
+      hint: "Ro'yxat: Savdo sozlamalari → Hududlar" },
     { name: 'typeId', label: "Do'kon turi (narx shu turga qarab)", type: 'select', options: typeOpts, value: s.type_id ?? '' },
     { name: 'agentId', label: 'Agent', type: 'select', options: agentOpts, value: s.agent_id ?? '' },
     { name: 'nextVisit', label: 'Keyingi tashrif sanasi', type: 'date', value: s.next_visit },
     { name: 'creditLimit', label: "Qarz limiti (so'm, bo'sh = cheklanmagan)", type: 'number', step: 'any', min: 0, value: s.credit_limit },
-    { name: 'openingBalance', label: "Boshlang'ich qarz (so'm)", type: 'number', step: 'any', value: s.opening_balance ?? 0 },
     { name: 'note', label: 'Izoh', value: s.note },
     ...(s.id ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: s.active }] : []),
   ];
@@ -261,64 +261,153 @@ views.agents = async (v) => {
     </tbody></table></div>`;
 };
 
+// Price types ("Narxlar"): the list, then each one opened ("Narxlash"): its name, who it
+// is for (a layer — a shop type, all shops, staff, suppliers, households; chosen buyers;
+// or "Tanlanmagan mijozlar" — the till with no buyer), and per product the price and
+// "Sotuvda mavjud" (only those are offered to that buyer; a price is then required).
 views.prices = async (v) => {
-  const [g, { shops }] = await Promise.all([salesApi('GET', '/prices'), salesApi('GET', '/shops')]);
+  const r = await salesApi('GET', '/price-types');
   const edit = can('sales.prices');
-  const cell = (pid, scope, val) => (edit ? `<input class="num" style="width:96px" type="number" min="0" step="any" data-p="${pid}" data-scope="${scope}" value="${val ?? ''}" placeholder="—">`
-    : val != null ? fmtMoney(val) : '<span class="muted">—</span>');
-  v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2>Sotuv narxlari</h2>
-      <div class="row"><button class="ghost" id="exp">⬇ Excel (shablon)</button>${edit ? '<button class="ghost" id="imp">⬆ Excel\'dan import</button>' : ''}</div></div>
-    <p class="muted">Qaysi narx ishlaydi: <b>aniq do'kon narxi</b> → <b>do'kon turi narxi</b> (shu turdagi hamma do'konlarga qat'iy) → <b>agent narxi</b> → <b>umumiy narx</b>.
-      Bo'sh katak — o'sha daraja ishlatilmaydi. <b>Oddiy sotuv</b> (monoblokda) — o'z narxi, bo'sh bo'lsa umumiy narx. Narx sotuv paytida hujjatga yozib qo'yiladi: keyin o'zgarsa ham eski sotuv o'zgarmaydi.
-      Ro'yxatda "Tayyor mahsulot" turidagi va "Sotuv uchun mavjud" belgili mahsulotlar.${edit ? '' : ' <b>Narxni faqat "Sotuv narxlari" ruxsati borlar o\'zgartiradi.</b>'}</p></div>
-    <div class="card table-wrap"><table><thead><tr><th>Mahsulot</th><th>Umumiy</th><th>Oddiy sotuv</th>${g.types.map((t) => `<th>Turi: ${esc(t.name)}</th>`).join('')}${g.agents.map((a) => `<th>Agent: ${esc(a.name)}</th>`).join('')}</tr></thead><tbody>
-    ${g.products.map((p) => `<tr><td><b>${esc(p.name)}</b> <span class="muted">/${esc(p.unit)}</span></td><td>${cell(p.id, 'base', p.base)}</td><td>${cell(p.id, 'r', p.retail)}</td>
-      ${g.types.map((t) => `<td>${cell(p.id, `t:${t.id}`, p.types[t.id])}</td>`).join('')}${g.agents.map((a) => `<td>${cell(p.id, `a:${a.id}`, p.agents[a.id])}</td>`).join('')}</tr>`).join('')
-      || `<tr><td colspan="${3 + g.types.length + g.agents.length}" class="muted">Sotiladigan mahsulot yo'q (Ombor → Mahsulotlar: "Tayyor mahsulot" turi)</td></tr>`}
-    </tbody></table></div>
-    <div class="card"><h2>Aniq do'kon narxlari</h2>
-      ${edit ? `<form id="shopP" class="row"><label>Do'kon <select name="shop" required>${shops.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></label>
-        <label>Mahsulot <select name="product" required>${g.products.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
-        <label>Narx <input name="price" type="number" min="0" step="any" required></label><button>Saqlash</button></form>` : ''}
-      <div class="table-wrap"><table><thead><tr><th>Do'kon</th><th>Mahsulot</th><th class="num">Narx</th><th>O'zgartirdi</th><th></th></tr></thead><tbody>
-      ${g.shopPrices.map((r) => `<tr><td>${esc(r.shop)}</td><td>${esc(r.product)}</td><td class="num"><b>${fmtMoney(r.price)}</b></td><td class="muted">${esc(r.updated_by ?? '')} ${fmtDate(r.updated_at)}</td>
-        <td>${edit ? `<button class="ghost small" data-rm="${r.product_id}|c:${r.shop_id}">🗑</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Yo\'q</td></tr>'}
-      </tbody></table></div></div><div id="impBox"></div>`;
-  $('#exp', v).onclick = act(() => download('GET', '/api/erp/sales/prices.xlsx', `yaya_narxlar_${todayLocal()}.xlsx`));
+  v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Narx turlari</h2>
+      ${edit ? '<button id="newPT">+ Yaratish</button>' : ''}</div>
+    <p class="muted">Har bir narx turi — kimlar uchun ekani va har bir mahsulotning narxi. Qaysi narx ishlaydi: <b>tanlangan mijoz</b> → uning <b>do'kon turi</b> / turkumi →
+      <b>barcha do'konlar</b>; oddiy sotuvda mijoz tanlanmasa yoki ro'yxatda bo'lmasa — <b>Tanlanmagan mijozlar</b> narxi.
+      "Sotuvda mavjud" belgilanmagan mahsulot o'sha mijozlarga ro'yxatda chiqmaydi (sotuv, buyurtma, qaytarishda ham). Narx sotuv paytida hujjatga yozib qo'yiladi.</p>
+    <div class="table-wrap"><table><thead><tr><th>№</th><th>Nomi</th><th>Kimlarga</th><th class="num">Sotuvda</th><th>O'zgartirgan</th><th>O'zgartirilgan vaqt</th><th></th></tr></thead><tbody>
+    ${r.list.map((t, i) => `<tr class="${t.active ? '' : 'voided'}"><td>${i + 1}</td><td><b>${esc(t.name)}</b></td>
+      <td>${esc(t.target_label)}${t.targets_label.length ? `<div class="muted">${t.targets_label.map(esc).join(', ')}</div>` : ''}</td>
+      <td class="num">${t.on_sale} ta</td><td>${esc(t.updated_by ?? '')}</td><td>${fmtDate(t.updated_at)}</td>
+      <td><a href="#price-type?id=${t.id}">Narxlash</a></td></tr>`).join('') || '<tr><td colspan="7" class="muted">Narx turi yo\'q — "+ Yaratish"</td></tr>'}
+    </tbody></table></div></div>`;
+  $('#newPT', v)?.addEventListener('click', () => setHash('price-type', { id: 'new' }));
+};
+
+views['price-type'] = async (v) => {
+  const id = hashParams().get('id');
+  const isNew = !id || id === 'new';
+  const [r, t] = await Promise.all([salesApi('GET', '/price-types'), isNew ? null : salesApi('GET', `/price-types/${id}`)]);
+  const products = t?.products ?? (await salesApi('GET', '/sellable')).map((p) => ({ ...p, price: null, on_sale: false }));
+  const edit = can('sales.prices');
+  let target = t?.target ?? 'layer';
+  let chosen = new Set(t?.targets ?? []);
+  const opts = () => (target === 'layer' ? r.options.layers : target === 'customers' ? r.options.customers : []);
+  v.innerHTML = `<div class="card"><p><a href="#prices">← Narx turlari</a></p>
+    <div class="row" style="align-items:flex-start">
+      <label style="flex:2">Nomi<input id="ptName" value="${esc(t?.name ?? '')}" placeholder="Masalan: Agent narx" ${edit ? '' : 'disabled'}></label>
+      <label>Kimlarga<select id="ptTarget" data-plain ${edit ? '' : 'disabled'}>${optionsHtml(Object.entries(r.targets), target)}</select></label>
+      <div id="ptWho" style="flex:3;min-width:240px"></div></div>
+    ${t ? `<label style="display:flex;gap:8px;color:var(--text);margin-top:8px"><input type="checkbox" id="ptActive" ${t.active ? 'checked' : ''} ${edit ? '' : 'disabled'}> Faol</label>` : ''}</div>
+    <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Mahsulotlar</h2>
+      <input id="ptQ" placeholder="🔍 Mahsulot" style="max-width:260px"></div>
+      <div class="table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">Narx</th><th style="text-align:center">Sotuvda mavjud</th></tr></thead><tbody id="ptRows">
+      ${products.map((p) => `<tr data-pid="${p.id}" data-name="${esc(p.name.toLowerCase())}"><td><b>${esc(p.name)}</b> <span class="muted">/${esc(p.unit)}</span></td>
+        <td class="num"><input class="num" type="number" min="0" step="any" data-price value="${p.price ?? ''}" placeholder="—" style="width:130px" ${edit ? '' : 'disabled'}></td>
+        <td style="text-align:center"><input type="checkbox" data-sale ${p.on_sale ? 'checked' : ''} ${edit ? '' : 'disabled'} style="width:20px;height:20px"></td></tr>`).join('')
+        || '<tr><td colspan="3" class="muted">Mahsulot yo\'q (Ombor → Mahsulotlar: tayyor / yarim tayyor)</td></tr>'}
+      </tbody></table></div>
+      <p class="err" id="ptErr"></p>
+      ${edit ? `<div class="row"><button id="ptSave">Saqlash</button>${t ? '<button class="ghost danger" id="ptDel">O\'chirish</button>' : ''}</div>` : ''}</div>`;
+  // who: a list to tick (layers / buyers), nothing for "Tanlanmagan mijozlar"
+  const drawWho = () => {
+    const box = $('#ptWho', v);
+    if (target === 'default') { box.innerHTML = '<p class="muted" style="margin:22px 0 0">Oddiy sotuvda mijoz tanlanmaganda yoki u hech bir ro\'yxatda bo\'lmaganda (masalan hozirgina yaratilgan) shu narx ishlaydi.</p>'; return; }
+    box.innerHTML = `<label>${target === 'layer' ? 'Turkum (bir nechtasini tanlash mumkin)' : 'Mijozlar'}<input id="whoQ" placeholder="🔍 Qidirish"></label>
+      <div id="whoList" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;margin-top:4px">
+      ${opts().map(([k, label]) => `<label data-k="${esc(k)}" data-n="${esc(label.toLowerCase())}" style="display:flex;gap:8px;color:var(--text);padding:3px 0"><input type="checkbox" value="${esc(k)}" ${chosen.has(k) ? 'checked' : ''} ${edit ? '' : 'disabled'}> ${esc(label)}</label>`).join('') || '<span class="muted">Ro\'yxat bo\'sh</span>'}</div>`;
+    $('#whoList', v).onchange = (e) => { if (e.target.checked) chosen.add(e.target.value); else chosen.delete(e.target.value); };
+    $('#whoQ', v).oninput = (e) => { const q = e.target.value.trim().toLowerCase(); $$('#whoList [data-k]', v).forEach((l) => { l.hidden = q && !l.dataset.n.includes(q); }); };
+  };
+  drawWho();
+  $('#ptTarget', v).onchange = (e) => { target = e.target.value; chosen = new Set(); drawWho(); };
+  $('#ptQ', v).oninput = (e) => { const q = e.target.value.trim().toLowerCase(); $$('#ptRows [data-pid]', v).forEach((tr) => { tr.hidden = q && !tr.dataset.name.includes(q); }); };
+  // ticking "Sotuvda mavjud" needs a price: the field is marked until it has one
+  const mark = (tr) => { const pr = $('[data-price]', tr); pr.style.outline = $('[data-sale]', tr).checked && pr.value === '' ? '2px solid var(--err)' : ''; };
+  $('#ptRows', v).oninput = (e) => { const tr = e.target.closest('tr'); if (tr) mark(tr); };
+  $('#ptRows', v).onchange = $('#ptRows', v).oninput;
   if (!edit) return;
-  $('#imp', v).onclick = () => salesImport($('#impBox', v), {
-    title: "Narxlarni Excel'dan import", path: '/prices-import',
-    help: ["\"⬇ Excel (shablon)\" ni yuklab oling — unda hozirgi narxlar bor. Kerakli kataklarni o'zgartiring: bo'sh katak o'zgarmaydi, \"-\" narxni o'chiradi."],
-    describe: (s) => `o'rnatiladi — ${s.set}, o'chiriladi — ${s.removed}`,
+  $('#ptSave', v).onclick = act(async () => {
+    $('#ptErr', v).textContent = '';
+    const items = $$('#ptRows [data-pid]', v).map((tr) => ({ productId: Number(tr.dataset.pid), price: $('[data-price]', tr).value === '' ? null : Number($('[data-price]', tr).value), onSale: $('[data-sale]', tr).checked }));
+    const miss = items.find((x) => x.onSale && x.price == null);
+    if (miss) { $$('#ptRows [data-pid]', v).forEach(mark); $('#ptErr', v).textContent = "Sotuvda mavjud mahsulotga narx qo'yish majburiy"; return; }
+    const body = { name: $('#ptName', v).value, target, targets: [...chosen], items, ...(t ? { active: $('#ptActive', v).checked } : {}) };
+    const saved = await salesApi(t ? 'PUT' : 'POST', t ? `/price-types/${t.id}` : '/price-types', body);
+    flash('Narxlar saqlandi');
+    if (!t) setHash('price-type', { id: saved.id });
   });
-  $$('[data-p]', v).forEach((i) => { i.onchange = act(async () => {
-    await salesApi('PUT', '/prices', { productId: Number(i.dataset.p), scope: i.dataset.scope, price: i.value === '' ? null : Number(i.value) });
-    i.style.background = 'var(--ok-bg, #e8f3ee)';
-    flash(i.value === '' ? "Narx olib tashlandi" : 'Narx saqlandi');
-  }); });
-  $('#shopP', v) && ($('#shopP', v).onsubmit = act(async (e) => {
-    e.preventDefault();
-    const fm = e.target;
-    await salesApi('PUT', '/prices', { productId: Number(fm.product.value), scope: `c:${fm.shop.value}`, price: Number(fm.price.value) });
-    flash('Saqlandi');
-    route();
+  $('#ptDel', v)?.addEventListener('click', act(async () => {
+    if (!confirm(`"${t.name}" narx turi o'chirilsinmi? Eski sotuvlardagi narxlar o'zgarmaydi.`)) return;
+    await salesApi('DELETE', `/price-types/${t.id}`);
+    setHash('prices');
   }));
-  $$('[data-rm]', v).forEach((b) => { b.onclick = act(async () => {
-    const [p, scope] = b.dataset.rm.split('|');
-    await salesApi('PUT', '/prices', { productId: Number(p), scope, price: null });
-    route();
-  }); });
+};
+
+// Mijozlar: the customers of the till (oddiy sotuv) — balance, purchases, returns.
+// (Staff, suppliers and shops join them under one card later — "Kontragentlar".)
+views.customers = async (v) => {
+  const f = Object.fromEntries(['q', 'all'].map((k) => [k, hashParams().get(k) || '']));
+  const list = await salesApi('GET', `/customers?${new URLSearchParams(Object.entries(f).filter(([, x]) => x))}`);
+  const edit = can('sales.manage') || can('sales.pos');
+  const debt = list.reduce((a, x) => a + Math.max(0, x.balance), 0);
+  v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Mijozlar</h2>
+      ${edit ? '<button id="newC">+ Mijoz</button>' : ''}</div>
+    <p class="muted">Oddiy sotuv (monoblok) mijozlari. Balans musbat — mijoz bizga qarzdor. Jami qarz: <b>${fmtMoney(debt)}</b></p>
+    <div class="row"><label style="flex:2">Qidirish<input id="q" value="${esc(f.q)}" placeholder="Ism yoki telefon"></label>
+      <label style="flex-direction:row;align-items:center;gap:8px;flex:none"><input type="checkbox" id="all" ${f.all ? 'checked' : ''}> Nofaollar ham</label></div></div>
+    <div class="card table-wrap"><table><thead><tr><th>№</th><th>Mijoz</th><th>Telefon</th><th>Oxirgi xarid</th><th class="num">Balans</th><th></th></tr></thead><tbody>
+    ${list.map((x, i) => `<tr class="${x.active ? '' : 'voided'}"><td>${i + 1}</td><td><a href="#customer?id=${x.id}"><b>${esc(x.name)}</b></a>${x.note ? `<div class="muted">${esc(x.note)}</div>` : ''}</td>
+      <td>${esc(x.phone ?? '')}</td><td>${x.last_at ? fmtDate(x.last_at) : '<span class="muted">—</span>'}</td>
+      <td class="num"><b class="${x.balance > 0 ? 'err' : ''}">${fmtMoney(x.balance)}</b></td>
+      <td>${edit ? `<button class="ghost small" data-edit="${x.id}">Tahrirlash</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Mijoz yo\'q</td></tr>'}
+    </tbody></table></div>`;
+  const go = (patch) => setHash('customers', { ...f, ...patch });
+  $('#q', v).onchange = (e) => go({ q: e.target.value.trim() });
+  $('#all', v).onchange = (e) => go({ all: e.target.checked ? '1' : '' });
+  if (!edit) return;
+  $('#newC', v).onclick = () => customerForm();
+  $$('[data-edit]', v).forEach((b) => { b.onclick = () => customerForm(list.find((x) => x.id === Number(b.dataset.edit))); });
+};
+function customerForm(x = null) {
+  openForm({ title: x ? `${x.name} — tahrirlash` : 'Yangi mijoz',
+    fields: [{ name: 'name', label: 'Ism', value: x?.name, required: true }, { name: 'phone', label: 'Telefon', value: x?.phone, inputmode: 'tel' },
+      { name: 'note', label: 'Izoh', value: x?.note }, ...(x ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: !!x.active }] : [])],
+    onSubmit: (d) => (x ? salesApi('PUT', `/customers/${x.id}`, d) : salesApi('POST', '/customers', d)) });
+}
+views.customer = async (v) => {
+  const c = await salesApi('GET', `/customers/${hashParams().get('id')}`);
+  v.innerHTML = `<div class="card"><p><a href="#customers">← Mijozlar</a></p>
+    <div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(c.name)}${c.active ? '' : ' <span class="muted">(nofaol)</span>'}</h2>
+      ${can('sales.manage') || can('sales.pos') ? '<button class="ghost" id="ed">Tahrirlash</button>' : ''}</div>
+    <p>${esc(c.phone ?? '')}${c.note ? ` · ${esc(c.note)}` : ''}</p>
+    <p>Balans: <b style="font-size:20px" class="${c.balance > 0 ? 'err' : ''}">${fmtMoney(c.balance)}</b> · xaridlar ${fmtMoney(c.totals.sales)} · qaytarishlar ${fmtMoney(c.totals.returns)}</p></div>
+    <div class="card"><h2>Xaridlar va qaytarishlar</h2><div class="table-wrap"><table><thead><tr><th>Hujjat</th><th>Sana</th><th>Mahsulotlar</th><th>To'lov</th><th class="num">Summa</th></tr></thead><tbody>
+    ${c.docs.map((d) => `<tr class="${d.status === 'posted' ? '' : 'voided'}"><td><b>${esc(d.label)}</b>${d.status === 'posted' ? '' : ' (bekor)'}<div class="muted">${d.type === 'sale' ? 'Sotuv' : 'Qaytarish'}</div></td>
+      <td>${fmtDate(d.doc_date)}<div class="muted">${esc(d.seller ?? '')}</div></td><td>${d.lines.map((l) => `${esc(l.product)} × ${fmtNum(l.qty, 3)}`).join('<br>')}</td>
+      <td class="muted">${Object.entries(d.payments ?? d.refunds ?? {}).filter(([, a]) => a).map(([k, a]) => `${({ cash: 'Naqd', card: 'Karta', bank: 'Bank', debt: 'Qarz', balance: 'Balansdan' })[k] ?? k} ${fmtMoney(a)}`).join(', ')}</td>
+      <td class="num"><b>${fmtMoney(d.total)}</b></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Yo\'q</td></tr>'}
+    </tbody></table></div></div>
+    <div class="card"><h2>Balans harakati</h2><div class="table-wrap"><table><thead><tr><th>Sana</th><th>Hujjat</th><th class="num">Summa</th><th class="num">Balans</th></tr></thead><tbody>
+    ${c.entries.map((e) => `<tr><td>${fmtDate(e.at)}</td><td>${esc(e.label ?? e.kind)}</td><td class="num">${fmtMoney(e.amount)}</td><td class="num">${fmtMoney(e.balance)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Yo\'q</td></tr>'}
+    </tbody></table></div></div>`;
+  $('#ed', v)?.addEventListener('click', () => customerForm(c));
 };
 
 views['sales-settings'] = async (v) => {
-  const [types, s] = await Promise.all([salesApi('GET', '/shop-types'), salesApi('GET', '/settings')]);
+  const [types, s, regions] = await Promise.all([salesApi('GET', '/shop-types'), salesApi('GET', '/settings'), salesApi('GET', '/regions?all=1')]);
   const manage = can('sales.manage');
   v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2>Do'kon turlari</h2>${manage ? '<button id="addT">+ Tur</button>' : ''}</div>
-      <p class="muted">Har bir turga <a href="#prices">Narxlar</a> sahifasida qat'iy narx beriladi — o'sha turdagi hamma do'konlarga.</p>
+      <p class="muted"><a href="#prices">Narxlar</a> sahifasida narx turi do'kon turiga biriktiriladi — o'sha turdagi hamma do'konlarga.</p>
       <div class="table-wrap"><table><thead><tr><th>Turi</th><th class="num">Do'konlar</th><th></th></tr></thead><tbody>
       ${types.map((t) => `<tr ${t.active ? '' : 'class="muted"'}><td><b>${esc(t.name)}</b>${t.active ? '' : ' (nofaol)'}</td><td class="num"><a href="#shops?typeId=${t.id}">${t.shops}</a></td>
         <td class="row">${manage ? `<button class="ghost small" data-tedit="${t.id}">Tahrirlash</button>${t.shops ? '' : `<button class="ghost small" data-tdel="${t.id}">🗑</button>`}` : ''}</td></tr>`).join('')
         || '<tr><td colspan="3" class="muted">Tur yo\'q</td></tr>'}</tbody></table></div></div>
+    <div class="card"><div class="row" style="justify-content:space-between"><h2>Hududlar</h2>${manage ? '<button id="addR">+ Hudud</button>' : ''}</div>
+      <p class="muted">Do'kon qo'shishda hudud shu ro'yxatdan tanlanadi (shu tartibda). Excel'dan yangi hudud nomi kelsa — ro'yxatga o'zi qo'shiladi.</p>
+      <div class="table-wrap"><table><thead><tr><th>Hudud</th><th class="num">Do'konlar</th><th></th></tr></thead><tbody>
+      ${regions.map((x, i) => `<tr ${x.active ? '' : 'class="muted"'}><td><b>${esc(x.name)}</b>${x.active ? '' : ' (nofaol)'}</td><td class="num"><a href="#shops?region=${encodeURIComponent(x.name)}">${x.shops}</a></td>
+        <td class="row">${manage ? `<button class="ghost small" data-rup="${x.id}" ${i ? '' : 'disabled'}>↑</button><button class="ghost small" data-rdown="${x.id}" ${i < regions.length - 1 ? '' : 'disabled'}>↓</button>
+          <button class="ghost small" data-redit="${x.id}">Tahrirlash</button>${x.shops ? '' : `<button class="ghost small" data-rdel="${x.id}">🗑</button>`}` : ''}</td></tr>`).join('')
+        || '<tr><td colspan="3" class="muted">Hudud yo\'q</td></tr>'}</tbody></table></div></div>
     <div class="card"><h2>Buyurtma va tashrif sozlamalari</h2>
       <p class="muted">Agent do'konda keyingi tashrif uchun buyurtma oladi. Do'konda bir vaqtda faqat bitta keyingi tashrif sanasi bo'ladi.
         Har tashrifda do'kondagi eski mahsulot to'liq qaytarib olinadi, shuning uchun tashriflar orasi kamida belgilangan kundan qisqa bo'lmaydi.</p>
@@ -334,6 +423,12 @@ views['sales-settings'] = async (v) => {
   if (!manage) return;
   const tform = (t = {}) => [{ name: 'name', label: 'Nomi', value: t.name, required: true }, ...(t.id ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: t.active }] : [])];
   $('#addT', v).onclick = () => openForm({ title: "Yangi do'kon turi", fields: tform(), onSubmit: (d) => salesApi('POST', '/shop-types', d) });
+  const rform = (x = {}) => [{ name: 'name', label: 'Hudud nomi', value: x.name, required: true }, ...(x.id ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: !!x.active }] : [])];
+  $('#addR', v).onclick = () => openForm({ title: 'Yangi hudud', fields: rform(), onSubmit: (d) => salesApi('POST', '/regions', d) });
+  $$('[data-redit]', v).forEach((b) => { b.onclick = () => { const x = regions.find((y) => y.id === Number(b.dataset.redit)); openForm({ title: `${x.name} — tahrirlash`, fields: rform(x), onSubmit: (d) => salesApi('PUT', `/regions/${x.id}`, d) }); }; });
+  $$('[data-rup]', v).forEach((b) => { b.onclick = act(async () => { await salesApi('POST', `/regions/${b.dataset.rup}/move`, { dir: 'up' }); route(); }); });
+  $$('[data-rdown]', v).forEach((b) => { b.onclick = act(async () => { await salesApi('POST', `/regions/${b.dataset.rdown}/move`, { dir: 'down' }); route(); }); });
+  $$('[data-rdel]', v).forEach((b) => { b.onclick = act(async () => { if (!confirm("Hudud o'chirilsinmi?")) return; await salesApi('DELETE', `/regions/${b.dataset.rdel}`); route(); }); });
   $$('[data-tedit]', v).forEach((b) => { b.onclick = () => {
     const t = types.find((x) => x.id === Number(b.dataset.tedit));
     openForm({ title: `${t.name} — tahrirlash`, fields: tform(t), onSubmit: (d) => salesApi('PATCH', `/shop-types/${t.id}`, d) });
@@ -649,9 +744,9 @@ views['sales-reports'] = async (v) => {
   $('#shop', v)?.addEventListener('change', (e) => go({ shopId: e.target.value }));
 };
 
-Object.assign(PAGE_PARENT, { 'agent-statement': 'agents' });
+Object.assign(PAGE_PARENT, { 'agent-statement': 'agents', 'price-type': 'prices', customer: 'customers' });
 GROUPS.splice(GROUPS.findIndex((g) => g[0] === 'stock') + 1, 0, ['sales', 'Savdo']);
 PAGES.push(
-  ['shops', "Do'konlar", SALES_VIEW, 'sales'], ['orders', 'Buyurtmalar', SALES_VIEW, 'sales'], ['loading', 'Yuklama', [...SALES_VIEW, 'sales.load'], 'sales'], ['closing', 'Kunlik yopilish', [...SALES_VIEW, 'sales.load', 'sales.cash'], 'sales'],['agents', 'Agentlar', SALES_VIEW, 'sales'], ['vehicles', 'Mashinalar', SALES_VIEW, 'sales'],
+  ['shops', "Do'konlar", SALES_VIEW, 'sales'], ['customers', 'Mijozlar', [...SALES_VIEW, 'sales.pos'], 'sales'], ['orders', 'Buyurtmalar', SALES_VIEW, 'sales'], ['loading', 'Yuklama', [...SALES_VIEW, 'sales.load'], 'sales'], ['closing', 'Kunlik yopilish', [...SALES_VIEW, 'sales.load', 'sales.cash'], 'sales'],['agents', 'Agentlar', SALES_VIEW, 'sales'], ['vehicles', 'Mashinalar', SALES_VIEW, 'sales'],
   ['prices', 'Narxlar', SALES_VIEW, 'sales'], ['sales-reports', 'Hisobotlar', [...SALES_VIEW, 'reports.view'], 'sales'], ['sales-settings', 'Savdo sozlamalari', SALES_VIEW, 'sales'],
 );

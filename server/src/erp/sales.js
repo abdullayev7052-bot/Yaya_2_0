@@ -6,6 +6,7 @@ import ExcelJS from 'exceljs';
 import { permsOf } from '../permissions.js';
 import { getSetting, setSetting } from '../settings.js';
 import { StockError } from './stock.js';
+import { dropPriceTarget } from './prices.js';
 
 const str = (v, max = 200) => (v == null ? null : String(v).trim().slice(0, max) || null);
 const numOrNull = (v) => (v === '' || v == null ? null : Number.isFinite(Number(v)) ? Number(v) : NaN);
@@ -152,12 +153,20 @@ export function saveShopType(db, id, b) {
 export function deleteShopType(db, id) {
   if (db.prepare('SELECT 1 FROM customers WHERE type_id = ?').get(id)) fail("Bu turdagi do'konlar bor — avval ularni boshqa turga o'tkazing");
   db.transaction(() => {
-    db.prepare('DELETE FROM product_prices WHERE scope = ?').run(`t:${id}`);
+    dropPriceTarget(db, `shop_type:${id}`);
     db.prepare('DELETE FROM customer_types WHERE id = ?').run(id);
   })();
 }
 
 // ---------------------------------------------------------------- shops
+const ensureRegion = (db, name) => {
+  const n = name ? String(name).trim() : '';
+  if (!n) return null;
+  const ex = db.prepare('SELECT name FROM regions WHERE lower(name) = lower(?)').get(n);
+  if (ex) return ex.name;
+  db.prepare('INSERT INTO regions (name, sort) VALUES (?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM regions))').run(n);
+  return n;
+};
 export const shopBalance = (db, id) => r2((db.prepare('SELECT opening_balance FROM customers WHERE id = ?').get(id)?.opening_balance ?? 0)
   + db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'customer' AND party_id = ?").get(id).a);
 export function listShops(db, { q, agentId, typeId, region, all } = {}) {
@@ -173,7 +182,7 @@ export function listShops(db, { q, agentId, typeId, region, all } = {}) {
     FROM customers c LEFT JOIN customer_types t ON t.id = c.type_id LEFT JOIN users u ON u.id = c.agent_id
     ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY c.active DESC, c.name`).all(...args);
 }
-export const shopRegions = (db) => db.prepare("SELECT DISTINCT region FROM customers WHERE region IS NOT NULL AND region <> '' ORDER BY region").all().map((r) => r.region);
+export const shopRegions = (db) => db.prepare('SELECT name FROM regions WHERE active = 1 ORDER BY sort, name').all().map((r) => r.name);
 function shopFields(db, b, cur) {
   const pick = (k, f) => (b[k] === undefined ? cur?.[f] ?? null : b[k]);
   const name = str(pick('name', 'name'), 120);
@@ -195,7 +204,7 @@ function shopFields(db, b, cur) {
   return {
     name, code, typeId, agentId, nextVisit, lat, lng, creditLimit, opening,
     owner: str(pick('owner', 'owner'), 120), phone: str(pick('phone', 'phone'), 30)?.replace(/[^\d+]/g, '') || null,
-    address: str(pick('address', 'address'), 250), region: str(pick('region', 'region'), 80), note: str(pick('note', 'note'), 500),
+    address: str(pick('address', 'address'), 250), region: ensureRegion(db, str(pick('region', 'region'), 80)), note: str(pick('note', 'note'), 500),
     active: b.active === undefined ? (cur?.active ?? 1) : Number(!!b.active),
   };
 }
@@ -216,7 +225,7 @@ export function deleteShop(db, id) {
   const used = db.prepare('SELECT 1 FROM docs WHERE customer_id = ? LIMIT 1').get(id) || db.prepare("SELECT 1 FROM party_entries WHERE party_type = 'customer' AND party_id = ? LIMIT 1").get(id);
   if (used) fail("Do'konning tarixi bor — o'chirib bo'lmaydi, faqat o'chirib qo'ying (nofaol)");
   db.transaction(() => {
-    db.prepare('DELETE FROM product_prices WHERE scope = ?').run(`c:${id}`);
+    dropPriceTarget(db, `c:${id}`);
     db.prepare('DELETE FROM customers WHERE id = ?').run(id);
   })();
 }
@@ -356,151 +365,40 @@ export async function importShops(db, buf, { dryRun = true } = {}) {
 }
 
 // ---------------------------------------------------------------- prices
-// Scopes: 'base' (everyone), 'a:<agent id>', 't:<shop type id>', 'c:<shop id>'.
-// The most specific wins: shop → shop type → agent → base. A shop type's price
-// is fixed for all its shops.
-export const sellable = (db) => db.prepare(`SELECT p.id, p.name, p.unit, p.kind FROM products p
-  WHERE p.active = 1 AND p.kind <> 'milk' AND (p.kind = 'finished' OR p.for_sale = 1) ORDER BY p.name`).all();
-export function priceFor(db, productId, { customerId, agentId } = {}) {
-  const c = customerId ? db.prepare('SELECT type_id, agent_id FROM customers WHERE id = ?').get(customerId) : null;
-  const scopes = [customerId && `c:${customerId}`, c?.type_id && `t:${c.type_id}`, (agentId ?? c?.agent_id) && `a:${agentId ?? c.agent_id}`, 'base'].filter(Boolean);
-  for (const s of scopes) {
-    const r = db.prepare('SELECT price FROM product_prices WHERE product_id = ? AND scope = ?').get(productId, s);
-    if (r) return { price: r.price, scope: s };
-  }
-  return null;
-}
-export function priceGrid(db) {
-  const products = sellable(db);
-  const types = db.prepare('SELECT id, name FROM customer_types WHERE active = 1 ORDER BY sort, name').all();
-  const agents = listAgents(db).map((a) => ({ id: a.id, name: a.name }));
-  const all = db.prepare('SELECT product_id, scope, price, updated_at, updated_by FROM product_prices').all();
-  const map = new Map(all.map((r) => [`${r.product_id}|${r.scope}`, r.price]));
-  const shopIds = [...new Set(all.filter((r) => r.scope.startsWith('c:')).map((r) => Number(r.scope.slice(2))))];
-  const shops = shopIds.length ? db.prepare(`SELECT id, name FROM customers WHERE id IN (${shopIds.map(() => '?').join(',')})`).all(...shopIds) : [];
-  const shopName = Object.fromEntries(shops.map((s) => [s.id, s.name]));
-  const pName = Object.fromEntries(db.prepare('SELECT id, name, unit FROM products').all().map((p) => [p.id, p]));
-  return {
-    products: products.map((p) => ({ ...p, base: map.get(`${p.id}|base`) ?? null, retail: map.get(`${p.id}|r`) ?? null,
-      types: Object.fromEntries(types.map((t) => [t.id, map.get(`${p.id}|t:${t.id}`) ?? null])),
-      agents: Object.fromEntries(agents.map((a) => [a.id, map.get(`${p.id}|a:${a.id}`) ?? null])) })),
-    types, agents,
-    shopPrices: all.filter((r) => r.scope.startsWith('c:')).map((r) => ({ shop_id: Number(r.scope.slice(2)), shop: shopName[r.scope.slice(2)] ?? `#${r.scope.slice(2)}`,
-      product_id: r.product_id, product: pName[r.product_id]?.name ?? `#${r.product_id}`, unit: pName[r.product_id]?.unit, price: r.price, updated_at: r.updated_at, updated_by: r.updated_by }))
-      .sort((a, b) => a.shop.localeCompare(b.shop) || a.product.localeCompare(b.product)),
-  };
-}
-const validScope = (db, scope) => {
-  if (scope === 'base' || scope === 'r') return true;
-  const m = /^([tac]):(\d+)$/.exec(String(scope));
-  if (!m) return false;
-  const id = Number(m[2]);
-  if (m[1] === 't') return !!db.prepare('SELECT 1 FROM customer_types WHERE id = ?').get(id);
-  if (m[1] === 'c') return !!db.prepare('SELECT 1 FROM customers WHERE id = ?').get(id);
-  return isAgent(db, id);
-};
-export function setPrice(db, productId, scope, price, actor) {
-  if (!db.prepare("SELECT 1 FROM products WHERE id = ? AND kind <> 'milk'").get(productId)) fail('Mahsulot topilmadi');
-  if (!validScope(db, scope)) fail("Narx turi noto'g'ri");
-  if (price == null || price === '') {
-    db.prepare('DELETE FROM product_prices WHERE product_id = ? AND scope = ?').run(productId, scope);
-    return null;
-  }
-  const p = Number(price);
-  if (!Number.isFinite(p) || p < 0) fail("Narx noto'g'ri");
-  db.prepare(`INSERT INTO product_prices (product_id, scope, price, updated_at, updated_by) VALUES (?, ?, ?, datetime('now'), ?)
-    ON CONFLICT (product_id, scope) DO UPDATE SET price = excluded.price, updated_at = excluded.updated_at, updated_by = excluded.updated_by`).run(productId, scope, r2(p), actor ?? null);
-  return r2(p);
-}
+// Price types ("Narxlar") — see prices.js.
+export { priceFor, priceableProducts as sellable } from './prices.js';
 
-// Prices in Excel: sheet "Narxlar" (product × base, each shop type, each agent),
-// sheet "Do'kon narxlari" (shop, product, price). An empty cell is left as it is;
-// "-" removes that price.
-export async function pricesXlsx(db) {
-  const g = priceGrid(db);
-  const wb = new ExcelJS.Workbook();
-  wb.creator = 'Yaya';
-  const ws = wb.addWorksheet('Narxlar');
-  headerRow(ws, [{ key: 'p', header: 'Mahsulot', width: 28 }, { key: 'u', header: 'Birlik', width: 8 }, { key: 'base', header: 'Umumiy narx', width: 14 },
-    ...g.types.map((t) => ({ key: `t${t.id}`, header: `Turi: ${t.name}`, width: 16 })), ...g.agents.map((a) => ({ key: `a${a.id}`, header: `Agent: ${a.name}`, width: 18 }))]);
-  for (const p of g.products) {
-    ws.addRow({ p: p.name, u: p.unit, base: p.base, ...Object.fromEntries(g.types.map((t) => [`t${t.id}`, p.types[t.id]])), ...Object.fromEntries(g.agents.map((a) => [`a${a.id}`, p.agents[a.id]])) });
+// ---------------------------------------------------------------- regions (Hududlar)
+export const listRegions = (db, { all = false } = {}) => db.prepare(`SELECT r.*, (SELECT COUNT(*) FROM customers c WHERE c.region = r.name) AS shops
+  FROM regions r ${all ? '' : 'WHERE r.active = 1'} ORDER BY r.sort, r.name`).all();
+export function saveRegion(db, id, b) {
+  const name = String(b?.name ?? '').trim().slice(0, 80);
+  if (!name) fail('Hudud nomini yozing');
+  if (db.prepare('SELECT 1 FROM regions WHERE lower(name) = lower(?) AND id <> ?').get(name, id ?? 0)) fail(`"${name}" hududi bor`);
+  if (id) {
+    const cur = db.prepare('SELECT * FROM regions WHERE id = ?').get(id);
+    if (!cur) fail('Hudud topilmadi');
+    db.transaction(() => {
+      db.prepare('UPDATE regions SET name = ?, active = COALESCE(?, active) WHERE id = ?').run(name, b.active == null ? null : Number(!!b.active), id);
+      if (cur.name !== name) db.prepare('UPDATE customers SET region = ? WHERE region = ?').run(name, cur.name);
+    })();
+    return id;
   }
-  const ws2 = wb.addWorksheet("Do'kon narxlari");
-  headerRow(ws2, [{ key: 's', header: "Do'kon", width: 28 }, { key: 'p', header: 'Mahsulot', width: 28 }, { key: 'price', header: 'Narx', width: 14 }]);
-  for (const r of g.shopPrices) ws2.addRow({ s: r.shop, p: r.product, price: r.price });
-  const help = wb.addWorksheet("Yo'riqnoma");
-  help.columns = [{ width: 110 }];
-  [
-    "\"Narxlar\" varag'i: har bir qator — mahsulot. Ustunlar: umumiy narx, har bir do'kon turi narxi va har bir agent narxi.",
-    "Qaysi narx ishlaydi: avval aniq do'kon narxi, keyin do'kon turi narxi, keyin agent narxi, oxirida umumiy narx.",
-    "Bo'sh katak — o'zgarmaydi. \"-\" yozilsa — o'sha narx o'chiriladi.",
-    "\"Do'kon narxlari\" varag'i: aniq bir do'kon uchun alohida narx (do'kon nomi tizimdagidek yozilsin).",
-    "Yangi do'kon turi yoki agent ustuni qo'shish uchun avval ularni tizimda yarating va shablonni qayta yuklab oling.",
-  ].forEach((t) => help.addRow([t]));
-  return wb.xlsx.writeBuffer();
+  return Number(db.prepare('INSERT INTO regions (name, sort) VALUES (?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM regions))').run(name).lastInsertRowid);
 }
-export async function importPrices(db, buf, { dryRun = true, actor } = {}) {
-  const wb = new ExcelJS.Workbook();
-  try { await wb.xlsx.load(buf); } catch { fail("Faylni o'qib bo'lmadi — .xlsx fayl tanlang"); }
-  const ws = wb.getWorksheet('Narxlar') || wb.worksheets[0];
-  const rows = []; const summary = { set: 0, removed: 0, errorRows: 0 };
-  const product = (name) => db.prepare("SELECT id FROM products WHERE lower(name) = lower(?) AND kind <> 'milk'").get(name)?.id;
-  const parse = (t) => (t === '-' ? null : Number(String(t).replace(/\s/g, '').replace(',', '.')));
-  const apply = (out, pid, scope, t) => {
-    if (t === '') return;
-    const v = parse(t);
-    if (v !== null && (!Number.isFinite(v) || v < 0)) { out.errors.push(`noto'g'ri narx: ${t}`); return; }
-    setPrice(db, pid, scope, v, actor);
-    if (v === null) summary.removed++; else summary.set++;
-  };
-  const work = () => {
-    if (ws) {
-      const head = []; ws.getRow(1).eachCell({ includeEmpty: true }, (c, i) => { head[i] = cellText(c); });
-      const scopes = head.map((h) => {
-        if (!h) return null;
-        if (/^umumiy/i.test(h)) return 'base';
-        const t = /^turi:\s*(.+)$/i.exec(h); if (t) { const id = db.prepare('SELECT id FROM customer_types WHERE lower(name) = lower(?)').get(t[1].trim())?.id; return id ? `t:${id}` : `?${h}`; }
-        const a = /^agent:\s*(.+)$/i.exec(h); if (a) { const id = findAgent(db, a[1].trim()); return id ? `a:${id}` : `?${h}`; }
-        return null;
-      });
-      ws.eachRow((row, n) => {
-        if (n === 1) return;
-        const name = cellText(row.getCell(1));
-        if (!name) return;
-        const out = { row: n, sheet: 'Narxlar', name, errors: [] };
-        rows.push(out);
-        const pid = product(name);
-        if (!pid) { out.errors.push('mahsulot topilmadi'); summary.errorRows++; return; }
-        scopes.forEach((s, i) => {
-          if (!s) return;
-          const t = cellText(row.getCell(i));
-          if (s.startsWith('?')) { if (t) out.errors.push(`ustun tanilmadi: ${s.slice(1)}`); return; }
-          apply(out, pid, s, t);
-        });
-        if (out.errors.length) summary.errorRows++;
-      });
-    }
-    const ws2 = wb.getWorksheet("Do'kon narxlari");
-    ws2?.eachRow((row, n) => {
-      if (n === 1) return;
-      const shop = cellText(row.getCell(1)); const name = cellText(row.getCell(2)); const t = cellText(row.getCell(3));
-      if (!shop && !name) return;
-      const out = { row: n, sheet: "Do'kon narxlari", name: `${shop} — ${name}`, errors: [] };
-      rows.push(out);
-      const sid = db.prepare('SELECT id FROM customers WHERE lower(name) = lower(?) OR code = ?').get(shop, shop)?.id;
-      const pid = product(name);
-      if (!sid) out.errors.push("do'kon topilmadi");
-      if (!pid) out.errors.push('mahsulot topilmadi');
-      if (sid && pid) apply(out, pid, `c:${sid}`, t);
-      if (out.errors.length) summary.errorRows++;
-    });
-  };
-  const Rollback = Symbol('rollback');
-  try {
-    db.transaction(() => { work(); if (dryRun) throw Rollback; })();
-  } catch (e) { if (e !== Rollback) throw e; }
-  return { dryRun, summary, rows };
+export function moveRegion(db, id, dir) {
+  const list = db.prepare('SELECT id FROM regions ORDER BY sort, name').all().map((r) => r.id);
+  const i = list.indexOf(id); const j = i + (dir === 'up' ? -1 : 1);
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  const up = db.prepare('UPDATE regions SET sort = ? WHERE id = ?');
+  db.transaction(() => list.forEach((rid, k) => up.run(k + 1, rid)))();
+}
+export function deleteRegion(db, id) {
+  const r = db.prepare('SELECT * FROM regions WHERE id = ?').get(id);
+  if (!r) fail('Hudud topilmadi');
+  if (db.prepare('SELECT 1 FROM customers WHERE region = ?').get(r.name)) fail("Bu hududda do'konlar bor — avval ularni boshqa hududga o'tkazing yoki nofaol qiling");
+  db.prepare('DELETE FROM regions WHERE id = ?').run(id);
 }
 
 // ---------------------------------------------------------------- overview

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
-import { setup, call, login, boss } from './helpers.js';
+import { setup, call, login, boss, putPrice } from './helpers.js';
 import { roleIdByCode, ensureDeviceSlots } from '../src/db/index.js';
 
 // Oddiy sotuv (POS): sale with several payment methods, on credit to a customer,
@@ -16,9 +16,10 @@ async function base() {
   const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq 900', kind: 'finished', unit: 'dona' }), 'p1')).id;
   const p2 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Smetana', kind: 'finished', unit: 'dona' }), 'p2')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: [{ productId: p1, qty: 50, unitCost: 6000 }, { productId: p2, qty: 50, unitCost: 8000 }] }), 'opening');
-  await ok(call(app, 'PUT', '/api/erp/sales/prices', b, { productId: p1, scope: 'base', price: 10000 }), 'base');
-  await ok(call(app, 'PUT', '/api/erp/sales/prices', b, { productId: p1, scope: 'r', price: 12000 }), 'retail');
-  await ok(call(app, 'PUT', '/api/erp/sales/prices', b, { productId: p2, scope: 'base', price: 15000 }), 'base2');
+  await ok(putPrice(app, b, p1, 'base', 10000), 'base');
+  await ok(putPrice(app, b, p1, 'r', 12000), 'retail');
+  await ok(putPrice(app, b, p2, 'base', 15000), 'base2');
+  await ok(putPrice(app, b, p2, 'r', 15000), 'retail2');
   const id = Number(db.prepare('INSERT INTO users (login, name, password_hash, role_id) VALUES (?, ?, ?, ?)').run('keep', 'Aziz', bcrypt.hashSync('pass1234', 4), roleIdByCode(db, 'storekeeper')).lastInsertRowid);
   ensureDeviceSlots(db, id);
   const T = await login(app, 'keep', 'pass1234');

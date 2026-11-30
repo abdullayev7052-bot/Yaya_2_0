@@ -123,10 +123,11 @@ function PayModal({ visible, title, total, allowDebt, onClose, onFinish, busy, e
 export function Pos({ onDone, preset, onPresetUsed }) {
   const { width } = useWindowDimensions();
   const wide = width >= 760;
-  const { data: products, err, load } = useLoad(() => api.erp('GET', '/sales/pos/products'), []);
+  const [person, setPerson] = useState(null);
+  // prices follow the buyer: their price type, or "Tanlanmagan mijozlar" without one
+  const { data: products, err, load } = useLoad(() => api.erp('GET', `/sales/pos/products${person?.id ? `?personId=${person.id}` : ''}`), [person?.id]);
   const [q, setQ] = useState('');
   const [cart, setCart] = useState([]); // { productId, qty }
-  const [person, setPerson] = useState(null);
   const [picker, setPicker] = useState(false);
   const [pay, setPay] = useState(false);
   const [ret, setRet] = useState(null); // null | { kind }

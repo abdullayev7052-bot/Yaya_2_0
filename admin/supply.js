@@ -186,7 +186,6 @@ views['supply-doc'] = async (v) => {
 function supplierForm(x = null) {
   openForm({ title: x ? `${x.name} — tahrirlash` : "Yangi ta'minotchi",
     fields: [{ name: 'name', label: 'Nomi', value: x?.name, required: true }, { name: 'phone', label: 'Telefon', value: x?.phone, inputmode: 'tel' },
-      { name: 'openingBalance', label: "Boshlang'ich balans (biz qarzdor bo'lsak — musbat, u bizga qarzdor bo'lsa — manfiy)", type: 'number', step: 'any', value: x?.opening_balance ?? 0 },
       { name: 'note', label: 'Izoh (manzil, mahsulotlari...)', value: x?.note }, ...(x ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: !!x.active }] : [])],
     onSubmit: async (d) => { await (x ? supApi('PUT', `/vendors/${x.id}`, d) : supApi('POST', '/vendors', d)); flash('Saqlandi'); } });
 }

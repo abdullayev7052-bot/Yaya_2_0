@@ -159,7 +159,14 @@ test('inventory: partial counts only listed items, full zeroes the rest; surplus
   const draft = (await call(app, 'POST', '/api/erp/docs', s, { type: 'inventory', mode: 'partial', to: { warehouseId: fin }, lines: [{ productId: smetana, qty: 9 }] })).body;
   assert.equal(draft.status, 'draft');
   await call(app, 'PUT', `/api/erp/docs/${draft.id}`, s, { lines: [{ productId: smetana, qty: 12 }] });
-  const posted = (await call(app, 'POST', `/api/erp/docs/${draft.id}/post`, s, {})).body;
+  // a surplus needs its cost (the last purchase price is offered): the storekeeper cannot post it
+  const pv = (await call(app, 'GET', `/api/erp/docs/${draft.id}/preview`, b)).body;
+  assert.equal(pv.lines[0].suggest_cost, 7000);
+  const refused = await call(app, 'POST', `/api/erp/docs/${draft.id}/post`, s, {});
+  assert.equal(refused.status, 400);
+  assert.equal(refused.body.details.needCost, true);
+  assert.equal((await call(app, 'POST', `/api/erp/docs/${draft.id}/post`, s, { surplusCosts: { [smetana]: 7000 } })).status, 403);
+  const posted = (await call(app, 'POST', `/api/erp/docs/${draft.id}/post`, b, { surplusCosts: { [smetana]: 7000 } })).body;
   assert.equal(posted.status, 'posted');
   assert.equal(posted.lines[0].book, 10);
   assert.equal(posted.lines[0].diff, 2);

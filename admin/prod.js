@@ -23,7 +23,8 @@ function taskTable(tasks, { actions = false } = {}) {
       return `<tr><td><b>${esc(t.label)}</b><div class="muted">${fmtDate(t.done_at || t.created_at)}${t.user_name ? ` · ${esc(t.user_name)}` : ''}</div></td>
         <td>${esc(t.recipe ?? '')}${t.batch ? ` <b>· ${t.batch}-partiya</b>` : ''}<div class="muted">×${fmtNum(t.factor, 3)}</div></td>
         <td>${badge(PTASK, t.status)}${t.approval_note ? `<div class="muted">${esc(t.approval_note)}</div>` : ''}${t.cancel_reason ? `<div class="err">${esc(t.cancel_reason)}</div>` : ''}
-          ${t.result?.range ? `<div class="muted">Ruxsat: ${fmtNum(t.result.range.min, 3)}–${fmtNum(t.result.range.max, 3)} kg · chiqdi ${fmtNum(t.result.outWeight, 3)} kg</div>` : ''}</td>
+          ${t.result?.range?.unit === 'dona' ? `<div class="muted">Ruxsat: ${fmtNum(t.result.range.min)}–${t.result.range.max == null ? '∞' : fmtNum(t.result.range.max)} dona · chiqdi ${fmtNum(t.result.range.qty)} dona (${fmtNum(t.result.range.quyma_kg, 3)} kg, 1 donaga ${fmtNum(t.result.range.per_g)} gr)</div>`
+            : t.result?.range ? `<div class="muted">Ruxsat: ${fmtNum(t.result.range.min, 3)}–${fmtNum(t.result.range.max, 3)} kg · chiqdi ${fmtNum(t.result.outWeight, 3)} kg</div>` : ''}</td>
         <td>${used.map((l) => `${esc(names[l.productId] ?? `#${l.productId}`)}: ${fmtNum(l.qty, 3)}`).join('<br>')}</td>
         <td>${t.workers?.length > 1 || t.wages?.length ? `<div class="muted">${(t.wages?.length ? t.wages : t.workers).map((w) => `${esc(w.name)}${costs() && w.amount != null ? `: ${fmtMoney(w.amount)}` : ''}`).join(', ')}</div>` : ''}
           ${t.send_to ? `<div class="muted">→ ${esc(t.send_to)}</div>` : ''}
@@ -39,7 +40,7 @@ function bindApprovals(v) {
     intro: '<p class="muted">Limitdan chiqqan og\'irlik qabul qilinadi va topshiriq o\'tkaziladi.</p>',
     fields: [{ name: 'note', label: 'Izoh (ixtiyoriy)' }], onSubmit: (d) => prodApi('POST', `/tasks/${b.dataset.tapprove}/approve`, d) }); });
   $$('[data-treject]', v).forEach((b) => { b.onclick = () => openForm({ title: 'Rad etish', submit: 'Rad etish', danger: true,
-    intro: '<p class="muted">Topshiriq texnologga qaytadi: qayta tortib kiritadi yoki bekor qiladi.</p>',
+    intro: '<p class="muted">Topshiriq xodimga qaytadi (hech narsa keyingi bosqichga o\'tmaydi): qayta tortib kiritadi yoki bekor qiladi.</p>',
     fields: [{ name: 'note', label: 'Sabab', required: true }], onSubmit: (d) => prodApi('POST', `/tasks/${b.dataset.treject}/reject`, d) }); });
   $$('[data-sapprove]', v).forEach((b) => { b.onclick = () => openForm({ title: 'Smena yakunini tasdiqlash', submit: 'Tasdiqlash',
     intro: '<p class="muted">Yo\'qotish limitdan oshgan. Tasdiqlansa smena yopiladi va yo\'qotish tannarxga / xarajatga yoziladi.</p>',
@@ -417,7 +418,7 @@ views['prod-wages'] = async (v) => {
 
 // ------------------------------------------------------------------ stages and maps
 views['prod-stages'] = async (v) => {
-  const [stages, meta, products] = await Promise.all([prodApi('GET', '/stages?all=1'), loadMeta(), api('GET', '/products?stock=1', null, '/api/erp')]);
+  const [stages, meta, products, lim] = await Promise.all([prodApi('GET', '/stages?all=1'), loadMeta(), api('GET', '/products?stock=1', null, '/api/erp'), prodApi('GET', '/pour-limit')]);
   const manage = can('prod.manage');
   const finished = products.filter((p) => p.kind === 'finished' && !p.parent_id);
   const live = stages.filter((s) => s.active);
@@ -433,6 +434,13 @@ views['prod-stages'] = async (v) => {
       <td style="white-space:nowrap">${manage ? `<button class="ghost small" data-up="${s.id}" ${i ? '' : 'disabled'}>↑</button><button class="ghost small" data-down="${s.id}" ${i < stages.length - 1 ? '' : 'disabled'}>↓</button>
         <button class="ghost small" data-st="${s.id}">Tahrirlash</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div></div>
+    <div class="card"><h2>Quyish limiti</h2>
+      <p class="muted">Quyuvchi 1 donaga mahsulot nettosidan qancha kam yoki ko'p quyishi mumkin (gramm). Masalan netto 400 gr, −10 / +20 → 390–420 gr:
+        40 kg quymadan 96–102 dona chiqishi kerak. Chegaradan chiqsa xodimga ogohlantirish chiqadi; "Baribir saqlash" bossa — sizning tasdig'ingizga keladi
+        (<a href="#prod-approvals">Tasdiqlash</a>). Hozircha hamma mahsulotga bitta diapazon. Bo'sh qoldirilsa — limit yo'q.</p>
+      ${manage ? `<form id="pourLim" class="row"><label>Kam, gr<input name="minus" type="number" min="0" step="any" value="${lim.minus ?? ''}" style="width:110px"></label>
+        <label>Ko'p, gr<input name="plus" type="number" min="0" step="any" value="${lim.plus ?? ''}" style="width:110px"></label><button>Saqlash</button></form>`
+        : `<p>−${lim.minus ?? '—'} gr / +${lim.plus ?? '—'} gr</p>`}</div>
     <div class="card"><h2>Tex kartalar (tayyor mahsulotlar)</h2>
       <p class="muted">Har bir <b>tayyor</b> mahsulot qaysi bosqichlardan o'tishi va har bir o'zgaradigan bosqichda qaysi tarkib ishlashi.
         "Ishlab chiqarish" yoqilsa — mahsulotning <b>quymasi</b> (quyma tarkibi) tanlanadi: bir quymadan bir nechta tayyor mahsulot chiqishi mumkin.
@@ -465,6 +473,12 @@ views['prod-stages'] = async (v) => {
     };
     dlg.showModal();
   };
+  $('#pourLim', v) && ($('#pourLim', v).onsubmit = act(async (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    await prodApi('PUT', '/pour-limit', { minus: f.minus.value, plus: f.plus.value });
+    flash('Quyish limiti saqlandi');
+  }));
   $('#newSt', v)?.addEventListener('click', () => stEdit());
   $$('[data-st]', v).forEach((b) => { b.onclick = () => stEdit(stages.find((s) => s.id === Number(b.dataset.st))); });
   const move = (id, dir) => act(async () => {

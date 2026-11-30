@@ -12,7 +12,7 @@
 import { STAGE_TYPES } from './schema.js';
 import { TEX_STAGES } from './tex.js';
 import { StockError, getDoc, holderName, moveStock, nextNumber, productBalance, r3, stockReport } from './stock.js';
-import { fullWarehouses, keepersOf, setKeepers } from './keepers.js';
+import { balanceWarehouses, keepersOf, setKeepers } from './keepers.js';
 
 const EPS = 0.0005;
 const nowIso = () => new Date().toISOString();
@@ -211,7 +211,7 @@ export function stageWaiting(db, stage) {
 // The stages a person runs (managers: all), each with what is in it and what waits.
 export function stageBoard(db, userId, { all = false } = {}) {
   const mine = new Set(keptWarehouses(db, userId));
-  const full = new Set(fullWarehouses(db, userId));
+  const full = new Set(balanceWarehouses(db, userId)); // full keepers, or partial ones with "Qoldiq"
   return db.prepare('SELECT * FROM warehouses WHERE is_stage = 1 AND active = 1 ORDER BY sort, id').all()
     .filter((w) => all || mine.has(w.id))
     .map((w) => ({

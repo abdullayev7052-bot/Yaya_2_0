@@ -8,6 +8,7 @@
 // Every incoming quantity is a lot with its own unit cost; outgoing quantities take
 // the oldest lots first (FIFO).
 import { migrateStageRates, migrateTexV2 } from './tex.js';
+import { migratePriceTypes } from './prices.js';
 import { mergeFinishedWarehouse } from './stock.js';
 
 export const ERP_SCHEMA = `
@@ -646,6 +647,35 @@ CREATE TABLE IF NOT EXISTS sales_load_lines (
   order_qty REAL NOT NULL DEFAULT 0,
   reserve_qty REAL NOT NULL DEFAULT 0
 );
+-- Price types ("Narxlar", see prices.js): target 'layer' / 'customers' / 'default';
+-- targets: JSON list of keys ('shops', 'shop_type:<id>', 'staff', 'vendors',
+-- 'households', 'c:<shop id>', 'p:<person id>').
+CREATE TABLE IF NOT EXISTS price_types (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  target TEXT NOT NULL DEFAULT 'layer',
+  targets TEXT NOT NULL DEFAULT '[]',
+  sort INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_by TEXT
+);
+-- The price of each product in a price type; on_sale = "Sotuvda mavjud" (needs a price).
+CREATE TABLE IF NOT EXISTS price_type_items (
+  price_type_id INTEGER NOT NULL REFERENCES price_types(id) ON DELETE CASCADE,
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  price REAL,
+  on_sale INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (price_type_id, product_id)
+);
+-- Shop regions (Hududlar): chosen from this list, in this order.
+CREATE TABLE IF NOT EXISTS regions (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  sort INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1
+);
 `;
 
 // New columns on the existing products table (the milk products keep kind = 'milk').
@@ -672,12 +702,13 @@ export const PRODUCT_COLUMNS = [
 // Added to lots: qty0 = quantity the lot was created with; provisional = cost not
 // final yet (the technologist's shift is still open); shift_id = that shift.
 // status: 'new' (Yangi) or 'expired' (Muddati o'tgan — returned from a shop).
-export const LOT_COLUMNS = [['qty0', 'REAL'], ['provisional', 'INTEGER NOT NULL DEFAULT 0'], ['shift_id', 'INTEGER'], ['status', "TEXT NOT NULL DEFAULT 'new'"]];
+// extra_cost: the part of unit_cost that is extra costs (pouring, capping... piece wages), per unit
+export const LOT_COLUMNS = [['qty0', 'REAL'], ['provisional', 'INTEGER NOT NULL DEFAULT 0'], ['shift_id', 'INTEGER'], ['status', "TEXT NOT NULL DEFAULT 'new'"], ['extra_cost', 'REAL NOT NULL DEFAULT 0']];
 // Added to stock_reasons: section = where the reason is offered (warehouse, tech =
 // technologist, pour, reprocess); effect = cost (raises the batch cost), company
 // (expense) or staff (the person pays); limit = limit_qty per limit_base of milk used.
 export const REASON_COLUMNS = [['section', "TEXT NOT NULL DEFAULT 'warehouse'"], ['effect', 'TEXT'], ['limit_qty', 'REAL'], ['limit_base', 'REAL']];
-export const REASON_SECTIONS = { warehouse: 'Ombor', tech: 'Texnolog', pour: 'Quyish', reprocess: 'Qayta ishlash' };
+export const REASON_SECTIONS = { warehouse: 'Ombor', tech: 'Texnolog', reprocess: 'Qayta ishlash' };
 export const REASON_EFFECTS = { cost: 'Tannarxga (partiya qimmatlashadi)', company: 'Kompaniya xarajatiga', staff: 'Xodim hisobiga' };
 
 export const PRODUCT_KINDS = {
@@ -829,6 +860,11 @@ export function setupErp(db, addColumn) {
   migrateTexV2(db);
   migrateStageRates(db);
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").get()) mergeFinishedWarehouse(db);
+  // a person's layer for prices (Xodim / Ta'minotchi / Xonadon); old prices → price types
+  addColumn('persons', 'layer', 'TEXT');
+  migratePriceTypes(db);
+  // the regions the shops already had become the list
+  db.prepare("INSERT OR IGNORE INTO regions (name, sort) SELECT DISTINCT TRIM(region), 0 FROM customers WHERE region IS NOT NULL AND TRIM(region) <> ''").run();
 }
 
 // Stages 3 and 5 added recipe kinds ('pour', 'cap', 'reprocess'). A database created in stage 2 has

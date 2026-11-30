@@ -2,6 +2,37 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Mijozlar, xomashyo o'z omboridan, qisman mas'ul soddalashdi, 2026-12-01
+- **Mijozlar** bo'limi: panelda (Savdo → Mijozlar) va monoblokda — ro'yxat, qidiruv, qo'shish / tahrirlash, balans, xaridlar va qaytarishlar.
+  Kassada "Kim?" so'ralmaydi — hamma oddiy mijoz (xodim / ta'minotchi bilan birlashtirish keyin "Kontragentlar" bo'limida).
+  Bitta mijozga alohida narx: Narxlar → Tanlangan mijozlar.
+- **Xomashyo qayerdan sarflanadi**: bosqichda faqat o'zi chiqargan mahsulot turadi. Idish, etiketka, xomashyo — o'z omboridan
+  (Ombor turlari; yoki xodim mas'ul bo'lgan boshqa ombordan), hech qachon bosqichning o'zidan emas. Oldingi bosqich chiqargan quyma — o'sha bosqichdan;
+  ko'p sarflansa u yerda manfiyga tushadi (ogohlantirish bilan). Texnolog / quyuvchi ekranida idish qoldig'i ko'rinmaydi.
+- **Qisman mas'ul**: uzun ro'yxat o'rniga 3 ta belgi — Kirim, Chiqim, Qoldiq (qoldiqni ko'radi va sanaydi). Eski belgilanganlar ishlayveradi. 112 ta test.
+
+## Yaya 2.0 — Quyish limiti, Mahsulotlar tannarxi, Narx turlari, Hududlar, 2026-12-01
+- **Texnolog**: "Bugungi rejalar"da donalik mahsulot nomlari ko'rinmaydi (faqat quyma). Rang: kulrang — boshlanmagan, sariq — jarayonda,
+  to'q yashil — bajarildi (yoki ko'proq), och yashil — yakunlangan, lekin rejadan kam. Smena yopilganda faqat "Yopildi".
+- **Quyish**: idish va etiketka soni chiqadigan dona soniga teng (qo'lda o'zgartirilmaydi, ma'lumot sifatida ko'rinadi; faqat Yangi / Yuvilgan bo'linadi).
+  Quyma qatorida "Bosqichda: N kg". **Quyish limiti** (Bosqichlar sahifasi): nettodan −10 / +20 gr (hozircha bitta umumiy diapazon).
+  Chegaradan chiqsa ogohlantirish, 3 soniyadan keyin "Baribir saqlash" → admin tasdig'iga; rad etilsa hammasi shu bosqichda qoladi.
+  "Yo'qotish sabablari"dagi "Quyish" bo'limi olib tashlandi.
+- **Ombor → Mahsulotlar tannarxi**: har bir partiya — qayerda, holati (Faol / Sotilgan / Ishlatilgan / O'chirilgan), kirim sanasi, miqdor,
+  QX siz tannarx (qo'shimcha xarajatlarsiz), tannarx, jami; filtrlar va sahifalash. Qo'shimcha xarajat endi har partiyada alohida saqlanadi
+  (eski partiyalarda QX siz = tannarx).
+- **Inventarizatsiya**: ortiqcha chiqsa tannarxi so'raladi (oxirgi kirim narxi tavsiya qilinadi); summani ko'rmaydigan xodim faqat qoralama saqlaydi.
+- **Boshlang'ich qoldiq** hamma joydan olib tashlandi (ombor, kassa, xodim, ta'minotchi, do'kon, sut yetkazuvchi); eski summalar hisobotlarda qoladi.
+  O'rniga keyinroq "Balanslarni o'rnatish" bo'limi.
+- **Mahsulotlar**: qidiruv, Turi / Turkum / Ombor bo'yicha filtr; Turkum ro'yxatdan tanlanadi (+ yangi turkum). "Sotuvda mavjud" belgisi olib tashlandi.
+- **Yuklama**: omborchi buyurtmada yo'q mahsulotni ham qidirib zaxira sifatida qo'shadi.
+- **Narxlar** qayta tuzildi: narx turlari ro'yxati → "Narxlash": nomi, kimlarga (Turkum: do'kon turi / barcha do'konlar / xodimlar / ta'minotchilar /
+  xonadonlar; Tanlangan mijozlar; Tanlanmagan mijozlar), har mahsulotga narx va "Sotuvda mavjud" (belgilansa narx majburiy; belgilanmasa agentning
+  sotuv / buyurtma / qaytarish ro'yxatida va kassada chiqmaydi). Agent va bitta do'kon narxlari olib tashlandi; eski umumiy / tur / chakana narxlar
+  narx turlariga o'tkazildi. Oddiy sotuvda mijoz tanlansa — uning narxi (yangi mijozga "Xodim / Ta'minotchi / Xonadon" belgisi).
+  Narx kiritilgandan keyin katakning oqarib qolishi yo'q.
+- **Hududlar**: Savdo sozlamalarida ro'yxat (tartib, tahrir); do'kon formasida tanlanadi. 110 ta test.
+
 ## Yaya 2.0 — Tex kartada har bir bosqichga qo'shimcha xarajat, 2026-11-30
 - Tex kartada yoqilgan har bir bosqichga (Issiqxona, Sovuqxona, Qopqoq yopish, Tayyor mahsulot ombori... va Quyish / Qadoqlash) **Qo'shimcha xarajat**
   tanlanadi ("Qo'shimcha xarajatlar" turlaridan, 1 dona uchun). U mahsulot tannarxiga qo'shiladi va bajargan xodim(lar)ga ishbay sifatida yoziladi.

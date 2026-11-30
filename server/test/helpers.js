@@ -47,3 +47,19 @@ export async function runShift(app, h, uuid, pickups, { close = false } = {}) {
     collections: pickups.map((p, i) => ({ uuid: `${uuid}-c${i}`, shiftUuid: uuid, collectedAt: now(), productId: 1, ...p })),
   })).body;
 }
+
+// Set a price the way the "Narxlar" page does: 'base' → the all-shops price type,
+// 'r' → "Tanlanmagan mijozlar", 't:<id>' → that shop type's (made when missing).
+export async function putPrice(app, t, productId, scope, price) {
+  const key = scope === 'base' ? { target: 'layer', targets: ['shops'], name: "Do'kon narxi" }
+    : scope === 'r' ? { target: 'default', targets: [], name: 'Chakana narx' }
+    : { target: 'layer', targets: [`shop_type:${String(scope).slice(2)}`], name: `Tur ${String(scope).slice(2)}` };
+  const list = (await call(app, 'GET', '/api/erp/sales/price-types', t)).body.list ?? [];
+  let pt = list.find((x) => x.target === key.target && JSON.stringify(x.targets) === JSON.stringify(key.targets));
+  if (!pt) {
+    const r = await call(app, 'POST', '/api/erp/sales/price-types', t, key);
+    if (r.status !== 200) return r;
+    pt = r.body;
+  }
+  return call(app, 'PUT', `/api/erp/sales/price-types/${pt.id}`, t, { ...key, items: [{ productId, price, onSale: price != null }] });
+}

@@ -226,3 +226,106 @@ test('migration: a keep stage\'s old piece rate becomes a wage type on every map
   assert.deepEqual([w.name, w.amount], ['Qopqoq yopish', 90]);
   assert.equal(db.prepare('SELECT piece_rate FROM warehouses WHERE id = ?').get(S.cap).piece_rate, null);
 });
+
+test('pouring limit: grams a unit around netto; containers follow the units; "Baribir saqlash" goes to the admin, rejected stays', async () => {
+  const { app, db, b, ok, post, wh, p, S, bal } = await base();
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { stages: [{ stageId: S.produce }, { stageId: S.pour, fillId: p.siyro }], packId: p.jar, labelId: p.label }), 'map');
+  const rid = (await ok(call(app, 'GET', `/api/erp/prod/map/${p.qatiq}`, b), 'map')).find((x) => x.id === S.pour).recipe_id;
+  const seen = await ok(call(app, 'GET', `/api/erp/prod/recipes/${rid}?productId=${p.qatiq}`, b), 'recipe');
+  assert.deepEqual(seen.pour_limit, { minus: 10, plus: 20 }, 'default −10 / +20 g');
+  assert.equal(seen.out_netto_g, 400);
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.produce }, lines: [{ productId: p.siyro, qty: 10, unitCost: 10000 }] });
+  // a typed container count is ignored: as many as the units
+  const t = await post(b, '/api/erp/prod/tasks', { stageId: S.pour, productId: p.qatiq, units: 10,
+    lines: seen.lines.map((l) => ({ lineId: l.id, productId: l.product_id, ...(l.product_kind === 'pack' ? { qty: 99 } : {}) })) });
+  assert.equal(t.plan.find((l) => l.productId === p.jar).qty, 10);
+  // 4 kg into 11 units = 364 g a unit: outside 390–420 g (10 units allowed)
+  const lines = [{ productId: p.siyro, qty: 4 }, { productId: p.jar, qty: 3 }, { productId: p.label, qty: 3 }];
+  const bad = await call(app, 'POST', `/api/erp/prod/tasks/${t.id}/complete`, b, { outputQty: 11, lines });
+  assert.equal(bad.status, 400);
+  assert.deepEqual(bad.body.details.pourLimit, { min: 10, max: 10, per: 364 });
+  const forced = await post(b, `/api/erp/prod/tasks/${t.id}/complete`, { outputQty: 11, lines, force: true });
+  assert.equal(forced.needApproval, true);
+  assert.equal(bal(S.pour, p.qatiq).q, 0, 'nothing moves before the admin decides');
+  await post(b, `/api/erp/prod/tasks/${t.id}/reject`, { note: "qayta sanang" });
+  assert.equal(bal(S.produce, p.siyro).q, 10, 'rejected: everything stays at its stage');
+  await post(b, `/api/erp/prod/tasks/${t.id}/complete`, { outputQty: 10, lines });
+  assert.equal(bal(S.pour, p.qatiq).q, 10);
+  assert.equal(bal(wh.pack, p.jar).q, 90, 'containers = units (10), not the 3 typed');
+  // the limit can be changed or switched off
+  await ok(call(app, 'PUT', '/api/erp/prod/pour-limit', b, { minus: '', plus: '' }), 'off');
+  assert.deepEqual((await ok(call(app, 'GET', '/api/erp/prod/pour-limit', b), 'lim')), { minus: null, plus: null });
+});
+
+test('Mahsulotlar tannarxi: each lot with its place and status (Faol / Sotilgan / Ishlatilgan / O\'chirilgan) and cost without extra costs', async () => {
+  const { app, db, b, ok, post, wh, p, S } = await base();
+  const wt = await post(b, '/api/erp/prod/wage-types', { name: 'Quyish', amount: 100 });
+  assert.ok(wt.id);
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { stages: [{ stageId: S.produce }, { stageId: S.pour, fillId: p.siyro, ...(wt?.id ? { wageTypeId: wt.id } : {}) }], packId: p.jar, labelId: p.label }), 'map');
+  const rid = (await ok(call(app, 'GET', `/api/erp/prod/map/${p.qatiq}`, b), 'map')).find((x) => x.id === S.pour).recipe_id;
+  const seen = await ok(call(app, 'GET', `/api/erp/prod/recipes/${rid}?productId=${p.qatiq}`, b), 'recipe');
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.produce }, lines: [{ productId: p.siyro, qty: 10, unitCost: 10000 }] });
+  const t = await post(b, '/api/erp/prod/tasks', { stageId: S.pour, productId: p.qatiq, units: 10, lines: seen.lines.map((l) => ({ lineId: l.id, productId: l.product_id })) });
+  await post(b, `/api/erp/prod/tasks/${t.id}/complete`, { outputQty: 10 });
+  // a write-off and a cancelled receipt
+  const reason = db.prepare("SELECT id FROM stock_reasons WHERE section = 'warehouse' AND active = 1 LIMIT 1").get()?.id;
+  assert.ok(reason, 'a warehouse write-off reason');
+  if (reason) await post(b, '/api/erp/docs', { type: 'writeoff', from: { warehouseId: wh.fin }, reasonId: reason, lines: [{ productId: p.smetana, qty: 2 }] });
+  const gone = await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: wh.fin }, lines: [{ productId: p.smetana, qty: 5, unitCost: 7100 }] });
+  await post(b, `/api/erp/docs/${gone.id}/cancel`, { reason: 'xato' });
+  const r = await ok(call(app, 'GET', '/api/erp/lot-costs?limit=500', b), 'report');
+  const row = (pid, st) => r.rows.filter((x) => x.product_id === pid && x.state === st);
+  assert.equal(row(p.siyro, 'used')[0].qty, 4, 'quyma poured = used');
+  assert.equal(row(p.siyro, 'active')[0].qty, 6);
+  assert.equal(row(p.jar, 'used')[0].qty, 10);
+  const made = row(p.qatiq, 'active').find((x) => x.place === db.prepare('SELECT name FROM warehouses WHERE id = ?').get(S.pour).name);
+  assert.equal(made.qty, 10);
+  if (wt?.id) assert.equal(r2(made.unit_cost - made.cost_base), 100, 'the pouring wage is the extra cost');
+  if (reason) assert.equal(row(p.smetana, 'deleted').find((x) => x.unit_cost === 7000).qty, 2, 'written off');
+  assert.equal(row(p.smetana, 'deleted').find((x) => x.unit_cost === 7100).qty, 5, 'its receipt was cancelled');
+  assert.equal(r.totals.active_total, r.rows.filter((x) => x.state === 'active').reduce((a, x) => a + x.total, 0));
+  // costs only for those who see them
+  const K = await (async () => { const { login } = await import('./helpers.js'); return login(app, 'keep', 'pass1234'); })();
+  assert.equal((await call(app, 'GET', '/api/erp/lot-costs', K)).status, 403);
+});
+const r2 = (n) => Math.round(n * 100) / 100;
+
+test('price types at the till: a chosen customer has their own price; nobody — the default one; Mijozlar', async () => {
+  const { app, db, b, ok, post, wh, p } = await base();
+  const ft = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types.find((t) => t.product_kinds.includes('finished'));
+  await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${ft.id}`, b, { warehouseId: wh.fin }), 'type wh');
+  await post(b, '/api/erp/sales/price-types', { name: 'Chakana', target: 'default', items: [{ productId: p.qatiq, price: 8000, onSale: true }, { productId: p.smetana, price: 12000, onSale: true }] });
+  const per = await post(b, '/api/erp/sales/customers', { name: 'Ali', phone: '901112299', layer: 'staff' });
+  assert.equal(per.layer, undefined, 'no "who" at the till');
+  await post(b, '/api/erp/sales/price-types', { name: 'Ali narxi', target: 'customers', targets: [`p:${per.id}`], items: [{ productId: p.qatiq, price: 6000, onSale: true }] });
+  const none = await ok(call(app, 'GET', '/api/erp/sales/pos/products', b), 'default');
+  assert.equal(none.find((x) => x.id === p.qatiq).price, 8000);
+  const his = await ok(call(app, 'GET', `/api/erp/sales/pos/products?personId=${per.id}`, b), 'his');
+  assert.equal(his.find((x) => x.id === p.qatiq).price, 6000);
+  assert.equal(his.find((x) => x.id === p.smetana), undefined, 'not on sale for him');
+  const sale = await post(b, '/api/erp/sales/pos/sale', { personId: per.id, lines: [{ productId: p.qatiq, qty: 2 }], payments: [{ method: 'debt', amount: 12000 }] });
+  assert.equal(sale.total, 12000);
+  // Mijozlar: list with balance, the statement, edit
+  const list = await ok(call(app, 'GET', '/api/erp/sales/customers', b), 'list');
+  assert.equal(list.find((x) => x.id === per.id).balance, 12000);
+  const d = await ok(call(app, 'GET', `/api/erp/sales/customers/${per.id}`, b), 'detail');
+  assert.equal(d.docs.length, 1);
+  assert.equal(d.totals.sales, 12000);
+  assert.equal(d.entries[0].balance, 12000);
+  await ok(call(app, 'PUT', `/api/erp/sales/customers/${per.id}`, b, { name: 'Ali Valiyev', phone: '901112299', active: false }), 'edit');
+  assert.equal((await ok(call(app, 'GET', '/api/erp/sales/customers?all=1', b), 'all')).find((x) => x.id === per.id).active, 0);
+  assert.ok(db);
+});
+
+test('materials come from their own warehouses, never the stage; more quyma than the stage before holds goes below zero there', async () => {
+  const { app, b, ok, post, wh, p, S, bal } = await base();
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { stages: [{ stageId: S.produce }, { stageId: S.pour, fillId: p.siyro }], packId: p.jar, labelId: p.label }), 'map');
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.produce }, lines: [{ productId: p.siyro, qty: 3, unitCost: 10000 }] });
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.pour }, lines: [{ productId: p.jar, qty: 5, unitCost: 800 }] });
+  const t = await post(b, '/api/erp/prod/tasks', { stageId: S.pour, productId: p.qatiq, units: 10 });
+  await post(b, `/api/erp/prod/tasks/${t.id}/complete`, { outputQty: 10 });
+  assert.equal(bal(wh.pack, p.jar).q, 90, 'containers from the container warehouse');
+  assert.equal(bal(S.pour, p.jar).q, 5, 'not from the stage');
+  assert.equal(bal(S.produce, p.siyro).q, -1, '4 kg poured, 3 kg there: below zero at the stage before');
+  assert.equal(bal(S.pour, p.qatiq).q, 10);
+});

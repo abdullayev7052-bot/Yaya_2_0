@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { StockError, addIn, cancelDocTx, getDoc, homeWarehouse, lastUnitCost, nextNumber, pnl, productBalance, r2, r3, takeOut } from './stock.js';
 import { returnsWarehouse } from './evening.js';
 import { posReceiptHtml } from './loads.js';
+import { priceFor, priceableProducts, pricesFor } from './prices.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const nowIso = () => new Date().toISOString();
@@ -26,10 +27,12 @@ export const personBalance = (db, id) => {
   const p = db.prepare('SELECT opening_balance FROM persons WHERE id = ?').get(id);
   return p ? r2(p.opening_balance + db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'person' AND party_id = ?").get(id).a) : 0;
 };
-export function listPersons(db, { q, limit = 50 } = {}) {
-  const where = ['active = 1']; const args = [];
+export function listPersons(db, { q, limit = 50, all = false } = {}) {
+  const where = [all ? '1 = 1' : 'active = 1']; const args = [];
   if (q) { where.push('(name LIKE ? OR phone LIKE ?)'); args.push(`%${q}%`, `%${String(q).replace(/[^\d]/g, '') || q}%`); }
-  return db.prepare(`SELECT id, name, phone, note FROM persons WHERE ${where.join(' AND ')} ORDER BY name LIMIT ?`).all(...args, limit)
+  return db.prepare(`SELECT id, name, phone, note, active, created_at,
+      (SELECT MAX(d.doc_date) FROM docs d WHERE d.person_id = persons.id AND d.source = 'pos' AND d.status = 'posted') AS last_at
+    FROM persons WHERE ${where.join(' AND ')} ORDER BY active DESC, name LIMIT ?`).all(...args, limit)
     .map((p) => ({ ...p, balance: personBalance(db, p.id) }));
 }
 export function savePerson(db, id, b) {
@@ -37,18 +40,38 @@ export function savePerson(db, id, b) {
   if (!name) fail('Mijoz ismini yozing');
   const phone = b.phone ? String(b.phone).replace(/[^\d+]/g, '').slice(0, 20) || null : null;
   if (phone && db.prepare('SELECT 1 FROM persons WHERE phone = ? AND id <> ?').get(phone, id ?? 0)) fail('Bu telefon raqamli mijoz bor');
-  if (id) { db.prepare('UPDATE persons SET name = ?, phone = ?, note = ? WHERE id = ?').run(name, phone, b.note ?? null, id); return id; }
+  // everyone at the till is just a customer (who is staff / a supplier comes with "Kontragentlar")
+  if (id) {
+    if (!db.prepare('SELECT 1 FROM persons WHERE id = ?').get(id)) fail('Mijoz topilmadi');
+    db.prepare('UPDATE persons SET name = ?, phone = ?, note = ?, active = COALESCE(?, active) WHERE id = ?')
+      .run(name, phone, b.note ?? null, b.active == null ? null : Number(!!b.active), id);
+    return id;
+  }
   return Number(db.prepare('INSERT INTO persons (name, phone, note) VALUES (?, ?, ?)').run(name, phone, b.note ?? null).lastInsertRowid);
+}
+// One customer: balance, and what they bought / returned at the till (the statement).
+export function personDetail(db, id) {
+  const p = db.prepare('SELECT id, name, phone, note, active, created_at, opening_balance FROM persons WHERE id = ?').get(id);
+  if (!p) return null;
+  const docs = db.prepare("SELECT id FROM docs WHERE person_id = ? AND source = 'pos' ORDER BY doc_date DESC, id DESC LIMIT 500").all(id).map((r) => posDoc(db, r.id));
+  let run = p.opening_balance;
+  const entries = db.prepare(`SELECT e.amount, e.kind, e.at, e.doc_id, d.type, d.number FROM party_entries e LEFT JOIN docs d ON d.id = e.doc_id
+    WHERE e.party_type = 'person' AND e.party_id = ? ORDER BY e.at, e.id`).all(id)
+    .map((e) => { run = r2(run + e.amount); return { ...e, label: e.type ? `${e.type === 'sale' ? 'S' : e.type === 'return' ? 'Q' : e.type}-${e.number}` : null, balance: run }; });
+  return { ...p, balance: personBalance(db, id), docs, entries: entries.reverse(),
+    totals: { sales: r2(docs.filter((d) => d.type === 'sale' && d.status === 'posted').reduce((a, d) => a + d.total, 0)),
+      returns: r2(docs.filter((d) => d.type === 'return' && d.status === 'posted').reduce((a, d) => a + d.total, 0)) } };
 }
 
 // ---------------------------------------------------------------- what can be sold
-export const posPrice = (db, productId) => db.prepare("SELECT price FROM product_prices WHERE product_id = ? AND scope = 'r'").get(productId)?.price
-  ?? db.prepare("SELECT price FROM product_prices WHERE product_id = ? AND scope = 'base'").get(productId)?.price ?? null;
-export function posProducts(db) {
-  return db.prepare(`SELECT id, name, unit, kind FROM products WHERE active = 1 AND has_variants = 0 AND kind <> 'milk' AND (kind = 'finished' OR for_sale = 1) ORDER BY name`).all()
+// The price for the buyer chosen at the till (their price type), else "Tanlanmagan mijozlar".
+export const posPrice = (db, productId, personId = null) => priceFor(db, productId, personId ? { personId } : {})?.price ?? null;
+export function posProducts(db, { personId = null } = {}) {
+  const prices = pricesFor(db, personId ? { personId: Number(personId) } : {});
+  return priceableProducts(db).filter((p) => prices.has(p.id))
     .map((p) => {
       const wh = homeWarehouse(db, p.id);
-      return { ...p, price: posPrice(db, p.id), stock: wh ? r3(productBalance(db, { warehouseId: wh }, p.id)) : 0, has_warehouse: !!wh };
+      return { ...p, price: prices.get(p.id), stock: wh ? r3(productBalance(db, { warehouseId: wh }, p.id)) : 0, has_warehouse: !!wh };
     }).filter((p) => p.has_warehouse);
 }
 
@@ -103,8 +126,8 @@ export function posSale(db, b, { actor, userId }) {
   if (ex) return posDoc(db, ex.id);
   const person = personOf(db, b.personId);
   const lines = cleanLines(db, b.lines).map((l) => {
-    const price = posPrice(db, l.p.id);
-    if (price == null) fail(`"${l.p.name}": narx belgilanmagan (Savdo → Narxlar)`);
+    const price = posPrice(db, l.p.id, person?.id);
+    if (price == null) fail(`"${l.p.name}": bu mijozga sotuvda yo'q yoki narx belgilanmagan (Savdo → Narxlar)`);
     const wh = homeWarehouse(db, l.p.id);
     if (!wh) fail(`"${l.p.name}": ombori yo'q`);
     return { ...l, price, wh };
@@ -147,7 +170,7 @@ export function posReturn(db, b, { actor, userId }) {
   const kind = b.kind === 'expired' ? 'expired' : b.kind === 'clean' ? 'clean' : fail('Qaytarish turini tanlang: Toza yoki Muddati o\'tgan');
   const ret = returnsWarehouse(db);
   const lines = cleanLines(db, b.lines).map((l) => {
-    const price = posPrice(db, l.p.id);
+    const price = posPrice(db, l.p.id, person?.id);
     if (price == null) fail(`"${l.p.name}": narx belgilanmagan`);
     const wh = kind === 'clean' ? homeWarehouse(db, l.p.id) : ret;
     if (!wh) fail(`"${l.p.name}": qaytadigan ombor topilmadi`);

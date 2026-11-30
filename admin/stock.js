@@ -14,7 +14,7 @@ const DOC_STATUS = {
 };
 const docBadge = (s) => `<span class="badge ${DOC_STATUS[s]?.[1] ?? ''}">${DOC_STATUS[s]?.[0] ?? esc(s)}</span>`;
 const STOCK_TABS = [
-  ['qoldiq', 'Qoldiqlar'], ['hujjat', 'Hujjatlar'], ['ombor', 'Omborlar'], ['turlar', 'Ombor turlari'], ['mahsulot', 'Mahsulotlar'],
+  ['qoldiq', 'Qoldiqlar'], ['tannarx', 'Mahsulotlar tannarxi', 'stock.costs'], ['hujjat', 'Hujjatlar'], ['ombor', 'Omborlar'], ['turlar', 'Ombor turlari'], ['mahsulot', 'Mahsulotlar'],
   ['oxliq', 'Oxliq'], ['ogoh', 'Ogohlantirishlar'], ['sozlama', 'Sozlamalar'], ['import', 'Excel import'],
 ];
 
@@ -39,7 +39,7 @@ const holderOptions = (m, { empty = null } = {}) => [
 const optionsHtml = (list, value) => list.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(value ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('');
 
 function tabsHtml(active) {
-  return `<div class="presets" style="margin-bottom:16px">${STOCK_TABS.map(([k, t]) => `<button class="ghost small ${k === active ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
+  return `<div class="presets" style="margin-bottom:16px">${STOCK_TABS.filter((x) => !x[2] || can(x[2])).map(([k, t]) => `<button class="ghost small ${k === active ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
 }
 
 // ------------------------------------------------------------------ line editor dialog
@@ -167,23 +167,24 @@ async function inventoryPost(id) {
   const m = await loadMeta();
   const rows = pv.lines.map((l) => `<tr><td>${esc(l.product)}</td><td class="num">${fmtQty(l.book)}</td><td class="num">${fmtQty(l.qty)}</td>
     <td class="num" style="color:${l.diff < 0 ? 'var(--err)' : 'var(--ok)'}">${l.diff > 0 ? '+' : ''}${fmtQty(l.diff)}</td>
-    ${costs() ? `<td class="num">${fmtMoney(l.diff < 0 ? -l.cost : l.cost)}</td>` : ''}</tr>`).join('');
+    ${costs() ? `<td class="num">${l.diff > 0 ? `<input data-sc="${l.product_id}" type="number" min="0" step="any" required value="${l.suggest_cost ?? ''}" style="width:110px" title="Oxirgi kirim narxi tavsiya qilingan">` : fmtMoney(-l.cost)}</td>` : ''}</tr>`).join('');
+  const hasSurplus = pv.lines.some((l) => l.diff > 0);
   const loss = pv.loss ?? 0;
   const needSplit = costs() && loss > 0;
   dlg.innerHTML = `<form method="dialog">
     <h2>Inventarizatsiya natijasi</h2>
-    ${pv.lines.length ? `<div class="table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">Hisobda</th><th class="num">Sanalgan</th><th class="num">Farq</th>${costs() ? '<th class="num">Summa</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>` : '<p>Farq yo\'q — hisob va sanoq bir xil.</p>'}
-    ${costs() ? `<p>Kamomad: <b class="err">${fmtMoney(loss)}</b> · Ortiqcha: <b style="color:var(--ok)">${fmtMoney(pv.surplus ?? 0)}</b></p>` : ''}
+    ${pv.lines.length ? `<div class="table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">Hisobda</th><th class="num">Sanalgan</th><th class="num">Farq</th>${costs() ? '<th class="num">Summa / ortiqcha: 1 birlik tannarxi</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>` : '<p>Farq yo\'q — hisob va sanoq bir xil.</p>'}
+    ${costs() ? `<p>Kamomad: <b class="err">${fmtMoney(loss)}</b>${hasSurplus ? ' · Ortiqcha chiqqan mahsulot omborga shu tannarxda kiradi (oxirgi kirim narxi tavsiya qilingan — tekshiring)' : ''}</p>` : ''}
     ${needSplit ? `<fieldset style="border:1px solid var(--line);border-radius:8px;display:grid;gap:8px"><legend>Kamomad kim hisobiga?</legend>
       <label style="display:flex;gap:8px;color:var(--text)"><input type="radio" name="who" value="company" checked> Hammasi kompaniya hisobiga</label>
       <label style="display:flex;gap:8px;color:var(--text)"><input type="radio" name="who" value="staff"> Xodim(lar) hisobiga — summalarni bo'lish</label>
       <div id="split" hidden style="display:grid;gap:6px"></div>
       <button type="button" class="ghost small" id="addSplit" hidden style="justify-self:start">+ Xodim</button>
       <p class="muted" id="rest" style="margin:0"></p></fieldset>` : ''}
-    ${!costs() && pv.lines.some((l) => l.diff < 0) ? '<p class="warn">Kamomad bor. Uni summalarni ko\'radigan rahbar o\'tkazadi; sanoq qoralama bo\'lib qoladi.</p>' : ''}
+    ${!costs() && pv.lines.some((l) => l.diff !== 0) ? '<p class="warn">Kamomad yoki ortiqcha bor. Uni summalarni ko\'radigan rahbar o\'tkazadi; sanoq qoralama bo\'lib qoladi.</p>' : ''}
     <p class="err" id="dlgErr"></p>
     <div class="actions"><button type="button" class="ghost" value="cancel">Yopish</button>
-      ${!costs() && pv.lines.some((l) => l.diff < 0) ? '' : '<button value="ok">O\'tkazish</button>'}</div>
+      ${!costs() && pv.lines.some((l) => l.diff !== 0) ? '' : '<button value="ok">O\'tkazish</button>'}</div>
   </form>`;
   const form = $('form', dlg);
   $('button[value=cancel]', dlg).onclick = () => { dlg.close(); setHash('stock-doc', { id }); route(); };
@@ -216,7 +217,8 @@ async function inventoryPost(id) {
     e.preventDefault();
     try {
       const who = form.elements.who?.value;
-      const body = costs() ? { charges: who === 'staff' ? split.map((s) => ({ userId: Number(s.userId), amount: Number(s.amount) || 0 })) : [] } : {};
+      const body = costs() ? { charges: who === 'staff' ? split.map((s) => ({ userId: Number(s.userId), amount: Number(s.amount) || 0 })) : [],
+        ...(hasSurplus ? { surplusCosts: Object.fromEntries($$('[data-sc]', dlg).map((i) => [i.dataset.sc, i.value === '' ? null : Number(i.value)])) } : {}) } : {};
       const d = await erp('POST', `/docs/${id}/post`, body);
       dlg.close();
       flash(`${d.label} o'tkazildi`);
@@ -229,6 +231,46 @@ async function inventoryPost(id) {
 
 // ------------------------------------------------------------------ tabs
 const stockTabs = {
+  // Every lot (partiya): where it is, what became of it and its cost.
+  async tannarx(box) {
+    const p = hashParams();
+    const f = Object.fromEntries(['q', 'category', 'productId', 'warehouseId', 'state', 'kind', 'from', 'to', 'limit', 'offset'].map((k) => [k, p.get(k) || '']));
+    const limit = Number(f.limit) || 20; const offset = Number(f.offset) || 0;
+    const q = new URLSearchParams(Object.entries({ ...f, limit, offset }).filter(([, x]) => x !== '' && x != null));
+    const [r, m, products] = await Promise.all([erp('GET', `/lot-costs?${q}`), loadMeta(true), erp('GET', '/products?stock=1')]);
+    const cats = [...new Set(products.map((x) => x.category).filter(Boolean))].sort();
+    const ST = { active: 'sent', sold: '', used: '', deleted: 'voided' };
+    const sel = (id, label, opts, val) => `<label>${label}<select id="${id}" data-plain><option value="">Hammasi</option>${optionsHtml(opts, val)}</select></label>`;
+    box.innerHTML = `
+      <div class="card"><div class="row" style="align-items:flex-end">
+        <label style="flex:2">Qidirish<input id="q" value="${esc(f.q)}" placeholder="Mahsulot yoki partiya"></label>
+        <label>Kirim sanasi, dan<input id="from" type="date" value="${esc(f.from)}"></label><label>gacha<input id="to" type="date" value="${esc(f.to)}"></label></div>
+      <div class="row" style="margin-top:8px">
+        ${sel('category', 'Turkum', cats.map((c) => [c, c]), f.category)}
+        ${sel('productId', 'Mahsulot', products.filter((x) => !x.has_variants).map((x) => [x.id, x.name]), f.productId)}
+        ${sel('warehouseId', 'Ombor / bosqich', m.warehouses.map((w) => [w.id, w.name]), f.warehouseId)}
+        ${sel('state', 'Holati', Object.entries(r.states), f.state)}
+        ${sel('kind', 'Mahsulot turi', Object.entries(m.productKinds), f.kind)}</div>
+      <p class="muted" style="margin:8px 0 0">Har bir partiyaning tannarxi. <b>Faol</b> — omborda, bosqichda yoki agent mashinasida (faqat shular aktivga kiradi: ${fmtMoney(r.totals.active_total)}).
+        <b>Sotilgan</b>, <b>Ishlatilgan</b> (ishlab chiqarishda, Oxliqda), <b>O'chirilgan</b> (hisobdan chiqarilgan, inventarizatsiyada kam chiqqan yoki kirimi bekor qilingan) — partiya qancha miqdorda, qanday tannarxda kirgani tarix uchun turadi.
+        <b>QX siz</b> — quyish, qopqoq yopish kabi qo'shimcha xarajatlarsiz tannarx.</p></div>
+      <div class="card table-wrap"><table><thead><tr><th>№</th><th>Mahsulot</th><th>O'lchov</th><th>Ombor</th><th>Holati</th><th>Kirim sanasi</th><th class="num">Miqdori</th><th class="num">QX siz tannarx</th><th class="num">Tannarxi</th><th class="num">Jami</th></tr></thead><tbody>
+      ${r.rows.map((x, i) => `<tr><td>${offset + i + 1}</td><td><b>${esc(x.product)}</b> <span class="muted">${esc(x.lot)}</span></td><td>${esc(x.unit)}</td><td>${esc(x.place)}</td>
+        <td><span class="badge ${ST[x.state]}">${esc(x.state_label)}</span></td><td>${fmtDate(x.in_at)}</td><td class="num">${fmtNum(x.qty, 3)}</td>
+        <td class="num">${fmtMoney(x.cost_base)}</td><td class="num">${fmtMoney(x.unit_cost)}</td><td class="num"><b>${fmtMoney(x.total)}</b></td></tr>`).join('') || '<tr><td colspan="10" class="muted">Partiya yo\'q</td></tr>'}
+      </tbody><tfoot><tr><td colspan="6"><b>Jami</b></td><td class="num"><b>${fmtNum(r.totals.qty, 3)}</b></td><td></td><td></td><td class="num"><b>${fmtMoney(r.totals.total)}</b></td></tr></tfoot></table>
+      <div class="row" style="justify-content:flex-end;align-items:center;margin-top:8px">
+        <label style="flex:none">Har sahifada<select id="limit" data-plain>${optionsHtml([[20, '20'], [50, '50'], [100, '100'], [500, '500']], limit)}</select></label>
+        <span class="muted">${r.totals.rows ? `${offset + 1}–${Math.min(offset + limit, r.totals.rows)} / ${r.totals.rows}` : '0'}</span>
+        <button class="ghost small" id="prev" ${offset ? '' : 'disabled'}>‹</button><button class="ghost small" id="next" ${offset + limit < r.totals.rows ? '' : 'disabled'}>›</button></div></div>`;
+    const go = (extra = {}) => setHash('stock', { tab: 'tannarx', ...Object.fromEntries(['q', 'category', 'productId', 'warehouseId', 'state', 'kind', 'from', 'to', 'limit'].map((k) => [k, $(`#${k}`, box).value])), offset: 0, ...extra });
+    for (const k of ['category', 'productId', 'warehouseId', 'state', 'kind', 'from', 'to', 'limit']) $(`#${k}`, box).onchange = () => go();
+    $('#q', box).onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    $('#q', box).onchange = () => go();
+    $('#prev', box).onclick = () => go({ offset: Math.max(0, offset - limit) });
+    $('#next', box).onclick = () => go({ offset: offset + limit });
+  },
+
   async qoldiq(box) {
     const p = hashParams();
     const m = await loadMeta(true);
@@ -256,7 +298,6 @@ const stockTabs = {
         <label>Mahsulot turi<select id="kind"><option value="">Hammasi</option>${optionsHtml(Object.entries(m.productKinds), kind)}</select></label>
         <label>Status<select id="status" data-plain><option value="">Hammasi</option>${optionsHtml([['new', 'Yangi'], ['washed', 'Yuvilgan'], ['expired', "Muddati o'tgan"]], status)}</select></label>
         <div class="row" style="flex:2;justify-content:flex-end">
-          ${btn('opening', '+ Boshlang\'ich qoldiq', 'stock.opening')}
           ${btn('writeoff', '+ Hisobdan chiqarish', 'stock.writeoff')} ${btn('inventory', '+ Inventarizatsiya', 'stock.inventory')}
         </div>
       </div>
@@ -268,7 +309,7 @@ const stockTabs = {
           <td class="num" style="${x.qty < 0 ? 'color:var(--err)' : ''}">${fmtQty(x.qty)} ${esc(x.unit)}</td><td class="num">${x.weight_kg == null ? '' : fmtQty(x.weight_kg)}</td>
           <td>${x.nearest_expiry ? fmtDate(x.nearest_expiry).slice(0, 10) : ''}</td>
           ${costs() ? `<td class="num">${fmtMoney(x.unit_cost)}</td><td class="num">${fmtMoney(x.cost)}</td>` : ''}</tr>`).join('')
-          || `<tr><td colspan="9" class="muted">Qoldiq yo'q. Boshlang'ich qoldiqni kiriting yoki Excel'dan import qiling.</td></tr>`}
+          || `<tr><td colspan="9" class="muted">Qoldiq yo'q.</td></tr>`}
       </tbody></table></div>`;
     $('#place', box).value = place;
     $('#place', box).onchange = (e) => setHash('stock', { tab: 'qoldiq', place: e.target.value, kind, status });
@@ -433,21 +474,32 @@ const stockTabs = {
     const [list, m, wt] = await Promise.all([erp('GET', `/products?active=all${kind ? `&kind=${kind}` : ''}`), loadMeta(), erp('GET', '/warehouse-types')]);
     // where each product kind goes (Ombor turlari)
     const homeOf = (k) => { const t = wt.types.find((x) => x.product_kinds.includes(k)); return t ? (t.warehouse ?? t.name) : null; };
+    const cats = [...new Set(list.map((x) => x.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const homes = [...new Set(list.map((x) => homeOf(x.kind)).filter(Boolean))].sort();
+    const fq = (p.get('q') || '').trim().toLowerCase(); const fcat = p.get('cat') || ''; const fhome = p.get('home') || '';
+    const shown = list.filter((x) => !x.parent_id && (!fq || x.name.toLowerCase().includes(fq) || String(x.sku ?? '').toLowerCase().includes(fq) || String(x.barcode ?? '').includes(fq))
+      && (!fcat || (fcat === '-' ? !x.category : x.category === fcat)) && (!fhome || homeOf(x.kind) === fhome));
     box.innerHTML = `
-      <div class="row" style="margin-bottom:12px;justify-content:space-between">
-        <label style="max-width:280px">Turi<select id="kind"><option value="">Hammasi</option>${optionsHtml(Object.entries(m.productKinds), kind)}</select></label>
+      <div class="row" style="margin-bottom:12px;justify-content:space-between;align-items:flex-end">
+        <label style="flex:2;min-width:200px">Qidirish<input id="pq" value="${esc(p.get('q') || '')}" placeholder="Nomi, artikul yoki shtrix-kod"></label>
+        <label>Turi<select id="kind" data-plain><option value="">Hammasi</option>${optionsHtml(Object.entries(m.productKinds), kind)}</select></label>
+        <label>Turkum<select id="pcat" data-plain><option value="">Hammasi</option>${optionsHtml([...cats.map((c) => [c, c]), ['-', '— turkumsiz —']], fcat)}</select></label>
+        <label>Ombor<select id="phome" data-plain><option value="">Hammasi</option>${optionsHtml(homes.map((h) => [h, h]), fhome)}</select></label>
         <div class="row" style="flex:none">${can('catalog.manage') ? '<button class="ghost" id="impP">⬆ Excel\'dan import</button><button id="newP">+ Mahsulot</button>' : ''}</div>
       </div>
       <div class="card table-wrap"><table><thead><tr><th>Nomi</th><th>Turi</th><th>Ombori</th><th>Birlik</th><th class="num">Netto, g</th><th class="num">Brutto, g</th><th>Hajm</th><th>Shakl</th><th class="num">Yaroqlilik, soat</th><th>Variantlar</th><th></th></tr></thead><tbody>
-      ${list.filter((x) => !x.parent_id).map((x) => `<tr class="${x.active ? '' : 'voided'}"><td><b>${esc(x.name)}</b>${x.sku ? ` <span class="muted">${esc(x.sku)}</span>` : ''}</td><td>${esc(x.kind_label)}</td><td class="muted">${esc(homeOf(x.kind) ?? (x.kind === 'semi' ? 'bosqichda' : '—'))}</td><td>${esc(x.unit)}</td>
+      ${shown.map((x) => `<tr class="${x.active ? '' : 'voided'}"><td><b>${esc(x.name)}</b>${x.category ? `<div class="muted">${esc(x.category)}</div>` : ''}${x.sku ? ` <span class="muted">${esc(x.sku)}</span>` : ''}</td><td>${esc(x.kind_label)}</td><td class="muted">${esc(homeOf(x.kind) ?? (x.kind === 'semi' ? 'bosqichda' : '—'))}</td><td>${esc(x.unit)}</td>
         <td class="num">${x.netto_g ?? ''}</td><td class="num">${x.brutto_g ?? ''}</td><td>${x.volume != null ? `${fmtNum(x.volume, 4)} ${esc(x.volume_unit ?? '')}` : ''}</td>
         <td>${esc(m.shapes[x.shape] ?? '')}</td><td class="num">${x.shelf_life_hours ?? ''}</td>
-        <td>${x.has_variants ? list.filter((c) => c.parent_id === x.id).map((c) => `<span class="badge">${esc(c.variant)}</span>`).join(' ') : ''}${x.for_sale ? ' <span class="badge sent" title="Kg hisobida ham sotiladi">sotuvda</span>' : ''}${x.as_raw ? ' <span class="badge" title="Xomashyo sifatida ham ishlatiladi">xomashyo</span>' : ''}${x.kind === 'finished' && can('prod.manage') ? ` <button class="ghost small" data-tex="${x.id}">Tex karta</button>` : ''}</td>
+        <td>${x.has_variants ? list.filter((c) => c.parent_id === x.id).map((c) => `<span class="badge">${esc(c.variant)}</span>`).join(' ') : ''}${x.as_raw ? ' <span class="badge" title="Xomashyo sifatida ham ishlatiladi">xomashyo</span>' : ''}${x.kind === 'finished' && can('prod.manage') ? ` <button class="ghost small" data-tex="${x.id}">Tex karta</button>` : ''}</td>
         <td>${can('catalog.manage') && x.kind !== 'milk' ? `<button class="ghost small" data-edit="${x.id}">Tahrirlash</button> <button class="ghost small danger" data-del="${x.id}" title="Butunlay o'chirish (omborda qoldig'i bo'lmasa)">🗑</button>` : x.kind === 'milk' ? '<span class="muted" title="Sut yig\'ish bo\'limida tahrirlanadi">Sut yig\'ish</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="11" class="muted">Mahsulot yo\'q</td></tr>'}
       </tbody></table></div>
       <p class="muted">Sut yig'uvchilar olib keladigan sut (Yog'li / Yog'siz sut) bu yerda va tarkib, ishlab chiqarish, hujjatlarda ko'rinmaydi —
       u faqat Sut yig'ish bo'limida (xonadonlar, hisobotlar). Qabul qilingan sut omborga ("Sut ombori") bitta "Yog'li sut" bo'lib kiradi — u "Asosiy xomashyo".</p>`;
-    $('#kind', box).onchange = (e) => setHash('stock', { tab: 'mahsulot', kind: e.target.value });
+    const goP = () => setHash('stock', { tab: 'mahsulot', kind: $('#kind', box).value, q: $('#pq', box).value, cat: $('#pcat', box).value, home: $('#phome', box).value });
+    $('#kind', box).onchange = goP; $('#pcat', box).onchange = goP; $('#phome', box).onchange = goP;
+    $('#pq', box).onchange = goP;
+    $('#pq', box).onkeydown = (e) => { if (e.key === 'Enter') goP(); };
     const kinds = Object.entries(m.productKinds).filter(([k]) => k !== 'milk');
     const edit = (x = null) => openForm({
       title: x ? 'Mahsulotni tahrirlash' : 'Yangi mahsulot',
@@ -465,13 +517,14 @@ const stockTabs = {
           : [{ name: 'hasVariants', label: 'Variantli mahsulot (masalan Zakvaska: 499, 505) — keyin o\'zgartirib bo\'lmaydi', type: 'checkbox', value: false },
             { name: 'variants', label: 'Variantlar (vergul bilan)', hint: 'Har bir variant alohida mahsulot: "Zakvaska / 499" — o\'z qoldig\'i va tannarxi bilan.' }]),
         { name: 'sku', label: 'Artikul', value: x?.sku }, { name: 'barcode', label: 'Shtrix-kod', value: x?.barcode },
-        { name: 'category', label: 'Turkum', value: x?.category },
-        { name: 'forSale', label: 'Sotuv uchun mavjud — idishga quyilmagan holda kg hisobida ham sotiladi (yarim tayyor / tayyor)', type: 'checkbox', value: !!x?.for_sale },
+        { name: 'category', label: 'Turkum', type: 'select', options: [['', '— tanlanmagan —'], ...cats.map((c) => [c, c]), ['__new', '+ Yangi turkum...']], value: x?.category ?? '' },
         { name: 'asRaw', label: 'Xomashyo — tayyor / yarim tayyor mahsulot boshqa ishlab chiqarishda xomashyo sifatida ham ishlatiladi', type: 'checkbox', value: !!x?.as_raw },
         ...(x ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: !!x.active }] : []),
       ],
       onSubmit: async (d) => {
         const body = { ...d };
+        if (body.category === '__new') body.category = ($('#dlg [name=newCat]')?.value || '').trim();
+        if (body.category === '') body.category = null;
         for (const k of ['netto_g', 'brutto_g', 'volume', 'shelf_life_hours']) body[k] = d[k] === '' ? null : Number(d[k]);
         delete body.addVariants;
         if (!x && !body.hasVariants) delete body.variants;
@@ -490,6 +543,15 @@ const stockTabs = {
       sel.closest('label').append(hint);
       sel.addEventListener('change', show);
       show();
+      // "+ Yangi turkum..." opens a field for its name
+      const cat = $('#dlg select[name=category]');
+      if (cat) {
+        const lab = document.createElement('label');
+        lab.innerHTML = 'Yangi turkum nomi<input name="newCat" maxlength="60">';
+        lab.hidden = true;
+        cat.closest('label').after(lab);
+        cat.addEventListener('change', () => { lab.hidden = cat.value !== '__new'; if (!lab.hidden) $('input', lab).focus(); });
+      }
     };
     $('#newP', box)?.addEventListener('click', () => withHint());
     $('#impP', box)?.addEventListener('click', () => setHash('stock', { tab: 'import' }));
@@ -597,7 +659,7 @@ const stockTabs = {
   },
 
   async import(box) {
-    const kinds = [['products', 'Mahsulotlar (nomenklatura)', 'catalog.manage'], ['opening', 'Boshlang\'ich qoldiqlar', 'stock.opening']].filter((k) => can(k[2]));
+    const kinds = [['products', 'Mahsulotlar (nomenklatura)', 'catalog.manage']].filter((k) => can(k[2]));
     box.innerHTML = kinds.map(([k, t]) => `<div class="card" data-kind="${k}"><h2>${t}</h2>
       <p class="muted">1) Shablonni yuklab oling va to'ldiring. 2) Faylni tanlang — avval tekshiruv natijasi ko'rsatiladi. 3) Xato bo'lmasa "Import qilish".</p>
       <div class="row"><button class="ghost" data-tpl>Shablonni yuklab olish</button><input type="file" accept=".xlsx" data-file><button data-check>Tekshirish</button><button data-run hidden>Import qilish</button></div>

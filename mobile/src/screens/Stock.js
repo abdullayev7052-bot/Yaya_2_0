@@ -103,7 +103,7 @@ export function Stock({ onForm, tick }) {
       {(mine?.partial ?? []).map((w) => (
         <View key={`p${w.id}`} style={[s.card, { gap: 4 }]}>
           <Text style={s.h2}>{w.name}<Text style={s.muted}>  · qisman mas'ul</Text></Text>
-          <Text style={s.muted}>Qoldiq ko'rinmaydi. Ruxsat berilgan: {w.actions.map((a) => PARTIAL_ACT[a] ?? a).join(', ') || "hech narsa"}</Text>
+          <Text style={s.muted}>Qoldiq ko'rinmaydi. Ruxsat berilgan: {(w.groups ?? []).map((g) => ({ in: 'Kirim', out: 'Chiqim', balance: 'Qoldiq' })[g]).join(', ') || "hech narsa"}</Text>
         </View>
       ))}
       {(mine?.warehouses ?? []).map((w) => (

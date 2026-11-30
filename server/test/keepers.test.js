@@ -78,3 +78,27 @@ test('a partial keeper gets "omborda yetarli emas" without numbers', async () =>
   assert.equal(r.body.error, 'Idish 400: omborda yetarli emas');
   assert.equal(r.body.details, undefined);
 });
+
+test('a partial keeper has three rights: Kirim, Chiqim, Qoldiq', async () => {
+  const { app, db } = setup();
+  const b = await boss(app);
+  const ok = async (p, what) => { const r = await p; assert.ok(r.status === 200, `${what}: ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
+  const id = Number(db.prepare('INSERT INTO users (login, name, password_hash, role_id) VALUES (?, ?, ?, ?)').run('part', 'Yordamchi', bcrypt.hashSync('pass1234', 4), roleIdByCode(db, 'storekeeper')).lastInsertRowid);
+  ensureDeviceSlots(db, id);
+  const wh = (await ok(call(app, 'POST', '/api/erp/warehouses', b, { name: 'Idish ombori', kind: 'pack', keepers: [{ userId: id, kind: 'partial', actions: ['out'] }] }), 'wh')).id;
+  const other = (await ok(call(app, 'POST', '/api/erp/warehouses', b, { name: 'Boshqa', kind: 'general' }), 'other')).id;
+  const jar = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Idish', kind: 'pack', unit: 'dona' }), 'jar')).id;
+  await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: wh }, lines: [{ productId: jar, qty: 100, unitCost: 800 }] }), 'opening');
+  const P = await login(app, 'part', 'pass1234');
+  const reason = db.prepare("SELECT id FROM stock_reasons WHERE section = 'warehouse' LIMIT 1").get().id;
+  // Chiqim: hand out and write off; no balance
+  await ok(call(app, 'POST', '/api/erp/docs', P, { type: 'transfer', from: { warehouseId: wh }, to: { warehouseId: other }, lines: [{ productId: jar, qty: 5 }] }), 'transfer');
+  await ok(call(app, 'POST', '/api/erp/docs', P, { type: 'writeoff', from: { warehouseId: wh }, reasonId: reason, lines: [{ productId: jar, qty: 1 }] }), 'writeoff');
+  assert.equal((await call(app, 'GET', `/api/erp/stock?warehouseId=${wh}`, P)).status, 403);
+  const mine = await ok(call(app, 'GET', '/api/erp/stock/mine', P), 'mine');
+  assert.deepEqual(mine.partial[0].groups, ['out']);
+  // + Qoldiq: the balance shows
+  await ok(call(app, 'PATCH', `/api/erp/warehouses/${wh}`, b, { keepers: [{ userId: id, kind: 'partial', actions: ['out', 'balance'] }] }), 'keepers');
+  assert.equal((await ok(call(app, 'GET', `/api/erp/stock?warehouseId=${wh}`, P), 'stock')).rows[0].qty, 99, 'the transfer waits to be accepted; 1 written off');
+  assert.equal((await ok(call(app, 'GET', '/api/erp/stock/mine', P), 'mine 2')).warehouses.length, 1);
+});

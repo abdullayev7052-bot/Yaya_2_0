@@ -109,7 +109,7 @@ test('sales are out: the seller role retires (its people kept but switched off),
   setupErp(db, () => {});
   assert.equal(db.prepare("SELECT 1 FROM roles WHERE code = 'seller'").get(), undefined, 'removed once nobody has it');
   const b = await boss(app);
-  assert.equal((await call(app, 'GET', '/api/erp/sales/customers', b)).status, 404);
+  assert.equal((await call(app, 'GET', '/api/erp/sales/sales-old', b)).status, 404);
   const id = (await call(app, 'POST', '/api/erp/finance/cashboxes', b, { name: 'Bank' })).body.id;
   assert.ok((await call(app, 'GET', '/api/erp/finance/cashboxes', b)).body.some((c) => c.id === id));
   assert.ok((await call(app, 'GET', '/api/erp/finance/methods', b)).body.length >= 3);
