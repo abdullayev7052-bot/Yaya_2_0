@@ -14,7 +14,7 @@ import {
 import { erpImport, erpTemplate, importKinds, templateFile } from '../erp/importer.js';
 import { overview } from '../erp/overview.js';
 import { resyncProduct } from '../erp/tex.js';
-import { OXLIQ_PLACE, cancelOxliq, createOxliq, finishedQty, listOxliq, oxliqDetail, oxliqProducts } from '../erp/oxliq.js';
+import { OXLIQ_PLACE, oxliqShown, cancelOxliq, createOxliq, finishedQty, listOxliq, oxliqDetail, oxliqProducts } from '../erp/oxliq.js';
 import { alertsFor } from '../erp/watch.js';
 
 const COST_KEYS = new Set(['cost', 'unit_cost', 'total_cost', 'amount', 'balance', 'loss', 'surplus', 'spread', 'spread_cost']);
@@ -526,9 +526,9 @@ export default async function erpRoutes(app, { db }) {
   // Places the user may give to Oxliq from: finished-goods warehouses they keep
   // (fully, or partly with "Oxliqqa berish"); stock.manage — all of them.
   // the places holding finished goods first (a stage with nothing in it comes last)
-  const oxliqPlaces = (req) => db.prepare(`SELECT id, name FROM warehouses WHERE ${OXLIQ_PLACE} ORDER BY sort, id`).all()
-    .filter((w) => canActFor(req, { warehouseId: w.id }, 'oxliq_out'))
-    .map((w) => ({ ...w, sees: canSee(req, { warehouseId: w.id }), has: finishedQty(db, w.id) > 0.0005 }))
+  const oxliqPlaces = (req) => db.prepare(`SELECT id, name, kind, stage_code FROM warehouses WHERE ${OXLIQ_PLACE} ORDER BY sort, id`).all()
+    .filter((w) => oxliqShown(db, w) && canActFor(req, { warehouseId: w.id }, 'oxliq_out'))
+    .map((w) => ({ id: w.id, name: w.name, sees: canSee(req, { warehouseId: w.id }), has: finishedQty(db, w.id) > 0.0005 }))
     .sort((a, b) => Number(b.has) - Number(a.has));
   const oxliqAll = (req) => has(req, 'stock.view_all') || has(req, 'stock.manage');
   app.get('/oxliq/places', need(), async (req) => oxliqPlaces(req));

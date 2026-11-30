@@ -27,9 +27,13 @@ export function oxliqProduct(db) {
   return id;
 }
 
-// Where finished goods may be taken from: the finished-goods warehouse, or a stage that
-// keeps them (Sovuqxona, Qopqoq yopish, Tayyor mahsulot ombori...) — not the returns stage.
-export const OXLIQ_PLACE = "active = 1 AND kind <> 'vehicle' AND (kind = 'finished' OR (is_stage = 1 AND stage_type = 'keep' AND COALESCE(stage_code, '') <> 'returns'))";
+// Where finished goods may be taken from: any warehouse (whatever its kind — the one
+// "Ombor turlari" made is "general") or a stage that keeps them (Sovuqxona, Qopqoq yopish,
+// Tayyor mahsulot ombori...) — not a vehicle, not the returns stage, not a changing stage.
+export const OXLIQ_PLACE = "active = 1 AND kind NOT IN ('vehicle', 'expired') AND COALESCE(stage_code, '') <> 'returns' AND (is_stage = 0 OR stage_type = 'keep')";
+// …shown when it holds finished goods, or is meant for them
+export const oxliqShown = (db, w) => w.kind === 'finished' || w.stage_code === 'finished' || finishedQty(db, w.id) > 0.0005
+  || !!db.prepare("SELECT 1 FROM warehouse_types WHERE warehouse_id = ? AND product_kinds LIKE '%\"finished\"%'").get(w.id);
 export const finishedQty = (db, whId) => db.prepare("SELECT COALESCE(SUM(m.qty), 0) q FROM stock_moves m JOIN products p ON p.id = m.product_id WHERE m.warehouse_id = ? AND p.kind = 'finished'").get(whId).q;
 
 // Where Oxliq goes: the technologist's (production) stage.

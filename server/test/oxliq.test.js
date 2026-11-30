@@ -158,3 +158,19 @@ test('Oxliq from a keep stage (Sovuqxona): finished goods there can be given too
   assert.equal(bal(S.cold, p.qatiq).q, 3);
   assert.equal((await call(app, 'POST', '/api/erp/oxliq', b, { warehouseId: S.returns, lines: [{ productId: p.qatiq, qty: 1 }] })).status, 400, 'not from the returns stage');
 });
+
+test('Oxliq from a "general" warehouse that Ombor turlari made for finished goods (as in the live data)', async () => {
+  const { app, b, ok, post, p, bal } = await base();
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { stages: [], packId: p.jar, labelId: p.label }), 'tex');
+  const gen = (await post(b, '/api/erp/warehouses', { name: 'Tayyor mahsulot ombori (4)', kind: 'general' })).id;
+  const empty = (await post(b, '/api/erp/warehouses', { name: 'Boshqa ombor', kind: 'general' })).id;
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: gen }, lines: [{ productId: p.qatiq, qty: 3, unitCost: 4500 }] });
+  const places = await ok(call(app, 'GET', '/api/erp/oxliq/places', b), 'places');
+  assert.ok(places.some((x) => x.id === gen && x.has), 'the general warehouse with finished goods is offered');
+  assert.ok(!places.some((x) => x.id === empty), 'a warehouse without finished goods is not');
+  const prods = await ok(call(app, 'GET', `/api/erp/oxliq/products?warehouseId=${gen}`, b), 'products');
+  assert.deepEqual(prods.map((x) => [x.id, x.qty]), [[p.qatiq, 3]]);
+  const d = await post(b, '/api/erp/oxliq', { warehouseId: gen, lines: [{ productId: p.qatiq, qty: 3 }] });
+  assert.equal(d.kg, 1.2);
+  assert.equal(bal(gen, p.qatiq).q, 0);
+});
