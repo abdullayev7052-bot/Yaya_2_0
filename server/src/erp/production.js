@@ -355,10 +355,14 @@ export function shiftSummary(db, s) {
   const milkDirect = r3(used.get(milkId) ?? 0);
   const skimUsed = r3([...restIds].reduce((a, id) => a + (used.get(id) ?? 0), 0));
   const cream = r3(sepOut.filter((l) => !restIds.has(l.product_id)).reduce((a, l) => a + l.qty, 0));
-  const total = r3(milkDirect + (sepTask ? sepMilk : skimUsed));
+  // separator cream entered during the shift (posted with the separation at closing)
+  const input = J(s.sep_input) ?? {};
+  const creamInput = r3(Object.values(input).reduce((a, q) => a + (Number(q) || 0), 0));
+  const total = r3(milkDirect + (sepTask ? sepMilk : skimUsed + creamInput));
   return {
     milk_shifts: ids, received, milk_direct: milkDirect, skim_used: skimUsed, cream: sepTask ? cream : null, sep_milk: sepMilk, total,
-    loss_qty: r3(received - total), separated: !!sepTask, need_separation: skimUsed > EPS && !sepTask, separation_recipe: sep
+    cream_input: sepTask ? null : creamInput, sep_input: input,
+    loss_qty: r3(received - total), separated: !!sepTask, need_separation: skimUsed > EPS && !sepTask && !(creamInput > EPS), separation_recipe: sep
       ? { id: sep.id, name: sep.name, outputs: sep.outputs.map((o) => ({ product_id: o.product_id, product: o.product, unit: o.unit, mode: o.cost_mode,
         qty: o.cost_mode === 'rest' ? r3(used.get(o.product_id) ?? 0) : null })) } : null,
   };
@@ -368,6 +372,26 @@ export function shiftSummary(db, s) {
 // used (it was taken below zero); the cream is entered. Separation never loses
 // anything: the milk it takes = skim milk + cream. Posted at FIFO now; the shift
 // close gives the milk its real cost.
+// The separator cream, entered any time during the shift (0 / empty clears it). It is
+// posted as the separation when the shift closes — not asked again there.
+export function setShiftCream(db, shiftId, body, { userId }) {
+  const s = getShift(db, shiftId);
+  if (!s || s.user_id !== userId) throw new StockError('Smena topilmadi');
+  if (s.status !== 'open') throw new StockError('Smena ochiq emas');
+  const sum = shiftSummary(db, s);
+  if (sum.separated) throw new StockError('Bu smenada separatsiya allaqachon kiritilgan');
+  if (!sum.separation_recipe) throw new StockError("Separatsiya tarkibi yo'q (panel → Tarkiblar)");
+  const fixedIds = new Set(sum.separation_recipe.outputs.filter((o) => o.mode !== 'rest').map((o) => o.product_id));
+  const out = {};
+  for (const o of Array.isArray(body?.outputs) ? body.outputs : []) {
+    const q = r3(Number(o.qty) || 0);
+    if (q < 0) throw new StockError("Miqdor noto'g'ri");
+    if (q > 0 && fixedIds.has(Number(o.productId))) out[Number(o.productId)] = q;
+  }
+  db.prepare('UPDATE prod_shifts SET sep_input = ? WHERE id = ?').run(Object.keys(out).length ? JSON.stringify(out) : null, s.id);
+  return shiftDetail(db, s.id);
+}
+
 export function separateShift(db, shiftId, body, { actor, userId }) {
   return db.transaction(() => {
     const s = getShift(db, shiftId);
@@ -426,6 +450,13 @@ export function shiftDetail(db, id) {
   const s = getShift(db, id);
   if (!s) return null;
   const tasks = db.prepare('SELECT * FROM prod_tasks WHERE shift_id = ? ORDER BY id').all(id).map((t) => taskRow(db, t));
+  const seen = new Map(); const many = new Map();
+  for (const t of tasks) if (t.kind === 'cook' && t.status !== 'cancelled') many.set(t.recipe_id, (many.get(t.recipe_id) ?? 0) + 1);
+  for (const t of tasks) {
+    if (t.kind !== 'cook' || t.status === 'cancelled' || (many.get(t.recipe_id) ?? 0) < 2) continue;
+    seen.set(t.recipe_id, (seen.get(t.recipe_id) ?? 0) + 1);
+    t.batch = seen.get(t.recipe_id);
+  }
   return {
     ...s, label: `TS-${s.number}`, user_name: holderName(db, { userId: s.user_id }), close_data: J(s.close_data),
     milk: shiftMilk(db, s), separation: s.status === 'closed' ? null : shiftSeparation(db, s.user_id), summary: shiftSummary(db, s), tasks,
@@ -980,8 +1011,12 @@ export function closeShift(db, shiftId, body, { actor, approve = false }) {
     if (db.prepare("SELECT 1 FROM prod_tasks WHERE shift_id = ? AND status IN ('open','approval')").get(s.id)) {
       throw new StockError('Avval ochiq topshiriqlarni yakunlang yoki bekor qiling');
     }
-    const sum = shiftSummary(db, s);
-    if (sum.need_separation) throw new StockError(`Avval separatsiyani kiriting: smenada ${sum.skim_used} kg yog'siz sut ishlatilgan`);
+    let sum = shiftSummary(db, s);
+    if (sum.need_separation) throw new StockError(`Separator qaymog'ini kiriting: smenada ${sum.skim_used} kg yog'siz sut ishlatilgan`);
+    if (!approve && !sum.separated && sum.cream_input > EPS) {
+      separateShift(db, s.id, { outputs: Object.entries(sum.sep_input).map(([productId, qty]) => ({ productId: Number(productId), qty })) }, { actor, userId: s.user_id });
+      sum = shiftSummary(db, getShift(db, s.id));
+    }
     if (sum.total > EPS && !sum.milk_shifts.length) throw new StockError("Qabul qilingan sutni tanlang (sut yig'uvchilar smenalari)");
     if (sum.loss_qty < -EPS) throw new StockError(`Tanlangan smenalardagi sut (${sum.received} kg) sarflangandan (${sum.total} kg) kam — yana smena tanlang`, { received: sum.received, total: sum.total });
     const losses = (Array.isArray(b.losses) ? b.losses : []).map((l) => {

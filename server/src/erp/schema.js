@@ -819,6 +819,8 @@ export function setupErp(db, addColumn) {
   // Tex karta v2: pouring / packing recipes are made from the Tex karta (hidden, auto = 1);
   // the Quyish / Qadoqlash stage of a product names its piece wage type.
   addColumn('recipes', 'auto', 'INTEGER NOT NULL DEFAULT 0');
+  // the separator cream the technologist entered during the shift ({ productId: qty }); posted at closing
+  addColumn('prod_shifts', 'sep_input', 'TEXT');
   addColumn('product_stages', 'wage_type_id', 'INTEGER REFERENCES wage_types(id)');
   // what is poured / packed when it is not the production stage's quyma (a bought product...)
   addColumn('product_stages', 'fill_id', 'INTEGER REFERENCES products(id)');

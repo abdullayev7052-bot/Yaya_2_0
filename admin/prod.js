@@ -21,7 +21,7 @@ function taskTable(tasks, { actions = false } = {}) {
       const used = t.result?.lines ?? t.plan.map((l) => ({ productId: l.productId, qty: l.qty }));
       const names = Object.fromEntries(t.plan.map((l) => [l.productId, `${l.product} (${l.unit})`]));
       return `<tr><td><b>${esc(t.label)}</b><div class="muted">${fmtDate(t.done_at || t.created_at)}${t.user_name ? ` · ${esc(t.user_name)}` : ''}</div></td>
-        <td>${esc(t.recipe ?? '')}<div class="muted">×${fmtNum(t.factor, 3)}</div></td>
+        <td>${esc(t.recipe ?? '')}${t.batch ? ` <b>· ${t.batch}-partiya</b>` : ''}<div class="muted">×${fmtNum(t.factor, 3)}</div></td>
         <td>${badge(PTASK, t.status)}${t.approval_note ? `<div class="muted">${esc(t.approval_note)}</div>` : ''}${t.cancel_reason ? `<div class="err">${esc(t.cancel_reason)}</div>` : ''}
           ${t.result?.range ? `<div class="muted">Ruxsat: ${fmtNum(t.result.range.min, 3)}–${fmtNum(t.result.range.max, 3)} kg · chiqdi ${fmtNum(t.result.outWeight, 3)} kg</div>` : ''}</td>
         <td>${used.map((l) => `${esc(names[l.productId] ?? `#${l.productId}`)}: ${fmtNum(l.qty, 3)}`).join('<br>')}</td>

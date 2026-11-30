@@ -2,6 +2,14 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Texnolog oynasi: Umumiy sut, separator qaymog'i istalgan payt, 2026-11-30
+- Texnolog oynasining tepasida **UMUMIY** (kg) = smenadagi Yog'li sut + Yog'siz sut + Separator qaymog'i; pastida shu uchtasi alohida.
+- **"+ Separator qaymog'i"** — istalgan payt klaviatura bilan kiritiladi (o'zgartirish, o'chirish mumkin); darhol Umumiyga qo'shiladi.
+  Smena yopilganda qayta so'ralmaydi: yopishda separatsiya shu raqam bilan o'zi o'tkaziladi (qaymoq qat'iy narxda, qolgan xarajat yog'siz sutga).
+  Kiritilmagan bo'lsa va yog'siz sut ishlatilgan bo'lsa — yopish oynasida so'raladi.
+- **"+ Qo'shish"** — barcha "Tayyorlash" (quyma) tarkiblari: rejada bo'lsa ham, bugun allaqachon qilingan bo'lsa ham; tanlansa darhol topshiriq oynasi ochiladi.
+  Bir smenada bitta quyma ikki marta qilinsa, smena hisobotida "1-partiya", "2-partiya" deb ko'rinadi. 101 ta test.
+
 ## Yaya 2.0 — Quyish va qadoqlash Tex kartada (tarkibsiz), 2026-11-30
 - **Quyish va Qadoqlash uchun tarkib yo'q.** Mahsulotning Tex kartasida shu bosqich yoqilsa, so'raladi: **Nima quyiladi** (odatda Ishlab chiqarish
   quymasi; sotib olingan mahsulotni qadoqlashda — o'sha mahsulot), **Idishi**, **Etiketkasi** va **Ish bay haq** ("Qo'shimcha xarajatlar" turlaridan;

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
 import { ask, notify } from '../dialog';
-import { Btn, Chip, Err, Header, PickSheet, fmtDT, kioskField, textMatch, toNumber, useLoad } from '../components';
+import { Btn, Chip, Err, Header, Keypad, PickSheet, fmtDT, kioskField, textMatch, toNumber, useLoad } from '../components';
 import * as store from '../db';
 import { C, fmtQty, s } from '../ui';
 
@@ -65,7 +65,7 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
   const sm = sh?.summary;
   const today = useToday();
   const [adding, setAdding] = useState(null); // the produce stage while "+ Qo'shish" is open
-  const planned = new Set((data?.plan?.tech ?? []).map((t) => t.recipe_id));
+  const [creamOpen, setCreamOpen] = useState(false);
   return (
     <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
       <Err err={err} />
@@ -77,23 +77,36 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
       )}
       {produce && (
         <View style={[s.card, { gap: 6, borderColor: C.accent }]}>
-          <Text style={s.h2}>Smena{sh ? ` · ${sh.label}` : ''}</Text>
+          {/* Umumiy = the shift's Yog'li sut + Yog'siz sut + Separator qaymog'i (entered any time) */}
+          <View style={{ backgroundColor: C.accent, borderRadius: 14, padding: 14, gap: 8 }}>
+            <Text style={{ color: C.accentText, opacity: 0.85, fontSize: 13, letterSpacing: 1 }}>UMUMIY{sh ? ` · ${sh.label}` : ''}</Text>
+            <Text style={{ color: C.accentText, fontSize: 40, fontWeight: '700' }}>{fmtQty(sm?.total ?? 0)} <Text style={{ fontSize: 18, fontWeight: '400' }}>kg</Text></Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {[["Yog'li sut", sm?.milk_direct ?? 0], ["Yog'siz sut", sm?.skim_used ?? 0]].map(([t, q]) => (
+                <View key={t} style={{ borderWidth: 1, borderColor: C.accentText, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 6, opacity: 0.9 }}>
+                  <Text style={{ color: C.accentText }}>{t} {fmtQty(q)}</Text>
+                </View>
+              ))}
+              {sm?.separated ? (
+                <View style={{ borderWidth: 1, borderColor: C.accentText, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 6 }}><Text style={{ color: C.accentText }}>Separator qaymog'i {fmtQty(sm.cream)}</Text></View>
+              ) : (
+                <Pressable disabled={!sh || sh.status !== 'open'} onPress={() => setCreamOpen(true)}
+                  style={({ pressed }) => [{ backgroundColor: C.accentText, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 6, opacity: !sh || sh.status !== 'open' ? 0.5 : 1 }, pressed && { opacity: 0.7 }]}>
+                  <Text style={{ color: C.accent, fontWeight: '600' }}>{sm?.cream_input > 0 ? `Separator qaymog'i ${fmtQty(sm.cream_input)} ✎` : "+ Separator qaymog'i"}</Text>
+                </Pressable>
+              )}
+            </View>
+          </View>
           {sh ? (
             <>
-              <Text style={s.text}>Sarflangan sut: <Text style={{ fontWeight: '700', fontSize: 20 }}>{fmtQty(sh.milk.used)} kg</Text></Text>
               <Text style={s.muted}>Qabul qilingan (tanlangan smenalar): {fmtQty(sm?.received ?? 0)} kg · ochildi {fmtDT(sh.opened_at)}</Text>
+              {sm?.need_separation && <Text style={{ color: C.warn }}>Yog'siz sut ishlatildi — separator qaymog'ini kiriting</Text>}
               {sh.status === 'approval' && <Text style={{ color: C.warn }}>Smena yakuni rahbar tasdig'ini kutmoqda</Text>}
               {!!sh.approval_note && <Text style={{ color: C.err }}>Rahbar: {sh.approval_note}</Text>}
             </>
           ) : <Text style={s.muted}>Birinchi topshiriq boshlanganda smena o'zi ochiladi.</Text>}
-          {/* Separation: entered at the end of the shift; skim milk / cream used so far is shown */}
-          <View style={{ borderTopWidth: 1, borderColor: C.line, paddingTop: 8, gap: 4 }}>
-            <Text style={[s.text, { fontWeight: '700' }]}>Separatsiya</Text>
-            {sm?.separated ? <Text style={{ color: C.ok }}>Kiritildi: toza qaymoq {fmtQty(sm.cream)} kg, yog'siz sut {fmtQty(sm.skim_used)} kg</Text>
-              : sm?.skim_used > 0 ? <Text style={{ color: C.warn }}>Yog'siz sut: {fmtQty(sm.skim_used)} kg sarflandi — smena oxirida separatsiya kiritasiz</Text>
-              : <Text style={s.muted}>Toza qaymoq smena oxirida kiritiladi; yog'siz sut sarfga qarab o'zi hisoblanadi.</Text>}
-          </View>
-          {sh?.status === 'open' && <Btn title="Separatsiya va smenani yopish" kind="ghost" onPress={onClose} />}
+          {sh?.status === 'open' && <Btn title="Smenani yopish" kind="ghost" onPress={onClose} />}
+          {creamOpen && sh && <CreamSheet shift={sh} onClose={() => setCreamOpen(false)} onSaved={() => { setCreamOpen(false); load(); }} />}
         </View>
       )}
       {produce && !!data?.plan?.tech?.length && (
@@ -194,9 +207,9 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
         </View>
       ))}
       <PickSheet visible={!!adding} title="Bugungi ishlab chiqarishga qo'shish" placeholder="🔍  Tarkib yoki mahsulot nomi"
-        items={(adding?.waiting ?? []).filter((w) => !today.list.includes(w.recipe_id) && !planned.has(w.recipe_id))
+        items={(adding?.waiting ?? []).filter((w) => w.kind === 'cook')
           .map((w) => ({ key: w.recipe_id, label: w.recipe, sub: w.product && w.product !== w.recipe ? `→ ${w.product}` : null }))}
-        onPick={(x) => { today.add(x.key); setAdding(null); }} onClose={() => setAdding(null)} />
+        onPick={(x) => { const st = adding; if (!today.list.includes(x.key)) today.add(x.key); setAdding(null); onNew({ stageId: st.id, recipeId: x.key }); }} onClose={() => setAdding(null)} />
     </ScrollView>
   );
 }
@@ -550,6 +563,36 @@ function MilkShiftPicker({ shift, onBack, onSaved }) {
   );
 }
 
+// The separator cream, any time during the shift (posted with the separation at closing).
+function CreamSheet({ shift, onClose, onSaved }) {
+  const out = (shift.summary.separation_recipe?.outputs ?? []).find((o) => o.mode !== 'rest');
+  const cur = out ? shift.summary.sep_input?.[out.product_id] : null;
+  const [v, setV] = useState(cur ? String(cur).replace('.', ',') : '');
+  const [busy, setBusy] = useState(false);
+  const save = async (qty) => {
+    if (!out) { notify('Xatolik', "Separatsiya tarkibi yo'q (panel → Tarkiblar)"); return; }
+    setBusy(true);
+    try { await prod('PUT', `/shifts/${shift.id}/cream`, { outputs: [{ productId: out.product_id, qty }] }); onSaved(); } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' }} onPress={onClose} />
+      <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 16, gap: 12 }}>
+        <Text style={[s.h2, { fontSize: 20 }]}>Separatordan chiqqan qaymoq</Text>
+        <Text style={s.muted}>Umumiy miqdorga qo'shiladi · smena yopilganda qayta so'ralmaydi</Text>
+        <View style={[s.card, { alignItems: 'center', paddingVertical: 14 }]}>
+          <Text style={{ fontSize: 40, fontWeight: '600', color: C.text }}>{v || '0'} <Text style={{ fontSize: 18, color: C.muted }}>kg</Text></Text>
+        </View>
+        <View style={{ height: 290 }}><Keypad value={v} onChange={setV} onSubmit={() => save(toNumber(v || 0))} onCancel={onClose} decimals={3} /></View>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Btn title="O'chirish" kind="ghost" style={{ flex: 1 }} onPress={() => save(0)} disabled={busy} />
+          <Btn title={busy ? '...' : 'Saqlash'} style={{ flex: 1 }} onPress={() => save(toNumber(v || 0))} disabled={busy} />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 export function CloseShift({ onBack, onDone }) {
   const { data, err, load } = useLoad(async () => {
     const [{ shift }, meta] = await Promise.all([prod('GET', '/shift'), api.erp('GET', '/meta')]);
@@ -571,7 +614,7 @@ export function CloseShift({ onBack, onDone }) {
   const separate = async () => {
     setBusy(true);
     try {
-      await prod('POST', `/shifts/${shift.id}/separation`, { outputs: (sepRecipe?.outputs ?? []).filter((o) => o.mode !== 'rest').map((o) => ({ productId: o.product_id, qty: toNumber(sepVals[o.product_id] || 0) })) });
+      await prod('PUT', `/shifts/${shift.id}/cream`, { outputs: (sepRecipe?.outputs ?? []).filter((o) => o.mode !== 'rest').map((o) => ({ productId: o.product_id, qty: toNumber(sepVals[o.product_id] || 0) })) });
       await load();
     } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
   };
@@ -595,7 +638,7 @@ export function CloseShift({ onBack, onDone }) {
       <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
         {openTasks.length > 0 && <Text style={s.err}>Avval ochiq topshiriqlarni yakunlang: {openTasks.map((t) => t.label).join(', ')}</Text>}
         {/* separation first: the skim milk made is what the shift used */}
-        {sepRecipe && !sm.separated && (
+        {sepRecipe && !sm.separated && !(sm.cream_input > 0) && sm.skim_used > 0 && (
           <View style={[s.card, { gap: 8, borderColor: C.accent }]}>
             <Text style={[s.text, { fontWeight: '700' }]}>Separatsiya</Text>
             {sepRecipe.outputs.map((o) => (o.mode === 'rest' ? (
@@ -607,7 +650,7 @@ export function CloseShift({ onBack, onDone }) {
               </View>
             )))}
             <Text style={s.muted}>Separatsiyada yo'qotish bo'lmaydi: sut = yog'siz sut + toza qaymoq.</Text>
-            <Btn title={busy ? '...' : 'Separatsiya'} onPress={separate} disabled={busy} />
+            <Btn title={busy ? '...' : 'Saqlash'} onPress={separate} disabled={busy} />
           </View>
         )}
         <View style={[s.card, { gap: 2 }]}>
@@ -618,7 +661,7 @@ export function CloseShift({ onBack, onDone }) {
           <Row label="Sarflandi" value={`${fmtQty(r3(sm.milk_direct + sm.skim_used))} kg`} bold />
           <Row label="Yog'li sut" value={`${fmtQty(sm.milk_direct)} kg`} sub />
           <Row label="Yog'siz sut" value={`${fmtQty(sm.skim_used)} kg`} sub />
-          <Row label="Toza qaymoq" value={sm.cream == null ? 'separatsiya kiritilmagan' : `${fmtQty(sm.cream)} kg`} />
+          <Row label="Separator qaymog'i" value={sm.cream != null ? `${fmtQty(sm.cream)} kg` : sm.cream_input > 0 ? `${fmtQty(sm.cream_input)} kg` : 'kiritilmagan'} />
           <Row label="Jami" value={`${fmtQty(sm.total)} kg`} bold />
           <Row label="Yo'qotish" value={`${fmtQty(sm.loss_qty)} kg`} bold color={sm.loss_qty < -0.0005 ? C.err : C.warn} />
           {sm.loss_qty < -0.0005 && <Text style={s.err}>Qabul qilingan sut sarflangandan kam — yana smena tanlang (⬇)</Text>}

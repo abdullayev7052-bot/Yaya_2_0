@@ -12,7 +12,7 @@ import { StockError } from '../erp/stock.js';
 import { TEX_STAGES, syncTexRecipes } from '../erp/tex.js';
 import {
   approvals, approveShift, approveTask, cancelTask, closeShift, completeTask, createTask, deleteActiveWork, keepTask, listRecipes, listShifts, milkShifts, myShift, openShift,
-  recipeDetail, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply,
+  recipeDetail, setShiftCream, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply,
 } from '../erp/production.js';
 import { getStage, isKeeper, keptWarehouses, productMap, saveStage, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
 import { stripCosts } from './erp.js';
@@ -169,6 +169,12 @@ export default async function productionRoutes(app, { db }) {
   app.put('/shifts/:id/milk', need(), async (req, reply) => run(reply, () => {
     const d = setShiftMilk(db, Number(req.params.id), req.body?.shiftIds, req.me.id);
     log(req, 'prod.shift.milk', { id: d.id, shifts: req.body?.shiftIds });
+    return { shift: d };
+  }));
+  // The separator cream, any time during the shift (posted at closing).
+  app.put('/shifts/:id/cream', need(), async (req, reply) => run(reply, () => {
+    const d = setShiftCream(db, Number(req.params.id), req.body ?? {}, { userId: req.me.id });
+    log(req, 'prod.shift.cream', { id: d.id, outputs: req.body?.outputs });
     return { shift: d };
   }));
   // Separation, before closing: skim milk made = skim milk used; the cream is entered.

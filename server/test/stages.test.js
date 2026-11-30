@@ -155,11 +155,10 @@ test('technologist: tasks straight from the warehouses; variant chosen; limit ap
   assert.equal(sh.summary.need_separation, true);
   // no close before separation, and not without the received milk
   assert.equal((await call(app, 'POST', `/api/erp/prod/shifts/${sh.id}/close`, T.tech, { losses: [] })).status, 400);
-  // separation: cream 40 kg entered; skim milk made = 350 used; milk = 390 (never a loss)
-  sh = (await post(T.tech, `/api/erp/prod/shifts/${sh.id}/separation`, { outputs: [{ productId: p.sepCream, qty: 40 }] })).shift;
-  assert.deepEqual([sh.summary.cream, sh.summary.sep_milk, sh.summary.total], [40, 390, 710]);
-  assert.equal(bal(db, wh.store, p.skim).q, 0, 'skim milk settled');
-  assert.equal((await call(app, 'POST', `/api/erp/prod/shifts/${sh.id}/separation`, T.tech, { outputs: [{ productId: p.sepCream, qty: 1 }] })).status, 400, 'once');
+  // the separator cream, entered any time: 40 kg; it counts in the total at once (milk + skim + cream = 710)
+  sh = (await ok(call(app, 'PUT', `/api/erp/prod/shifts/${sh.id}/cream`, T.tech, { outputs: [{ productId: p.sepCream, qty: 40 }] }), 'cream')).shift;
+  assert.deepEqual([sh.summary.cream_input, sh.summary.total, sh.summary.need_separation, sh.summary.separated], [40, 710, false, false]);
+  assert.equal(bal(db, wh.store, p.skim).q, -350, 'posted only at closing');
   // received milk: the collector shifts (only one is not enough)
   const list = (await call(app, 'GET', '/api/erp/prod/milk-shifts', T.tech)).body;
   assert.deepEqual(list.map((x) => x.qty).sort(), [200, 600]);
@@ -178,6 +177,9 @@ test('technologist: tasks straight from the warehouses; variant chosen; limit ap
   assert.match(part.body.error, /to'liq kiriting/);
   const closed = await post(T.tech, `/api/erp/prod/shifts/${sh.id}/close`, { losses: [{ reasonId: boil, qty: 60 }, { reasonId: spilt, qty: 30 }] });
   assert.equal(closed.shift.status, 'closed');
+  // closing posted the separation with the entered cream: skim milk made = 350 used; milk = 390 (never a loss)
+  assert.deepEqual([closed.shift.summary.cream, closed.shift.summary.sep_milk, closed.shift.summary.total], [40, 390, 710]);
+  assert.equal(bal(db, wh.store, p.skim).q, 0, 'skim milk settled');
   // real cost: the shift used the chosen shifts' milk (4 200 000 / 800 = 5 250 per kg), not the older 5 000;
   // separation: cream 40 × 42 000, skim milk the rest; boiling (60 kg) spread by the value of main raw used
   const unit = 5250;
