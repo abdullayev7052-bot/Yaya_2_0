@@ -143,3 +143,18 @@ test('migration: hand-made pouring recipes become Tex karta entries; reprocessin
   assert.equal(db.prepare('SELECT 1 FROM warehouses WHERE id = ?').get(bad), undefined, 'the unused reprocess stage is deleted');
   assert.equal(db.prepare('SELECT kind FROM products WHERE id = ?').get(back).kind, 'other');
 });
+
+test('Oxliq from a keep stage (Sovuqxona): finished goods there can be given too', async () => {
+  const { app, b, ok, post, p, S, bal } = await base();
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { stages: [], packId: p.jar, labelId: p.label }), 'tex');
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.cold }, lines: [{ productId: p.qatiq, qty: 5, unitCost: 5000 }] });
+  const places = await ok(call(app, 'GET', '/api/erp/oxliq/places', b), 'places');
+  assert.ok(places.some((x) => x.id === S.cold && x.has));
+  assert.ok(!places.some((x) => x.id === S.returns), 'not the returns stage');
+  const prods = await ok(call(app, 'GET', `/api/erp/oxliq/products?warehouseId=${S.cold}`, b), 'products');
+  assert.deepEqual(prods.map((x) => [x.id, x.qty]), [[p.qatiq, 5]]);
+  const d = await post(b, '/api/erp/oxliq', { warehouseId: S.cold, lines: [{ productId: p.qatiq, qty: 2 }] });
+  assert.equal(d.kg, 0.8);
+  assert.equal(bal(S.cold, p.qatiq).q, 3);
+  assert.equal((await call(app, 'POST', '/api/erp/oxliq', b, { warehouseId: S.returns, lines: [{ productId: p.qatiq, qty: 1 }] })).status, 400, 'not from the returns stage');
+});

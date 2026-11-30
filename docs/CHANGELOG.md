@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Oxliq: Sovuqxonadan ham, 2026-11-30
+- Oxliqqa tayyor mahsulot faqat "Tayyor mahsulot ombori"dan emas, u turgan istalgan o'zgarmas bosqichdan (Sovuqxona, Qopqoq yopish...) ham olinadi
+  (Vozvrat omboridan — yo'q). Mahsuloti bor joy birinchi ochiladi; bir nechta joy bo'lsa tepada tanlanadi. 102 ta test.
+
 ## Yaya 2.0 — Texnolog oynasi: Umumiy sut, separator qaymog'i istalgan payt, 2026-11-30
 - Texnolog oynasining tepasida **UMUMIY** (kg) = smenadagi Yog'li sut + Yog'siz sut + Separator qaymog'i; pastida shu uchtasi alohida.
 - **"+ Separator qaymog'i"** — istalgan payt klaviatura bilan kiritiladi (o'zgartirish, o'chirish mumkin); darhol Umumiyga qo'shiladi.

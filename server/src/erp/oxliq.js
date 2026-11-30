@@ -27,6 +27,11 @@ export function oxliqProduct(db) {
   return id;
 }
 
+// Where finished goods may be taken from: the finished-goods warehouse, or a stage that
+// keeps them (Sovuqxona, Qopqoq yopish, Tayyor mahsulot ombori...) — not the returns stage.
+export const OXLIQ_PLACE = "active = 1 AND kind <> 'vehicle' AND (kind = 'finished' OR (is_stage = 1 AND stage_type = 'keep' AND COALESCE(stage_code, '') <> 'returns'))";
+export const finishedQty = (db, whId) => db.prepare("SELECT COALESCE(SUM(m.qty), 0) q FROM stock_moves m JOIN products p ON p.id = m.product_id WHERE m.warehouse_id = ? AND p.kind = 'finished'").get(whId).q;
+
 // Where Oxliq goes: the technologist's (production) stage.
 const oxliqStage = (db) => stageByCode(db, 'produce') ?? fail("Texnolog bosqichi topilmadi");
 
@@ -45,9 +50,9 @@ export function createOxliq(db, b, { actor, userId }) {
   const u = String(b?.uuid || randomUUID()).slice(0, 80);
   const ex = db.prepare("SELECT id FROM docs WHERE uuid = ? AND type = 'oxliq'").get(u);
   if (ex) return oxliqDetail(db, ex.id);
-  // the finished-goods warehouse (an ordinary warehouse or the "Tayyor mahsulot" stage)
-  const wh = db.prepare("SELECT * FROM warehouses WHERE id = ? AND active = 1 AND (kind = 'finished' OR stage_code = 'finished')").get(Number(b?.warehouseId));
-  if (!wh) fail('Tayyor mahsulot ombori topilmadi');
+  // where finished goods stand: the finished-goods warehouse or a keep stage (Sovuqxona...)
+  const wh = db.prepare(`SELECT * FROM warehouses WHERE id = ? AND ${OXLIQ_PLACE}`).get(Number(b?.warehouseId));
+  if (!wh) fail('Tayyor mahsulot turadigan joy topilmadi');
   const stage = oxliqStage(db);
   const merged = new Map();
   for (const l of Array.isArray(b?.lines) ? b.lines : []) {
