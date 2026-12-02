@@ -243,6 +243,16 @@ test('reports and movements wipe: what happened goes, what the system is made of
   // still signed in, and the collector can start again
   assert.equal((await call(app, 'GET', '/api/auth/me', b)).status, 200);
   assert.deepEqual((await runShift(app, h, 'w2', [{ supplierId: 1, quantity: 5 }])).shifts.accepted, ['w2']);
+  // with "people": households, suppliers and till customers go too; staff and their counterparties stay
+  db.prepare("INSERT INTO vendors (name) VALUES ('Sut zavodi')").run();
+  db.prepare("INSERT INTO persons (name) VALUES ('Mijoz')").run();
+  const staffCps = db.prepare('SELECT COUNT(*) n FROM users WHERE cp_id IS NOT NULL').get().n;
+  const ch3 = (await call(app, 'GET', '/api/admin/data/challenge?kind=history', b)).body;
+  const [x3, y3, z3] = ch3.question.match(/\d+/g).map(Number);
+  assert.equal((await call(app, 'POST', '/api/admin/data/wipe-history', b, { password: 'secret123', challengeId: ch3.id, answer: x3 * y3 - z3, confirm: 'HISOBOTLARNI TOZALASH', people: true })).status, 200);
+  for (const t of ['suppliers', 'vendors', 'persons', 'supplier_products', 'collections']) assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n, 0, `${t} gone`);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM users').get().n, keep.users, 'staff stay');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM counterparties').get().n, staffCps, 'only the staff counterparties stay');
   // every table is either history or kept — a new table must be put in one list on purpose
   const { HISTORY_TABLES, KEEP_TABLES } = await import('../src/backup.js');
   const all = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((t) => t.name);

@@ -5,8 +5,8 @@ import { audit } from '../db/index.js';
 import { makeGuard } from '../auth.js';
 import { StockError } from '../erp/stock.js';
 import {
-  SALES_SETTINGS, assignShops, deleteRegion, deleteShop, deleteShopType, importShops, listAgents, listRegions, listShopTypes, listShops, listVehicles, moveRegion,
-  salesOverview, salesSettings, saveRegion, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
+  SALES_SETTINGS, agentSettings, assignShops, deleteRegion, deleteShop, deleteShopType, importShops, listAgents, listRegions, listShopTypes, listShops, listVehicles, moveRegion,
+  salesOverview, salesSettings, saveAgentSettings, saveRegion, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
 } from '../erp/sales.js';
 import { listVisits, saveVisit } from '../erp/visits.js';
 import { cancelPosDoc, listPersons, listPosDocs, personDetail, posDoc, posProducts, posReceipt, posReturn, posSale, savePerson } from '../erp/pos.js';
@@ -17,7 +17,8 @@ import {
   RECEIPT_ROWS, acceptLoad, agentLoads, cancelLoad, listLoads, loadDetail, loadingDay, loadingReceipt, loadingSheet, localDay, receiptSettings, rejectLoad, sampleReceipt,
   saveReceiptSettings, sendLoad,
 } from '../erp/loads.js';
-import { PRICE_TARGETS, deletePriceType, listPriceTypes, priceTargetOptions, priceTypeDetail, savePriceType } from '../erp/prices.js';
+import { PRICE_TARGETS, deletePriceType, listPrice2, listPriceTypes, priceTargetOptions, priceTypeDetail, savePrice2, savePriceType } from '../erp/prices.js';
+import { addRole, counterpartyCard, counterpartyStatement, createCounterparty, listCounterparties, updateCounterparty } from '../erp/counterparties.js';
 
 export default async function salesRoutes(app, { db }) {
   // need(a, b, ...): signed in and holding ANY of the listed permissions.
@@ -335,6 +336,45 @@ export default async function salesRoutes(app, { db }) {
     log(req, 'price_type.delete', { id: Number(req.params.id) });
     return { ok: true };
   }));
+  // ---------------------------------------------------------------- 2-narx (Agent bo'limi)
+  app.get('/price2', need(...VIEW), async () => listPrice2(db));
+  app.put('/price2', need('sales.prices'), async (req, reply) => run(reply, () => {
+    const r = savePrice2(db, req.body?.items, req.actor);
+    log(req, 'price2.save', { items: req.body?.items?.length ?? 0 });
+    return r;
+  }));
+  // ---------------------------------------------------------------- per-agent rules
+  app.get('/agent-settings', need(...VIEW), async () => listAgents(db).map((a) => ({ id: a.id, name: a.name, ...agentSettings(db, a.id) })));
+  app.put('/agent-settings/:id', need('sales.manage'), async (req, reply) => run(reply, () => {
+    const r = saveAgentSettings(db, Number(req.params.id), req.body ?? {}, req.actor);
+    log(req, 'agent.settings', { id: Number(req.params.id), ...r });
+    return r;
+  }));
+  // ---------------------------------------------------------------- Kontragentlar
+  const CPV = [...VIEW, 'staff.manage', 'stock.costs', 'sales.pos'];
+  app.get('/counterparties', need(...CPV), async (req) => listCounterparties(db, { q: req.query.q, role: req.query.role, all: req.query.all === '1' }));
+  app.get('/counterparties/:key', need(...CPV), async (req, reply) => counterpartyCard(db, req.params.key) ?? reply.code(404).send({ error: 'Topilmadi' }));
+  app.get('/counterparties/:key/statement', need(...CPV), async (req, reply) => counterpartyStatement(db, req.params.key) ?? reply.code(404).send({ error: 'Topilmadi' }));
+  const CPM = ['sales.manage', 'staff.manage', 'suppliers.create', 'suppliers.edit'];
+  app.post('/counterparties', need(...CPM), async (req, reply) => run(reply, () => {
+    const key = createCounterparty(db, req.body ?? {}, req.actor);
+    log(req, 'counterparty.create', { key, name: req.body?.name, roles: req.body?.roles });
+    return counterpartyCard(db, key);
+  }));
+  app.put('/counterparties/:key', need(...CPM), async (req, reply) => run(reply, () => {
+    const key = updateCounterparty(db, req.params.key, req.body ?? {});
+    log(req, 'counterparty.update', { key, name: req.body?.name });
+    return counterpartyCard(db, key);
+  }));
+  app.post('/counterparties/:key/roles', need(...CPM), async (req, reply) => run(reply, () => {
+    addRole(db, req.params.key, String(req.body?.role), req.actor);
+    log(req, 'counterparty.role', { key: req.params.key, role: req.body?.role });
+    return counterpartyCard(db, req.params.key);
+  }));
+  // the picker in "new household / customer / ...": existing counterparties (without that role yet)
+  app.get('/counterparty-pick', need(), async (req) => listCounterparties(db, { q: req.query.q, all: false })
+    .filter((c) => !req.query.role || !c.roles.includes(String(req.query.role))).slice(0, 50)
+    .map((c) => ({ id: c.id, name: c.name, phone: c.phone, address: c.address, lat: c.lat, lng: c.lng, roles: c.roles })));
   // ---------------------------------------------------------------- regions
   app.get('/regions', need(...VIEW), async (req) => listRegions(db, { all: req.query.all === '1' }));
   app.post('/regions', need('sales.manage'), async (req, reply) => run(reply, () => ({ id: saveRegion(db, null, req.body ?? {}) })));

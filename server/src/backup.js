@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { SCHEMA_VERSION } from './db/index.js';
 import { seedErp } from './erp/schema.js';
+import { setupCounterparties } from './erp/counterparties.js';
 
 // Hard cap on decompressed backup size (this app's data is a few MB; 256 MB is
 // far above any legitimate backup) so a decompression bomb cannot OOM the server.
@@ -55,6 +56,16 @@ export function restore(db, snap) {
         const cols = db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name).filter((c) => c in rows[0]);
         const ins = db.prepare(`INSERT INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`);
         for (const r of rows) ins.run(...cols.map((c) => revive(r[c])));
+      }
+      // a backup from before Kontragentlar (or one whose people lost their card): every
+      // record gets its counterparty again
+      if (present.includes('counterparties')) {
+        for (const t of ['persons', 'users', 'vendors', 'suppliers']) {
+          if (present.includes(t) && db.prepare(`PRAGMA table_info(${t})`).all().some((c) => c.name === 'cp_id')) {
+            db.exec(`UPDATE ${t} SET cp_id = NULL WHERE cp_id IS NOT NULL AND cp_id NOT IN (SELECT id FROM counterparties)`);
+          }
+        }
+        setupCounterparties(db);
       }
       const broken = db.pragma('foreign_key_check');
       if (broken.length) throw new Error(`Zaxira ichidagi bog'lanishlar buzilgan (${broken.length} ta)`);
@@ -138,9 +149,11 @@ export const KEEP_TABLES = [
   'products', 'units', 'warehouses', 'warehouse_keepers', 'warehouse_types', 'product_stages', 'stock_reasons', 'pnl_categories', 'wage_types',
   'recipes', 'recipe_lines', 'recipe_alts', 'recipe_outputs', 'recipe_rates', 'recipe_limits',
   'customer_types', 'customers', 'product_prices', 'return_types', 'payment_methods', 'cashboxes', 'cashbox_keepers', 'vendors',
-  'kiosks', 'kiosk_users', 'vehicles', 'vehicle_agents', 'persons', 'price_types', 'price_type_items', 'regions',
+  'kiosks', 'kiosk_users', 'vehicles', 'vehicle_agents', 'persons', 'price_types', 'price_type_items', 'regions', 'counterparties', 'agent_prices', 'agent_settings',
 ];
-export function wipeHistory(db) {
+// people: also the households, suppliers and till customers (and counterparties left with
+// nobody); staff, agents and their counterparties stay.
+export function wipeHistory(db, { people = false } = {}) {
   const have = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name));
   db.pragma('foreign_keys = OFF');
   try {
@@ -149,6 +162,25 @@ export function wipeHistory(db) {
       // households' starting balances are history too: everyone starts from zero
       db.exec('UPDATE suppliers SET opening_balance = 0');
       if (have.has('customers')) db.exec('UPDATE customers SET opening_balance = 0');
+      if (people) {
+        for (const t of ['supplier_products', 'employee_suppliers', 'employee_hidden_suppliers', 'tg_households', 'suppliers', 'vendors', 'persons']) if (have.has(t)) db.exec(`DELETE FROM ${t}`);
+        if (have.has('price_types')) {
+          // price types that named one of them lose that name
+          for (const t of db.prepare('SELECT id, targets FROM price_types').all()) {
+            const left = JSON.parse(t.targets || '[]').filter((k) => !/^(p|v|h):/.test(k));
+            db.prepare('UPDATE price_types SET targets = ? WHERE id = ?').run(JSON.stringify(left), t.id);
+          }
+        }
+        if (have.has('counterparties')) {
+          db.exec(`DELETE FROM counterparties WHERE id NOT IN (SELECT cp_id FROM users WHERE cp_id IS NOT NULL)`);
+          if (have.has('price_types')) {
+            for (const t of db.prepare('SELECT id, targets FROM price_types').all()) {
+              const left = JSON.parse(t.targets || '[]').filter((k) => !k.startsWith('cp:') || db.prepare('SELECT 1 FROM counterparties WHERE id = ?').get(Number(k.slice(3))));
+              db.prepare('UPDATE price_types SET targets = ? WHERE id = ?').run(JSON.stringify(left), t.id);
+            }
+          }
+        }
+      }
     })();
   } finally {
     db.pragma('foreign_keys = ON');

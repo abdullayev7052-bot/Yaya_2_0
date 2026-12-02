@@ -184,10 +184,12 @@ views['supply-doc'] = async (v) => {
 
 // ------------------------------------------------------------------ suppliers
 function supplierForm(x = null) {
+  let cpId = () => null;
   openForm({ title: x ? `${x.name} — tahrirlash` : "Yangi ta'minotchi",
     fields: [{ name: 'name', label: 'Nomi', value: x?.name, required: true }, { name: 'phone', label: 'Telefon', value: x?.phone, inputmode: 'tel' },
       { name: 'note', label: 'Izoh (manzil, mahsulotlari...)', value: x?.note }, ...(x ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: !!x.active }] : [])],
-    onSubmit: async (d) => { await (x ? supApi('PUT', `/vendors/${x.id}`, d) : supApi('POST', '/vendors', d)); flash('Saqlandi'); } });
+    onSubmit: async (d) => { await (x ? supApi('PUT', `/vendors/${x.id}`, d) : supApi('POST', '/vendors', { ...d, cpId: cpId() })); flash('Saqlandi'); } });
+  if (x) cpLock(x.cp_id); else cpId = cpPicker('vendor');
 }
 async function supplierPay(vendor) {
   const meta = await supApi('GET', '/meta');

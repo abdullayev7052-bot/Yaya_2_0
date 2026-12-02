@@ -2,6 +2,22 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Kontragentlar, "Agent" bo'limi, narxlar shaxslarga, 2026-12-02
+- Reja: **docs/AGENT_ILOVA.md** — agent endi kompaniyaning asosiy mijozi (diller), alohida "Yaya Agent" ilovasi.
+- **Kontragentlar** (panel): balansi bor hamma — xonadon, mijoz, ta'minotchi, xodim, agent. Ulardan biri ochilsa — o'zi kontragent bo'ladi
+  (yoki "Kontragent — mavjudlardan tanlash": ismi, telefoni, manzili kontragentdan olinadi va o'zgarmaydi). "+ Kontragent" — bir nechta bo'lim belgilab
+  ochiladi (masalan ham xonadon, ham mijoz). Kartada hamma akt-sverka birga va umumiy balans (musbat — bizga qarz); ism / telefon / manzil / joylashuv
+  faqat kartada o'zgartiriladi va hamma bo'limga o'tadi. Narx turi kartaga qo'yilsa — odamning hamma ko'rinishiga ishlaydi.
+- **Hisobotlar va harakatlarni tozalash** (Boshqaruv → Sozlamalar): yangi belgi — "Xonadonlar, ta'minotchilar va mijozlar ham o'chirilsin"
+  (ularning kontragentlari ham; xodimlar va agentlar qoladi). Oldin avtomatik zaxira olinadi (3 kun).
+- **Oddiy xodim / agent** — ilovaga kirmaydi (login va parol shart emas, faqat balansi); login va parol keyin Xodimlar / Agentlar bo'limida beriladi.
+- **Yaya 2.0 ilovasi va monoblokdan agent ishlari olib tashlandi** ("Do'konlar", "Yuklama", kechki qabul) — keyin "Yaya Agent" build'iga o'tadi.
+- **Panel → Agent** bo'limi: Agentlar (agent shu yerda qo'shiladi), Do'konlar, Buyurtmalar, Agentga sotuv, Agentdan qaytarish va to'lov, Ombor va kassa,
+  2-narx, Agent ruxsatlari (qaytarish limiti, qarz limiti), Qaytarish limitlari va Buyurtma tavsiyalari (hali yuzaki), Mashinalar, Hisobotlar, Sozlamalar.
+- **Rollar va Xodimlar** — faqat kompaniya xodimlari (agent roli va agentlar ko'rinmaydi).
+- **Narxlar** endi shaxslarga: tanlangan kontragent → turkum (Barcha agentlar = **1-narx**, xodimlar, ta'minotchilar, xonadonlar) → Tanlanmagan mijozlar.
+  Do'kon narxlari **Agent → 2-narx**ga o'tdi (minimal / tavsiya / maksimal, do'konlarga sotuvda); eski "Do'kon narxi" tavsiya narx bo'ldi (agent ilovasi ishga tushguncha do'konlarga sotuv yo'q — faqat agent oladi). 113 ta test.
+
 ## Yaya 2.0 — Mijozlar, xomashyo o'z omboridan, qisman mas'ul soddalashdi, 2026-12-01
 - **Mijozlar** bo'limi: panelda (Savdo → Mijozlar) va monoblokda — ro'yxat, qidiruv, qo'shish / tahrirlash, balans, xaridlar va qaytarishlar.
   Kassada "Kim?" so'ralmaydi — hamma oddiy mijoz (xodim / ta'minotchi bilan birlashtirish keyin "Kontragentlar" bo'limida).

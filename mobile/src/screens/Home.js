@@ -21,10 +21,13 @@ import { C, s } from '../ui';
 // One app for all staff. The sections shown depend only on the person's permissions:
 // a collector sees the shift; a storekeeper or accountant sees shifts to accept,
 // debts and payments; a manager sees the day's figures as well.
+const AGENT_APP = process.env.EXPO_PUBLIC_APP === 'agent';
 const TABS = [
   ['collect', 'Smena', () => api.can('collect.shift')],
-  ['agent', "Do'konlar", canAgent],
-  ['loading', 'Yuklama', canLoad],
+  // Agent work (shops, loads to agents, the evening) is not in Yaya 2.0 any more: it goes to
+  // the separate "Yaya Agent" build (EXPO_PUBLIC_APP=agent) and the panel's Agent section.
+  ['agent', "Do'konlar", () => AGENT_APP && canAgent()],
+  ['loading', 'Yuklama', () => AGENT_APP && canLoad()],
   ['pos', 'Sotuv', canPos],
   ['posHist', 'Savdolar', canPos],
   ['customers', 'Mijozlar', canPos],

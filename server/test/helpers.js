@@ -48,14 +48,13 @@ export async function runShift(app, h, uuid, pickups, { close = false } = {}) {
   })).body;
 }
 
-// Set a price the way the "Narxlar" page does: 'base' → the all-shops price type,
-// 'r' → "Tanlanmagan mijozlar", 't:<id>' → that shop type's (made when missing).
+// Set a price the way the panel does: 'base' / 't:<id>' (what a shop pays) → the 2-narx
+// (Agent → 2-narx, recommended price, sold to shops); 'r' → "Tanlanmagan mijozlar".
 export async function putPrice(app, t, productId, scope, price) {
-  const key = scope === 'base' ? { target: 'layer', targets: ['shops'], name: "Do'kon narxi" }
-    : scope === 'r' ? { target: 'default', targets: [], name: 'Chakana narx' }
-    : { target: 'layer', targets: [`shop_type:${String(scope).slice(2)}`], name: `Tur ${String(scope).slice(2)}` };
+  if (scope !== 'r') return call(app, 'PUT', '/api/erp/sales/price2', t, { items: [{ productId, price, onSale: price != null }] });
+  const key = { target: 'default', targets: [], name: 'Chakana narx' };
   const list = (await call(app, 'GET', '/api/erp/sales/price-types', t)).body.list ?? [];
-  let pt = list.find((x) => x.target === key.target && JSON.stringify(x.targets) === JSON.stringify(key.targets));
+  let pt = list.find((x) => x.target === 'default');
   if (!pt) {
     const r = await call(app, 'POST', '/api/erp/sales/price-types', t, key);
     if (r.status !== 200) return r;

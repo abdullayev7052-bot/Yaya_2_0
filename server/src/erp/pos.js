@@ -16,6 +16,7 @@ import { StockError, addIn, cancelDocTx, getDoc, homeWarehouse, lastUnitCost, ne
 import { returnsWarehouse } from './evening.js';
 import { posReceiptHtml } from './loads.js';
 import { priceFor, priceableProducts, pricesFor } from './prices.js';
+import { memberChanged, pickCounterparty } from './counterparties.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const nowIso = () => new Date().toISOString();
@@ -30,21 +31,26 @@ export const personBalance = (db, id) => {
 export function listPersons(db, { q, limit = 50, all = false } = {}) {
   const where = [all ? '1 = 1' : 'active = 1']; const args = [];
   if (q) { where.push('(name LIKE ? OR phone LIKE ?)'); args.push(`%${q}%`, `%${String(q).replace(/[^\d]/g, '') || q}%`); }
-  return db.prepare(`SELECT id, name, phone, note, active, created_at,
+  return db.prepare(`SELECT id, name, phone, note, active, created_at, cp_id,
       (SELECT MAX(d.doc_date) FROM docs d WHERE d.person_id = persons.id AND d.source = 'pos' AND d.status = 'posted') AS last_at
     FROM persons WHERE ${where.join(' AND ')} ORDER BY active DESC, name LIMIT ?`).all(...args, limit)
     .map((p) => ({ ...p, balance: personBalance(db, p.id) }));
 }
 export function savePerson(db, id, b) {
   const name = String(b?.name ?? '').trim().slice(0, 120);
-  if (!name) fail('Mijoz ismini yozing');
+  if (!name && !(b?.cpId && !id)) fail('Mijoz ismini yozing');
   const phone = b.phone ? String(b.phone).replace(/[^\d+]/g, '').slice(0, 20) || null : null;
   if (phone && db.prepare('SELECT 1 FROM persons WHERE phone = ? AND id <> ?').get(phone, id ?? 0)) fail('Bu telefon raqamli mijoz bor');
   // everyone at the till is just a customer (who is staff / a supplier comes with "Kontragentlar")
+  if (!id && b.cpId) {
+    const cp = pickCounterparty(db, b.cpId, 'person');
+    return Number(db.prepare('INSERT INTO persons (name, phone, note, cp_id) VALUES (?, ?, ?, ?)').run(cp.name, cp.phone, b.note ?? null, cp.id).lastInsertRowid);
+  }
   if (id) {
     if (!db.prepare('SELECT 1 FROM persons WHERE id = ?').get(id)) fail('Mijoz topilmadi');
     db.prepare('UPDATE persons SET name = ?, phone = ?, note = ?, active = COALESCE(?, active) WHERE id = ?')
       .run(name, phone, b.note ?? null, b.active == null ? null : Number(!!b.active), id);
+    memberChanged(db, 'person', id);
     return id;
   }
   return Number(db.prepare('INSERT INTO persons (name, phone, note) VALUES (?, ?, ?)').run(name, phone, b.note ?? null).lastInsertRowid);

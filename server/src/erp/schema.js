@@ -8,7 +8,8 @@
 // Every incoming quantity is a lot with its own unit cost; outgoing quantities take
 // the oldest lots first (FIFO).
 import { migrateStageRates, migrateTexV2 } from './tex.js';
-import { migratePriceTypes } from './prices.js';
+import { migratePrice2, migratePriceTypes } from './prices.js';
+import { setupCounterparties } from './counterparties.js';
 import { mergeFinishedWarehouse } from './stock.js';
 
 export const ERP_SCHEMA = `
@@ -669,6 +670,38 @@ CREATE TABLE IF NOT EXISTS price_type_items (
   on_sale INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (price_type_id, product_id)
 );
+-- Kontragentlar (counterparties.js): one card for a person who is several of
+-- customer / staff / agent / supplier / household (each points here with cp_id).
+CREATE TABLE IF NOT EXISTS counterparties (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  phone TEXT,
+  address TEXT,
+  lat REAL,
+  lng REAL,
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+-- 2-narx (agent → shop): the company's minimum, maximum and recommended price per
+-- product, and whether it is sold to shops at all (docs/AGENT_ILOVA.md).
+CREATE TABLE IF NOT EXISTS agent_prices (
+  product_id INTEGER PRIMARY KEY REFERENCES products(id),
+  min_price REAL,
+  max_price REAL,
+  price REAL,
+  on_sale INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_by TEXT
+);
+-- Per-agent rules set by the company: the credit limit (only warns the admin) and
+-- whether the shop return limit applies to this agent.
+CREATE TABLE IF NOT EXISTS agent_settings (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  credit_limit REAL,
+  return_limit_off INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_by TEXT
+);
 -- Shop regions (Hududlar): chosen from this list, in this order.
 CREATE TABLE IF NOT EXISTS regions (
   id INTEGER PRIMARY KEY,
@@ -862,7 +895,13 @@ export function setupErp(db, addColumn) {
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").get()) mergeFinishedWarehouse(db);
   // a person's layer for prices (Xodim / Ta'minotchi / Xonadon); old prices → price types
   addColumn('persons', 'layer', 'TEXT');
+  for (const t of ['persons', 'users', 'vendors', 'suppliers']) addColumn(t, 'cp_id', 'INTEGER REFERENCES counterparties(id)');
+  for (const [c, d] of [['address', 'TEXT'], ['lat', 'REAL'], ['lng', 'REAL']]) addColumn('counterparties', c, d);
+  // staff / agents opened from Kontragentlar have no login until one is given (Xodimlar / Agentlar)
+  addColumn('users', 'no_login', 'INTEGER NOT NULL DEFAULT 0');
+  setupCounterparties(db);
   migratePriceTypes(db);
+  migratePrice2(db);
   // the regions the shops already had become the list
   db.prepare("INSERT OR IGNORE INTO regions (name, sort) SELECT DISTINCT TRIM(region), 0 FROM customers WHERE region IS NOT NULL AND TRIM(region) <> ''").run();
 }

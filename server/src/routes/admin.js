@@ -14,6 +14,7 @@ import { intg, setIntg, reloadBots, sendBackup, checkToken, notifyHousehold } fr
 import { decrypt, encrypt, listSafety, loadSafety, restore, saveSafety, snapshot, wipeHistory } from '../backup.js';
 import { bookHouseholdPayment, voidHouseholdPayment } from '../erp/finance.js';
 import { actorName, describe } from '../auditText.js';
+import { memberChanged, pickCounterparty } from '../erp/counterparties.js';
 
 // Fields that reveal money. Stripped from every response for users without
 // prices.view, so hiding prices cannot be bypassed by the client.
@@ -113,7 +114,7 @@ export default async function adminRoutes(app, { db }) {
   const roleExists = (id) => !!db.prepare('SELECT 1 FROM roles WHERE id = ?').get(id);
 
   app.get('/staff', need('staff.manage'), async () => db.prepare(`
-    SELECT u.id, u.login, u.name, u.phone, u.role_id, r.name AS role_name, u.is_test, u.active, u.created_at, u.kiosk, u.pin_hash IS NOT NULL AS has_pin,
+    SELECT u.id, u.login, u.name, u.phone, u.role_id, r.name AS role_name, u.is_test, u.active, u.created_at, u.kiosk, u.pin_hash IS NOT NULL AS has_pin, COALESCE(u.no_login, 0) AS no_login, u.cp_id,
       (SELECT COUNT(*) FROM employee_hidden_suppliers eh WHERE eh.employee_id = u.id) AS hidden_count,
       (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id) AS device_slots,
       (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id AND d.device_id IS NOT NULL) AS devices_bound,
@@ -128,6 +129,11 @@ export default async function adminRoutes(app, { db }) {
 
   app.post('/staff', need('staff.manage'), async (req, reply) => {
     const b = req.body ?? {};
+    let cp = null;
+    try { cp = b.cpId ? pickCounterparty(db, b.cpId, db.prepare("SELECT 1 FROM roles WHERE id = ? AND code = 'agent'").get(num(b.roleId)) ? 'agent' : 'staff') : null; } catch (e) { return bad(reply, e.message); }
+    if (cp) { b.name = cp.name; b.phone = cp.phone; }
+    // an ordinary staff member (or an agent) without a login: only their balance is kept
+    if (b.noLogin) { b.login = `x${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`; b.password = randomUUID(); }
     const login = normalizeLogin(b.login);
     const roleId = num(b.roleId);
     if (!/^[a-z0-9_.-]{3,32}$/.test(login)) return bad(reply, 'Login 3–32 belgi: kichik harf, raqam, _ . - (telefon raqam ham bo\'ladi)');
@@ -135,10 +141,10 @@ export default async function adminRoutes(app, { db }) {
     if (!roleId || !roleExists(roleId)) return bad(reply, 'Rolni tanlang');
     if (db.prepare('SELECT 1 FROM users WHERE login = ?').get(login)) return bad(reply, 'Bu login band');
     // "Uses the monoblock": only then is a PIN asked for and the person shown there.
-    const id = Number(db.prepare('INSERT INTO users (login, name, phone, password_hash, role_id, is_test, kiosk) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(login, str(b.name), str(b.phone, 30)?.replace(/[^\d+]/g, '') || null, bcrypt.hashSync(String(b.password), 10), roleId, Number(!!b.isTest), Number(!!b.kiosk)).lastInsertRowid);
-    ensureDeviceSlots(db, id);
-    log(req, 'user.create', { id, login, name: b.name, roleId });
+    const id = Number(db.prepare('INSERT INTO users (login, name, phone, password_hash, role_id, is_test, kiosk, cp_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(login, str(b.name), str(b.phone, 30)?.replace(/[^\d+]/g, '') || null, bcrypt.hashSync(String(b.password), 10), roleId, Number(!!b.isTest), Number(!!b.kiosk), cp?.id ?? null).lastInsertRowid);
+    if (b.noLogin) db.prepare('UPDATE users SET no_login = 1 WHERE id = ?').run(id); else ensureDeviceSlots(db, id);
+    log(req, 'user.create', { id, login, name: b.name, roleId, noLogin: !!b.noLogin });
     return { id };
   });
 
@@ -164,6 +170,10 @@ export default async function adminRoutes(app, { db }) {
       .run(login, str(b.name), b.phone == null ? null : str(b.phone, 30)?.replace(/[^\d+]/g, '') ?? '', roleId,
         b.password ? bcrypt.hashSync(String(b.password), 10) : null, b.active == null ? null : Number(!!b.active),
         b.isTest == null ? null : Number(!!b.isTest), id);
+    // a staff member / agent opened without a login gets one: they can sign in from now on
+    if (target.no_login && login && b.password) db.prepare('UPDATE users SET no_login = 0 WHERE id = ?').run(id);
+    if (target.no_login && (!login || !b.password) && (b.login || b.password)) return bad(reply, 'Kirish uchun login va parolni birga bering');
+    memberChanged(db, 'staff', id);
     // Off the monoblock: the PIN goes too.
     if (b.kiosk != null) db.prepare(`UPDATE users SET kiosk = ?${b.kiosk ? '' : ', pin_hash = NULL'} WHERE id = ?`).run(Number(!!b.kiosk), id);
     log(req, 'user.update', { id, login: login ?? target.login, name: b.name ?? target.name, roleId, active: b.active, passwordChanged: !!b.password });
@@ -252,10 +262,13 @@ export default async function adminRoutes(app, { db }) {
 
   app.post('/suppliers', need('suppliers.create'), async (req, reply) => {
     const b = req.body ?? {};
-    const name = str(b.name, 120);
+    let cp = null;
+    try { cp = pickCounterparty(db, b.cpId, 'household'); } catch (e) { return bad(reply, e.message); }
+    const name = cp ? cp.name : str(b.name, 120);
     if (!name) return bad(reply, 'Ism shart');
-    const id = Number(db.prepare('INSERT INTO suppliers (name, phone, address, address2, note, lat, lng, lat2, lng2, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(name, str(b.phone, 30)?.replace(/[^\d+]/g, '') || null, str(b.address), str(b.address2), str(b.note), coord(b.lat), coord(b.lng), coord(b.lat2), coord(b.lng2), req.actor).lastInsertRowid);
+    const id = Number(db.prepare('INSERT INTO suppliers (name, phone, address, address2, note, lat, lng, lat2, lng2, created_by, cp_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(name, cp ? cp.phone : str(b.phone, 30)?.replace(/[^\d+]/g, '') || null, cp ? cp.address : str(b.address), str(b.address2), str(b.note),
+        cp ? cp.lat : coord(b.lat), cp ? cp.lng : coord(b.lng), coord(b.lat2), coord(b.lng2), req.actor, cp?.id ?? null).lastInsertRowid);
     if (b.openingBalance != null && has(req, 'payments.create')) {
       db.prepare('UPDATE suppliers SET opening_balance = ? WHERE id = ?').run(Number(b.openingBalance) || 0, id);
     }
@@ -290,6 +303,7 @@ export default async function adminRoutes(app, { db }) {
         Number(b.note !== undefined), str(b.note), touchesIdentity && b.active != null ? Number(!!b.active) : null,
         Number(b.address !== undefined), str(b.address), Number(b.lat !== undefined), coord(b.lat), Number(b.lng !== undefined), coord(b.lng),
         Number(b.address2 !== undefined), str(b.address2), Number(b.lat2 !== undefined), coord(b.lat2), Number(b.lng2 !== undefined), coord(b.lng2), s.id);
+    memberChanged(db, 'household', s.id);
     if (touchesLocation) log(req, 'suppliers.location', { id: s.id, name: s.name });
     if (touchesIdentity) log(req, 'suppliers.update', { id: s.id, name: b.name ?? s.name, active: b.active });
     return { ok: true };
@@ -858,8 +872,8 @@ export default async function adminRoutes(app, { db }) {
     if (!passChallenge(b.challengeId, b.answer)) return bad(reply, "Misol javobi noto'g'ri yoki eskirgan. Qaytadan urinib ko'ring.");
     if (b.confirm !== HISTORY_PHRASE) return bad(reply, `Tasdiqlash uchun aynan "${HISTORY_PHRASE}" deb yozing`);
     const safety = saveSafety(db, 'Hisobotlarni tozalashdan oldin', req.actor);
-    wipeHistory(db);
-    log(req, 'data.wipe_history', { safety });
+    wipeHistory(db, { people: !!b.people });
+    log(req, 'data.wipe_history', { safety, people: !!b.people });
     return { ok: true, safety };
   });
 

@@ -96,31 +96,32 @@ test('shops: create, assign, import from Excel, prices by scope', async () => {
   assert.equal(nw.agent_id, a1);
   assert.equal(nw.type_name, 'Kichik');
 
-  // price types: chosen shop > its shop type > all shops; "Sotuvda mavjud" needs a price
+  // 2-narx: what shops pay (agent → shop) — min / max / recommended, sold to shops or not
   const p = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq 400', kind: 'finished', unit: 'dona' }), 'product')).id;
   const p2 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Ayron', kind: 'finished', unit: 'dona' }), 'product 2')).id;
-  const all = await ok(call(app, 'POST', '/api/erp/sales/price-types', b, { name: "Do'kon narxi", target: 'layer', targets: ['shops'],
-    items: [{ productId: p, price: 10000, onSale: true }, { productId: p2, price: 5000, onSale: false }] }), 'all shops');
+  await ok(call(app, 'PUT', '/api/erp/sales/price2', b, { items: [{ productId: p, min: 9500, max: 11000, price: 10000, onSale: true }, { productId: p2, price: 5000, onSale: false }] }), 'price2');
   assert.equal(priceFor(db, p, { customerId: s2 }).price, 10000);
-  assert.equal(priceFor(db, p2, { customerId: s2 }), null, 'not on sale — not offered');
-  const noPrice = await call(app, 'POST', '/api/erp/sales/price-types', b, { name: 'X', target: 'layer', targets: [`shop_type:${tA}`], items: [{ productId: p, price: null, onSale: true }] });
-  assert.equal(noPrice.status, 400, 'on sale without a price');
-  const dup = await call(app, 'POST', '/api/erp/sales/price-types', b, { name: 'Y', target: 'layer', targets: ['shops'] });
-  assert.equal(dup.status, 400, 'one price type per layer');
-  await ok(call(app, 'POST', '/api/erp/sales/price-types', b, { name: 'Supermarket narxi', target: 'layer', targets: [`shop_type:${tA}`], items: [{ productId: p, price: 9500, onSale: true }] }), 'type');
-  assert.equal(priceFor(db, p, { customerId: s1 }).price, 9500);
-  const one = await ok(call(app, 'POST', '/api/erp/sales/price-types', b, { name: 'Nur narxi', target: 'customers', targets: [`c:${s1}`], items: [{ productId: p, price: 9000, onSale: true }] }), 'chosen shop');
-  assert.equal(priceFor(db, p, { customerId: s1 }).price, 9000);
+  assert.equal(priceFor(db, p2, { customerId: s2 }), null, 'not sold to shops — not offered');
+  assert.equal((await call(app, 'PUT', '/api/erp/sales/price2', b, { items: [{ productId: p, min: 9500, max: 11000, price: 12000, onSale: true }] })).status, 400, 'outside min / max');
+  assert.equal((await call(app, 'PUT', '/api/erp/sales/price2', b, { items: [{ productId: p, min: 12000, max: 11000 }] })).status, 400, 'min > max');
+  // 1-narx: the price type for agents; one per group; on sale needs a price; shops are not a target any more
+  const p1 = await ok(call(app, 'POST', '/api/erp/sales/price-types', b, { name: 'Agent narx', target: 'layer', targets: ['agents'], items: [{ productId: p, price: 9000, onSale: true }] }), '1-narx');
+  assert.equal(priceFor(db, p, { agentId: a1 }).price, 9000);
+  assert.equal((await call(app, 'POST', '/api/erp/sales/price-types', b, { name: 'Y', target: 'layer', targets: ['agents'] })).status, 400, 'one price type per group');
+  assert.equal((await call(app, 'POST', '/api/erp/sales/price-types', b, { name: 'X', target: 'layer', targets: ['staff'], items: [{ productId: p, price: null, onSale: true }] })).status, 400, 'on sale without a price');
+  assert.equal((await call(app, 'POST', '/api/erp/sales/price-types', b, { name: 'Z', target: 'layer', targets: ['shops'] })).status, 400, 'shops are not a target');
+  // one agent by name beats the agents' group
+  const one = await ok(call(app, 'POST', '/api/erp/sales/price-types', b, { name: 'Ali narxi', target: 'customers', targets: [`a:${a1}`], items: [{ productId: p, price: 8800, onSale: true }] }), 'chosen agent');
+  assert.equal(priceFor(db, p, { agentId: a1 }).price, 8800);
   await ok(call(app, 'DELETE', `/api/erp/sales/price-types/${one.id}`, b), 'delete');
-  assert.equal(priceFor(db, p, { customerId: s1 }).price, 9500);
-  const list = await ok(call(app, 'GET', '/api/erp/sales/price-types', b), 'list');
-  assert.equal(list.list.length, 2);
-  assert.equal((await ok(call(app, 'GET', `/api/erp/sales/price-types/${all.id}`, b), 'detail')).products.find((x) => x.id === p2).on_sale, false);
+  assert.equal(priceFor(db, p, { agentId: a1 }).price, 9000);
+  assert.equal((await ok(call(app, 'GET', `/api/erp/sales/price-types/${p1.id}`, b), 'detail')).products.find((x) => x.id === p).price, 9000);
+  assert.equal((await ok(call(app, 'GET', '/api/erp/sales/price2', b), 'p2 list')).find((x) => x.id === p).price1, 9000, '2-narx page shows the 1-narx');
 
   // a manager may run shops but not set prices
   const m = add('man', 'manager', 'Menejer');
   const tm = await login(app, 'man', 'pass1234');
-  assert.equal((await call(app, 'PUT', `/api/erp/sales/price-types/${all.id}`, tm, { name: 'Z', target: 'layer', targets: ['shops'] })).status, 403);
+  assert.equal((await call(app, 'PUT', '/api/erp/sales/price2', tm, { items: [{ productId: p, price: 1 }] })).status, 403);
   await ok(call(app, 'PATCH', `/api/erp/sales/shops/${s2}`, tm, { note: 'ok' }), 'manager edits shop');
   assert.ok(m);
 });

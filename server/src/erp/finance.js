@@ -14,6 +14,7 @@ import {
   StockError, addIn, getDoc, holderName, nextNumber, pnl, r2, r3,
 } from './stock.js';
 import { balances as householdLedger } from '../ledger.js';
+import { memberChanged, pickCounterparty } from './counterparties.js';
 
 const nowIso = () => new Date().toISOString();
 const J = (v) => (v ? JSON.parse(v) : {});
@@ -124,6 +125,10 @@ export function createCashOpening(db, b, { actor, userId }) {
 
 // ---------------------------------------------------------------- vendors
 export function saveVendor(db, id, b) {
+  if (!id && b?.cpId) {
+    const cp = pickCounterparty(db, b.cpId, 'vendor');
+    return Number(db.prepare('INSERT INTO vendors (name, phone, note, cp_id) VALUES (?, ?, ?, ?)').run(cp.name, cp.phone, b.note ?? null, cp.id).lastInsertRowid);
+  }
   const name = String(b?.name ?? '').trim().slice(0, 120);
   if (!name) throw new StockError('Nomini yozing');
   const cur = id ? db.prepare('SELECT opening_balance FROM vendors WHERE id = ?').get(id) : null;
@@ -132,6 +137,7 @@ export function saveVendor(db, id, b) {
   if (id) {
     db.prepare('UPDATE vendors SET name = ?, phone = ?, note = ?, opening_balance = ?, active = COALESCE(?, active) WHERE id = ?')
       .run(name, phone, b.note ?? null, opening, b.active == null ? null : Number(!!b.active), id);
+    memberChanged(db, 'vendor', id);
     return id;
   }
   return Number(db.prepare('INSERT INTO vendors (name, phone, note, opening_balance) VALUES (?, ?, ?, ?)').run(name, phone, b.note ?? null, opening).lastInsertRowid);

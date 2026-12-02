@@ -175,10 +175,12 @@ views['fin-docs'] = async (v) => {
 
 // ------------------------------------------------------------------ vendors
 function vendorForm(x = null) {
+  let cpId = () => null;
   openForm({ title: x ? 'Yetkazib beruvchi' : 'Yangi yetkazib beruvchi',
     fields: [{ name: 'name', label: 'Nomi', value: x?.name, required: true }, { name: 'phone', label: 'Telefon', value: x?.phone },
       { name: 'note', label: 'Izoh', value: x?.note }, ...(x ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: !!x.active }] : [])],
-    onSubmit: (d) => (x ? finApi('PUT', `/vendors/${x.id}`, d) : finApi('POST', '/vendors', d)) });
+    onSubmit: (d) => (x ? finApi('PUT', `/vendors/${x.id}`, d) : finApi('POST', '/vendors', { ...d, cpId: cpId() })) });
+  if (x) cpLock(x.cp_id); else cpId = cpPicker('vendor');
 }
 async function purchaseForm(vendorId) {
   const [m, whs, products] = await Promise.all([finMeta(), api('GET', '/warehouses', null, '/api/erp'), api('GET', '/products', null, '/api/erp')]);

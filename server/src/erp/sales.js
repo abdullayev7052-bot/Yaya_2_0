@@ -68,12 +68,29 @@ export function ensureAgentCashbox(db, userId) {
 }
 export function listAgents(db) {
   return agentIds(db).map((id) => {
-    const u = db.prepare('SELECT id, login, COALESCE(name, login) AS name, phone FROM users WHERE id = ?').get(id);
+    const u = db.prepare('SELECT id, login, COALESCE(name, login) AS name, phone, cp_id, COALESCE(no_login, 0) AS no_login FROM users WHERE id = ?').get(id);
     const cb = ensureAgentCashbox(db, id);
     const v = db.prepare('SELECT id, name, plate FROM vehicles WHERE agent_id = ? AND active = 1').get(id);
     return { ...u, vehicle: v ?? null, cashbox_id: cb, cash: cashBalance(db, cb),
       shops: db.prepare('SELECT COUNT(*) n FROM customers WHERE agent_id = ? AND active = 1').get(id).n };
   }).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Per-agent rules: credit limit (warns the admin only) and the shop return limit on / off.
+export function agentSettings(db, userId) {
+  const r = db.prepare('SELECT * FROM agent_settings WHERE user_id = ?').get(userId);
+  return { credit_limit: r?.credit_limit ?? null, return_limit_off: !!r?.return_limit_off, updated_at: r?.updated_at ?? null, updated_by: r?.updated_by ?? null };
+}
+export function saveAgentSettings(db, userId, b, actor) {
+  if (!isAgent(db, userId)) fail('Bu xodim agent emas');
+  const cur = agentSettings(db, userId);
+  const credit = b.creditLimit === undefined ? cur.credit_limit : b.creditLimit === '' || b.creditLimit == null ? null : Number(b.creditLimit);
+  if (credit != null && !(Number.isFinite(credit) && credit >= 0)) fail("Qarz limiti noto'g'ri");
+  const off = b.returnLimitOff === undefined ? cur.return_limit_off : !!b.returnLimitOff;
+  db.prepare(`INSERT INTO agent_settings (user_id, credit_limit, return_limit_off, updated_at, updated_by) VALUES (?, ?, ?, datetime('now'), ?)
+    ON CONFLICT (user_id) DO UPDATE SET credit_limit = excluded.credit_limit, return_limit_off = excluded.return_limit_off, updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
+    .run(userId, credit, Number(off), actor ?? null);
+  return agentSettings(db, userId);
 }
 
 // ---------------------------------------------------------------- vehicles

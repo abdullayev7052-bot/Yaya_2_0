@@ -1,20 +1,28 @@
-// Price types ("Narxlar"). Each price type is a named price list with WHO it is for:
-//   target 'layer'     — layers / groups: every shop of a shop type ('shop_type:<id>'),
-//                        all shops ('shops'), staff incl. agents buying at the seh
-//                        ('staff'), suppliers ('vendors'), households ('households');
-//   target 'customers' — chosen buyers: shops ('c:<id>') and persons ('p:<id>');
-//   target 'default'   — "Tanlanmagan mijozlar": an ordinary (seh) sale with no buyer,
-//                        or a buyer not on any list (e.g. created at the till just now).
-// For each product a price type has a price and "Sotuvda mavjud": only those on sale
-// are offered to that buyer (an agent selling, taking an order or a return, the till);
-// a product on sale must have a price.
-// The buyer decides the price type, most specific first: the buyer chosen by name →
-// their shop type / layer → all shops → (persons and nobody) the default one.
+// Prices. Two kinds (docs/AGENT_ILOVA.md):
+//
+// 1) Price types ("Narxlar", Savdo) — prices for PEOPLE, by who buys from the company:
+//    target 'layer'     — a group: all agents ('agents' — the 1-narx the company sells to
+//                         agents at), staff ('staff'), suppliers ('vendors'), households;
+//    target 'customers' — chosen counterparties ("Kontragentlar"): a card ('cp:<id>') or
+//                         one person / agent / staff / supplier / household
+//                         ('p:' / 'a:' / 'u:' / 'v:' / 'h:<id>');
+//    target 'default'   — "Tanlanmagan mijozlar": the till with no buyer, or a buyer on
+//                         no list (e.g. created at the till just now).
+//    Each product: a price and "Sotuvda mavjud" (only those are offered; then a price is
+//    required). The buyer decides the type: their card by name → their groups (agent,
+//    staff, supplier, household) → (the till) the default one.
+//
+// 2) 2-narx ("Agent → 2-narx") — what an agent sells to shops at: the company sets a
+//    minimum, a maximum and a recommended price per product (and whether it is sold to
+//    shops at all). The agent will set each shop's price inside the range in the Yaya
+//    Agent app. Until that app runs there are no shop sales: only the agent buys (1-narx).
 import { StockError } from './stock.js';
+import { CP_ROLES, listCounterparties, priceKeysOf } from './counterparties.js';
 
-export const PRICE_LAYERS = { shops: "Barcha do'konlar", staff: 'Xodimlar', vendors: "Ta'minotchilar", households: 'Xonadonlar' };
-export const PERSON_LAYERS = { staff: 'Xodim', vendors: "Ta'minotchi", households: 'Xonadon' };
-export const PRICE_TARGETS = { layer: 'Turkum', customers: 'Tanlangan mijozlar', default: 'Tanlanmagan mijozlar' };
+export const PRICE_LAYERS = { agents: 'Barcha agentlar (1-narx)', staff: 'Xodimlar', vendors: "Ta'minotchilar", households: 'Xonadonlar' };
+export const PRICE_TARGETS = { layer: 'Turkum', customers: 'Tanlangan kontragentlar', default: 'Tanlanmagan mijozlar' };
+const ROLE_LAYER = { agent: 'agents', staff: 'staff', vendor: 'vendors', household: 'households' };
+const KEY_TABLE = { p: 'persons', a: 'users', u: 'users', v: 'vendors', h: 'suppliers', cp: 'counterparties' };
 const fail = (m, d) => { throw new StockError(m, d); };
 const r2 = (n) => Math.round(n * 100) / 100;
 const J = (v) => { try { return JSON.parse(v); } catch { return []; } };
@@ -31,16 +39,16 @@ export function listPriceTypes(db) {
     return { ...x, on_sale: n, target_label: PRICE_TARGETS[x.target], targets_label: targetLabels(db, x) };
   });
 }
+const keyName = (db, k) => {
+  const [kind, id] = String(k).split(':');
+  const t = KEY_TABLE[kind];
+  if (!t) return k;
+  const row = db.prepare(`SELECT ${t === 'users' ? 'COALESCE(name, login)' : 'name'} AS n FROM ${t} WHERE id = ?`).get(Number(id));
+  return row?.n ?? `#${id}`;
+};
 function targetLabels(db, t) {
   if (t.target === 'default') return [];
-  return t.targets.map((k) => {
-    if (PRICE_LAYERS[k]) return PRICE_LAYERS[k];
-    const [kind, id] = k.split(':');
-    if (kind === 'shop_type') return `Do'kon turi: ${db.prepare('SELECT name FROM customer_types WHERE id = ?').get(Number(id))?.name ?? `#${id}`}`;
-    if (kind === 'c') return db.prepare('SELECT name FROM customers WHERE id = ?').get(Number(id))?.name ?? `Do'kon #${id}`;
-    if (kind === 'p') return db.prepare('SELECT name FROM persons WHERE id = ?').get(Number(id))?.name ?? `Shaxs #${id}`;
-    return k;
-  });
+  return t.targets.map((k) => PRICE_LAYERS[k] ?? keyName(db, k));
 }
 export function priceTypeDetail(db, id) {
   const t = typeRow(db.prepare('SELECT * FROM price_types WHERE id = ?').get(id));
@@ -49,22 +57,18 @@ export function priceTypeDetail(db, id) {
   return { ...t, targets_label: targetLabels(db, t),
     products: priceableProducts(db).map((p) => ({ ...p, price: items.get(p.id)?.price ?? null, on_sale: !!items.get(p.id)?.on_sale })) };
 }
-// What can be chosen in "who is it for".
+// What can be chosen in "who is it for": the groups, and every counterparty card.
 export function priceTargetOptions(db) {
   return {
-    layers: [['shops', PRICE_LAYERS.shops], ...db.prepare('SELECT id, name FROM customer_types WHERE active = 1 ORDER BY sort, name').all().map((t) => [`shop_type:${t.id}`, `Do'kon turi: ${t.name}`]),
-      ['staff', PRICE_LAYERS.staff], ['vendors', PRICE_LAYERS.vendors], ['households', PRICE_LAYERS.households]],
-    customers: [...db.prepare('SELECT id, name FROM customers WHERE active = 1 ORDER BY name').all().map((c) => [`c:${c.id}`, `${c.name} (do'kon)`]),
-      ...db.prepare('SELECT id, name FROM persons WHERE active = 1 ORDER BY name').all().map((p) => [`p:${p.id}`, p.name])],
+    layers: Object.entries(PRICE_LAYERS),
+    customers: listCounterparties(db).map((c) => [`cp:${c.id}`, `${c.name}${c.roles.length ? ` (${c.roles.map((r) => CP_ROLES[r].toLowerCase()).join(', ')})` : ''}`]),
   };
 }
 
 function validKey(db, k) {
   if (PRICE_LAYERS[k]) return true;
-  const m = /^(shop_type|c|p):(\d+)$/.exec(String(k));
-  if (!m) return false;
-  const table = { shop_type: 'customer_types', c: 'customers', p: 'persons' }[m[1]];
-  return !!db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(Number(m[2]));
+  const m = /^(cp|p|a|u|v|h):(\d+)$/.exec(String(k));
+  return !!m && !!db.prepare(`SELECT 1 FROM ${KEY_TABLE[m[1]]} WHERE id = ?`).get(Number(m[2]));
 }
 
 export function savePriceType(db, id, b, actor) {
@@ -73,10 +77,10 @@ export function savePriceType(db, id, b, actor) {
   const target = b.target ?? 'layer';
   if (!PRICE_TARGETS[target]) fail("Kimlarga — noto'g'ri");
   const targets = target === 'default' ? [] : [...new Set((Array.isArray(b.targets) ? b.targets : []).map(String))];
-  if (target !== 'default' && !targets.length) fail(target === 'layer' ? 'Turkumni tanlang' : 'Mijozlarni tanlang');
-  for (const k of targets) if (!validKey(db, k) || (target === 'layer') !== (PRICE_LAYERS[k] != null || k.startsWith('shop_type:'))) fail("Kimlarga — noto'g'ri tanlov");
+  if (target !== 'default' && !targets.length) fail(target === 'layer' ? 'Turkumni tanlang' : 'Kontragentlarni tanlang');
+  for (const k of targets) if (!validKey(db, k) || (target === 'layer') !== (PRICE_LAYERS[k] != null)) fail("Kimlarga — noto'g'ri tanlov");
   const active = b.active == null ? 1 : Number(!!b.active);
-  // one price type per buyer / layer, and one default
+  // one price type per buyer / group, and one default
   if (active) {
     for (const o of db.prepare('SELECT * FROM price_types WHERE active = 1 AND id <> ?').all(id ?? 0).map(typeRow)) {
       if (target === 'default' && o.target === 'default') fail(`"Tanlanmagan mijozlar" narxi allaqachon bor: "${o.name}"`);
@@ -129,22 +133,25 @@ export function deletePriceType(db, id) {
 }
 
 // ---------------------------------------------------------------- which price for whom
-// buyer: { customerId } (a shop), { personId } (the till) or {} (no buyer).
-export function priceTypeFor(db, { customerId = null, personId = null } = {}) {
+// buyer: { personId } (the till), { agentId } (1-narx), { customerId } (a shop — 2-narx)
+// or {} (the till, no buyer).
+export function priceTypeFor(db, { personId = null, agentId = null } = {}) {
   const types = db.prepare('SELECT * FROM price_types WHERE active = 1 ORDER BY sort, id').all().map(typeRow);
   const find = (k) => types.find((t) => t.target !== 'default' && t.targets.includes(k));
-  if (customerId) {
-    const c = db.prepare('SELECT type_id FROM customers WHERE id = ?').get(customerId);
-    return find(`c:${customerId}`) ?? (c?.type_id ? find(`shop_type:${c.type_id}`) : null) ?? find('shops') ?? null;
-  }
-  if (personId) {
-    const t = find(`p:${personId}`);
-    if (t) return t;
-  }
+  const byCard = (role, id) => {
+    const { keys, roles } = priceKeysOf(db, role, id);
+    for (const k of keys) { const t = find(k); if (t) return t; }
+    // the card's groups: an agent buying at the till pays the agents' price, and so on
+    for (const r of ['agent', 'staff', 'vendor', 'household']) if (roles.includes(r)) { const t = find(ROLE_LAYER[r]); if (t) return t; }
+    return null;
+  };
+  if (agentId) return byCard('agent', agentId);
+  if (personId) { const t = byCard('person', personId); if (t) return t; }
   return types.find((t) => t.target === 'default') ?? null;
 }
 // The price of a product for a buyer; null when it is not on sale for them.
 export function priceFor(db, productId, buyer = {}) {
+  if (buyer.customerId) return shopPrice(db, productId, buyer.customerId);
   const t = priceTypeFor(db, buyer);
   if (!t) return null;
   const it = db.prepare('SELECT price, on_sale FROM price_type_items WHERE price_type_id = ? AND product_id = ?').get(t.id, productId);
@@ -152,9 +159,46 @@ export function priceFor(db, productId, buyer = {}) {
 }
 // Everything on sale for a buyer: Map productId → price.
 export function pricesFor(db, buyer = {}) {
+  if (buyer.customerId) return new Map(db.prepare('SELECT product_id, price FROM agent_prices WHERE on_sale = 1 AND price IS NOT NULL').all().map((r) => [r.product_id, r.price]));
   const t = priceTypeFor(db, buyer);
   if (!t) return new Map();
   return new Map(db.prepare('SELECT product_id, price FROM price_type_items WHERE price_type_id = ? AND on_sale = 1 AND price IS NOT NULL').all(t.id).map((r) => [r.product_id, r.price]));
+}
+
+// ---------------------------------------------------------------- 2-narx (agent → shop)
+// The price for a shop: (later) the agent's own price for that shop, else the recommended one.
+export function shopPrice(db, productId) {
+  const r = db.prepare('SELECT price, on_sale FROM agent_prices WHERE product_id = ?').get(productId);
+  return r?.on_sale && r.price != null ? { price: r.price, scope: 'p2' } : null;
+}
+export function listPrice2(db) {
+  const rows = new Map(db.prepare('SELECT * FROM agent_prices').all().map((r) => [r.product_id, r]));
+  const p1 = (() => { const t = db.prepare('SELECT * FROM price_types WHERE active = 1 ORDER BY sort, id').all().map(typeRow).find((x) => x.targets.includes('agents'));
+    return t ? new Map(db.prepare('SELECT product_id, price FROM price_type_items WHERE price_type_id = ? AND on_sale = 1').all(t.id).map((r) => [r.product_id, r.price])) : new Map(); })();
+  return priceableProducts(db).filter((p) => p.kind !== 'semi' || rows.has(p.id)).map((p) => {
+    const r = rows.get(p.id);
+    return { ...p, price1: p1.get(p.id) ?? null, min_price: r?.min_price ?? null, max_price: r?.max_price ?? null, price: r?.price ?? null, on_sale: !!r?.on_sale,
+      updated_at: r?.updated_at ?? null, updated_by: r?.updated_by ?? null };
+  });
+}
+export function savePrice2(db, items, actor) {
+  const up = db.prepare(`INSERT INTO agent_prices (product_id, min_price, max_price, price, on_sale, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, datetime('now'), ?)
+    ON CONFLICT (product_id) DO UPDATE SET min_price = excluded.min_price, max_price = excluded.max_price, price = excluded.price, on_sale = excluded.on_sale,
+      updated_at = excluded.updated_at, updated_by = excluded.updated_by`);
+  const num = (x) => (x === '' || x == null ? null : Number(x));
+  db.transaction(() => {
+    for (const it of Array.isArray(items) ? items : []) {
+      const p = db.prepare("SELECT id, name FROM products WHERE id = ? AND kind <> 'milk'").get(Number(it.productId));
+      if (!p) fail('Mahsulot topilmadi');
+      const [mn, mx, pr] = [num(it.min), num(it.max), num(it.price)];
+      for (const x of [mn, mx, pr]) if (x != null && !(Number.isFinite(x) && x >= 0)) fail(`"${p.name}": narx noto'g'ri`);
+      if (mn != null && mx != null && mn > mx) fail(`"${p.name}": minimal narx maksimaldan katta`);
+      if (pr != null && ((mn != null && pr < mn) || (mx != null && pr > mx))) fail(`"${p.name}": tavsiya narx ${mn ?? 0}–${mx ?? '∞'} oralig'ida bo'lsin`);
+      if (it.onSale && pr == null) fail(`"${p.name}": do'konlarga sotuvda — tavsiya narxini kiriting`);
+      up.run(p.id, mn, mx, pr, Number(!!it.onSale), actor ?? null);
+    }
+  })();
+  return listPrice2(db);
 }
 
 // Once: the old prices (base / retail / shop type) become price types; prices for one
@@ -180,5 +224,28 @@ export function migratePriceTypes(db) {
       make('Chakana narx', 'default', [], (pid) => old.get(`${pid}|r`) ?? old.get(`${pid}|base`) ?? null);
     }
     db.prepare("INSERT INTO settings (key, value) VALUES ('price_types_v1', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run();
+  })();
+}
+// Once (2026-12-02): shop prices leave "Narxlar" — they become the 2-narx (recommended
+// price, on sale) of "Agent → 2-narx"; price types keep only people.
+export function migratePrice2(db) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").get()) return;
+  if (db.prepare("SELECT 1 FROM settings WHERE key = 'price_types_v2'").get()) return;
+  db.transaction(() => {
+    const shopKey = (k) => k === 'shops' || /^(shop_type|c):\d+$/.test(k);
+    const types = db.prepare('SELECT * FROM price_types ORDER BY sort, id').all().map(typeRow);
+    const src = types.find((t) => t.targets.includes('shops')) ?? types.find((t) => t.targets.some(shopKey));
+    if (src && !db.prepare('SELECT 1 FROM agent_prices').get()) {
+      db.prepare(`INSERT INTO agent_prices (product_id, price, on_sale, updated_by) SELECT product_id, price, on_sale, 'migration' FROM price_type_items WHERE price_type_id = ?`).run(src.id);
+    }
+    for (const t of types) {
+      if (!t.targets.some(shopKey)) continue;
+      const left = t.targets.filter((k) => !shopKey(k));
+      if (!left.length && t.target !== 'default') {
+        db.prepare('DELETE FROM price_type_items WHERE price_type_id = ?').run(t.id);
+        db.prepare('DELETE FROM price_types WHERE id = ?').run(t.id);
+      } else db.prepare('UPDATE price_types SET targets = ? WHERE id = ?').run(JSON.stringify(left), t.id);
+    }
+    db.prepare("INSERT INTO settings (key, value) VALUES ('price_types_v2', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run();
   })();
 }

@@ -124,6 +124,57 @@ function openForm({ title, fields, submit = 'Saqlash', onSubmit, intro = '', dan
 
 // Full-screen map picker (shared map.html in an iframe). Resolves to
 // {lat, lng, address} when saved, or null when cancelled.
+// Kontragentlar: a "new household / customer / supplier / staff / agent" form either takes
+// a new name (a new counterparty is made) or picks an existing counterparty — then its
+// name, phone and address come from it and are locked. Returns () => the picked id.
+function cpPicker(role) {
+  const form = $('#dlg form');
+  if (!form) return () => null;
+  const box = document.createElement('div');
+  box.innerHTML = `<label>Kontragent — mavjudlardan tanlash (ixtiyoriy)<input data-cpq placeholder="🔍 Ism yoki telefon — yoki pastda yangisini yozing" autocomplete="off"></label>
+    <div data-cpl style="display:grid;gap:4px;max-height:180px;overflow:auto"></div><p class="muted" data-cps style="margin:0"></p>`;
+  form.querySelector('h2').after(box);
+  const LOCK = ['name', 'phone', 'address'];
+  let picked = null; let timer = null;
+  const setLock = (c) => {
+    picked = c;
+    for (const n of LOCK) {
+      const el = form.elements[n];
+      if (!el) continue;
+      if (c) el.value = c[n] ?? '';
+      el.disabled = !!c;
+    }
+    $('[data-cps]', box).innerHTML = c ? `✓ <b>${esc(c.name)}</b> tanlandi — ma'lumotlari kontragentdan olinadi <a href="#" data-cpx>✕ bekor</a>` : '';
+    $('[data-cpl]', box).innerHTML = '';
+    $('[data-cpx]', box)?.addEventListener('click', (e) => { e.preventDefault(); setLock(null); });
+  };
+  $('[data-cpq]', box).oninput = (e) => {
+    clearTimeout(timer);
+    const q = e.target.value.trim();
+    if (q.length < 2) { $('[data-cpl]', box).innerHTML = ''; return; }
+    timer = setTimeout(async () => {
+      const list = await api('GET', `/counterparty-pick?role=${role}&q=${encodeURIComponent(q)}`, null, '/api/erp/sales').catch(() => []);
+      $('[data-cpl]', box).innerHTML = list.map((c) => `<button type="button" class="ghost small" data-cp="${c.id}" style="text-align:left">${esc(c.name)} <span class="muted">${esc(c.phone ?? '')} ${esc(c.address ?? '')}</span></button>`).join('')
+        || '<span class="muted">Topilmadi — pastda yangisini yozing</span>';
+      $$('[data-cp]', box).forEach((bt) => { bt.onclick = () => setLock(list.find((x) => String(x.id) === bt.dataset.cp)); });
+    }, 250);
+  };
+  return () => picked?.id ?? null;
+}
+// Edit forms of a record on a counterparty: name, phone, address change on its card only.
+function cpLock(cpId) {
+  const form = $('#dlg form');
+  if (!form || !cpId) return;
+  let any = false;
+  for (const n of ['name', 'phone', 'address']) { const el = form.elements[n]; if (el) { el.disabled = true; any = true; } }
+  if (any) {
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.innerHTML = `Ism, telefon va manzil — <a href="#counterparty?key=cp:${cpId}">kontragent kartasida</a> o'zgartiriladi.`;
+    form.querySelector('h2').after(p);
+  }
+}
+
 function openMap({ lat, lng, name, address }) {
   return new Promise((resolve) => {
     const dlg = $('#dlg');
@@ -837,14 +888,19 @@ const views = {
       const d = digits(t);
       $$('tr[data-name]', v).forEach((tr) => { tr.hidden = !!t && !tr.dataset.name.includes(t) && !(d.length >= 2 && tr.dataset.phone.includes(d)); });
     };
-    $('#add', v) && ($('#add', v).onclick = () => openForm({ title: 'Yangi xonadon', fields: form(),
-      onSubmit: async (d) => { await api('POST', '/suppliers', { ...d, openingBalance: d.openingBalance === '' ? undefined : Number(d.openingBalance) }); flash('Qo\'shildi. Endi mahsulot va narx belgilang.'); } }));
+    $('#add', v) && ($('#add', v).onclick = () => {
+      let cpId = () => null;
+      openForm({ title: 'Yangi xonadon', fields: form(),
+        onSubmit: async (d) => { await api('POST', '/suppliers', { ...d, cpId: cpId(), openingBalance: d.openingBalance === '' ? undefined : Number(d.openingBalance) }); flash('Qo\'shildi. Endi mahsulot va narx belgilang.'); } });
+      cpId = cpPicker('household');
+    });
     $('#tpl', v) && ($('#tpl', v).onclick = act(() => download('GET', '/suppliers-import/template.xlsx', 'yaya_yetkazib_beruvchilar_shablon.xlsx')));
     $('#exp', v) && ($('#exp', v).onclick = act(() => download('GET', '/suppliers-export.xlsx', `yaya_yetkazib_beruvchilar_${todayLocal()}.xlsx`)));
     $('#imp', v) && ($('#imp', v).onclick = () => importFlow($('#impBox', v)));
     $$('[data-edit]', v).forEach((b) => { b.onclick = () => {
       const s = sups.find((x) => String(x.id) === b.dataset.edit);
       openForm({ title: 'Tahrirlash', fields: form(s), onSubmit: async (d) => { await api('PATCH', `/suppliers/${s.id}`, d); flash('Saqlandi'); } });
+      cpLock(s.cp_id);
     }; });
     $$('[data-toggle]', v).forEach((b) => { b.onclick = act(async () => {
       const s = sups.find((x) => String(x.id) === b.dataset.toggle);
@@ -893,7 +949,11 @@ const views = {
 
   // ------------------------------------------------------------------ staff
   async staff(v) {
-    const [rows, roles, sups] = await Promise.all([api('GET', '/staff'), api('GET', '/roles'), api('GET', '/suppliers')]);
+    const [all, allRoles, sups] = await Promise.all([api('GET', '/staff'), api('GET', '/roles'), api('GET', '/suppliers')]);
+    // agents are not staff any more (docs/AGENT_ILOVA.md): they are kept in Agent → Agentlar
+    const agentRole = new Set(allRoles.filter((r) => !r.locked && r.permissions.includes('sales.agent')).map((r) => r.id));
+    const rows = all.filter((u) => !agentRole.has(u.role_id));
+    const roles = allRoles.filter((r) => !agentRole.has(r.id));
     const roleOpts = roles.map((r) => [r.id, r.name]);
     const collectRoles = new Set(roles.filter((r) => r.permissions.includes('collect.shift')).map((r) => r.id));
     const form = (u = {}) => [
@@ -905,16 +965,19 @@ const views = {
       { name: 'isTest', label: 'Test xodim (hisobotlarga kirmaydi, qurilma cheklovi yo\'q)', type: 'checkbox', value: u.is_test },
       { name: 'kiosk', label: 'Monoblokdan foydalanadi (PIN bilan kiradi). Belgilanmasa — faqat telefondagi ilovada ishlaydi, PIN so\'ralmaydi', type: 'checkbox', value: !!u.kiosk },
     ];
+    // an ordinary staff member: no login (only the balance, the salary later); a login can be given any time
+    const newForm = () => [{ name: 'noLogin', label: "Oddiy xodim — ilovaga kirmaydi (login va parol shart emas; faqat balansi yuritiladi)", type: 'checkbox', value: false }, ...form()];
     const toBody = (d) => ({ ...d, roleId: Number(d.roleId), password: d.password || undefined });
     v.innerHTML = `
       <div class="card"><div class="row" style="justify-content:space-between"><h2>Xodimlar</h2><button id="add">+ Yangi xodim</button></div>
+      <p class="muted">Faqat kompaniya xodimlari. Agentlar — <a href="#agents">Agent → Agentlar</a> bo'limida.</p>
       <div class="table-wrap"><table>
         <tr><th>Ism</th><th>Login</th><th>Rol</th><th class="num">Yashirilgan</th><th>Qurilmalar</th><th>Oxirgi faollik</th><th></th></tr>
         ${rows.map((u) => `<tr ${u.active ? '' : 'class="muted"'}>
           <td>${esc(u.name)} ${u.is_test ? '<span class="badge test">test</span>' : ''}${u.kiosk ? ' <span class="badge" title="Monoblokdan foydalanadi">🖥</span>' : ''}${u.active ? '' : ' (o\'chirilgan)'}<div class="muted">${esc(u.phone)}</div></td>
-          <td><code>${esc(u.login)}</code></td><td>${esc(u.role_name)}</td>
+          <td>${u.no_login ? '<span class="muted">kirmaydi</span>' : `<code>${esc(u.login)}</code>`}</td><td>${esc(u.role_name)}</td>
           <td class="num">${collectRoles.has(u.role_id) ? (u.hidden_count || 0) : '—'}</td>
-          <td><a href="#devices?user=${u.id}">${u.devices_bound} / ${u.device_slots}</a></td>
+          <td>${u.no_login ? '<span class="muted">—</span>' : `<a href="#devices?user=${u.id}">${u.devices_bound} / ${u.device_slots}</a>`}</td>
           <td>${esc(fmtDate(u.last_seen_at))}</td>
           <td class="row">${collectRoles.has(u.role_id) ? `<button class="small" data-assign="${u.id}">Xonadonlar</button>` : ''}
             <button class="small ghost" data-edit="${u.id}">Tahrirlash</button>
@@ -922,10 +985,20 @@ const views = {
             ${!u.active ? `<button class="small ghost" data-remove="${u.id}">Butunlay o'chirish</button>` : ''}</td></tr>`).join('')}
       </table></div></div>
       <div id="assign"></div>`;
-    $('#add', v).onclick = () => openForm({ title: 'Yangi xodim', fields: form(), onSubmit: async (d) => { await api('POST', '/staff', toBody(d)); flash('Qo\'shildi. Unga 1 ta qurilma joyi ochildi.'); } });
+    $('#add', v).onclick = () => {
+      let cpId = () => null;
+      openForm({ title: 'Yangi xodim', fields: newForm(), onSubmit: async (d) => { await api('POST', '/staff', { ...toBody(d), cpId: cpId() }); flash(d.noLogin ? "Oddiy xodim qo'shildi." : 'Qo\'shildi. Unga 1 ta qurilma joyi ochildi.'); } });
+      cpId = cpPicker('staff');
+      const f = $('#dlg form');
+      const sync = () => { for (const n of ['login', 'password']) { f.elements[n].required = !f.elements.noLogin.checked; f.elements[n].closest('label').hidden = f.elements.noLogin.checked; } };
+      f.elements.noLogin.onchange = sync; sync();
+    };
     $$('[data-edit]', v).forEach((b) => { b.onclick = () => {
       const u = rows.find((x) => String(x.id) === b.dataset.edit);
-      openForm({ title: `${u.name || u.login} — tahrirlash`, fields: form(u), onSubmit: async (d) => { await api('PATCH', `/staff/${u.id}`, toBody(d)); flash('Saqlandi'); } });
+      openForm({ title: `${u.name || u.login} — tahrirlash`, fields: form(u.no_login ? { ...u, login: '' } : u), onSubmit: async (d) => { await api('PATCH', `/staff/${u.id}`, toBody(d)); flash('Saqlandi'); } });
+      cpLock(u.cp_id);
+      if (u.no_login) { const f = $('#dlg form'); f.elements.login.required = false; f.elements.password.required = false;
+        f.querySelector('h2').insertAdjacentHTML('afterend', '<p class="muted">Hozir ilovaga kirmaydi. Login va parol bersangiz — kira oladi.</p>'); }
     }; });
     $$('[data-toggle]', v).forEach((b) => { b.onclick = act(async () => {
       const u = rows.find((x) => String(x.id) === b.dataset.toggle);
@@ -1009,7 +1082,10 @@ const views = {
 
   // ------------------------------------------------------------------ roles & permissions
   async roles(v) {
-    const [roles, perms] = await Promise.all([api('GET', '/roles'), api('GET', '/permissions')]);
+    const [allRoles, allPerms] = await Promise.all([api('GET', '/roles'), api('GET', '/permissions')]);
+    // company staff only: the agent role and the agent's own permission stay out (Agent bo'limi)
+    const roles = allRoles.filter((r) => r.locked || !r.permissions.includes('sales.agent'));
+    const perms = allPerms.filter((p) => p.key !== 'sales.agent');
     const groups = [];
     for (const p of perms) {
       let g = groups.find((x) => x.name === p.group);
@@ -1018,9 +1094,10 @@ const views = {
     }
     v.innerHTML = `
       <div class="card"><div class="row" style="justify-content:space-between"><h2>Rollar (ruxsatlar to'plami)</h2><button id="addRole">+ Yangi rol</button></div>
+        <p class="muted">Kompaniya ichidagi xodimlar uchun. Agentlarning ruxsatlari — <a href="#agent-perms">Agent → Agent ruxsatlari</a>.</p>
         <div class="table-wrap"><table><tr><th>Rol</th><th class="num">Ruxsatlar</th><th class="num">Xodimlar</th><th></th></tr>
         ${roles.map((r) => `<tr><td><b>${esc(r.name)}</b>${r.locked ? ' <span class="muted">(doim barcha ruxsatlar)</span>' : ''}</td>
-          <td class="num">${r.permissions.length} / ${perms.length}</td><td class="num">${r.users}</td>
+          <td class="num">${r.permissions.filter((k) => k !== 'sales.agent').length} / ${perms.length}</td><td class="num">${r.users}</td>
           <td class="row">${r.locked ? '' : `<button class="small" data-role="${r.id}">Ruxsatlarni sozlash</button>`}
             ${!r.code && !r.users ? `<button class="small ghost" data-delrole="${r.id}">O'chirish</button>` : ''}</td></tr>`).join('')}
         </table></div></div>
@@ -1386,6 +1463,7 @@ const views = {
 // kind 'all': EVERYTHING goes; the login and password of the one admin who remains are asked.
 function wipeWizard(box, kind = 'all') {
   const hist = kind === 'history';
+  let people = false;
   let step = 1;
   let ch = null;
   const render = () => {
@@ -1403,9 +1481,12 @@ function wipeWizard(box, kind = 'all') {
         faqat siz kiritgan <b>bitta admin</b> qoladi.</p>`) + `
         <p class="muted">Tozalashdan oldin avtomatik zaxira olinadi va <b>3 kun</b> ichida tiklash mumkin. Shundan keyin qaytarib bo'lmaydi.
           Avval "Zaxirani yuklab olish" orqali o'zingizda ham nusxa saqlashni tavsiya qilamiz.</p>
+        ${hist ? `<label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" id="wPeople" ${people ? 'checked' : ''}>
+          <b>Xonadonlar, ta'minotchilar va mijozlar ham o'chirilsin</b> (ularning kontragentlari ham; xodimlar va agentlar qoladi)</label>` : ''}
         <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" id="w1"> Tushundim, davom etmoqchiman</label>
         <p><button class="danger" id="wNext" disabled>Davom etish (1/3)</button></p>`;
       $('#w1', box).onchange = (e) => { $('#wNext', box).disabled = !e.target.checked; };
+      $('#wPeople', box)?.addEventListener('change', (e) => { people = e.target.checked; });
       $('#wNext', box).onclick = act(async () => { ch = await api('GET', `/data/challenge${hist ? '?kind=history' : ''}`); step = 2; render(); });
     } else if (step === 2) {
       box.innerHTML = `<p>Siz bot emasligingizni tasdiqlang: <b style="font-size:20px">${esc(ch.question)}</b></p>
@@ -1426,8 +1507,8 @@ function wipeWizard(box, kind = 'all') {
         const f = e.target.elements;
         try {
           if (hist) {
-            const r = await api('POST', '/data/wipe-history', { password: f.password.value, confirm: f.confirm.value, challengeId: ch.id, answer: ch.answer });
-            alert(`Hisobotlar va harakatlar tozalandi. Tiklash nusxasi #${r.safety} — 3 kun saqlanadi (Sozlamalar → Avtomatik zaxiralar).`);
+            const r = await api('POST', '/data/wipe-history', { password: f.password.value, confirm: f.confirm.value, challengeId: ch.id, answer: ch.answer, people });
+            alert(`Hisobotlar va harakatlar tozalandi${people ? "; xonadonlar, ta'minotchilar va mijozlar o'chirildi" : ''}. Tiklash nusxasi #${r.safety} — 3 kun saqlanadi (Sozlamalar → Avtomatik zaxiralar).`);
             route();
             return;
           }

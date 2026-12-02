@@ -114,7 +114,7 @@ export default async function authRoutes(app, { db }) {
       const t = app.jwt.sign({ uid: admin.id, did: 'recovery', aud: client, rec: 1 }, { expiresIn: RECOVERY_TOKEN_TTL });
       return { token: t, user: publicUser(admin) };
     }
-    const row = db.prepare('SELECT * FROM users WHERE (login = ? OR lower(login) = ?) AND active = 1').get(req.body.login.trim(), login);
+    const row = db.prepare('SELECT * FROM users WHERE (login = ? OR lower(login) = ?) AND active = 1 AND COALESCE(no_login, 0) = 0').get(req.body.login.trim(), login);
     if (!row || !bcrypt.compareSync(req.body.password, row.password_hash)) {
       guard.fail(key);
       audit(db, `ip:${req.ip}`, 'auth.fail', { login });
