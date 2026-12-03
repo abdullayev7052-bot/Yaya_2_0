@@ -5,7 +5,7 @@
 // - Price: the "Oddiy sotuv" price (scope 'r'), else the base price.
 // - Goods leave each product's own warehouse (FIFO lots); revenue and cost of goods
 //   go to profit and loss.
-// - Money: cash → the workshop cashbox (Seh kassa), card / bank → the main cashbox,
+// - Money: cash → the cashbox set in Savdo sozlamalari (Seh kassa by default), card / bank → the main cashbox,
 //   "Qarzdorlik" → the customer's balance (a customer must be chosen). Several
 //   payment methods in one sale.
 // - Return: "Toza" → back to its own warehouse (status Yangi), "Muddati o'tgan" →
@@ -17,6 +17,7 @@ import { returnsWarehouse } from './evening.js';
 import { posReceiptHtml } from './loads.js';
 import { priceFor, priceableProducts, pricesFor } from './prices.js';
 import { memberChanged, pickCounterparty } from './counterparties.js';
+import { getSetting } from '../settings.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const nowIso = () => new Date().toISOString();
@@ -85,7 +86,13 @@ export function posProducts(db, { personId = null } = {}) {
 const seh = (db) => db.prepare("SELECT id FROM cashboxes WHERE kind = 'seh' AND active = 1 ORDER BY id LIMIT 1").get()?.id;
 const mainBox = (db) => db.prepare('SELECT id FROM cashboxes WHERE is_main = 1 AND active = 1 ORDER BY id LIMIT 1').get()?.id;
 const methodId = (db, name) => db.prepare('SELECT id FROM payment_methods WHERE name = ?').get(name)?.id ?? null;
-const boxFor = (db, m) => (m === 'cash' ? seh(db) ?? mainBox(db) : mainBox(db));
+// Cash goes to the cashbox set in Savdo sozlamalari (pos_cashbox; Seh kassa by default);
+// card and transfer go to the main cashbox.
+export const posCashbox = (db) => {
+  const set = Number(getSetting(db, 'pos_cashbox'));
+  return (set && db.prepare("SELECT id FROM cashboxes WHERE id = ? AND active = 1 AND COALESCE(kind, '') <> 'agent'").get(set)?.id) || seh(db) || mainBox(db);
+};
+const boxFor = (db, m) => (m === 'cash' ? posCashbox(db) : mainBox(db));
 const methodRow = (db, m) => methodId(db, m === 'cash' ? 'Naqd' : m === 'card' ? 'Karta' : "O'tkazma");
 const cashBal = (db, id) => r2(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ?').get(id).a);
 function cleanPayments(list) {

@@ -2,6 +2,25 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Kassa: Kirim / Chiqim va Tranzaksiya turlari, 2026-12-03
+- **Kassa** (Moliya → Kassa; ilova va monoblokda yangi "Kassa" bo'limi): tepada jami pul va har bir kassa — har birida Naqd / Karta / O'tkazma qancha.
+  Pastda kompaniya kassalaridagi hamma harakat (qaysi bo'limdan bo'lmasin): Kirim yoki Chiqim, summa, to'lov turi, to'lov usuli, kontragent; kassa, Kirim / Chiqim,
+  tur va sana bo'yicha filtr. Har bir yozuv hujjat kabi ochiladi ("Tranzaksiya ma'lumotlari"): kontragent balansi oldin / o'zgarish / keyin va **Bekor qilish** (sabab bilan,
+  hammasi teskari yoziladi). Oddiy savdo va dalada qilingan xonadon to'lovi o'z joyidan bekor qilinadi.
+- **Yangi Kirim / Chiqim** (panelda yon oyna, ilovada alohida ekran): kassa, to'lov turi, to'lov usuli, summa, izoh. Tur kontragentli bo'lsa (Mijoz to'lovi, Agent to'lovi,
+  Ta'minotchiga to'lov, Xodimga to'lov, Xonadonga to'lov...) — faqat o'sha bo'lim kontragentlari ro'yxati chiqadi va uning balansi o'zgaradi (oldin → keyin ko'rinadi).
+  "Xonadonga to'lov" sut hisobidagi to'lov ham bo'ladi (Xonadon to'lovlaridan bekor qilinsa — tranzaksiya ham bekor bo'ladi). "Agent to'lovi" agent qo'lidagi naqddan oladi.
+- **Tranzaksiya turlari** (Moliya → Tranzaksiya turlari): qo'shish, tahrirlash, o'chirish. Har bir turda yo'nalish (Kirim / Chiqim) va kim: Kontragent (Mijoz / Ta'minotchi /
+  Xodim / Agent / Xonadon — balansiga ta'sir qiladi) yoki Boshqa — kompaniya daromadi / xarajati, tur nomi Foyda-zararda alohida qator. Eski "Boshqa xarajat / daromad"
+  va qo'shilgan xarajat moddalari tur bo'ldi. Ishlatilgan tur o'chirilmaydi — o'chirib qo'yiladi (yo'nalishi va bo'limi o'zgarmaydi).
+- **Faqat ikki kassa: Asosiy va Seh.** Yig'uvchilar va boshqa qo'shimcha kassalardagi pul Asosiy kassaga o'tkazildi (to'lov usuli bo'yicha), kassalar yopildi.
+  Yig'uvchi xonadonga dalada to'lasa — pul Asosiy kassadan chiqadi. Yangi kassa ochish tugmasi olib tashlandi.
+- **Agent kassalari Kassada ko'rinmaydi** — agent qo'lidagi naqd Agent bo'limida (agent kartasi, "Ombor va kassa"); kontragent kartasida agent balansiga qo'shiladi.
+  "Kassadan kassaga" — faqat kompaniya kassalari orasida.
+- **Kassani sanash olib tashlandi** (eski sanoq hujjatlari Hujjatlarda qoladi). Eski "Xarajat" / "Boshqa kirim" tugmalari o'rniga Kirim / Chiqim.
+- **Oddiy savdo kassasi** (Savdo sozlamalari): oddiy savdoning naqd puli shu kassaga tushadi va qaytarishda shu kassadan beriladi (odatda Seh kassa); karta va o'tkazma — Asosiy kassaga.
+- 117 ta test.
+
 ## Yaya 2.0 — Yaroqli / Yaroqsiz qayta ishlash, 2026-12-03
 - **Mahsulot turi "Qayta ishlangan"** (Suzma 5%, Achigan qatiq...) — kg mahsulot; Narxlarda sotuvga yoqilsa sotiladi. Ombor turlarida unga ombor belgilanadi
   ("Qayta ishlangan" ombori) — belgilanmaguncha qayta ishlash ishlamaydi.

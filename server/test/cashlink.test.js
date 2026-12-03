@@ -23,15 +23,14 @@ test('household payments leave a cashbox: office → chosen or main, field → t
   // voiding puts the money back
   await call(app, 'POST', `/api/admin/payments/${p1}/void`, b, { reason: 'Xato summa' });
   assert.equal(bal(db, main), 500000);
-  // paid by the collector in the field (offline sync) → their own cashbox, made on first use
+  // paid by the collector in the field (offline sync) → Asosiy kassa (collectors have no cashbox since the Kassa redesign)
   const a = await ali(app);
   await call(app, 'POST', '/api/mobile/sync', a, { payments: [{ uuid: 'pay-field-1', supplierId: 1, amount: 50000, method: 'cash', paidAt: now() }] });
-  const own = db.prepare('SELECT c.id, c.name FROM cashboxes c JOIN cashbox_keepers k ON k.cashbox_id = c.id WHERE k.user_id = ?').get(ids.ali);
-  assert.ok(own, 'the collector got a cashbox');
-  assert.equal(bal(db, own.id), -50000);
+  assert.ok(!db.prepare('SELECT 1 FROM cashboxes c JOIN cashbox_keepers k ON k.cashbox_id = c.id WHERE k.user_id = ?').get(ids.ali), 'no collector cashbox');
+  assert.equal(bal(db, main), 450000);
   // re-sent sync: no second cash entry
   await call(app, 'POST', '/api/mobile/sync', a, { payments: [{ uuid: 'pay-field-1', supplierId: 1, amount: 50000, method: 'cash', paidAt: now() }] });
-  assert.equal(bal(db, own.id), -50000);
+  assert.equal(bal(db, main), 450000);
   // a test collector's payment touches no cashbox
   const t = await login(app, '900000000', '1111');
   const before = db.prepare('SELECT COUNT(*) n FROM cash_entries').get().n;
@@ -44,28 +43,6 @@ test('household payments leave a cashbox: office → chosen or main, field → t
   const det = (await call(app, 'GET', `${F}/balances`, b)).body;
   assert.ok(det.households.rows.some((r) => r.name === 'Karimova Oydin'));
   assert.equal(det.cashboxes.total, sum.cash);
-});
-
-test('cash count (kassa nazorati): a surplus is income; a shortage asks who pays and can be split', async () => {
-  const { app, db, ids } = setup();
-  const b = await boss(app);
-  const main = db.prepare('SELECT id FROM cashboxes WHERE is_main = 1').get().id;
-  await call(app, 'POST', `${F}/cash-openings`, b, { cashboxId: main, amount: 100000 });
-  await call(app, 'POST', `${F}/cash-counts`, b, { cashboxId: main, counted: 101000 });
-  assert.equal(bal(db, main), 101000);
-  assert.equal(pnl(db, 'cash_surplus'), 1000);
-  const ask = await call(app, 'POST', `${F}/cash-counts`, b, { cashboxId: main, counted: 95000 });
-  assert.equal(ask.status, 400);
-  assert.equal(ask.body.details.shortage, 6000);
-  const ok = (await call(app, 'POST', `${F}/cash-counts`, b, { cashboxId: main, counted: 95000, charges: [{ userId: ids.store, amount: 4000 }] })).body;
-  assert.equal(ok.label, 'KS-2');
-  assert.equal(bal(db, main), 95000);
-  assert.equal(pnl(db, 'cash_shortage'), 2000);
-  assert.equal((await call(app, 'GET', `${F}/staff/${ids.store}`, b)).body.balance, 4000, 'the storekeeper owes 4 000');
-  // cancelling the count reverses it
-  await call(app, 'POST', `${F}/docs/${ok.id}/cancel`, b, { reason: 'Qayta sanaladi' });
-  assert.equal(bal(db, main), 101000);
-  assert.equal((await call(app, 'GET', `${F}/staff/${ids.store}`, b)).body.balance, 0);
 });
 
 test('conditional limit: with the alternative starter the output must be 315–330 instead of 320–335', async () => {

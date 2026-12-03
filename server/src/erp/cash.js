@@ -1,0 +1,330 @@
+// Kassa (2026-12-03 redesign). Money moves only as Kirim (in) or Chiqim (out), each with a
+// transaction type (Tranzaksiya turi):
+// - a type has a direction and a section: Mijoz / Ta'minotchi / Xodim / Agent / Xonadon
+//   (then a counterparty of that section is picked and their balance changes), or none —
+//   "Boshqa": then the type itself is a line of profit and loss (company income or expense);
+// - company cashboxes are only Asosiy kassa and Seh kassa; an agent's cashbox is the cash
+//   they hold — it is not listed in Kassalar but on the agent's card ("Agent to'lovi"
+//   takes the money from it);
+// - the Kassa screen shows the balance per cashbox and per payment method, and every
+//   money movement of the company cashboxes (from any section) as one feed.
+//
+// Counterparty balances here always read "positive = they owe us" (as on the counterparty card).
+import { randomUUID } from 'node:crypto';
+import { DOC_TYPES, StockError, cancelDocTx, getDoc, holderName, nextNumber, pnl, r2 } from './stock.js';
+import { staffBalance, vendorBalance } from './finance.js';
+import { personBalance } from './pos.js';
+import { agentIds, ensureAgentCashbox } from './sales.js';
+import { supplierBalance } from '../ledger.js';
+import { getSetting, setSetting } from '../settings.js';
+
+const fail = (m) => { throw new StockError(m); };
+const nowIso = () => new Date().toISOString();
+const J = (v) => { try { return v ? JSON.parse(v) : {}; } catch { return {}; } };
+const num = (v) => (v == null || v === '' ? null : Number(v));
+
+export const CASH_ROLES = { person: 'Mijoz', vendor: "Ta'minotchi", staff: 'Xodim', agent: 'Agent', household: 'Xonadon' };
+export const DIRS = { in: 'Kirim', out: 'Chiqim' };
+
+// ---------------------------------------------------------------- setup
+const SEED_TYPES = [
+  ["Mijoz to'lovi", 'in', 'person'], ["Agent to'lovi", 'in', 'agent'], ["Ta'minotchiga to'lov", 'out', 'vendor'],
+  ["Xodimga to'lov", 'out', 'staff'], ["Xonadonga to'lov", 'out', 'household'], ['Mijozga pul qaytarish', 'out', 'person'],
+];
+export function setupCash(db) {
+  // the cash_types table itself is in ERP_SCHEMA (schema.js)
+  // minimal / old databases (tests, migrations) may lack these tables: nothing to seed then
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").get()) return;
+  const cols = new Set(db.prepare('PRAGMA table_info(payments)').all().map((c) => c.name));
+  if (cols.size && !cols.has('doc_id')) db.exec('ALTER TABLE payments ADD COLUMN doc_id INTEGER');
+  if (!getSetting(db, 'cash_types_seeded')) {
+    db.transaction(() => {
+      const ins = db.prepare('INSERT INTO cash_types (name, direction, role, category_id, sort) VALUES (?, ?, ?, ?, ?)');
+      let i = 0;
+      for (const [n, d, r] of SEED_TYPES) ins.run(n, d, r, null, i++);
+      // The old expense / income lines (Xarajat moddalari) become "Boshqa" types.
+      const cat = (code) => db.prepare('SELECT id, name FROM pnl_categories WHERE code = ?').get(code);
+      for (const [code, d] of [['other_expense', 'out'], ['other_income', 'in']]) { const c = cat(code); if (c) ins.run(c.name, d, null, c.id, i++); }
+      for (const c of db.prepare("SELECT id, name, kind FROM pnl_categories WHERE system = 0 AND COALESCE(active, 1) = 1 ORDER BY kind, name").all()) {
+        ins.run(c.name, c.kind === 'income' ? 'in' : 'out', null, c.id, i++);
+      }
+      setSetting(db, 'cash_types_seeded', '1');
+    })();
+  }
+  consolidateCashboxes(db);
+}
+
+// Only Asosiy and Seh stay: any other company cashbox (collectors', extra ones) hands its
+// money to Asosiy kassa (one transfer per payment method) and is closed. Once.
+function consolidateCashboxes(db) {
+  if (getSetting(db, 'cash_consolidated')) return;
+  const main = db.prepare('SELECT id, name FROM cashboxes WHERE is_main = 1 AND active = 1 ORDER BY id LIMIT 1').get();
+  if (!main) return;
+  const seh = db.prepare("SELECT id FROM cashboxes WHERE kind = 'seh' AND active = 1 ORDER BY id LIMIT 1").get()?.id;
+  db.transaction(() => {
+    const extra = db.prepare("SELECT * FROM cashboxes WHERE active = 1 AND id <> ? AND COALESCE(kind, '') <> 'agent' AND id IS NOT ?").all(main.id, seh ?? null);
+    for (const box of extra) {
+      const parts = db.prepare('SELECT method_id, ROUND(SUM(amount), 2) a FROM cash_entries WHERE cashbox_id = ? GROUP BY method_id HAVING ABS(SUM(amount)) >= 0.005').all(box.id);
+      if (parts.length) {
+        const at = nowIso();
+        const total = r2(parts.reduce((s, p) => s + p.a, 0));
+        const id = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, note, meta, created_by, posted_by, posted_at)
+          VALUES (?, 'cash_move', ?, 'posted', ?, ?, ?, 'system', 'system', ?)`).run(`consolidate-${box.id}`, nextNumber(db, 'cash_move'), at, `${box.name} yopildi`,
+          JSON.stringify({ amount: total, fromId: box.id, from: box.name, toId: main.id, to: main.name }), at).lastInsertRowid);
+        const ins = db.prepare("INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at) VALUES (?, ?, ?, ?, 'move', ?, ?)");
+        for (const p of parts) { ins.run(box.id, -p.a, p.method_id, id, `${main.name}ga o'tkazildi`, at); ins.run(main.id, p.a, p.method_id, id, `${box.name} yopildi`, at); }
+      }
+      db.prepare('UPDATE cashboxes SET active = 0 WHERE id = ?').run(box.id);
+    }
+    setSetting(db, 'cash_consolidated', '1');
+  })();
+}
+
+// ---------------------------------------------------------------- types
+const typeRow = (db, id) => db.prepare('SELECT t.*, c.name AS category FROM cash_types t LEFT JOIN pnl_categories c ON c.id = t.category_id WHERE t.id = ?').get(Number(id));
+const typeOut = (db, t) => ({ ...t, active: !!t.active, role_label: t.role ? CASH_ROLES[t.role] : 'Boshqa', direction_label: DIRS[t.direction],
+  used: !!db.prepare("SELECT 1 FROM docs WHERE type = 'cash_tx' AND json_extract(meta, '$.typeId') = ? LIMIT 1").get(t.id) });
+export const listCashTypes = (db, { all = false } = {}) => db.prepare(`SELECT t.*, c.name AS category FROM cash_types t LEFT JOIN pnl_categories c ON c.id = t.category_id
+  ${all ? '' : 'WHERE t.active = 1'} ORDER BY t.active DESC, t.direction, t.sort, t.name`).all().map((t) => typeOut(db, t));
+export function saveCashType(db, id, b) {
+  const name = String(b?.name ?? '').trim().slice(0, 80);
+  if (!name) fail('Nomini yozing');
+  const cur = id ? typeRow(db, id) : null;
+  if (id && !cur) fail('Tur topilmadi');
+  const direction = cur && cur.used ? cur.direction : (b.direction ?? cur?.direction);
+  if (!DIRS[direction]) fail('Kirim yoki Chiqimni tanlang');
+  let role = b.role === undefined ? cur?.role ?? null : b.role || null;
+  if (role && !CASH_ROLES[role]) fail("Bo'lim noto'g'ri");
+  if (role === 'household' && direction === 'in') fail("Xonadon bo'limi faqat Chiqim bo'ladi (xonadonga to'lov)");
+  const dup = db.prepare('SELECT id FROM cash_types WHERE lower(name) = lower(?) AND direction = ? AND id IS NOT ? AND active = 1').get(name, direction, id ?? null);
+  if (dup) fail('Bunday tur bor');
+  const used = id && typeOut(db, cur).used;
+  if (used && (role ?? null) !== (cur.role ?? null)) fail("Ishlatilgan turning bo'limini o'zgartirib bo'lmaydi — yangisini oching");
+  if (used) role = cur.role;
+  return db.transaction(() => {
+    // A "Boshqa" type is its own line of profit and loss (named after it).
+    let cat = role ? null : cur?.category_id ?? null;
+    const kind = direction === 'in' ? 'income' : 'expense';
+    if (!role && cat) {
+      const c = db.prepare('SELECT * FROM pnl_categories WHERE id = ?').get(cat);
+      if (c && c.kind !== kind) cat = null;
+      else if (c && !c.system) db.prepare('UPDATE pnl_categories SET name = ?, active = 1 WHERE id = ?').run(name, cat);
+    }
+    if (!role && !cat) cat = Number(db.prepare('INSERT INTO pnl_categories (name, kind) VALUES (?, ?)').run(name, kind).lastInsertRowid);
+    const active = b.active == null ? cur?.active ?? 1 : Number(!!b.active);
+    if (id) {
+      db.prepare('UPDATE cash_types SET name = ?, direction = ?, role = ?, category_id = ?, active = ? WHERE id = ?').run(name, direction, role, cat, active, id);
+      return id;
+    }
+    const sort = (db.prepare('SELECT MAX(sort) s FROM cash_types').get().s ?? 0) + 1;
+    return Number(db.prepare('INSERT INTO cash_types (name, direction, role, category_id, sort) VALUES (?, ?, ?, ?, ?)').run(name, direction, role, cat, sort).lastInsertRowid);
+  })();
+}
+// A used type is only switched off (old transactions keep their name); an unused one goes.
+export function deleteCashType(db, id) {
+  const t = typeRow(db, id);
+  if (!t) fail('Tur topilmadi');
+  if (typeOut(db, t).used) { db.prepare('UPDATE cash_types SET active = 0 WHERE id = ?').run(t.id); return { archived: true }; }
+  db.transaction(() => {
+    db.prepare('DELETE FROM cash_types WHERE id = ?').run(t.id);
+    const c = t.category_id && db.prepare('SELECT * FROM pnl_categories WHERE id = ?').get(t.category_id);
+    const usedCat = c && (db.prepare('SELECT 1 FROM pnl_entries WHERE category_id = ? LIMIT 1').get(c.id) || db.prepare('SELECT 1 FROM stock_reasons WHERE category_id = ? LIMIT 1').get(c.id)
+      || db.prepare('SELECT 1 FROM cash_types WHERE category_id = ? LIMIT 1').get(c.id));
+    if (c && !c.system && !usedCat) db.prepare('DELETE FROM pnl_categories WHERE id = ?').run(c.id);
+  })();
+  return { deleted: true };
+}
+
+// ---------------------------------------------------------------- counterparties of a section
+const agentCash = (db, id) => {
+  const box = db.prepare("SELECT id FROM cashboxes WHERE kind = 'agent' AND user_id = ? ORDER BY active DESC, id LIMIT 1").get(id)?.id;
+  return box ? r2(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ?').get(box).a) : 0;
+};
+const agentParty = (db, id) => r2(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'agent' AND party_id = ?").get(id).a);
+// The cash an agent holds counts as owed to us (they hand it over with "Agent to'lovi").
+export const agentTotal = (db, id) => r2(staffBalance(db, id) + agentParty(db, id) + agentCash(db, id));
+export function roleBalance(db, role, id) {
+  if (role === 'person') return personBalance(db, id);
+  if (role === 'staff') return staffBalance(db, id);
+  if (role === 'agent') return agentTotal(db, id);
+  if (role === 'vendor') return r2(-vendorBalance(db, id));
+  if (role === 'household') return r2(-supplierBalance(db, id));
+  return 0;
+}
+const isHidden = (db, u) => u.is_test || db.prepare('SELECT code FROM roles WHERE id = ?').get(u.role_id)?.code === 'admin';
+function roleRows(db, role) {
+  if (role === 'person') return db.prepare('SELECT id, name, phone FROM persons WHERE active = 1 ORDER BY name').all();
+  if (role === 'vendor') return db.prepare('SELECT id, name, phone FROM vendors WHERE active = 1 ORDER BY name').all();
+  if (role === 'household') return db.prepare('SELECT id, name, phone FROM suppliers WHERE active = 1 ORDER BY name').all();
+  const agents = new Set(agentIds(db));
+  return db.prepare('SELECT id, COALESCE(name, login) AS name, phone, is_test, role_id FROM users WHERE active = 1 ORDER BY name').all()
+    .filter((u) => !isHidden(db, u) && (role === 'agent' ? agents.has(u.id) : !agents.has(u.id))).map(({ id, name, phone }) => ({ id, name, phone }));
+}
+export function roleParties(db, role, { q = '', limit = 50 } = {}) {
+  if (!CASH_ROLES[role]) fail("Bo'lim noto'g'ri");
+  const qq = String(q || '').trim().toLowerCase(); const digits = qq.replace(/\D/g, '');
+  return roleRows(db, role).filter((r) => !qq || r.name.toLowerCase().includes(qq) || (digits.length >= 2 && String(r.phone ?? '').includes(digits)))
+    .slice(0, Math.min(Number(limit) || 50, 300)).map((r) => ({ ...r, balance: roleBalance(db, role, r.id) }));
+}
+const partyRow = (db, role, id) => roleRows(db, role).find((r) => r.id === Number(id));
+
+// ---------------------------------------------------------------- Kirim / Chiqim
+export const companyBox = (db, id) => {
+  const c = db.prepare("SELECT * FROM cashboxes WHERE id = ? AND active = 1 AND COALESCE(kind, '') <> 'agent'").get(Number(id));
+  if (!c) fail('Kassani tanlang');
+  return c;
+};
+export const boxBalance = (db, id) => r2(db.prepare('SELECT COALESCE(SUM(amount), 0) AS a FROM cash_entries WHERE cashbox_id = ?').get(id).a);
+const HOUSE_METHOD = { Naqd: 'cash', Karta: 'card' };
+export function createCashTx(db, b, { actor, userId }) {
+  const uuid = String(b?.uuid || randomUUID()).slice(0, 80);
+  const ex = db.prepare('SELECT * FROM docs WHERE uuid = ?').get(uuid);
+  if (ex) { if (ex.type !== 'cash_tx') fail('Bu UUID boshqa hujjatda ishlatilgan'); return ex; }
+  const t = typeRow(db, b.typeId);
+  if (!t || !t.active) fail("To'lov turini tanlang");
+  if (b.direction && b.direction !== t.direction) fail(`"${t.name}" — ${DIRS[t.direction]} turi`);
+  const box = companyBox(db, b.cashboxId);
+  const method = db.prepare('SELECT * FROM payment_methods WHERE id = ? AND active = 1').get(Number(b.methodId));
+  if (!method) fail("To'lov usulini tanlang");
+  const amount = r2(num(b.amount) ?? 0);
+  if (!(amount > 0) || amount > 1e11) fail('Summani kiriting');
+  const p = t.role ? partyRow(db, t.role, b.partyId) : null;
+  if (t.role && !p) fail(`${CASH_ROLES[t.role]}ni tanlang`);
+  if (t.direction === 'out' && boxBalance(db, box.id) < amount - 0.005) fail(`"${box.name}" da yetarli pul yo'q (${boxBalance(db, box.id)})`);
+  const note = b.note ? String(b.note).trim().slice(0, 500) || null : null;
+  const sign = t.direction === 'in' ? 1 : -1;
+  return db.transaction(() => {
+    const at = nowIso();
+    const id = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, to_user, vendor_id, person_id, note, created_by, created_by_id)
+      VALUES (?, 'cash_tx', ?, 'draft', ?, ?, ?, ?, ?, ?, ?)`).run(uuid, nextNumber(db, 'cash_tx'), at, t.role === 'staff' || t.role === 'agent' ? p.id : null,
+      t.role === 'vendor' ? p.id : null, t.role === 'person' ? p.id : null, note, actor, userId).lastInsertRowid);
+    const ctx = { doc: getDoc(db, id), at, touched: new Set() };
+    const before = p ? roleBalance(db, t.role, p.id) : null;
+    const cashIns = db.prepare('INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at, payment_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    const party = (type, amt) => db.prepare('INSERT INTO party_entries (party_type, party_id, amount, kind, doc_id, note, at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(type, p.id, r2(amt), t.direction === 'in' ? 'cash_in' : 'cash_out', id, t.name, at);
+    let paymentId = null;
+    if (t.role === 'household') {
+      // The milk ledger reads payments: the payment is written there too (voided with the transaction).
+      paymentId = Number(db.prepare(`INSERT INTO payments (client_uuid, supplier_id, amount, method, note, paid_at, created_by, number, cashbox_id, doc_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM payments), ?, ?)`).run(`${uuid}-p`, p.id, amount, HOUSE_METHOD[method.name] ?? 'transfer',
+        note, at, actor, box.id, id).lastInsertRowid);
+    }
+    cashIns.run(box.id, sign * amount, method.id, id, t.role === 'household' ? 'household' : 'cash_tx', note ?? t.name, at, paymentId);
+    if (t.role === 'person' || t.role === 'staff') party(t.role, -sign * amount);
+    if (t.role === 'vendor') party('vendor', sign * amount);
+    // The agent hands over the cash they hold (their cashbox goes down), or gets some.
+    if (t.role === 'agent') cashIns.run(ensureAgentCashbox(db, p.id), -sign * amount, method.id, id, 'cash_tx', `${t.name}: ${box.name}`, at, null);
+    if (!t.role) pnl(db, ctx, t.category_id, amount, note ?? t.name);
+    const meta = { direction: t.direction, typeId: t.id, type: t.name, role: t.role, partyId: p?.id ?? null, party: p?.name ?? null, cashboxId: box.id, cashbox: box.name,
+      methodId: method.id, method: method.name, amount, paymentId, balance_before: before, balance_after: p ? roleBalance(db, t.role, p.id) : null };
+    db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ?, meta = ? WHERE id = ?").run(actor, at, JSON.stringify(meta), id);
+    return getDoc(db, id);
+  })();
+}
+export function cancelCashTx(db, id, actor, reason) {
+  const d = getDoc(db, id);
+  if (!d || d.type !== 'cash_tx') fail('Topilmadi');
+  if (d.status === 'cancelled') fail('Allaqachon bekor qilingan');
+  const m = J(d.meta);
+  if (m.direction === 'in' && boxBalance(db, m.cashboxId) < m.amount - 0.005) fail(`Kassada yetarli pul yo'q (${boxBalance(db, m.cashboxId)}) — kirimni bekor qilib bo'lmaydi`);
+  db.transaction(() => {
+    cancelDocTx(db, d, actor, reason || 'Bekor qilindi');
+    if (m.paymentId) db.prepare("UPDATE payments SET voided_at = datetime('now'), void_reason = ?, voided_by = ? WHERE id = ? AND voided_at IS NULL").run(reason || 'Kassa tranzaksiyasi bekor qilindi', actor, m.paymentId);
+  })();
+  return getDoc(db, id);
+}
+
+// ---------------------------------------------------------------- reading
+const naqdId = (db) => db.prepare("SELECT id FROM payment_methods WHERE name = 'Naqd'").get()?.id ?? null;
+// Every company cashbox with its balance split by payment method (no method = cash).
+export function cashOverview(db) {
+  const methods = db.prepare('SELECT id, name, active FROM payment_methods ORDER BY sort, id').all();
+  const cash = naqdId(db);
+  const boxes = db.prepare("SELECT id, name, kind, is_main FROM cashboxes WHERE active = 1 AND COALESCE(kind, '') <> 'agent' ORDER BY is_main DESC, id").all().map((b) => {
+    const parts = new Map(db.prepare('SELECT COALESCE(method_id, ?) m, ROUND(SUM(amount), 2) a FROM cash_entries WHERE cashbox_id = ? GROUP BY COALESCE(method_id, ?)').all(cash, b.id, cash).map((r) => [r.m, r.a]));
+    const by = methods.filter((m) => m.active || Math.abs(parts.get(m.id) ?? 0) >= 0.005).map((m) => ({ id: m.id, name: m.name, balance: r2(parts.get(m.id) ?? 0) }));
+    return { ...b, balance: boxBalance(db, b.id), methods: by };
+  });
+  const totals = methods.map((m) => ({ id: m.id, name: m.name, balance: r2(boxes.reduce((s, b) => s + (b.methods.find((x) => x.id === m.id)?.balance ?? 0), 0)) }))
+    .filter((m) => Math.abs(m.balance) >= 0.005 || methods.find((x) => x.id === m.id).active);
+  return { total: r2(boxes.reduce((s, b) => s + b.balance, 0)), boxes, methods: totals, posCashbox: Number(getSetting(db, 'pos_cashbox')) || null };
+}
+
+const FIXED = { sale: 'Sotuv', return: 'Qaytarish', vendor_pay: "Ta'minotchiga to'lov", purchase: 'Xarid', staff_pay: "Xodimga to'lov", cash_move: 'Kassadan kassaga',
+  cash_open: "Boshlang'ich qoldiq", cash_count: "Kassa sanog'i", vendor_return: "Ta'minotchiga qaytarish", payment: "Mijozdan to'lov" };
+const PREFIX = { cash_tx: 'TR', expense: 'XR', income: 'KR', cash_move: 'KO', cash_open: 'KB', cash_count: 'KS', vendor_pay: 'YT', staff_pay: 'IP', purchase: 'XK' };
+const userName = (db, id) => (id ? holderName(db, { userId: id }) : null);
+function describe(db, row) {
+  const d = row.doc_id ? getDoc(db, row.doc_id) : null;
+  const pay = row.payment_id ? db.prepare('SELECT p.*, s.name AS supplier FROM payments p JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = ?').get(row.payment_id) : null;
+  const m = J(d?.meta);
+  let type = null; let party = null; let role = null;
+  if (d) {
+    type = d.type === 'cash_tx' ? m.type : d.type === 'expense' || d.type === 'income' ? m.category : d.source === 'pos' ? (d.type === 'sale' ? 'Oddiy savdo' : 'Oddiy savdodan qaytarish') : FIXED[d.type] ?? DOC_TYPES[d.type]?.label ?? d.type;
+    if (d.type === 'cash_tx') { party = m.party; role = m.role; }
+    else if (d.vendor_id) { party = db.prepare('SELECT name FROM vendors WHERE id = ?').get(d.vendor_id)?.name ?? null; role = 'vendor'; }
+    else if (d.to_user) { party = userName(db, d.to_user); role = 'staff'; }
+    else if (d.person_id) { party = db.prepare('SELECT name FROM persons WHERE id = ?').get(d.person_id)?.name ?? null; role = 'person'; }
+    else if (d.type === 'cash_move') party = m.from && m.to ? `${m.from} → ${m.to}` : null;
+  } else if (pay) { type = "Xonadonga to'lov"; party = pay.supplier; role = 'household'; } else type = row.kind === 'opening' ? "Boshlang'ich qoldiq" : row.kind ?? '';
+  const label = d ? `${PREFIX[d.type] ?? DOC_TYPES[d.type]?.prefix ?? d.type}-${d.number}` : pay ? `TL-${pay.number}` : `#${row.eid}`;
+  const cancelled = d ? d.status === 'cancelled' : !!pay?.voided_at;
+  return { d, pay, m, type, party, role, label, cancelled };
+}
+export function cashFeed(db, { cashboxId = null, dir = null, from = null, to = null, typeId = null, limit = 200 } = {}) {
+  const where = ["COALESCE(cb.kind, '') <> 'agent'", "COALESCE(e.kind, '') NOT IN ('reversal', 'household_void')"]; const args = [];
+  if (cashboxId) { where.push('e.cashbox_id = ?'); args.push(Number(cashboxId)); }
+  if (from) { where.push("date(e.at, '+5 hours') >= ?"); args.push(from); }
+  if (to) { where.push("date(e.at, '+5 hours') <= ?"); args.push(to); }
+  if (typeId) { where.push("e.doc_id IN (SELECT id FROM docs WHERE type = 'cash_tx' AND json_extract(meta, '$.typeId') = ?)"); args.push(Number(typeId)); }
+  const having = dir === 'in' ? 'SUM(e.amount) > 0.004' : dir === 'out' ? 'SUM(e.amount) < -0.004' : 'ABS(SUM(e.amount)) >= 0.005';
+  const rows = db.prepare(`SELECT e.doc_id, e.payment_id, e.cashbox_id, cb.name AS cashbox, e.method_id, pm.name AS method, ROUND(SUM(e.amount), 2) AS amount, MIN(e.at) AS at,
+      MIN(e.kind) AS kind, MIN(e.id) AS eid, MIN(e.note) AS note
+    FROM cash_entries e JOIN cashboxes cb ON cb.id = e.cashbox_id LEFT JOIN payment_methods pm ON pm.id = e.method_id
+    WHERE ${where.join(' AND ')}
+    GROUP BY COALESCE('d' || e.doc_id, 'p' || e.payment_id, 'e' || e.id), e.cashbox_id, e.method_id HAVING ${having}
+    ORDER BY at DESC, eid DESC LIMIT ?`).all(...args, Math.min(Number(limit) || 200, 1000));
+  return rows.map((r) => {
+    const x = describe(db, r);
+    return { key: r.doc_id ? `d${r.doc_id}` : r.payment_id ? `p${r.payment_id}` : `e${r.eid}`, label: x.label, at: r.at, dir: r.amount > 0 ? 'in' : 'out', amount: Math.abs(r.amount),
+      cashbox_id: r.cashbox_id, cashbox: r.cashbox, method: r.method ?? 'Naqd', type: x.type, party: x.party, role: x.role, role_label: x.role ? CASH_ROLES[x.role] : null,
+      note: (x.d ? x.d.note : x.pay ? x.pay.note : r.note) ?? null, cancelled: x.cancelled, by: x.d?.created_by ?? x.pay?.created_by ?? null };
+  });
+}
+// One transaction as a document: what, where, how, who, and the counterparty's balance
+// before / change / after (when known).
+const FIN_CANCEL = new Set(['expense', 'income', 'cash_move', 'cash_open', 'vendor_pay', 'staff_pay']);
+export function cashTxDetail(db, key) {
+  const k = String(key); const n = Number(k.slice(1));
+  let rows;
+  if (k[0] === 'd') rows = db.prepare("SELECT e.*, cb.name AS cashbox, cb.kind AS box_kind, pm.name AS method FROM cash_entries e JOIN cashboxes cb ON cb.id = e.cashbox_id LEFT JOIN payment_methods pm ON pm.id = e.method_id WHERE e.doc_id = ? AND COALESCE(e.kind, '') <> 'reversal' ORDER BY e.id").all(n);
+  else if (k[0] === 'p') rows = db.prepare("SELECT e.*, cb.name AS cashbox, cb.kind AS box_kind, pm.name AS method FROM cash_entries e JOIN cashboxes cb ON cb.id = e.cashbox_id LEFT JOIN payment_methods pm ON pm.id = e.method_id WHERE e.payment_id = ? AND e.kind = 'household' ORDER BY e.id").all(n);
+  else rows = db.prepare('SELECT e.*, cb.name AS cashbox, cb.kind AS box_kind, pm.name AS method FROM cash_entries e JOIN cashboxes cb ON cb.id = e.cashbox_id LEFT JOIN payment_methods pm ON pm.id = e.method_id WHERE e.id = ?').all(n);
+  if (!rows.length && k[0] !== 'd') return null;
+  const first = rows.find((r) => r.box_kind !== 'agent') ?? rows[0] ?? {};
+  const x = describe(db, { doc_id: k[0] === 'd' ? n : null, payment_id: k[0] === 'p' ? n : first.payment_id ?? null, eid: first.id, kind: first.kind });
+  if (k[0] === 'd' && !x.d) return null;
+  const company = rows.filter((r) => r.box_kind !== 'agent');
+  const sum = r2(company.reduce((s, r) => s + r.amount, 0));
+  const m = x.m;
+  let before = m.balance_before ?? null; let after = m.balance_after ?? null;
+  if (x.d?.type === 'vendor_pay' && before != null) { before = r2(-before); after = r2(-after); }
+  const dir = x.d?.type === 'cash_tx' ? m.direction : sum > 0 ? 'in' : sum < 0 ? 'out' : 'move';
+  let cancel = null; let hint = null;
+  if (x.d?.type === 'cash_tx') cancel = 'cash_tx';
+  else if (x.d && FIN_CANCEL.has(x.d.type)) cancel = 'fin';
+  else if (x.d?.source === 'pos') hint = "Oddiy savdo tarixidan bekor qilinadi";
+  else if (x.pay) hint = "Xonadon to'lovlaridan bekor qilinadi";
+  return {
+    key: k, label: x.label, type: x.type, dir, dir_label: DIRS[dir] ?? 'Kassadan kassaga', amount: x.d?.type === 'cash_tx' ? m.amount : Math.abs(sum) || Math.abs(company[0]?.amount ?? 0),
+    cashbox: company.map((r) => r.cashbox).filter((v, i, a) => a.indexOf(v) === i).join(', ') || m.cashbox || null,
+    method: company.map((r) => r.method ?? 'Naqd').filter((v, i, a) => a.indexOf(v) === i).join(', ') || m.method || null,
+    entries: company.map((r) => ({ cashbox_id: r.cashbox_id, cashbox: r.cashbox, method: r.method, amount: r.amount })),
+    party: x.party, role: x.role, role_label: x.role ? CASH_ROLES[x.role] : (x.d?.type === 'cash_tx' ? 'Boshqa' : null),
+    balance_before: before, balance_after: after, change: before != null && after != null ? r2(after - before) : null,
+    note: (x.d ? x.d.note : x.pay ? x.pay.note : first.note) ?? null, at: x.d?.doc_date ?? x.pay?.paid_at ?? first.at, by: x.d?.created_by ?? x.pay?.created_by ?? null,
+    cancelled: x.cancelled, cancelled_at: x.d?.cancelled_at ?? x.pay?.voided_at ?? null, cancel_reason: x.d?.cancel_reason ?? x.pay?.void_reason ?? null,
+    cancelled_by: x.d?.cancelled_by ?? x.pay?.voided_by ?? null, doc_id: x.d?.id ?? null, doc_type: x.d?.type ?? null, cancel: x.cancelled ? null : cancel, hint: x.cancelled ? null : hint,
+  };
+}

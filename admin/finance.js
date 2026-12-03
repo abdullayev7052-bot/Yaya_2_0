@@ -8,116 +8,234 @@ const finApi = (method, path, body) => api(method, path, body, '/api/erp/finance
 const uuid = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 const signed = (v) => { const n = Math.abs(v) < 0.005 ? 0 : v; return `<span style="color:${n > 0 ? 'var(--ok)' : n < 0 ? 'var(--err)' : 'inherit'}">${n > 0 ? '+' : ''}${fmtMoney(n)}</span>`; };
 async function finMeta() {
-  const [boxes, cats, methods] = await Promise.all([finApi('GET', '/cashboxes'), api('GET', '/pnl-categories', null, '/api/erp'), finApi('GET', '/methods')]);
-  return { boxes: boxes.filter((b) => b.active), cats: cats.filter((c) => c.active !== 0), methods: methods.filter((m) => m.active) };
+  const [boxes, methods] = await Promise.all([finApi('GET', '/cashboxes'), finApi('GET', '/methods')]);
+  return { boxes: boxes.filter((b) => b.active), methods: methods.filter((m) => m.active) };
 }
 const boxOpts = (m) => m.boxes.map((b) => [b.id, `${b.name} (${fmtMoney(b.balance)})`]);
-const methodField = (m) => ({ name: 'methodId', label: "To'lov turi", type: 'select', options: m.methods.map((x) => [x.id, x.name]) });
+const methodField = (m) => ({ name: 'methodId', label: "To'lov usuli", type: 'select', options: m.methods.map((x) => [x.id, x.name]) });
 
 async function cashForm(kind, preset = {}) {
   const m = await finMeta();
-  const T = { expense: ['Xarajat', '/expenses'], income: ['Boshqa kirim', '/incomes'], move: ["Kassadan kassaga o'tkazma", '/cash-moves'], open: ["Kassa boshlang'ich qoldig'i", '/cash-openings'] }[kind];
+  const T = { move: ["Kassadan kassaga o'tkazma", '/cash-moves'], open: ["Kassa boshlang'ich qoldig'i", '/cash-openings'] }[kind];
   const fields = kind === 'move'
     ? [{ name: 'fromId', label: 'Qaysi kassadan', type: 'select', options: boxOpts(m), value: preset.cashboxId }, { name: 'toId', label: 'Qaysi kassaga', type: 'select', options: boxOpts(m), value: m.boxes.find((b) => b.is_main)?.id }]
     : [{ name: 'cashboxId', label: 'Kassa', type: 'select', options: boxOpts(m), value: preset.cashboxId }];
-  if (kind === 'expense' || kind === 'income') fields.push({ name: 'categoryId', label: kind === 'expense' ? 'Xarajat moddasi' : 'Daromad moddasi', type: 'select', options: m.cats.filter((c) => c.kind === kind).map((c) => [c.id, c.name]) });
   fields.push({ name: 'amount', label: kind === 'open' ? 'Summa (kassada hozir bor pul)' : 'Summa', type: 'number', step: '0.01', required: true });
-  if (kind !== 'open' && kind !== 'move') fields.push(methodField(m));
-  fields.push({ name: 'note', label: 'Izoh', required: kind === 'expense' });
+  if (kind === 'move') fields.push(methodField(m));
+  fields.push({ name: 'note', label: 'Izoh' });
   openForm({ title: T[0], fields, submit: 'Saqlash', onSubmit: async (d) => { const r = await finApi('POST', T[1], { ...d, uuid: uuid() }); flash(`${r.label} saqlandi`); } });
 }
 
+// ------------------------------------------------------------------ Kassa (Kirim / Chiqim)
+// The balance per cashbox and per payment method, then every money movement of the
+// company cashboxes; a transaction opens as a document (balance before / change / after,
+// Bekor qilish). New money moves only as Kirim or Chiqim, by transaction type.
+const DIR_BADGE = { in: ['Kirim', 'sent'], out: ['Chiqim', 'error'], move: ["O'tkazma", 'pending'] };
+const dirBadge = (d) => `<span class="badge ${DIR_BADGE[d]?.[1] ?? ''}">${DIR_BADGE[d]?.[0] ?? esc(d)}</span>`;
+const sideDialog = (dlg) => { dlg.classList.add('side'); dlg.addEventListener('close', () => dlg.classList.remove('side'), { once: true }); };
+
 views.finance = async (v) => {
-  const [sum, boxes, methods] = await Promise.all([finApi('GET', '/summary'), finApi('GET', '/cashboxes'), finApi('GET', '/methods')]);
-  const c = can('finance.cash');
+  const q = hashParams();
+  const f = { box: q.get('box') || '', dir: q.get('dir') || '', type: q.get('type') || '', from: q.get('from') || addDays(todayLocal(), -30), to: q.get('to') || todayLocal() };
+  const qs = new URLSearchParams(Object.entries({ cashboxId: f.box, dir: f.dir, typeId: f.type, from: f.from, to: f.to }).filter(([, x]) => x));
+  const [o, feed, tt] = await Promise.all([finApi('GET', '/cash'), finApi('GET', `/cash/feed?${qs}`), finApi('GET', '/cash-types?all=1')]);
+  const go = (patch) => setHash('finance', { ...f, ...patch });
+  const methodsLine = (ms) => ms.map((m) => `<span>${esc(m.name)}: <b>${fmtMoney(m.balance)}</b></span>`).join(' · ');
   v.innerHTML = `<div class="tiles">
-      <div class="tile"><div class="k">Kassalarda jami</div><div class="v">${fmtMoney(sum.cash)}</div></div>
-      <div class="tile"><div class="k">Biz xonadonlarga qarz (sut)</div><div class="v">${fmtMoney(sum.we_owe_households)}</div><div class="s"><a href="#debts">batafsil</a></div></div>
-      <div class="tile"><div class="k">Biz yetkazib beruvchilarga qarz</div><div class="v">${fmtMoney(sum.we_owe_vendors)}</div><div class="s"><a href="#vendors">batafsil</a></div></div>
-      <div class="tile"><div class="k">Biz xodimlarga qarz (oylik, ishbay)</div><div class="v">${fmtMoney(sum.we_owe_staff)}</div><div class="s">xodimlar bizga: ${fmtMoney(sum.staff_owe)}</div></div>
+      <div class="tile ${f.box ? '' : 'sel'}" data-box="" style="cursor:pointer"><div class="k">Jami kassalarda</div><div class="v">${fmtMoney(o.total)}</div><div class="s">${methodsLine(o.methods)}</div></div>
+      ${o.boxes.map((b) => `<div class="tile ${String(b.id) === f.box ? 'sel' : ''}" data-box="${b.id}" style="cursor:pointer"><div class="k">${esc(b.name)}${b.id === o.posCashbox || (!o.posCashbox && b.kind === 'seh') ? ' · oddiy savdo naqdi' : ''}</div>
+        <div class="v">${fmtMoney(b.balance)}</div><div class="s">${methodsLine(b.methods)}</div></div>`).join('')}
     </div>
-    ${c ? `<div class="row" style="margin-bottom:12px"><button data-k="expense">− Xarajat</button><button data-k="income" class="ghost">+ Boshqa kirim</button>
-      <button data-k="move" class="ghost">⇄ Kassadan kassaga</button><button data-k="count" class="ghost">Kassani sanash</button></div>` : ''}
-    <div class="card table-wrap"><table><thead><tr><th>Kassa</th><th>Mas'ullar</th><th class="num">Qoldiq</th>${c ? '<th></th>' : ''}</tr></thead><tbody>
-      ${boxes.map((b) => `<tr class="${b.active ? '' : 'voided'}"><td><a href="#cashbox?id=${b.id}">${esc(b.name)}</a>${b.is_main ? ' <span class="muted">(asosiy)</span>' : ''}</td>
-        <td class="muted">${b.keepers.map(keeperName).join(', ')}</td><td class="num"><b>${fmtMoney(b.balance)}</b></td>${c ? `<td><button class="ghost small" data-cb="${b.id}">Tahrirlash</button></td>` : ''}</tr>`).join('')}
-    </tbody></table>${c ? '<button class="small" id="newCb" style="margin-top:8px">+ Kassa</button>' : ''}
-      <p class="muted">Sut yig'uvchi xonadonga dalada to'lasa, pul uning o'z kassasidan chiqadi; mas'ul "Kassadan kassaga" bilan asosiy kassadan oladi yoki unga topshiradi.</p></div>
-    <div class="card"><h2>To'lov turlari</h2><table><tbody>${methods.map((x) => `<tr class="${x.active ? '' : 'voided'}"><td>${esc(x.name)}</td><td>${c ? `<button class="ghost small" data-pm="${x.id}">Tahrirlash</button>` : ''}</td></tr>`).join('')}</tbody></table>
-      ${c ? '<button class="small" id="newPm" style="margin-top:8px">+ To\'lov turi</button>' : ''}</div>`;
-  $$('[data-k]', v).forEach((b) => { b.onclick = act(() => (b.dataset.k === 'count' ? cashCount() : cashForm(b.dataset.k))); });
-  const pmForm = (x = null) => openForm({ title: x ? "To'lov turi" : "Yangi to'lov turi",
-    fields: [{ name: 'name', label: 'Nomi', value: x?.name, required: true }, ...(x ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: !!x.active }] : [])],
-    onSubmit: (d) => (x ? finApi('PATCH', `/methods/${x.id}`, d) : finApi('POST', '/methods', d)) });
-  $('#newPm', v)?.addEventListener('click', () => pmForm());
-  $$('[data-pm]', v).forEach((b) => { b.onclick = () => pmForm(methods.find((x) => x.id === Number(b.dataset.pm))); });
-  const cbForm = async (cb = null) => {
+    ${o.canCreate ? `<div class="row" style="margin-bottom:12px"><button data-new="in">+ Kirim</button><button data-new="out" class="danger">− Chiqim</button>
+      ${o.canTypes ? `<button data-k="move" class="ghost">⇄ Kassadan kassaga</button><button data-k="open" class="ghost">Boshlang'ich qoldiq</button>` : ''}</div>` : ''}
+    <div class="card"><div class="row" style="align-items:flex-end">
+      <div class="presets">${[['', 'Hammasi'], ['in', 'Kirim'], ['out', 'Chiqim']].map(([k, t]) => `<button class="ghost small ${k === f.dir ? 'on' : ''}" data-dir="${k}">${t}</button>`).join('')}</div>
+      <label>To'lov turi<select id="ftype" data-plain><option value="">Hammasi</option>${tt.types.map((t) => `<option value="${t.id}" ${String(t.id) === f.type ? 'selected' : ''}>${t.direction === 'in' ? '+' : '−'} ${esc(t.name)}</option>`).join('')}</select></label>
+      <label>Dan<input type="date" id="from" value="${f.from}"></label><label>Gacha<input type="date" id="to" value="${f.to}"></label>
+      ${o.canTypes ? '<a href="#cash-types" style="margin-left:auto">Tranzaksiya turlari →</a>' : ''}</div></div>
+    <div class="card table-wrap"><table><thead><tr><th>Vaqt</th><th>Hujjat</th><th></th><th>To'lov turi</th><th>To'lov usuli</th><th>Kontragent</th><th>Kassa</th><th class="num">Summa</th></tr></thead><tbody>
+      ${feed.map((r) => `<tr class="${r.cancelled ? 'voided' : ''}" data-tx="${esc(r.key)}" style="cursor:pointer"><td>${fmtDate(r.at)}</td><td>${esc(r.label)}</td><td>${dirBadge(r.dir)}</td>
+        <td>${esc(r.type ?? '')}</td><td>${esc(r.method)}</td><td>${esc(r.party ?? '')}${r.role_label ? ` <span class="muted">(${esc(r.role_label)})</span>` : ''}</td><td class="muted">${esc(r.cashbox)}</td>
+        <td class="num"><b style="color:${r.dir === 'in' ? 'var(--ok)' : 'var(--err)'}">${r.dir === 'in' ? '+' : '−'}${fmtMoney(r.amount)}</b></td></tr>`).join('')
+        || '<tr><td colspan="8" class="muted">Bu davrda harakat yo\'q</td></tr>'}
+    </tbody></table></div>
+    <div class="card"><h2>Kassalar</h2><table><tbody>
+      ${o.boxes.map((b) => `<tr><td><a href="#cashbox?id=${b.id}">${esc(b.name)}</a>${b.is_main ? ' <span class="muted">(asosiy)</span>' : ''}</td><td class="num">${fmtMoney(b.balance)}</td>
+        <td>${o.canTypes ? `<button class="ghost small" data-cb="${b.id}">Tahrirlash</button>` : ''}</td></tr>`).join('')}
+    </tbody></table>
+      <p class="muted">Kompaniyada ikki kassa: Asosiy va Seh. Agentlar qo'lidagi naqd — Agent bo'limida, har agentning kartasida ("Agent to'lovi" bilan kassaga olinadi).
+        Oddiy savdoning naqd puli Savdo sozlamalarida tanlangan kassaga tushadi; karta va o'tkazma — Asosiy kassaga.</p></div>
+    ${o.canTypes ? '<div class="card" id="pmCard"></div>' : ''}`;
+  $$('[data-box]', v).forEach((t) => { t.onclick = () => go({ box: t.dataset.box }); });
+  $$('[data-dir]', v).forEach((b) => { b.onclick = () => go({ dir: b.dataset.dir }); });
+  $('#ftype', v).onchange = (e) => go({ type: e.target.value });
+  $('#from', v).onchange = (e) => go({ from: e.target.value });
+  $('#to', v).onchange = (e) => go({ to: e.target.value });
+  $$('[data-tx]', v).forEach((tr) => { tr.onclick = act(() => cashTxDialog(tr.dataset.tx)); });
+  $$('[data-new]', v).forEach((b) => { b.onclick = act(() => cashTxForm(b.dataset.new, { cashboxId: Number(f.box) || null })); });
+  $$('[data-k]', v).forEach((b) => { b.onclick = act(() => cashForm(b.dataset.k, { cashboxId: Number(f.box) || null })); });
+  if (!o.canTypes) return;
+  const boxes = (await finApi('GET', '/cashboxes'));
+  const cbForm = async (cb) => {
     const staff = (await loadMeta()).staff;
     const dlg = $('#dlg');
-    dlg.innerHTML = `<form method="dialog"><h2>${cb ? 'Kassa' : 'Yangi kassa'}</h2><label>Nomi<input name="name" required value="${esc(cb?.name ?? '')}"></label>
+    dlg.innerHTML = `<form method="dialog"><h2>Kassa</h2><label>Nomi<input name="name" required value="${esc(cb.name)}"></label>
       <div id="keepEd"></div>
-      ${cb ? `<label style="display:flex;gap:8px;color:var(--text)"><input type="checkbox" name="active" ${cb.active ? 'checked' : ''}> Faol</label>` : ''}
       <p class="err" id="dlgErr"></p><div class="actions"><button type="button" class="ghost" value="cancel">Bekor</button><button value="ok">Saqlash</button></div></form>`;
     const form = $('form', dlg); $('button[value=cancel]', dlg).onclick = () => dlg.close();
-    const readKeepers = keeperEditor($('#keepEd', dlg), 'cashbox', staff, cb?.keepers ?? []);
+    const readKeepers = keeperEditor($('#keepEd', dlg), 'cashbox', staff, cb.keepers ?? []);
     form.onsubmit = async (e) => { e.preventDefault();
-      const body = { name: form.elements.name.value, keepers: readKeepers(), ...(cb ? { active: form.elements.active.checked } : {}) };
-      try { await (cb ? finApi('PATCH', `/cashboxes/${cb.id}`, body) : finApi('POST', '/cashboxes', body)); dlg.close(); route(); } catch (ex) { $('#dlgErr').textContent = ex.message; } };
+      try { await finApi('PATCH', `/cashboxes/${cb.id}`, { name: form.elements.name.value, keepers: readKeepers() }); dlg.close(); route(); } catch (ex) { $('#dlgErr').textContent = ex.message; } };
     dlg.showModal();
   };
-  $('#newCb', v)?.addEventListener('click', act(() => cbForm()));
   $$('[data-cb]', v).forEach((b) => { b.onclick = act(() => cbForm(boxes.find((x) => x.id === Number(b.dataset.cb)))); });
+  const methods = await finApi('GET', '/methods');
+  const pm = $('#pmCard', v);
+  pm.innerHTML = `<h2>To'lov usullari</h2><table><tbody>${methods.map((x) => `<tr class="${x.active ? '' : 'voided'}"><td>${esc(x.name)}</td><td><button class="ghost small" data-pm="${x.id}">Tahrirlash</button></td></tr>`).join('')}</tbody></table>
+    <button class="small" id="newPm" style="margin-top:8px">+ To'lov usuli</button>`;
+  const pmForm = (x = null) => openForm({ title: x ? "To'lov usuli" : "Yangi to'lov usuli",
+    fields: [{ name: 'name', label: 'Nomi', value: x?.name, required: true }, ...(x ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: !!x.active }] : [])],
+    onSubmit: (d) => (x ? finApi('PATCH', `/methods/${x.id}`, d) : finApi('POST', '/methods', d)) });
+  $('#newPm', pm).onclick = () => pmForm();
+  $$('[data-pm]', pm).forEach((b) => { b.onclick = () => pmForm(methods.find((x) => x.id === Number(b.dataset.pm))); });
 };
 
-// Kassa nazorati: count the money; the difference is booked, a shortage asks who pays.
-async function cashCount(preset = null) {
-  const m = await finMeta();
-  const staff = (await loadMeta()).staff;
+// Tranzaksiya ma'lumotlari: one money movement as a document.
+async function cashTxDialog(key) {
+  const d = await finApi('GET', `/cash/feed/${encodeURIComponent(key)}`);
   const dlg = $('#dlg');
-  dlg.innerHTML = `<form method="dialog"><h2>Kassani sanash</h2>
-    <label>Kassa<select name="box">${m.boxes.map((b) => `<option value="${b.id}" data-bal="${b.balance}" ${b.id === preset ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
-    <p>Hisob bo'yicha: <b id="book"></b></p>
-    <label>Sanalgan pul<input name="counted" type="number" step="0.01" min="0" required></label>
-    <p id="diff" class="muted"></p>
-    <fieldset id="who" hidden style="border:1px solid var(--line);border-radius:8px;display:grid;gap:8px"><legend>Kamomad kim hisobiga?</legend>
-      <p class="muted" style="margin:0">Xodim(lar)ga summa yozing; qolgani kompaniya xarajati ("Kassa kamomadi").</p>
-      ${staff.map((u) => `<label class="row" style="align-items:center"><span style="flex:1;color:var(--text)">${esc(u.name)}</span><input type="number" step="0.01" min="0" data-u="${u.id}" style="width:140px"></label>`).join('')}
-    </fieldset>
-    <label>Izoh<input name="note"></label><p class="err" id="dlgErr"></p>
-    <div class="actions"><button type="button" class="ghost" value="cancel">Bekor</button><button value="ok">Saqlash</button></div></form>`;
-  const f = $('form', dlg);
-  const upd = () => {
-    const opt = f.elements.box.selectedOptions[0];
-    const book = Number(opt.dataset.bal);
-    $('#book', dlg).textContent = fmtMoney(book);
-    const c = f.elements.counted.value === '' ? null : Number(f.elements.counted.value);
-    const d = c == null ? 0 : Math.round((c - book) * 100) / 100;
-    $('#diff', dlg).innerHTML = c == null ? '' : d === 0 ? 'Farq yo\'q' : d > 0 ? `<span style="color:var(--ok)">Ortiqcha: +${fmtMoney(d)}</span>` : `<span class="err">Kamomad: ${fmtMoney(-d)}</span>`;
-    $('#who', dlg).hidden = !(d < 0);
-  };
-  f.elements.box.onchange = upd; f.elements.counted.oninput = upd; upd();
+  const row = (k, val) => (val == null || val === '' ? '' : `<tr><td class="muted">${k}</td><td><b>${val}</b></td></tr>`);
+  const bal = d.balance_before != null ? `<div class="card" style="margin:0"><div class="muted" style="margin-bottom:6px">${esc(d.party ?? '')} balansi <span class="muted">(+ bizga qarz, − biz qarzmiz)</span></div>
+    <div class="row" style="justify-content:space-between;text-align:center"><div><div class="muted">Oldin</div><b>${signed(d.balance_before)}</b></div><div><div class="muted">O'zgarish</div><b>${signed(d.change)}</b></div>
+    <div><div class="muted">Keyin</div><b>${signed(d.balance_after)}</b></div></div></div>` : '';
+  dlg.innerHTML = `<form method="dialog"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Tranzaksiya ma'lumotlari</h2>${dirBadge(d.dir)}</div>
+    <div style="font-size:26px;font-weight:700;color:${d.dir === 'in' ? 'var(--ok)' : d.dir === 'out' ? 'var(--err)' : 'inherit'}">${d.dir === 'in' ? '+' : d.dir === 'out' ? '−' : ''}${fmtMoney(d.amount)}</div>
+    ${d.cancelled ? `<p class="err" style="margin:0">Bekor qilingan${d.cancelled_at ? ` · ${fmtDate(d.cancelled_at)}` : ''}${d.cancel_reason ? `: ${esc(d.cancel_reason)}` : ''}</p>` : ''}
+    <table><tbody>${row('Hujjat', esc(d.label))}${row("To'lov turi", esc(d.type ?? ''))}${row("To'lov usuli", esc(d.method ?? ''))}${row('Kassa', esc(d.cashbox ?? ''))}
+      ${row('Kontragent', d.party ? `${esc(d.party)}${d.role_label ? ` <span class="muted">(${esc(d.role_label)})</span>` : ''}` : d.role_label ? esc(d.role_label) : '')}
+      ${row('Vaqt', fmtDate(d.at))}${row('Kim', esc((d.by ?? '').replace(/^user:/, '')))}${row('Izoh', esc(d.note ?? ''))}</tbody></table>
+    ${bal}
+    ${d.hint ? `<p class="muted" style="margin:0">${esc(d.hint)}</p>` : ''}
+    <p class="err" id="dlgErr"></p>
+    <div class="actions">${d.canCancel ? '<button type="button" class="danger" id="txCancel">Bekor qilish</button>' : ''}<button type="button" class="ghost" value="cancel">Yopish</button></div></form>`;
   $('button[value=cancel]', dlg).onclick = () => dlg.close();
-  f.onsubmit = async (e) => {
+  $('#txCancel', dlg)?.addEventListener('click', () => {
+    dlg.close();
+    openForm({ title: `${d.label} — bekor qilish`, danger: true, submit: 'Bekor qilish',
+      intro: '<p class="muted">Hammasi teskari yoziladi: kassa, kontragent balansi, foyda-zarar.</p>',
+      fields: [{ name: 'reason', label: 'Sabab', required: true }], onSubmit: (x) => finApi('POST', `/cash/feed/${encodeURIComponent(key)}/cancel`, x) });
+  });
+  dlg.showModal();
+}
+
+// Yangi Kirim / Chiqim (side panel): to'lov turi, kontragent (if the type has a section),
+// to'lov usuli, summa.
+async function cashTxForm(dir, preset = {}) {
+  const [o, tt, methods] = await Promise.all([finApi('GET', '/cash'), finApi('GET', '/cash-types'), finApi('GET', '/methods')]);
+  const types = tt.types.filter((t) => t.direction === dir);
+  const ms = methods.filter((m) => m.active);
+  const st = { typeId: types[0]?.id ?? null, methodId: ms[0]?.id ?? null, party: null, list: [] };
+  const dlg = $('#dlg');
+  sideDialog(dlg);
+  dlg.innerHTML = `<form method="dialog"><h2>${dir === 'in' ? 'Yangi kirim' : 'Yangi chiqim'}</h2>
+    <label>Kassa<select name="box">${o.boxes.map((b) => `<option value="${b.id}" ${b.id === (preset.cashboxId || o.boxes[0]?.id) ? 'selected' : ''}>${esc(b.name)} (${fmtMoney(b.balance)})</option>`).join('')}</select></label>
+    <label>To'lov turi<select name="type">${types.map((t) => `<option value="${t.id}">${esc(t.name)}${t.role ? ` — ${esc(t.role_label)}` : ''}</option>`).join('')}</select></label>
+    ${types.length ? '' : '<p class="err">Bu yo\'nalishda tur yo\'q — Tranzaksiya turlarida qo\'shing.</p>'}
+    <div id="partyBox" hidden><label><span id="partyLbl">Kontragent</span><input id="pq" placeholder="ism yoki telefon" autocomplete="off"></label>
+      <div id="plist" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px"></div><div id="psel" class="muted"></div></div>
+    <div><div class="muted" style="font-size:13px;margin-bottom:4px">To'lov usuli</div><div class="presets" id="meth">${ms.map((m) => `<button type="button" class="ghost small" data-m="${m.id}">${esc(m.name)}</button>`).join('')}</div></div>
+    <label>Summa<input name="amount" type="number" step="0.01" min="0" required inputmode="decimal"></label>
+    <div id="after" class="muted"></div>
+    <label>Izoh<input name="note"></label>
+    <p class="err" id="dlgErr"></p>
+    <div class="actions"><button type="button" class="ghost" value="cancel">Bekor</button><button value="ok" ${dir === 'out' ? 'class="danger"' : ''}>Saqlash</button></div></form>`;
+  const form = $('form', dlg);
+  const type = () => types.find((t) => t.id === Number(form.elements.type.value));
+  const drawMethods = () => $$('[data-m]', dlg).forEach((b) => b.classList.toggle('on', Number(b.dataset.m) === st.methodId));
+  const drawAfter = () => {
+    const t = type(); const a = Number(form.elements.amount.value) || 0;
+    if (!t?.role || !st.party) { $('#after', dlg).innerHTML = ''; return; }
+    // positive = they owe us: a Kirim from them lowers it, a Chiqim to them raises it (every section)
+    const after = st.party.balance + (dir === 'in' ? -a : a);
+    $('#after', dlg).innerHTML = `Balans: ${signed(st.party.balance)} → <b>${signed(after)}</b> <span class="muted">(+ bizga qarz)</span>`;
+  };
+  const drawList = () => {
+    $('#plist', dlg).innerHTML = st.list.map((p) => `<div data-p="${p.id}" class="row" style="justify-content:space-between;padding:6px 10px;cursor:pointer;${st.party?.id === p.id ? 'background:var(--accent);color:var(--accent-text)' : ''}">
+      <span>${esc(p.name)}${p.phone ? ` <span class="muted">${esc(p.phone)}</span>` : ''}</span><b>${signed(p.balance)}</b></div>`).join('') || '<div class="muted" style="padding:6px 10px">Topilmadi</div>';
+    $$('[data-p]', dlg).forEach((el) => { el.onclick = () => { st.party = st.list.find((p) => p.id === Number(el.dataset.p)); drawList(); drawAfter(); $('#psel', dlg).innerHTML = `Tanlandi: <b>${esc(st.party.name)}</b>`; }; });
+  };
+  let timer = null;
+  const search = async () => { const t = type(); if (!t?.role) return; st.list = await finApi('GET', `/cash/parties?role=${t.role}&q=${encodeURIComponent($('#pq', dlg).value)}`); drawList(); };
+  const onType = () => {
+    const t = type(); st.party = null; $('#psel', dlg).innerHTML = '';
+    $('#partyBox', dlg).hidden = !t?.role;
+    if (t?.role) { $('#partyLbl', dlg).textContent = t.role_label; $('#pq', dlg).value = ''; search(); }
+    drawAfter();
+  };
+  form.elements.type.onchange = onType;
+  $('#pq', dlg).oninput = () => { clearTimeout(timer); timer = setTimeout(search, 250); };
+  $$('[data-m]', dlg).forEach((b) => { b.onclick = () => { st.methodId = Number(b.dataset.m); drawMethods(); }; });
+  form.elements.amount.oninput = drawAfter;
+  drawMethods(); onType();
+  $('button[value=cancel]', dlg).onclick = () => dlg.close();
+  form.onsubmit = async (e) => {
     e.preventDefault();
-    const charges = $$('input[data-u]', f).filter((x) => Number(x.value) > 0).map((x) => ({ userId: Number(x.dataset.u), amount: Number(x.value) }));
+    const t = type();
+    if (t?.role && !st.party) { $('#dlgErr', dlg).textContent = `${t.role_label}ni tanlang`; return; }
     try {
-      const r = await finApi('POST', '/cash-counts', { cashboxId: Number(f.elements.box.value), counted: Number(f.elements.counted.value), charges, note: f.elements.note.value || null, uuid: uuid() });
+      const r = await finApi('POST', '/cash/tx', { uuid: uuid(), direction: dir, typeId: t?.id, cashboxId: Number(form.elements.box.value), methodId: st.methodId,
+        amount: Number(form.elements.amount.value), partyId: st.party?.id ?? null, note: form.elements.note.value || null });
       dlg.close(); flash(`${r.label} saqlandi`); route();
-    } catch (ex) { $('#dlgErr').textContent = ex.message; }
+    } catch (ex) { $('#dlgErr', dlg).textContent = ex.message; }
   };
   dlg.showModal();
 }
+
+// Tranzaksiya turlari: create, edit, delete (a used one is only switched off).
+views['cash-types'] = async (v) => {
+  const { types, roles } = await finApi('GET', '/cash-types?all=1');
+  const manage = can('finance.cash');
+  const who = [['', 'Boshqa (kompaniya daromadi / xarajati)'], ...Object.entries(roles).map(([k, t]) => [k, `Kontragent: ${t}`])];
+  const table = (dir) => `<div class="card"><h2>${dir === 'in' ? 'Kirim turlari' : 'Chiqim turlari'}</h2><div class="table-wrap"><table><thead><tr><th>Nomi</th><th>Kim</th><th>Ta'siri</th><th></th></tr></thead><tbody>
+    ${types.filter((t) => t.direction === dir).map((t) => `<tr class="${t.active ? '' : 'voided'}"><td><b>${esc(t.name)}</b>${t.active ? '' : ' <span class="muted">(o\'chirilgan)</span>'}</td>
+      <td>${t.role ? `Kontragent: ${esc(t.role_label)}` : 'Boshqa'}</td>
+      <td class="muted">${t.role ? `${esc(t.role_label)} balansi o'zgaradi` : `Foyda-zarar: ${dir === 'in' ? 'daromad' : 'xarajat'} "${esc(t.category ?? t.name)}"`}</td>
+      <td class="row">${manage ? `<button class="ghost small" data-ed="${t.id}">Tahrirlash</button>${t.active ? `<button class="ghost small" data-del="${t.id}">🗑</button>` : ''}` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Yo\'q</td></tr>'}
+    </tbody></table></div></div>`;
+  v.innerHTML = `<p><a href="#finance">← Kassa</a></p><div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Tranzaksiya turlari</h2>${manage ? '<button id="add">+ Tur</button>' : ''}</div>
+    <p class="muted">Kassada har bir Kirim / Chiqim shu turlardan biri bilan yoziladi. "Kontragent" turida tegishli bo'lim (Mijoz, Ta'minotchi, Xodim, Agent, Xonadon) tanlanadi va
+      o'sha kontragentning balansi o'zgaradi. "Boshqa" — kompaniyaning daromadi yoki xarajati: tur nomi Foyda-zararda alohida qator bo'ladi.
+      Ishlatilgan tur o'chirilmaydi — faqat o'chirib qo'yiladi (eski yozuvlarda nomi qoladi), uning yo'nalishi va bo'limi o'zgarmaydi.</p></div>
+    <div class="grid2">${table('in')}${table('out')}</div>`;
+  if (!manage) return;
+  const form = (t = null) => openForm({ title: t ? `${t.name} — tahrirlash` : 'Yangi tranzaksiya turi',
+    fields: [{ name: 'name', label: 'Nomi', value: t?.name, required: true },
+      { name: 'direction', label: "Yo'nalishi", type: 'select', options: [['in', 'Kirim'], ['out', 'Chiqim']], value: t?.direction ?? 'out' },
+      { name: 'role', label: 'Kim', type: 'select', options: who, value: t?.role ?? '' },
+      ...(t ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: t.active }] : [])],
+    intro: t?.used ? '<p class="muted">Bu tur ishlatilgan: yo\'nalishi va bo\'limi o\'zgarmaydi.</p>' : '',
+    onSubmit: (d) => (t ? finApi('PUT', `/cash-types/${t.id}`, d) : finApi('POST', '/cash-types', d)) });
+  $('#add', v).onclick = () => form();
+  $$('[data-ed]', v).forEach((b) => { b.onclick = () => form(types.find((x) => x.id === Number(b.dataset.ed))); });
+  $$('[data-del]', v).forEach((b) => { b.onclick = act(async () => {
+    const t = types.find((x) => x.id === Number(b.dataset.del));
+    if (!confirm(`"${t.name}" ${t.used ? "ishlatilgan — o'chirib qo'yilsinmi" : "o'chirilsinmi"}?`)) return;
+    const r = await finApi('DELETE', `/cash-types/${t.id}`);
+    flash(r.archived ? "Ishlatilgan — o'chirib qo'yildi" : "O'chirildi");
+    route();
+  }); });
+};
 
 views.cashbox = async (v) => {
   const q = hashParams();
   const f = { from: q.get('from') || addDays(todayLocal(), -30), to: q.get('to') || todayLocal() };
   const id = q.get('id');
   const c = await finApi('GET', `/cashboxes/${id}?from=${f.from}&to=${f.to}`);
-  const TYPE = { sale: 'Sotuv (eski)', payment: "Mijoz to'lovi (eski)", expense: 'Xarajat', income: 'Boshqa kirim', cash_move: "O'tkazma", cash_open: "Boshlang'ich", purchase: 'Xarid', vendor_pay: "Yetkazib beruvchiga", staff_pay: "Xodimga to'lov", cash_count: "Kassa sanog'i" };
+  const TYPE = { cash_tx: 'Kirim / Chiqim', sale: 'Sotuv', payment: "Mijoz to'lovi (eski)", expense: 'Xarajat', income: 'Boshqa kirim', cash_move: "O'tkazma", cash_open: "Boshlang'ich", purchase: 'Xarid', vendor_pay: "Yetkazib beruvchiga", staff_pay: "Xodimga to'lov", cash_count: "Kassa sanog'i" };
   const KIND = { household: "Xonadonga to'lov (sut)", household_void: "Xonadon to'lovi bekor qilindi" };
-  v.innerHTML = `<p><a href="#finance">← Kassalar</a></p>
+  v.innerHTML = `<p><a href="#finance">← Kassa</a></p>
     <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(c.name)}</h2>
-      ${can('finance.cash') ? `<div class="row"><button data-k="expense" class="small">− Xarajat</button><button data-k="income" class="ghost small">+ Kirim</button><button data-k="move" class="ghost small">⇄ O'tkazma</button><button data-k="count" class="ghost small">Sanash</button></div>` : ''}</div>
+      ${can('finance.cash') ? `<div class="row"><button data-new="in" class="small">+ Kirim</button><button data-new="out" class="small danger">− Chiqim</button><button data-k="move" class="ghost small">⇄ O'tkazma</button></div>` : ''}</div>
       <div class="row" style="margin-top:8px"><label>Dan<input type="date" id="from" value="${f.from}"></label><label>Gacha<input type="date" id="to" value="${f.to}"></label></div></div>
     <div class="tiles"><div class="tile"><div class="k">Davr boshida</div><div class="v">${fmtMoney(c.before)}</div></div><div class="tile"><div class="k">Kirim</div><div class="v" style="color:var(--ok)">${fmtMoney(c.in)}</div></div>
       <div class="tile"><div class="k">Chiqim</div><div class="v" style="color:var(--err)">${fmtMoney(c.out)}</div></div><div class="tile"><div class="k">Davr oxirida</div><div class="v">${fmtMoney(c.after)}</div></div></div>
@@ -127,7 +245,8 @@ views.cashbox = async (v) => {
     </tbody></table></div>`;
   $('#from', v).onchange = (e) => setHash('cashbox', { id, ...f, from: e.target.value });
   $('#to', v).onchange = (e) => setHash('cashbox', { id, ...f, to: e.target.value });
-  $$('[data-k]', v).forEach((b) => { b.onclick = act(() => (b.dataset.k === 'count' ? cashCount(Number(id)) : cashForm(b.dataset.k, { cashboxId: Number(id) }))); });
+  $$('[data-k]', v).forEach((b) => { b.onclick = act(() => cashForm(b.dataset.k, { cashboxId: Number(id) })); });
+  $$('[data-new]', v).forEach((b) => { b.onclick = act(() => cashTxForm(b.dataset.new, { cashboxId: Number(id) })); });
 };
 
 // Balanslar: who owes whom across the whole company, with the people behind each total.
@@ -156,7 +275,7 @@ views['fin-docs'] = async (v) => {
   const q = hashParams();
   const f = { type: q.get('type') || '', from: q.get('from') || addDays(todayLocal(), -30), to: q.get('to') || todayLocal() };
   const list = await finApi('GET', `/docs?${new URLSearchParams(Object.entries(f).filter(([, x]) => x))}`);
-  const TYPES = [['', 'Hammasi'], ['expense', 'Xarajat'], ['income', 'Kirim'], ['cash_move', "O'tkazma"], ['purchase', 'Xarid'], ['vendor_pay', "Yetk. to'lov"], ['salary', 'Oylik'], ['bonus', 'Bonus'], ['fine', 'Jarima'], ['staff_pay', "Xodimga to'lov"]];
+  const TYPES = [['', 'Hammasi'], ['cash_tx', 'Kirim / Chiqim'], ['expense', 'Xarajat (eski)'], ['income', 'Kirim'], ['cash_move', "O'tkazma"], ['purchase', 'Xarid'], ['vendor_pay', "Yetk. to'lov"], ['salary', 'Oylik'], ['bonus', 'Bonus'], ['fine', 'Jarima'], ['staff_pay', "Xodimga to'lov"]];
   v.innerHTML = `<div class="card"><div class="presets">${TYPES.map(([k, t]) => `<button class="ghost small ${k === f.type ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>
     <div class="row" style="margin-top:8px"><label>Dan<input type="date" id="from" value="${f.from}"></label><label>Gacha<input type="date" id="to" value="${f.to}"></label></div></div>
     <div class="card table-wrap"><table><thead><tr><th>Hujjat</th><th>Turi</th><th>Vaqt</th><th>Kim / nima</th><th>Kassa</th><th class="num">Summa</th><th>Izoh</th><th></th></tr></thead><tbody>
@@ -311,14 +430,15 @@ views.pnl = async (v) => {
       <div class="tile"><div class="k">Sof foyda</div><div class="v">${signed(r.net)}</div></div></div>
     <div class="grid2"><div class="card"><h2>Daromadlar</h2><table><tbody>${rows('income')}</tbody></table></div><div class="card"><h2>Xarajatlar</h2><table><tbody>${rows('expense')}</tbody></table></div></div>
     <p class="muted">Sotilgan mahsulot tannarxi (sut, xomashyo, idish, ishbay haq) "Sotilgan mahsulot tannarxi" qatorida. Xonadonlarga to'lovlar sut kirimida tannarxga kiradi.
-      Moddalar nomini Ombor → Sozlamalar → "Daromad va xarajat moddalari"da o'zgartirasiz va yangisini qo'shasiz.</p>`;
+      Kassadagi "Boshqa" daromad / xarajat turlari (Moliya → Tranzaksiya turlari) shu yerda har biri alohida qator. Tizim moddalari nomi — Ombor → Sozlamalar.</p>`;
   $('#from', v).onchange = (e) => setHash('pnl', { ...f, from: e.target.value });
   $('#to', v).onchange = (e) => setHash('pnl', { ...f, to: e.target.value });
 };
 
 GROUPS.splice(GROUPS.findIndex((g) => g[0] === 'reports'), 0, ['finance', 'Moliya']);
 PAGES.push(
-  ['finance', 'Kassalar', ['finance.view', 'finance.cash'], 'finance'],
+  ['finance', 'Kassa', ['finance.view', 'finance.cash'], 'finance'],
+  ['cash-types', 'Tranzaksiya turlari', ['finance.view', 'finance.cash'], 'finance'],
   ['balances', 'Balanslar', 'finance.view', 'finance'],
   ['fin-docs', 'Hujjatlar', 'finance.view', 'finance'],
   ['vendors', 'Yetkazib beruvchilar', ['finance.vendors', 'finance.view'], 'finance'],

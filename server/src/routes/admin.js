@@ -13,6 +13,7 @@ import { purchaseList, purchaseBreakdown, purchaseRows } from '../purchases.js';
 import { intg, setIntg, reloadBots, sendBackup, checkToken, notifyHousehold } from '../integrations.js';
 import { decrypt, encrypt, listSafety, loadSafety, restore, saveSafety, snapshot, wipeHistory } from '../backup.js';
 import { bookHouseholdPayment, voidHouseholdPayment } from '../erp/finance.js';
+import { cancelCashTx } from '../erp/cash.js';
 import { actorName, describe } from '../auditText.js';
 import { memberChanged, pickCounterparty } from '../erp/counterparties.js';
 
@@ -643,8 +644,13 @@ export default async function adminRoutes(app, { db }) {
     if (!reason) return bad(reply, 'Sababini yozing');
     const p = db.prepare('SELECT * FROM payments WHERE id = ? AND voided_at IS NULL').get(req.params.id);
     if (!p) return reply.code(404).send({ error: 'Topilmadi yoki allaqachon bekor qilingan' });
-    db.prepare("UPDATE payments SET voided_at = datetime('now'), void_reason = ?, voided_by = ? WHERE id = ?").run(reason, req.actor, p.id);
-    voidHouseholdPayment(db, p.id);
+    // made in Kassa (Chiqim "Xonadonga to'lov"): the whole transaction is cancelled
+    if (p.doc_id) {
+      try { cancelCashTx(db, p.doc_id, req.actor, reason); } catch (e) { return bad(reply, e.message); }
+    } else {
+      db.prepare("UPDATE payments SET voided_at = datetime('now'), void_reason = ?, voided_by = ? WHERE id = ?").run(reason, req.actor, p.id);
+      voidHouseholdPayment(db, p.id);
+    }
     log(req, 'payment.void', { id: p.id, amount: p.amount, reason });
     notifyHousehold(db, 'void', { paymentId: p.id });
     return { ok: true };

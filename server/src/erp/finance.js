@@ -257,9 +257,9 @@ export function accrueSalaries(db, today = localDay()) {
 }
 
 // ---------------------------------------------------------------- reading
-const FIN_TYPES = ['purchase', 'vendor_return', 'vendor_pay', 'expense', 'income', 'cash_move', 'cash_open', 'cash_count', 'salary', 'bonus', 'fine', 'staff_pay', 'staff_open'];
+const FIN_TYPES = ['cash_tx', 'purchase', 'vendor_return', 'vendor_pay', 'expense', 'income', 'cash_move', 'cash_open', 'cash_count', 'salary', 'bonus', 'fine', 'staff_pay', 'staff_open'];
 const LABEL = {
-  purchase: ['XK', 'Xarid (kirim)'], vendor_return: ['VQ', "Ta'minotchiga qaytarish"], vendor_pay: ['YT', "Ta'minotchiga to'lov"], expense: ['XR', 'Xarajat'], income: ['KR', 'Boshqa kirim'],
+  cash_tx: ['TR', 'Kassa tranzaksiyasi'], purchase: ['XK', 'Xarid (kirim)'], vendor_return: ['VQ', "Ta'minotchiga qaytarish"], vendor_pay: ['YT', "Ta'minotchiga to'lov"], expense: ['XR', 'Xarajat'], income: ['KR', 'Boshqa kirim'],
   cash_move: ['KO', 'Kassadan kassaga'], cash_open: ['KB', "Kassa boshlang'ich qoldig'i"], salary: ['OY', 'Oylik'], bonus: ['BN', 'Bonus'],
   fine: ['JR', 'Jarima'], staff_pay: ['IP', "Xodimga to'lov"], staff_open: ['XB', "Xodim boshlang'ich balansi"], cash_count: ['KS', "Kassa sanog'i"],
 };
@@ -270,7 +270,7 @@ export function finDoc(db, id) {
   const lines = d.type === 'purchase' || d.type === 'vendor_return' ? db.prepare(`SELECT dl.product_id, p.name AS product, p.unit, dl.qty, dl.price FROM doc_lines dl JOIN products p ON p.id = dl.product_id
     WHERE dl.doc_id = ? ORDER BY dl.sort`).all(id).map((l) => ({ ...l, sum: r2(l.qty * l.price) })) : [];
   return {
-    id: d.id, type: d.type, type_label: LABEL[d.type][1], label: `${LABEL[d.type][0]}-${d.number}`, number: d.number, status: d.status, doc_date: d.doc_date, note: d.note,
+    id: d.id, type: d.type, type_label: d.type === 'cash_tx' ? `${m.direction === 'in' ? 'Kirim' : 'Chiqim'}: ${m.type}` : LABEL[d.type][1], label: `${LABEL[d.type][0]}-${d.number}`, number: d.number, status: d.status, doc_date: d.doc_date, note: d.note,
     created_by: d.created_by, vendor_id: d.vendor_id, staff_id: d.to_user, staff: d.to_user ? holderName(db, { userId: d.to_user }) : null,
     cancelled_at: d.cancelled_at, cancel_reason: d.cancel_reason, amount: m.amount ?? m.total ?? 0, ...m, lines,
   };
@@ -322,7 +322,7 @@ export function profitLoss(db, { from, to }) {
 export function balancesSummary(db) {
   const vend = db.prepare('SELECT id FROM vendors').all().map((v) => vendorBalance(db, v.id));
   const staff = db.prepare("SELECT party_id, SUM(amount) AS b FROM party_entries WHERE party_type = 'staff' GROUP BY party_id").all().map((r) => r.b);
-  const boxes = db.prepare('SELECT id, name, is_main FROM cashboxes WHERE active = 1 ORDER BY is_main DESC, name').all().map((c) => ({ ...c, balance: cashboxBalance(db, c.id) }));
+  const boxes = db.prepare("SELECT id, name, is_main FROM cashboxes WHERE active = 1 AND COALESCE(kind, '') <> 'agent' ORDER BY is_main DESC, name").all().map((c) => ({ ...c, balance: cashboxBalance(db, c.id) }));
   const pos = (a) => r2(a.filter((x) => x > 0).reduce((s, x) => s + x, 0));
   const neg = (a) => r2(-a.filter((x) => x < 0).reduce((s, x) => s + x, 0));
   return {
@@ -335,21 +335,14 @@ export function balancesSummary(db) {
 }
 
 // ---------------------------------------------------------------- household payments (milk collection)
-// A payment to a household leaves a cashbox: the one chosen, else the payer's own
-// (a collector gets one made on first use), else the main cashbox.
+// A payment to a household leaves a company cashbox: the one chosen, else Asosiy kassa
+// (collectors have no cashboxes of their own since the 2026-12-03 Kassa redesign).
 // Field payments synced later can never be refused, so the cashbox may go below
-// zero — the cash count shows it. Test users' payments touch no cashbox.
+// zero. Test users' payments touch no cashbox.
 const METHOD_NAME = { cash: 'Naqd', card: 'Karta', transfer: "O'tkazma" };
 export function householdCashbox(db, user, requested) {
   const req = Number(requested);
-  if (req && db.prepare('SELECT 1 FROM cashboxes WHERE id = ? AND active = 1').get(req)) return req;
-  const own = db.prepare('SELECT c.id FROM cashboxes c JOIN cashbox_keepers k ON k.cashbox_id = c.id WHERE k.user_id = ? AND c.active = 1 ORDER BY c.is_main, c.id LIMIT 1').get(user.id);
-  if (own) return own.id;
-  if (user.perms?.has('collect.shift')) {
-    const id = Number(db.prepare('INSERT INTO cashboxes (name) VALUES (?)').run(`${holderName(db, { userId: user.id })} kassasi`).lastInsertRowid);
-    db.prepare('INSERT INTO cashbox_keepers (cashbox_id, user_id) VALUES (?, ?)').run(id, user.id);
-    return id;
-  }
+  if (req && db.prepare("SELECT 1 FROM cashboxes WHERE id = ? AND active = 1 AND COALESCE(kind, '') <> 'agent'").get(req)) return req;
   return db.prepare('SELECT id FROM cashboxes WHERE is_main = 1 AND active = 1 ORDER BY id LIMIT 1').get()?.id ?? null;
 }
 export function bookHouseholdPayment(db, paymentId, user, requested) {
@@ -410,7 +403,7 @@ export function balancesDetail(db) {
   const staff = db.prepare("SELECT party_id AS id, ROUND(SUM(amount), 2) AS b FROM party_entries WHERE party_type = 'staff' GROUP BY party_id").all()
     .filter((r) => Math.abs(r.b) >= 0.01).map((r) => ({ id: r.id, name: holderName(db, { userId: r.id }), balance: r2(-r.b) })).sort((a, b) => b.balance - a.balance);
   const households = householdBalances.filter((r) => Math.abs(r.balance) >= 0.01).map((r) => ({ id: r.id, name: r.name, balance: r2(r.balance) }));
-  const cashboxes = db.prepare('SELECT id, name, is_main FROM cashboxes WHERE active = 1 ORDER BY is_main DESC, name').all().map((c) => ({ ...c, balance: cashboxBalance(db, c.id) }));
+  const cashboxes = db.prepare("SELECT id, name, is_main FROM cashboxes WHERE active = 1 AND COALESCE(kind, '') <> 'agent' ORDER BY is_main DESC, name").all().map((c) => ({ ...c, balance: cashboxBalance(db, c.id) }));
   const pos = (a) => r2(a.filter((x) => x.balance > 0).reduce((s0, x) => s0 + x.balance, 0));
   const neg = (a) => r2(-a.filter((x) => x.balance < 0).reduce((s0, x) => s0 + x.balance, 0));
   return {

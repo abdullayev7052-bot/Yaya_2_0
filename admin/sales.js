@@ -576,7 +576,8 @@ views['return-limits'] = soon('Qaytarish limitlari', "Har bir do'kon (yoki do'ko
 views['order-advice'] = soon('Buyurtma tavsiyalari', "Do'konning sotuv tarixiga qarab keyingi tashrif uchun tavsiya qilinadigan miqdorlar (qoida va algoritm keyin kelishiladi).");
 
 views['sales-settings'] = async (v) => {
-  const [types, s, regions] = await Promise.all([salesApi('GET', '/shop-types'), salesApi('GET', '/settings'), salesApi('GET', '/regions?all=1')]);
+  const [types, s, regions, pc] = await Promise.all([salesApi('GET', '/shop-types'), salesApi('GET', '/settings'), salesApi('GET', '/regions?all=1'),
+    api('GET', '/pos-cashbox', null, '/api/erp/finance').catch(() => null)]);
   const manage = can('sales.manage');
   v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2>Do'kon turlari</h2>${manage ? '<button id="addT">+ Tur</button>' : ''}</div>
       <p class="muted"><a href="#prices">Narxlar</a> sahifasida narx turi do'kon turiga biriktiriladi — o'sha turdagi hamma do'konlarga.</p>
@@ -601,8 +602,12 @@ views['sales-settings'] = async (v) => {
           "6 soat oldingacha" — ishlab chiqarish kuni 00:00 dan 6 soat oldin, ya'ni oldingi kun soat 18:00 gacha buyurtmani o'zgartirish mumkin.
 </p>
         ${manage ? '<div><button>Saqlash</button></div>' : ''}</form></div>
+    ${pc ? `<div class="card"><h2>Oddiy savdo kassasi</h2>
+      <p class="muted">Sotuvchi / omborchi oddiy savdoda olgan <b>naqd</b> pul shu kassaga tushadi, qaytarishda pul shu kassadan beriladi. Karta va o'tkazma — Asosiy kassaga.</p>
+      <div class="row"><label>Kassa<select id="posBox" ${manage ? '' : 'disabled'}>${pc.boxes.map((b) => `<option value="${b.id}" ${b.id === pc.cashboxId ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label></div></div>` : ''}
     <div class="card" id="rcpt"></div>`;
   receiptCard($('#rcpt', v), manage);
+  $('#posBox', v)?.addEventListener('change', act(async (e) => { await api('PUT', '/pos-cashbox', { cashboxId: Number(e.target.value) }, '/api/erp/finance'); flash('Oddiy savdo kassasi saqlandi'); }));
   if (!manage) return;
   const tform = (t = {}) => [{ name: 'name', label: 'Nomi', value: t.name, required: true }, ...(t.id ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: t.active }] : [])];
   $('#addT', v).onclick = () => openForm({ title: "Yangi do'kon turi", fields: tform(), onSubmit: (d) => salesApi('POST', '/shop-types', d) });

@@ -9,6 +9,7 @@
 // the oldest lots first (FIFO).
 import { migrateStageRates, migrateTexV2 } from './tex.js';
 import { ensureReprocessStages } from './reprocess.js';
+import { setupCash } from './cash.js';
 import { migratePrice2, migratePriceTypes } from './prices.js';
 import { setupCounterparties } from './counterparties.js';
 import { mergeFinishedWarehouse } from './stock.js';
@@ -150,6 +151,19 @@ CREATE TABLE IF NOT EXISTS pnl_categories (
   kind TEXT NOT NULL DEFAULT 'expense' CHECK (kind IN ('expense','income')),
   system INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1
+);
+
+-- Kassa transaction types (Tranzaksiya turlari): Kirim / Chiqim, a counterparty section
+-- (role) or none ("Boshqa": its own profit-and-loss line, category_id). See cash.js.
+CREATE TABLE IF NOT EXISTS cash_types (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('in','out')),
+  role TEXT,
+  category_id INTEGER REFERENCES pnl_categories(id),
+  sort INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 -- Profit and loss entries not tied to a sale (losses, write-offs, surpluses...).
@@ -1054,6 +1068,8 @@ export function seedErp(db) {
   if (!db.prepare('SELECT 1 FROM cashboxes WHERE is_main = 1').get()) db.prepare("INSERT INTO cashboxes (name, is_main, kind) VALUES ('Asosiy kassa', 1, 'main')").run();
   // The workshop's own cashbox (Seh kassa): ordinary sales, money from persons.
   if (!db.prepare("SELECT 1 FROM cashboxes WHERE kind = 'seh'").get()) db.prepare("INSERT INTO cashboxes (name, kind) VALUES ('Seh kassa', 'seh')").run();
+  // Kassa: transaction types (Kirim / Chiqim), only Asosiy and Seh as company cashboxes.
+  setupCash(db);
   // Reprocessing: what happened to containers that did not come out.
   if (!db.prepare("SELECT 1 FROM stock_reasons WHERE section = 'reprocess'").get()) {
     const cat = db.prepare("SELECT id FROM pnl_categories WHERE code = 'container_loss'").get().id;

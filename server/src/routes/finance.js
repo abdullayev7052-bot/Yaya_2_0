@@ -8,9 +8,15 @@ import { audit } from '../db/index.js';
 import { makeGuard } from '../auth.js';
 import { StockError, cancelDoc } from '../erp/stock.js';
 import {
-  balancesDetail, balancesSummary, cashboxBalance, cashboxStatement, createCashCount, createCashMove, createCashOpening, createExpense, createIncome, createPurchase, createStaffEntry,
+  balancesDetail, balancesSummary, cashboxBalance, cashboxStatement, createCashMove, createCashOpening, createExpense, createIncome, createPurchase, createStaffEntry,
   createVendorPayment, finDoc, listFinDocs, listVendors, profitLoss, saveVendor, setSalary, staffBalance, statementOf,
 } from '../erp/finance.js';
+
+import {
+  CASH_ROLES, cancelCashTx, cashFeed, cashOverview, cashTxDetail, createCashTx, deleteCashType, listCashTypes, roleParties, saveCashType,
+} from '../erp/cash.js';
+import { setSetting } from '../settings.js';
+import { posCashbox } from '../erp/pos.js';
 
 const today = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
 
@@ -31,7 +37,8 @@ export default async function financeRoutes(app, { db }) {
   app.get('/pnl', guard('finance.view'), async (req) => profitLoss(db, { from: req.query.from || `${today().slice(0, 7)}-01`, to: req.query.to || today() }));
 
   // ---------------------------------------------------------------- cashboxes
-  app.get('/cashboxes', guard('finance.view', 'finance.cash'), async () => db.prepare('SELECT * FROM cashboxes ORDER BY is_main DESC, active DESC, name').all()
+  // Company cashboxes only (Asosiy, Seh): an agent's cashbox is on the agent's card.
+  app.get('/cashboxes', guard('finance.view', 'finance.cash'), async () => db.prepare("SELECT * FROM cashboxes WHERE COALESCE(kind, '') <> 'agent' ORDER BY is_main DESC, active DESC, name").all()
     .map((c) => ({ ...c, balance: cashboxBalance(db, c.id),
       keepers: keepersOf(db, 'cashbox', c.id) })));
   app.get('/cashboxes/:id', guard('finance.view', 'finance.cash'), async (req, reply) => {
@@ -76,8 +83,6 @@ export default async function financeRoutes(app, { db }) {
   cashOp('/expenses', createExpense, 'finance.cash', 'finance.expense');
   cashOp('/incomes', createIncome, 'finance.cash', 'finance.income');
   cashOp('/cash-openings', createCashOpening, 'finance.cash', 'finance.cash_open');
-  // Kassa nazorati: count the money; a shortage asks who pays (like a stock count).
-  cashOp('/cash-counts', createCashCount, 'finance.cash', 'finance.cash_count');
   // Moving money: finance.cash from any cashbox; a keeper from their own cashbox to the main one.
   app.post('/cash-moves', need(), async (req, reply) => {
     const b = req.body ?? {};
@@ -87,6 +92,84 @@ export default async function financeRoutes(app, { db }) {
       if (!own || !main) return reply.code(403).send({ error: "Faqat o'z kassangizdan asosiy kassaga topshira olasiz" });
     }
     return run(reply, () => { const d = createCashMove(db, b, ctx(req)); log(req, 'finance.cash_move', { id: d.id, amount: b.amount }); return finDoc(db, d.id); });
+  });
+  // ---------------------------------------------------------------- Kassa (Kirim / Chiqim)
+  // Who sees which cashbox: finance rights — all company cashboxes; a keeper — their own.
+  const fullCash = (req) => has(req, 'finance.view') || has(req, 'finance.cash');
+  const myBoxes = (req) => (fullCash(req) ? null : new Set(db.prepare('SELECT cashbox_id FROM cashbox_keepers WHERE user_id = ?').all(req.me.id).map((r) => r.cashbox_id)));
+  const noCash = (reply) => reply.code(403).send({ error: "Kassaga ruxsat yo'q" });
+  app.get('/cash', need(), async (req, reply) => {
+    const mine = myBoxes(req);
+    if (mine && !mine.size) return noCash(reply);
+    const o = cashOverview(db);
+    if (!mine) return { ...o, canCreate: has(req, 'finance.cash'), canCancel: has(req, 'finance.cash'), canTypes: has(req, 'finance.cash') };
+    const boxes = o.boxes.filter((b) => mine.has(b.id));
+    return { ...o, boxes, total: boxes.reduce((s, b) => s + b.balance, 0), methods: o.methods.map((m) => ({ ...m, balance: boxes.reduce((s, b) => s + (b.methods.find((x) => x.id === m.id)?.balance ?? 0), 0) })),
+      canCreate: boxes.some((b) => canCash(db, req.me.id, b.id, 'payment_in') || canCash(db, req.me.id, b.id, 'expense_out')), canCancel: false, canTypes: false };
+  });
+  app.get('/cash/feed', need(), async (req, reply) => {
+    const mine = myBoxes(req);
+    if (mine && !mine.size) return noCash(reply);
+    const cb = Number(req.query.cashboxId) || null;
+    if (mine && cb && !mine.has(cb)) return noCash(reply);
+    const list = cashFeed(db, { cashboxId: cb, dir: req.query.dir || null, from: req.query.from || null, to: req.query.to || null, typeId: req.query.typeId || null, limit: req.query.limit });
+    return mine ? list.filter((r) => mine.has(r.cashbox_id)) : list;
+  });
+  app.get('/cash/feed/:key', need(), async (req, reply) => {
+    const d = cashTxDetail(db, req.params.key);
+    if (!d) return reply.code(404).send({ error: 'Topilmadi' });
+    const mine = myBoxes(req);
+    if (mine && !d.entries.some((e) => mine.has(e.cashbox_id))) return noCash(reply);
+    return { ...d, canCancel: !!d.cancel && has(req, 'finance.cash') };
+  });
+  app.post('/cash/feed/:key/cancel', guard('finance.cash'), async (req, reply) => run(reply, () => {
+    const d = cashTxDetail(db, req.params.key);
+    if (!d) return reply.code(404).send({ error: 'Topilmadi' });
+    if (!d.cancel) return bad(reply, d.hint || "Bu yozuvni bu yerdan bekor qilib bo'lmaydi");
+    const reason = req.body?.reason ? String(req.body.reason).trim().slice(0, 300) : '';
+    if (!reason) return bad(reply, 'Sababini yozing');
+    if (d.cancel === 'cash_tx') cancelCashTx(db, d.doc_id, req.actor, reason);
+    else cancelDoc(db, d.doc_id, req.actor, reason);
+    log(req, 'finance.cash_cancel', { key: d.key, label: d.label, amount: d.amount });
+    return cashTxDetail(db, req.params.key);
+  }));
+  app.post('/cash/tx', need(), async (req, reply) => run(reply, () => {
+    const b = req.body ?? {};
+    const t = db.prepare('SELECT direction FROM cash_types WHERE id = ?').get(Number(b.typeId));
+    if (!has(req, 'finance.cash') && !(t && canCash(db, req.me.id, Number(b.cashboxId), t.direction === 'in' ? 'payment_in' : 'expense_out'))) return noCash(reply);
+    const d = createCashTx(db, b, ctx(req));
+    log(req, 'finance.cash_tx', { id: d.id, number: d.number, typeId: b.typeId, amount: b.amount });
+    return cashTxDetail(db, `d${d.id}`);
+  }));
+  // Tranzaksiya turlari
+  app.get('/cash-types', need(), async (req) => ({ types: listCashTypes(db, { all: req.query.all === '1' }), roles: CASH_ROLES }));
+  app.post('/cash-types', guard('finance.cash'), async (req, reply) => run(reply, () => {
+    const id = saveCashType(db, null, req.body ?? {});
+    log(req, 'finance.cash_type', { id, name: req.body?.name });
+    return { id };
+  }));
+  app.put('/cash-types/:id', guard('finance.cash'), async (req, reply) => run(reply, () => {
+    saveCashType(db, Number(req.params.id), req.body ?? {});
+    log(req, 'finance.cash_type', { id: Number(req.params.id), name: req.body?.name });
+    return { ok: true };
+  }));
+  app.delete('/cash-types/:id', guard('finance.cash'), async (req, reply) => run(reply, () => {
+    const r = deleteCashType(db, Number(req.params.id));
+    log(req, 'finance.cash_type_delete', { id: Number(req.params.id), ...r });
+    return r;
+  }));
+  app.get('/cash/parties', need(), async (req, reply) => run(reply, () => roleParties(db, String(req.query.role || ''), { q: req.query.q, limit: req.query.limit })));
+  // Oddiy savdo: which cashbox takes the cash (Savdo sozlamalari).
+  app.get('/pos-cashbox', guard('finance.cash', 'finance.view', 'sales.manage', 'sales.view'), async () => ({
+    cashboxId: posCashbox(db),
+    boxes: db.prepare("SELECT id, name FROM cashboxes WHERE active = 1 AND COALESCE(kind, '') <> 'agent' ORDER BY is_main DESC, id").all(),
+  }));
+  app.put('/pos-cashbox', guard('finance.cash', 'sales.manage'), async (req, reply) => {
+    const id = Number(req.body?.cashboxId);
+    if (!db.prepare("SELECT 1 FROM cashboxes WHERE id = ? AND active = 1 AND COALESCE(kind, '') <> 'agent'").get(id)) return bad(reply, 'Kassani tanlang');
+    setSetting(db, 'pos_cashbox', id);
+    log(req, 'finance.pos_cashbox', { id });
+    return { ok: true };
   });
   app.get('/main-cashbox', need(), async () => db.prepare('SELECT id, name FROM cashboxes WHERE is_main = 1 AND active = 1 ORDER BY id LIMIT 1').get() ?? null);
 

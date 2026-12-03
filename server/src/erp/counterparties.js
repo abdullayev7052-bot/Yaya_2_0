@@ -19,6 +19,7 @@ import { StockError } from './stock.js';
 import { agentIds } from './sales.js';
 import { personBalance } from './pos.js';
 import { staffBalance, vendorBalance } from './finance.js';
+import { agentTotal } from './cash.js';
 import { statement as householdStatement, supplierBalance } from '../ledger.js';
 
 export const CP_ROLES = { household: 'Xonadon', person: 'Mijoz', vendor: "Ta'minotchi", staff: 'Xodim', agent: 'Agent' };
@@ -63,7 +64,9 @@ function membersOf(db, cpId) {
   for (const v of db.prepare('SELECT id, name, phone, active FROM vendors WHERE cp_id = ?').all(cpId)) out.push({ role: 'vendor', ...v, balance: -vendorBalance(db, v.id) });
   for (const u of db.prepare('SELECT id, COALESCE(name, login) AS name, phone, active, is_test, role_id, COALESCE(no_login, 0) AS no_login FROM users WHERE cp_id = ?').all(cpId)) {
     if (isHidden(db, u)) continue;
-    out.push({ role: agents.has(u.id) || db.prepare("SELECT 1 FROM roles WHERE id = ? AND code = 'agent'").get(u.role_id) ? 'agent' : 'staff', id: u.id, name: u.name, phone: u.phone, active: u.active, no_login: !!u.no_login, balance: staffBalance(db, u.id) });
+    const role = agents.has(u.id) || db.prepare("SELECT 1 FROM roles WHERE id = ? AND code = 'agent'").get(u.role_id) ? 'agent' : 'staff';
+    // an agent's balance includes the cash they hold (their cashbox) and goods at their fault
+    out.push({ role, id: u.id, name: u.name, phone: u.phone, active: u.active, no_login: !!u.no_login, balance: role === 'agent' ? agentTotal(db, u.id) : staffBalance(db, u.id) });
   }
   return out.map((m) => ({ ...m, role_label: CP_ROLES[m.role], active: !!m.active, balance: r2(m.balance || 0) }));
 }

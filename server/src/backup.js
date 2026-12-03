@@ -149,7 +149,7 @@ export const KEEP_TABLES = [
   'products', 'units', 'warehouses', 'warehouse_keepers', 'warehouse_types', 'product_stages', 'stock_reasons', 'pnl_categories', 'wage_types',
   'recipes', 'recipe_lines', 'recipe_alts', 'recipe_outputs', 'recipe_rates', 'recipe_limits',
   'customer_types', 'customers', 'product_prices', 'return_types', 'payment_methods', 'cashboxes', 'cashbox_keepers', 'vendors',
-  'kiosks', 'kiosk_users', 'vehicles', 'vehicle_agents', 'persons', 'price_types', 'price_type_items', 'regions', 'counterparties', 'agent_prices', 'agent_settings',
+  'kiosks', 'kiosk_users', 'vehicles', 'vehicle_agents', 'persons', 'price_types', 'price_type_items', 'regions', 'counterparties', 'agent_prices', 'agent_settings', 'cash_types',
 ];
 // people: also the households, suppliers and till customers (and counterparties left with
 // nobody); staff, agents and their counterparties stay.
