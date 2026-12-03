@@ -47,7 +47,7 @@ views.finance = async (v) => {
         <div class="v">${fmtMoney(b.balance)}</div><div class="s">${methodsLine(b.methods)}</div></div>`).join('')}
     </div>
     ${o.canCreate ? `<div class="row" style="margin-bottom:12px"><button data-new="in">+ Kirim</button><button data-new="out" class="danger">− Chiqim</button>
-      ${o.canTypes ? `<button data-k="move" class="ghost">⇄ Kassadan kassaga</button><button data-k="open" class="ghost">Boshlang'ich qoldiq</button>` : ''}</div>` : ''}
+      ${o.canTypes ? '<button data-k="move" class="ghost">⇄ Kassadan kassaga</button>' : ''}</div>` : ''}
     <div class="card"><div class="row" style="align-items:flex-end">
       <div class="presets">${[['', 'Hammasi'], ['in', 'Kirim'], ['out', 'Chiqim']].map(([k, t]) => `<button class="ghost small ${k === f.dir ? 'on' : ''}" data-dir="${k}">${t}</button>`).join('')}</div>
       <label>To'lov turi<select id="ftype" data-plain><option value="">Hammasi</option>${tt.types.map((t) => `<option value="${t.id}" ${String(t.id) === f.type ? 'selected' : ''}>${t.direction === 'in' ? '+' : '−'} ${esc(t.name)}</option>`).join('')}</select></label>
@@ -135,11 +135,13 @@ async function cashTxForm(dir, preset = {}) {
   const types = tt.types.filter((t) => t.direction === dir);
   const ms = methods.filter((m) => m.active);
   const st = { typeId: types[0]?.id ?? null, methodId: ms[0]?.id ?? null, party: null, list: [] };
+  const presetType = preset.role ? types.find((t) => t.role === preset.role) : null;
+  const boxSel = preset.cashboxId || o.boxes.find((b) => b.is_main)?.id || o.boxes[0]?.id;
   const dlg = $('#dlg');
   sideDialog(dlg);
   dlg.innerHTML = `<form method="dialog"><h2>${dir === 'in' ? 'Yangi kirim' : 'Yangi chiqim'}</h2>
-    <label>Kassa<select name="box">${o.boxes.map((b) => `<option value="${b.id}" ${b.id === (preset.cashboxId || o.boxes[0]?.id) ? 'selected' : ''}>${esc(b.name)} (${fmtMoney(b.balance)})</option>`).join('')}</select></label>
-    <label>To'lov turi<select name="type">${types.map((t) => `<option value="${t.id}">${esc(t.name)}${t.role ? ` — ${esc(t.role_label)}` : ''}</option>`).join('')}</select></label>
+    <label>Kassa<select name="box">${o.boxes.map((b) => `<option value="${b.id}" ${b.id === boxSel ? 'selected' : ''}>${esc(b.name)} (${fmtMoney(b.balance)})</option>`).join('')}</select></label>
+    <label>To'lov turi<select name="type">${types.map((t) => `<option value="${t.id}" ${t.id === presetType?.id ? 'selected' : ''}>${esc(t.name)}${t.role ? ` — ${esc(t.role_label)}` : ''}</option>`).join('')}</select></label>
     ${types.length ? '' : '<p class="err">Bu yo\'nalishda tur yo\'q — Tranzaksiya turlarida qo\'shing.</p>'}
     <div id="partyBox" hidden><label><span id="partyLbl">Kontragent</span><input id="pq" placeholder="ism yoki telefon" autocomplete="off"></label>
       <div id="plist" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px"></div><div id="psel" class="muted"></div></div>
@@ -177,6 +179,12 @@ async function cashTxForm(dir, preset = {}) {
   $$('[data-m]', dlg).forEach((b) => { b.onclick = () => { st.methodId = Number(b.dataset.m); drawMethods(); }; });
   form.elements.amount.oninput = drawAfter;
   drawMethods(); onType();
+  if (presetType && preset.party) {
+    st.party = preset.party; st.list = [preset.party];
+    $('#pq', dlg).value = preset.party.name; drawList(); drawAfter();
+    $('#psel', dlg).innerHTML = `Tanlandi: <b>${esc(preset.party.name)}</b>`;
+    setTimeout(() => form.elements.amount.focus(), 50);
+  }
   $('button[value=cancel]', dlg).onclick = () => dlg.close();
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -247,28 +255,6 @@ views.cashbox = async (v) => {
   $('#to', v).onchange = (e) => setHash('cashbox', { id, ...f, to: e.target.value });
   $$('[data-k]', v).forEach((b) => { b.onclick = act(() => cashForm(b.dataset.k, { cashboxId: Number(id) })); });
   $$('[data-new]', v).forEach((b) => { b.onclick = act(() => cashTxForm(b.dataset.new, { cashboxId: Number(id) })); });
-};
-
-// Balanslar: who owes whom across the whole company, with the people behind each total.
-views.balances = async (v) => {
-  const d = await finApi('GET', '/balances');
-  const LINK = { households: (r) => `#supplier?id=${r.id}`, vendors: (r) => `#vendor?id=${r.id}`, staff: (r) => `#staff-fin?id=${r.id}`, cashboxes: (r) => `#cashbox?id=${r.id}` };
-  const REV = { households: 'Xonadonlar bizga qarz', vendors: 'Yetkazib beruvchilar bizga qarz', staff: 'Xodimlar bizga qarz' };
-  const card = (k) => {
-    const g = d[k];
-    return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(g.title)}</h2><b style="font-size:20px">${fmtMoney(g.total)}</b></div>
-      ${g.reverse ? `<p class="muted" style="margin:4px 0 0">${REV[k]}: ${fmtMoney(g.reverse)}</p>` : ''}
-      <table style="margin-top:8px"><tbody>${g.rows.slice(0, 15).map((r) => `<tr><td><a href="${LINK[k](r)}">${esc(r.name)}</a></td><td class="num" style="color:${r.balance < 0 ? 'var(--muted)' : 'inherit'}">${fmtMoney(r.balance)}</td></tr>`).join('') || '<tr><td class="muted">Yo\'q</td></tr>'}
-      ${g.rows.length > 15 ? `<tr><td class="muted" colspan="2">va yana ${g.rows.length - 15} ta</td></tr>` : ''}</tbody></table></div>`;
-  };
-  const net = d.cashboxes.total - d.households.total + d.households.reverse - d.vendors.total + d.vendors.reverse - d.staff.total + d.staff.reverse;
-  v.innerHTML = `<div class="tiles">
-      <div class="tile"><div class="k">Kassalarda</div><div class="v">${fmtMoney(d.cashboxes.total)}</div></div>
-      <div class="tile"><div class="k">Bizga qarzlar</div><div class="v" style="color:var(--ok)">${fmtMoney(d.households.reverse + d.vendors.reverse + d.staff.reverse)}</div><div class="s">xodimlar, xonadonlar, yetkazib beruvchilar</div></div>
-      <div class="tile"><div class="k">Bizning qarzlarimiz</div><div class="v" style="color:var(--err)">${fmtMoney(d.households.total + d.vendors.total + d.staff.total)}</div><div class="s">xonadonlar, yetkazib beruvchilar, xodimlar</div></div>
-      <div class="tile"><div class="k">Pul + bizga qarz − bizning qarz</div><div class="v">${fmtMoney(net)}</div><div class="s">ombordagi mahsulotsiz</div></div>
-    </div>
-    <div class="grid2">${['cashboxes', 'households', 'vendors', 'staff'].map(card).join('')}</div>`;
 };
 
 views['fin-docs'] = async (v) => {
@@ -435,11 +421,178 @@ views.pnl = async (v) => {
   $('#to', v).onchange = (e) => setHash('pnl', { ...f, to: e.target.value });
 };
 
-GROUPS.splice(GROUPS.findIndex((g) => g[0] === 'reports'), 0, ['finance', 'Moliya']);
+
+// ------------------------------------------------------------------ Balanslar
+// Every counterparty balance in one place (+ they owe us, − we owe them). Xonadonlar,
+// Ta'minotchilar, Xodimlar: "To'lov qilish" opens the Kassa Chiqim panel preset; Mijozlar,
+// Agentlar: "Pul olish" opens the Kirim panel preset (Asosiy kassa). No "add new" here.
+const BAL_ROLES = {
+  household: ['bal-households', 'Xonadonlar', 'out', "To'lov qilish", (r) => `#supplier?id=${r.id}`],
+  vendor: ['bal-vendors', "Ta'minotchilar", 'out', "To'lov qilish", (r) => `#vendor?id=${r.id}`],
+  person: ['bal-persons', 'Mijozlar', 'in', 'Pul olish', (r) => `#customer?id=${r.id}`],
+  agent: ['bal-agents', 'Agentlar', 'in', 'Pul olish', (r) => `#agent-statement?id=${r.id}`],
+  staff: ['bal-staff', 'Xodimlar', 'out', "To'lov qilish", (r) => `#staff-fin?id=${r.id}`],
+};
+const balTiles = (t) => `<div class="tiles">
+  <div class="tile"><div class="k">Bizga qarz (qarzdorlik)</div><div class="v" style="color:var(--ok)">${fmtMoney(t.theyOwe)}</div><div class="s">${t.debtors} ta</div></div>
+  <div class="tile"><div class="k">Biz qarzmiz (haqdorlik)</div><div class="v" style="color:var(--err)">${fmtMoney(t.weOwe)}</div><div class="s">${t.creditors} ta</div></div>
+  <div class="tile"><div class="k">Umumiy balans</div><div class="v">${signed(t.net)}</div><div class="s">+ bizga qarz, − biz qarzmiz</div></div></div>`;
+const balFilter = (rows, f) => rows.filter((r) => (f === 'debt' ? r.balance > 0.004 : f === 'credit' ? r.balance < -0.004 : f === 'zero' ? Math.abs(r.balance) < 0.005 : true));
+const balChips = (f) => `<div class="presets">${[['', 'Hammasi'], ['debt', 'Bizga qarzlar'], ['credit', 'Biz qarzmiz'], ['zero', 'Nol']].map(([k, t]) => `<button class="ghost small ${k === f ? 'on' : ''}" data-f="${k}">${t}</button>`).join('')}</div>`;
+for (const [role, [hash, title, dir, btn, link]] of Object.entries(BAL_ROLES)) {
+  views[hash] = async (v) => {
+    const q = hashParams();
+    const f = { q: q.get('q') || '', f: q.get('f') || '' };
+    const d = await finApi('GET', `/balances/role/${role}?q=${encodeURIComponent(f.q)}`);
+    const pay = can('finance.cash');
+    const rows = balFilter(d.rows, f.f);
+    v.innerHTML = `${balTiles(d.totals)}
+      <div class="card"><div class="row" style="align-items:center"><h2 style="margin:0">${title} <span class="muted">(${rows.length})</span></h2>
+        <input id="q" value="${esc(f.q)}" placeholder="Ism yoki telefon" style="flex:1;min-width:180px">${balChips(f.f)}</div></div>
+      <div class="card table-wrap"><table><thead><tr><th>№</th><th>${CP_ROLE_ONE[role]}</th><th>Telefon</th>${role === 'household' ? '<th class="num">Olingan</th><th class="num">To\'langan</th><th>Oxirgi to\'lov</th>' : ''}<th class="num">Balans</th>${pay ? '<th></th>' : ''}</tr></thead><tbody>
+        ${rows.map((r, i) => `<tr class="${r.active ? '' : 'voided'}"><td>${i + 1}</td><td><a href="${link(r)}">${esc(r.name)}</a></td><td class="muted">${esc(r.phone ?? '')}</td>
+          ${role === 'household' ? `<td class="num">${fmtMoney(r.purchased)}</td><td class="num">${fmtMoney(r.paid)}</td><td class="muted">${esc(fmtDate(r.last_payment).slice(0, 10))}</td>` : ''}
+          <td class="num"><b>${signed(r.balance)}</b></td>${pay ? `<td><button class="small ${dir === 'in' ? '' : 'ghost'}" data-pay="${r.id}">${btn}</button></td>` : ''}</tr>`).join('')
+          || `<tr><td colspan="8" class="muted">Topilmadi</td></tr>`}
+      </tbody></table></div>`;
+    let t;
+    $('#q', v).oninput = (e) => { clearTimeout(t); t = setTimeout(() => setHash(hash, { ...f, q: e.target.value }), 400); };
+    if (f.q) { $('#q', v).focus(); $('#q', v).setSelectionRange(f.q.length, f.q.length); }
+    $$('[data-f]', v).forEach((b) => { b.onclick = () => setHash(hash, { ...f, f: b.dataset.f }); });
+    $$('[data-pay]', v).forEach((b) => { b.onclick = act(() => { const r = d.rows.find((x) => x.id === Number(b.dataset.pay)); return cashTxForm(dir, { role, party: { id: r.id, name: r.name, balance: r.balance } }); }); });
+  };
+}
+const CP_ROLE_ONE = { household: 'Xonadon', vendor: "Ta'minotchi", person: 'Mijoz', agent: 'Agent', staff: 'Xodim' };
+
+views['bal-cps'] = async (v) => {
+  const q = hashParams();
+  const f = { q: q.get('q') || '', f: q.get('f') || '' };
+  const d = await finApi('GET', `/balances/counterparties?q=${encodeURIComponent(f.q)}`);
+  const rows = balFilter(d.rows, f.f);
+  v.innerHTML = `${balTiles(d.totals)}
+    <div class="card"><div class="row" style="align-items:center"><h2 style="margin:0">Kontragentlar <span class="muted">(${rows.length})</span></h2>
+      <input id="q" value="${esc(f.q)}" placeholder="Ism, telefon yoki manzil" style="flex:1;min-width:180px">${balChips(f.f)}</div>
+      <p class="muted" style="margin:6px 0 0">Har bir kontragentning umumiy balansi — barcha rollari (xonadon, mijoz, ta'minotchi, xodim, agent) birga.</p></div>
+    <div class="card table-wrap"><table><thead><tr><th>№</th><th>Kontragent</th><th>Telefon</th><th>Kim</th><th class="num">Umumiy balans</th></tr></thead><tbody>
+      ${rows.map((r, i) => `<tr class="${r.active ? '' : 'voided'}"><td>${i + 1}</td><td><a href="#counterparty?key=${r.key}">${esc(r.name)}</a></td><td class="muted">${esc(r.phone ?? '')}</td>
+        <td class="muted">${esc(r.roles.join(', '))}</td><td class="num"><b>${signed(r.balance)}</b></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Topilmadi</td></tr>'}
+    </tbody></table></div>`;
+  let t;
+  $('#q', v).oninput = (e) => { clearTimeout(t); t = setTimeout(() => setHash('bal-cps', { ...f, q: e.target.value }), 400); };
+  if (f.q) { $('#q', v).focus(); $('#q', v).setSelectionRange(f.q.length, f.q.length); }
+  $$('[data-f]', v).forEach((b) => { b.onclick = () => setHash('bal-cps', { ...f, f: b.dataset.f }); });
+};
+
+// Balanslarni o'rnatish: the documents, a new one, and one opened.
+views['bal-set'] = async (v) => {
+  const q = hashParams();
+  if (q.get('new')) return balSetNew(v);
+  if (q.get('id')) return balSetView(v, Number(q.get('id')));
+  const f = { from: q.get('from') || addDays(todayLocal(), -90), to: q.get('to') || todayLocal() };
+  const list = await finApi('GET', `/balance-sets?from=${f.from}&to=${f.to}`);
+  const manage = can('finance.cash') || can('staff.manage');
+  v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Balanslarni o'rnatish</h2>
+      ${manage ? '<button id="new">+ Yaratish</button>' : ''}</div>
+    <p class="muted">Kontragent balansida xato bo'lsa to'g'rilash yoki ishlab turgan biznesni boshlashda hozirgi balanslarni kiritish uchun. Bir hujjatda bir nechta kontragent;
+      shu paytdan balans yozilgan "haqiqat"dan davom etadi. <b>+ bizga qarz, − biz qarzmiz.</b></p>
+    <div class="row"><label>Dan<input type="date" id="from" value="${f.from}"></label><label>Gacha<input type="date" id="to" value="${f.to}"></label></div></div>
+    <div class="card table-wrap"><table><thead><tr><th>Hujjat</th><th>Sana va vaqt</th><th>Kontragentlar</th><th class="num">Jami farq</th><th>Izoh</th><th>Kim</th></tr></thead><tbody>
+      ${list.map((d) => `<tr class="${d.status === 'cancelled' ? 'voided' : ''}" data-id="${d.id}" style="cursor:pointer"><td><a href="#bal-set?id=${d.id}">${esc(d.label)}</a></td><td>${fmtDate(d.at)}</td>
+        <td>${esc(d.lines.slice(0, 3).map((l) => `${l.name} (${l.role_label}): ${fmtMoney(l.target)}`).join('; '))}${d.lines.length > 3 ? ` <span class="muted">va yana ${d.lines.length - 3} ta</span>` : ''}</td>
+        <td class="num">${signed(d.diff)}</td><td class="muted">${esc(d.note ?? '')}${d.cancel_reason ? ` · bekor: ${esc(d.cancel_reason)}` : ''}</td><td class="muted">${esc((d.by ?? '').replace(/^user:/, ''))}</td></tr>`).join('')
+        || '<tr><td colspan="6" class="muted">Hujjat yo\'q</td></tr>'}
+    </tbody></table></div>`;
+  $('#new', v)?.addEventListener('click', () => setHash('bal-set', { new: 1 }));
+  $('#from', v).onchange = (e) => setHash('bal-set', { ...f, from: e.target.value });
+  $('#to', v).onchange = (e) => setHash('bal-set', { ...f, to: e.target.value });
+};
+async function balSetView(v, id) {
+  const d = await finApi('GET', `/balance-sets/${id}`);
+  const manage = can('finance.cash') || can('staff.manage');
+  v.innerHTML = `<p><a href="#bal-set">← Balanslarni o'rnatish</a></p>
+    <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(d.label)}${d.status === 'cancelled' ? ' <span class="badge error">bekor qilingan</span>' : ''}</h2>
+      ${manage && d.status !== 'cancelled' ? '<button class="danger" id="cancel">Bekor qilish</button>' : ''}</div>
+      <p class="muted">${fmtDate(d.at)} · ${esc((d.by ?? '').replace(/^user:/, ''))}${d.note ? ` · ${esc(d.note)}` : ''}${d.cancel_reason ? ` · <span class="err">bekor: ${esc(d.cancel_reason)}</span>` : ''}</p></div>
+    <div class="card table-wrap"><table><thead><tr><th>№</th><th>Kontragent</th><th>Kim</th><th class="num">Edi (tizimda)</th><th class="num">Haqiqat</th><th class="num">Farqi</th></tr></thead><tbody>
+      ${d.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.name)}</td><td class="muted">${esc(l.role_label)}</td><td class="num">${signed(l.before)}</td><td class="num"><b>${signed(l.target)}</b></td><td class="num">${signed(l.diff)}</td></tr>`).join('')}
+      <tr><td colspan="5"><b>Jami farq</b></td><td class="num"><b>${signed(d.diff)}</b></td></tr></tbody></table></div>`;
+  $('#cancel', v)?.addEventListener('click', () => openForm({ title: `${d.label} — bekor qilish`, danger: true, submit: 'Bekor qilish',
+    intro: '<p class="muted">Har bir kontragent balansi o\'sha farqqa qaytariladi.</p>', fields: [{ name: 'reason', label: 'Sabab', required: true }],
+    onSubmit: (x) => finApi('POST', `/balance-sets/${d.id}/cancel`, x) }));
+}
+async function balSetNew(v) {
+  const lines = []; // { role, role_label, id, name, phone, balance, target }
+  v.innerHTML = `<p><a href="#bal-set">← Balanslarni o'rnatish</a></p>
+    <div class="card"><h2>Yangi: balanslarni o'rnatish</h2><label>Izoh<input id="note" maxlength="300" placeholder="Masalan: noto'g'ri hisoblangan ekan"></label></div>
+    <div class="card"><div class="table-wrap"><table><thead><tr><th>№</th><th>Kontragent</th><th>Kim</th><th class="num">Tizimda</th><th class="num">Haqiqat</th><th class="num">Farqi</th><th></th></tr></thead>
+      <tbody id="rows"></tbody></table></div>
+      <div style="position:relative;margin-top:8px"><input id="find" placeholder="🔍 Kontragent qo'shish: ism yoki telefon" autocomplete="off" style="width:100%">
+        <div id="hits" class="card" style="position:absolute;left:0;right:0;top:100%;z-index:5;max-height:300px;overflow:auto;padding:4px;margin-top:2px" hidden></div></div>
+      <p class="muted">Haqiqat — real hayotdagi hozirgi summa: <b>musbat — kontragent bizga qarz</b>, <b>minus — biz unga qarzmiz</b>. Shu paytdan balans shu summadan davom etadi.</p>
+      <p class="err" id="err"></p>
+      <div class="row" style="justify-content:flex-end"><button class="ghost" id="back">Bekor qilish</button><button id="save">Saqlash</button></div></div>`;
+  const draw = () => {
+    $('#rows', v).innerHTML = lines.map((l, i) => {
+      const diff = l.target === '' ? null : Number(l.target) - l.balance;
+      return `<tr data-i="${i}"><td>${i + 1}</td><td><b>${esc(l.name)}</b> <span class="muted">${esc(l.phone ?? '')}</span></td><td class="muted">${esc(l.role_label)}</td>
+        <td class="num">${signed(l.balance)}</td><td class="num"><input type="number" step="1" data-t value="${esc(l.target)}" style="width:150px;text-align:right"></td>
+        <td class="num" data-diff>${diff == null ? '' : signed(diff)}</td><td><button class="ghost small" data-del>🗑</button></td></tr>`;
+    }).join('') + (lines.length ? `<tr><td colspan="5"><b>Jami farq</b></td><td class="num"><b id="tot">${signed(lines.reduce((s, l) => s + (l.target === '' ? 0 : Number(l.target) - l.balance), 0))}</b></td><td></td></tr>`
+      : '<tr><td colspan="7" class="muted">Pastdagi qidiruvdan kontragent qo\'shing</td></tr>');
+  };
+  draw();
+  $('#rows', v).oninput = (e) => {
+    const tr = e.target.closest('tr[data-i]'); if (!tr || !e.target.hasAttribute('data-t')) return;
+    const l = lines[Number(tr.dataset.i)]; l.target = e.target.value;
+    $('[data-diff]', tr).innerHTML = l.target === '' ? '' : signed(Number(l.target) - l.balance);
+    $('#tot', v).innerHTML = signed(lines.reduce((s, x) => s + (x.target === '' ? 0 : Number(x.target) - x.balance), 0));
+  };
+  $('#rows', v).onclick = (e) => { const tr = e.target.closest('tr[data-i]'); if (tr && e.target.hasAttribute('data-del')) { lines.splice(Number(tr.dataset.i), 1); draw(); } };
+  let timer; let hits = [];
+  const find = $('#find', v); const box = $('#hits', v);
+  const search = async () => {
+    const qq = find.value.trim();
+    if (!qq) { box.hidden = true; return; }
+    hits = await finApi('GET', `/balance-sets/candidates?q=${encodeURIComponent(qq)}`);
+    box.innerHTML = hits.map((h, i) => `<div data-h="${i}" class="row" style="justify-content:space-between;padding:6px 8px;cursor:pointer;border-radius:6px">
+      <span><b>${esc(h.name)}</b> <span class="muted">${esc(h.role_label)}${h.phone ? ` · ${esc(h.phone)}` : ''}</span></span><b>${signed(h.balance)}</b></div>`).join('') || '<div class="muted" style="padding:6px 8px">Topilmadi</div>';
+    box.hidden = false;
+    $$('[data-h]', box).forEach((el) => {
+      el.onmouseenter = () => { el.style.background = 'var(--line)'; }; el.onmouseleave = () => { el.style.background = ''; };
+      el.onclick = () => {
+        const h = hits[Number(el.dataset.h)];
+        if (lines.some((l) => l.role === h.role && l.id === h.id)) { flash(`${h.name} (${h.role_label}) allaqachon qo'shilgan`, 'err'); return; }
+        lines.push({ ...h, target: '' }); draw(); find.value = ''; box.hidden = true; find.focus();
+        $$('[data-t]', v).at(-1)?.focus();
+      };
+    });
+  };
+  find.oninput = () => { clearTimeout(timer); timer = setTimeout(search, 250); };
+  find.onblur = () => setTimeout(() => { box.hidden = true; }, 200);
+  find.onfocus = () => { if (find.value.trim()) search(); };
+  $('#back', v).onclick = () => setHash('bal-set', {});
+  $('#save', v).onclick = act(async () => {
+    $('#err', v).textContent = '';
+    if (!lines.length) { $('#err', v).textContent = "Kamida bitta kontragent qo'shing"; return; }
+    const empty = lines.find((l) => l.target === '');
+    if (empty) { $('#err', v).textContent = `${empty.name}: haqiqiy summani yozing`; return; }
+    const d = await finApi('POST', '/balance-sets', { uuid: uuid(), note: $('#note', v).value || null, lines: lines.map((l) => ({ role: l.role, id: l.id, target: Number(l.target) })) });
+    flash(`${d.label} saqlandi`);
+    setHash('bal-set', { id: d.id });
+  });
+}
+
+GROUPS.splice(GROUPS.findIndex((g) => g[0] === 'reports'), 0, ['finance', 'Moliya'], ['balances', 'Balanslar']);
 PAGES.push(
   ['finance', 'Kassa', ['finance.view', 'finance.cash'], 'finance'],
   ['cash-types', 'Tranzaksiya turlari', ['finance.view', 'finance.cash'], 'finance'],
-  ['balances', 'Balanslar', 'finance.view', 'finance'],
+  ['bal-households', 'Xonadonlar', ['finance.view', 'finance.cash', 'debts.view'], 'balances'],
+  ['bal-vendors', "Ta'minotchilar", ['finance.view', 'finance.cash', 'debts.view'], 'balances'],
+  ['bal-persons', 'Mijozlar', ['finance.view', 'finance.cash', 'debts.view'], 'balances'],
+  ['bal-agents', 'Agentlar', ['finance.view', 'finance.cash', 'debts.view'], 'balances'],
+  ['bal-staff', 'Xodimlar', ['finance.view', 'finance.cash', 'debts.view'], 'balances'],
+  ['bal-cps', 'Kontragent', ['finance.view', 'finance.cash', 'debts.view'], 'balances'],
+  ['bal-set', "Balanslarni o'rnatish", ['finance.view', 'finance.cash', 'debts.view'], 'balances'],
   ['fin-docs', 'Hujjatlar', 'finance.view', 'finance'],
   ['vendors', 'Yetkazib beruvchilar', ['finance.vendors', 'finance.view'], 'finance'],
   ['payroll', 'Oylik', ['finance.payroll', 'finance.view'], 'finance'],

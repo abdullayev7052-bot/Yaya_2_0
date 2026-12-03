@@ -4,7 +4,7 @@ import * as api from '../api';
 import { Logo } from '../components';
 import Collector from './Collector';
 import Profile from './Profile';
-import { Debts, MyPayments, Payments, ShiftDetail, Shifts, Today } from './Office';
+import { MyPayments, ShiftDetail, Shifts, Today } from './Office';
 import { PaymentForm, SupplierCard } from './Supplier';
 import { InventoryForm, Stock, StockForm, canStock } from './Stock';
 import { CloseShift, MoveScreen, NewTask, Production, TaskScreen, canProduce } from './Production';
@@ -22,7 +22,7 @@ import { C, s } from '../ui';
 
 // One app for all staff. The sections shown depend only on the person's permissions:
 // a collector sees the shift; a storekeeper or accountant sees shifts to accept,
-// debts and payments; a manager sees the day's figures as well.
+// the cash; a manager sees the day's figures as well.
 const AGENT_APP = process.env.EXPO_PUBLIC_APP === 'agent';
 const TABS = [
   ['collect', 'Smena', () => api.can('collect.shift')],
@@ -40,8 +40,6 @@ const TABS = [
   ['reprocess', 'Qayta ishlash', canReprocess],
   ['stock', 'Ombor', canStock],
   ['cash', 'Kassa', canCash],
-  ['debts', 'Qarzlar', () => api.can('debts.view')],
-  ['pays', 'To\'lovlar', () => api.can('debts.view')],
   // Collector's own payments only — shown when they lack the broad debts.view.
   ['mypays', 'To\'lovlarim', () => api.can('payments.view_own') && !api.can('debts.view')],
   ['me', 'Profil', () => true],
@@ -127,8 +125,6 @@ export default function Home({ tick, refresh, onLogout }) {
   else if (current === 'shifts') body = <Shifts onShift={setShiftId} tick={tick} />;
   else if (current === 'prod') body = <Production tick={tick} onNew={(x) => setProdView({ screen: 'new', ...x })} onMove={(x) => setProdView({ screen: 'move', ...x })} onTask={(id) => setProdView({ screen: 'task', id })} onClose={() => setProdView({ screen: 'close' })} />;
   else if (current === 'stock') body = <Stock tick={tick} onForm={(type, docId) => setStockForm({ type, docId })} />;
-  else if (current === 'debts') body = <Debts onOpen={setCardId} onPay={setPayFor} tick={tick} />;
-  else if (current === 'pays') body = <Payments onOpen={setCardId} />;
   else if (current === 'mypays') body = <MyPayments />;
   else body = <Profile tick={tick} onLogout={onLogout} setFull={setFull} />;
 

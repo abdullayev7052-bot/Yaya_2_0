@@ -2,6 +2,18 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Balanslar bo'limi va Balanslarni o'rnatish, 2026-12-03
+- **Balanslar** — yangi bo'lim (Moliya yonida): Xonadonlar, Ta'minotchilar, Mijozlar, Agentlar, Xodimlar, Kontragent, Balanslarni o'rnatish. Har bir sahifa tepasida
+  jami "Bizga qarz", "Biz qarzmiz" va umumiy balans (+ bizga qarz, − biz qarzmiz); qidiruv va Hammasi / Bizga qarzlar / Biz qarzmiz / Nol filtri. Bu yerda yangi
+  kontragent qo'shilmaydi — ular o'z bo'limlarida.
+- Xonadonlar, Ta'minotchilar, Xodimlar qatorida **To'lov qilish** — Kassa "Yangi chiqim" oynasi o'sha tur va kontragent tanlangan holda ochiladi (Asosiy kassa);
+  Mijozlar va Agentlarda **Pul olish** — "Yangi kirim". Kontragent sahifasida har bir kontragentning barcha rollari bo'yicha umumiy balansi (tugmasiz).
+- **Balanslarni o'rnatish**: hujjatlar ro'yxati (BO-n, sana va vaqt, kimlar va qancha, izoh) va **Yaratish** — izoh, qidiruvdan istalgancha kontragent (rol bilan),
+  har birida "Tizimda", "Haqiqat" va avtomatik "Farqi". Saqlangach balans shu "haqiqat"dan davom etadi; hujjatni sabab bilan bekor qilish mumkin (balanslar qaytadi).
+- Olib tashlandi: Sut yig'ish → "Qarzlar va to'lovlar" (qarzlar endi Balanslar → Xonadonlar, to'lovlar Kassa → Chiqim), Moliya → eski "Balanslar", hamma eski
+  boshlang'ich qoldiq maydonlari va Kassadagi "Boshlang'ich qoldiq" tugmasi. Xonadon kartasidagi "To'lov" tugmasi Kassa chiqim oynasini ochadi.
+- Ilova: "Qarzlar" va "To'lovlar" bo'limlari olib tashlandi (yig'uvchining "To'lovlarim" qoladi).
+
 ## Yaya 2.0 — Kassa: Kirim / Chiqim va Tranzaksiya turlari, 2026-12-03
 - **Kassa** (Moliya → Kassa; ilova va monoblokda yangi "Kassa" bo'limi): tepada jami pul va har bir kassa — har birida Naqd / Karta / O'tkazma qancha.
   Pastda kompaniya kassalaridagi hamma harakat (qaysi bo'limdan bo'lmasin): Kirim yoki Chiqim, summa, to'lov turi, to'lov usuli, kontragent; kassa, Kirim / Chiqim,

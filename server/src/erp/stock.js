@@ -44,6 +44,7 @@ export const DOC_TYPES = {
   return: { label: 'Qaytarish', prefix: 'Q' },
   payment: { label: "Mijozdan to'lov", prefix: 'TL' },
   cash_tx: { label: 'Kassa tranzaksiyasi', prefix: 'TR' },
+  balance_set: { label: "Balanslarni o'rnatish", prefix: 'BO' },
   purchase: { label: 'Xarid (kirim)', prefix: 'XK' },
   vendor_pay: { label: "Ta'minotchiga to'lov", prefix: 'YT' },
   vendor_return: { label: "Ta'minotchiga qaytarish", prefix: 'VQ' },

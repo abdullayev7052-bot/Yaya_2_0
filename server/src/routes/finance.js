@@ -17,6 +17,10 @@ import {
 } from '../erp/cash.js';
 import { setSetting } from '../settings.js';
 import { posCashbox } from '../erp/pos.js';
+import {
+  balanceSet, cancelBalanceSet, counterpartyBalances, createBalanceSet, listBalanceSets, roleBalances, setCandidates,
+} from '../erp/balances.js';
+import { notifyHousehold } from '../integrations.js';
 
 const today = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
 
@@ -171,6 +175,26 @@ export default async function financeRoutes(app, { db }) {
     log(req, 'finance.pos_cashbox', { id });
     return { ok: true };
   });
+  // ---------------------------------------------------------------- Balanslar
+  const BAL = ['finance.view', 'finance.cash', 'debts.view'];
+  app.get('/balances/role/:role', guard(...BAL), async (req, reply) => run(reply, () => roleBalances(db, req.params.role, { q: req.query.q })));
+  app.get('/balances/counterparties', guard(...BAL), async (req) => counterpartyBalances(db, { q: req.query.q }));
+  app.get('/balance-sets', guard(...BAL), async (req) => listBalanceSets(db, { from: req.query.from || null, to: req.query.to || null }));
+  app.get('/balance-sets/candidates', guard('finance.cash', 'staff.manage'), async (req) => setCandidates(db, { q: req.query.q }));
+  app.get('/balance-sets/:id', guard(...BAL), async (req, reply) => balanceSet(db, Number(req.params.id)) ?? reply.code(404).send({ error: 'Topilmadi' }));
+  app.post('/balance-sets', guard('finance.cash', 'staff.manage'), async (req, reply) => run(reply, () => {
+    const d = balanceSet(db, createBalanceSet(db, req.body ?? {}, ctx(req)).id);
+    log(req, 'finance.balance_set', { id: d.id, label: d.label, count: d.count, note: d.note });
+    for (const l of d.lines) if (l.role === 'household' && Math.abs(l.diff) >= 0.5) notifyHousehold(db, 'balance', { supplierId: l.id, note: d.note });
+    return d;
+  }));
+  app.post('/balance-sets/:id/cancel', guard('finance.cash', 'staff.manage'), async (req, reply) => run(reply, () => {
+    const reason = req.body?.reason ? String(req.body.reason).trim().slice(0, 300) : '';
+    if (!reason) return bad(reply, 'Sababini yozing');
+    const d = cancelBalanceSet(db, Number(req.params.id), req.actor, reason);
+    log(req, 'finance.balance_set_cancel', { id: d.id, label: d.label, reason });
+    return d;
+  }));
   app.get('/main-cashbox', need(), async () => db.prepare('SELECT id, name FROM cashboxes WHERE is_main = 1 AND active = 1 ORDER BY id LIMIT 1').get() ?? null);
 
   // ---------------------------------------------------------------- documents

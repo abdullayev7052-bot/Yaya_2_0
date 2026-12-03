@@ -197,26 +197,6 @@ function openMap({ lat, lng, name, address }) {
   });
 }
 
-// Balance editing is opened with the admin's own password, then kept in memory
-// for the editor page's save.
-let BALANCE_PW = '';
-function openBalanceEditor() {
-  openForm({
-    title: 'Balanslarni tahrirlash',
-    intro: '<p class="muted">Bu bo\'lim admin paroli bilan ochiladi.</p>',
-    fields: [{ name: 'password', label: 'Admin parolingiz', type: 'password', required: true }],
-    submit: 'Ochish',
-    onSubmit: async (d) => {
-      // Verify by a no-op edit: wrong password errors, correct one reports "no items".
-      const res = await request('POST', '/api/admin/balances/edit', { password: d.password, items: [] });
-      const data = await res.json().catch(() => ({}));
-      if (/parol/i.test(data.error || '')) throw new Error('Parol noto\'g\'ri');
-      BALANCE_PW = d.password;
-      location.hash = 'balance-edit';
-    },
-  });
-}
-
 async function paymentForm(supplier, balance) {
   // The money leaves a cashbox (Moliya). Without finance rights the server picks: own, else main.
   let boxes = [];
@@ -281,7 +261,7 @@ const GROUPS = [
 const PAGES = [
   ['overview', 'Bosh panel', ['reports.view', 'stock.view_all'], 'home'],
   ['dashboard', 'Kunlik', 'reports.view', 'milk'], ['shifts', 'Smenalar', 'shifts.view_all', 'milk'], ['purchases', 'Xaridlar', 'reports.view', 'milk'],
-  ['suppliers', 'Xonadonlar', 'suppliers.view', 'milk'], ['debts', "Qarzlar va to'lovlar", 'debts.view', 'milk'],
+  ['suppliers', 'Xonadonlar', 'suppliers.view', 'milk'],
   ['catalog', 'Sut mahsulotlari', 'catalog.manage', 'milk'],
   ['reports', "Sut yig'ish hisobotlari", 'reports.view', 'reports'],
   ['staff', 'Xodimlar', 'staff.manage', 'admin'], ['roles', 'Rollar va ruxsatlar', 'staff.manage', 'admin'], ['devices', 'Qurilmalar', 'staff.manage', 'admin'],
@@ -298,7 +278,7 @@ function drawNav() {
 }
 
 // Detail pages highlight (and are allowed by) their list page.
-const PAGE_PARENT = { supplier: 'suppliers', shift: 'shifts', 'balance-edit': 'debts' };
+const PAGE_PARENT = { supplier: 'suppliers', shift: 'shifts' };
 
 async function show() {
   if (token && !me) {
@@ -446,7 +426,7 @@ const views = {
       <div class="tiles" style="margin-top:12px">
         <div class="tile"><div class="k">Qabul qilingan sut</div><div class="v">${fmtNum(t.quantity)}</div><div class="s">kg · ${t.shifts} ta smena</div></div>
         ${money() ? `<div class="tile"><div class="k">Summa</div><div class="v">${fmtMoney(t.amount)}</div><div class="s">so'm</div></div>` : ''}
-        ${d.debt ? `<div class="tile"><div class="k">Qarzdorlik</div><div class="v">${fmtMoney(d.debt.weOwe)}</div><div class="s"><a href="#debts">batafsil</a></div></div>` : ''}
+        ${d.debt ? `<div class="tile"><div class="k">Qarzdorlik</div><div class="v">${fmtMoney(d.debt.weOwe)}</div><div class="s"><a href="#bal-households">batafsil</a></div></div>` : ''}
       </div>
       ${costTable(d.summary.byProduct)}
       ${d.diff && (d.diff.totals.diff_q || d.diff.totals.gain) ? diffCard(d.diff) : ''}
@@ -692,91 +672,6 @@ const views = {
     $('#csv', v) && ($('#csv', v).onclick = act(() => download('GET', `/reports/export.csv?${qs}`, `yaya_${from}_${to}.csv`)));
   },
 
-  // ------------------------------------------------------------------ debts & payments
-  async debts(v) {
-    const q = hashParams();
-    const today = todayLocal();
-    const params = { q: q.get('q') || '', from: q.get('from') || addDays(today, -29), to: q.get('to') || today };
-    const [b, pays] = await Promise.all([api('GET', '/balances?q=' + encodeURIComponent(params.q)), api('GET', `/payments?from=${params.from}&to=${params.to}&voided=1`)]);
-    v.innerHTML = `
-      <div class="tiles">
-        <div class="tile"><div class="k">Qarzdorlik</div><div class="v">${fmtMoney(b.totals.weOwe)}</div><div class="s">so'm, ${b.rows.filter((r) => r.balance > 0).length} ta xonadon</div></div>
-        <div class="tile"><div class="k">Haqdorlik</div><div class="v">${fmtMoney(b.totals.theyOwe)}</div><div class="s">so'm (avans)</div></div>
-      </div>
-      <div class="card">
-        <div class="row" style="justify-content:space-between;align-items:center">
-          <input id="q" value="${esc(params.q)}" placeholder="Ism, telefon yoki manzil bo'yicha qidirish..." style="flex:1">
-          <div class="row" style="gap:6px">
-            <button class="ghost small" id="xls">⬇ Excel</button>
-            ${can('payments.create') ? '<button class="small" id="editbal">Balanslarni tahrirlash</button>' : ''}</div>
-        </div>
-        <div class="table-wrap"><table>
-          <tr><th>Xonadon</th><th>Telefon</th><th class="num">Olingan</th><th class="num">To'langan</th><th class="num">Balans</th><th>Oxirgi to'lov</th><th></th></tr>
-          ${b.rows.map((r) => `<tr ${r.active ? '' : 'class="muted"'}>
-            <td><a href="#supplier?id=${r.id}">${esc(r.name)}</a></td><td>${esc(r.phone)}</td>
-            <td class="num">${fmtMoney(r.purchased)}</td><td class="num">${fmtMoney(r.paid)}</td>
-            <td class="num"><b class="${r.balance < 0 ? 'warn' : ''}">${fmtMoney(r.balance)}</b></td>
-            <td>${esc(fmtDate(r.last_payment).slice(0, 10))}</td>
-            <td>${can('payments.create') ? `<button class="small" data-pay="${r.id}">To'lov</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Topilmadi</td></tr>'}
-        </table></div>
-      </div>
-      <div class="card"><div class="row" style="justify-content:space-between;align-items:end"><h2>To'lovlar tarixi</h2>
-        <div class="row"><label>Dan <input type="date" id="from" value="${params.from}"></label><label>Gacha <input type="date" id="to" value="${params.to}"></label></div></div>
-        <div class="table-wrap"><table>
-          <tr><th>Sana</th><th>Xonadon</th><th class="num">Summa</th><th>Usul</th><th>Izoh</th><th>Kim</th><th></th></tr>
-          ${pays.map((p) => p.kind === 'adjust'
-            ? `<tr><td>${esc(fmtDate(p.at))}</td><td><a href="#supplier?id=${p.supplier_id}">${esc(p.supplier_name)}</a></td>
-              <td class="num">${fmtMoney(p.amount)}</td><td colspan="2"><b>Balans tahrirlandi</b>${p.note ? ` — ${esc(p.note)}` : ''}</td><td class="muted">${esc(p.by_name || '')}</td><td></td></tr>`
-            : `<tr class="${p.voided_at ? 'voided' : ''}"><td>${esc(fmtDate(p.at))}</td><td><a href="#supplier?id=${p.supplier_id}">${esc(p.supplier_name)}</a></td>
-            <td class="num">${fmtMoney(p.amount)}</td><td>${p.number ? `<span class="muted">#${p.number}</span> ` : ''}${METHOD[p.method]}</td><td>${esc(p.note)}</td><td class="muted">${esc(p.by_name || '')}</td>
-            <td>${p.voided_at ? `<span class="muted">Bekor: ${esc(p.void_reason)}</span>` : can('payments.void') ? `<button class="small ghost" data-void="${p.id}">Bekor qilish</button>` : ''}</td></tr>`).join('')
-            || '<tr><td colspan="7" class="muted">Bu davrda yozuv yo\'q</td></tr>'}
-        </table></div></div>`;
-    $('#xls', v).onclick = act(() => download('GET', `/balances-export.xlsx?q=${encodeURIComponent(params.q)}`, 'yaya_qarzlar.xlsx'));
-    $('#editbal', v) && ($('#editbal', v).onclick = () => openBalanceEditor());
-    let t;
-    $('#q', v).oninput = (e) => { clearTimeout(t); t = setTimeout(() => setHash('debts', { ...params, q: e.target.value }), 400); };
-    if (params.q) { $('#q', v).focus(); $('#q', v).setSelectionRange(params.q.length, params.q.length); }
-    $('#from', v).onchange = (e) => setHash('debts', { ...params, from: e.target.value });
-    $('#to', v).onchange = (e) => setHash('debts', { ...params, to: e.target.value });
-    $$('[data-pay]', v).forEach((btn) => { btn.onclick = () => { const r = b.rows.find((x) => String(x.id) === btn.dataset.pay); paymentForm(r, r.balance); }; });
-    $$('[data-void]', v).forEach((btn) => { btn.onclick = () => reasonForm('To\'lovni bekor qilish', `/payments/${btn.dataset.void}/void`); });
-  },
-
-  // ------------------------------------------------------------------ edit balances
-  async ['balance-edit'](v) {
-    if (!BALANCE_PW) { location.hash = 'debts'; return; }
-    const q = hashParams().get('q') || '';
-    const b = await api('GET', '/balances?q=' + encodeURIComponent(q));
-    v.innerHTML = `
-      <p><a href="#debts">← Qarzlar va to'lovlar</a></p>
-      <div class="card">
-        <h2>Balanslarni tahrirlash</h2>
-        <p class="muted">Xonadonni tanlab, "Yangi balans" ustuniga haqiqiy summani yozing (musbat — biz qarzmiz, minus — bizga qarz). Faqat yozilgan qatorlar o'zgaradi.</p>
-        <input id="q" value="${esc(q)}" placeholder="Qidirish..." style="width:100%;margin-bottom:8px">
-        <div class="table-wrap"><table>
-          <tr><th>Xonadon</th><th class="num">Hozirgi balans</th><th class="num">Yangi balans (haqiqat)</th></tr>
-          ${b.rows.map((r) => `<tr><td>${esc(r.name)}</td><td class="num">${fmtMoney(r.balance)}</td>
-            <td class="num"><input type="number" step="1" class="newbal" data-id="${r.id}" data-cur="${r.balance}" placeholder="${r.balance}" style="width:140px;text-align:right"></td></tr>`).join('')}
-        </table></div>
-        <label style="margin-top:10px">Izoh (barcha o'zgarishlar uchun) <input id="note" maxlength="300" placeholder="Masalan: inventarizatsiya"></label>
-        <p class="err" id="err"></p>
-        <button id="save">Saqlash</button>
-      </div>`;
-    $('#q', v).onchange = (e) => setHash('balance-edit', { q: e.target.value });
-    $('#save', v).onclick = act(async () => {
-      const items = $$('.newbal', v).filter((i) => i.value.trim() !== '')
-        .map((i) => ({ supplierId: Number(i.dataset.id), target: Math.round(Number(i.value)) }));
-      if (!items.length) { $('#err', v).textContent = 'Hech bo\'lmasa bitta xonadonga yangi balans yozing'; return; }
-      const names = items.length;
-      if (!confirm(`${names} ta xonadon balansi o'zgaradi. Davom etasizmi?`)) return;
-      await api('POST', '/balances/edit', { password: BALANCE_PW, items, note: $('#note', v).value });
-      BALANCE_PW = '';
-      flash('Balanslar saqlandi');
-      location.hash = 'debts';
-    });
-  },
-
   // ------------------------------------------------------------------ supplier card
   async supplier(v) {
     const id = hashParams().get('id');
@@ -819,7 +714,7 @@ const views = {
         <tr><td></td><td class="muted">Boshlang'ich qarz</td><td></td>${money() ? '<td></td>' : ''}<td></td><td></td><td class="num">${fmtMoney(st.opening)}</td><td></td></tr>
       </table></div></div>` : ''}`;
     dailyChart($('#chart', v), c.last60.byDay, c.last60.range.from, c.last60.range.to);
-    $('#pay', v) && ($('#pay', v).onclick = () => paymentForm(s, st.balance));
+    $('#pay', v) && ($('#pay', v).onclick = act(() => (typeof cashTxForm === 'function' && can('finance.cash') ? cashTxForm('out', { role: 'household', party: { id: s.id, name: s.name, balance: -st.balance } }) : paymentForm(s, st.balance))));
     $('#mapBtn', v) && ($('#mapBtn', v).onclick = act(async () => {
       const r = await openMap({ lat: s.lat, lng: s.lng, name: s.name, address: s.address });
       if (!r) return;
