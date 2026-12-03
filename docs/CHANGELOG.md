@@ -2,6 +2,23 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Yaroqli / Yaroqsiz qayta ishlash, 2026-12-03
+- **Mahsulot turi "Qayta ishlangan"** (Suzma 5%, Achigan qatiq...) — kg mahsulot; Narxlarda sotuvga yoqilsa sotiladi. Ombor turlarida unga ombor belgilanadi
+  ("Qayta ishlangan" ombori) — belgilanmaguncha qayta ishlash ishlamaydi.
+- **Yangi bosqich "Yaroqsiz qayta ishlash"** ("Yaroqli qayta ishlash" yonida). **Tex karta**: Vozvrat omboridan keyin ikki yo'l — Yaroqli va / yoki Yaroqsiz;
+  har biriga "Qayta ishlangan mahsulot" tanlanadi. Vozvrat ombori va qayta ishlash bosqichlari ishlab chiqarish zanjiridan alohida
+  (tayyor mahsulot omboridan Vozvratga "o'tkazish" yo'q — u yerga faqat muddati o'tgan qaytarish tushadi).
+- **Qayta ishlash** (ilova va monoblok, yangi bo'lim; qayta ishlovchi, bosqich mas'uli yoki rahbar) — ikki qadam:
+  - **Boshlash**: Vozvrat omboridan mahsulot va miqdori tanlanadi ("Hammasini tanlash" — hammasi); mahsulot bosqichga o'tadi.
+  - **Yakunlash**: har bir mahsulot alohida — Tex kartadagi idish va etiketka "Yuvilgan" bo'lib o'z omboriga oxirgi xarid narxida qaytadi, qolgan tannarx
+    netto og'irligicha "Qayta ishlangan" mahsulotga o'tadi (10 × Qatiq 5% 400 g, tannarxi 6 000 → idish 800, etiketka 260, 4 kg Suzma = 49 400, 1 kg 12 350).
+    Kg miqdori o'zgartirilishi mumkin — umumiy tannarx o'zgarmaydi (3,8 kg chiqsa 1 kg 13 000). Chiqmagan idish / etiketka sababi bilan kiritiladi:
+    tannarxi (oxirgi xarid narxi) kompaniya xarajatiga yoki tanlangan xodim hisobiga yoziladi — kg mahsulotga ham, idish narxiga ham tushmaydi.
+  - Boshlangani bekor qilinsa mahsulot Vozvratga qaytadi; yakunlanganini faqat rahbar bekor qiladi (hammasi teskari).
+- **Panel → Ishlab chiqarish → Smenalar → Qayta ishlash** (Yaroqli / Yaroqsiz / Hammasi): har bir QI-hujjat — nima olindi, nima chiqdi, yo'qotish, kim; tannarx faqat ruxsati borlarga.
+- Qayta ishlash sabablari "Tannarxga" ta'sirida bo'lmaydi (faqat kompaniya xarajati yoki xodim hisobi). Yo'qotish sababi rad etilganda javob ikki marta yuborilib
+  qoladigan xato tuzatildi. 114 ta test.
+
 ## Yaya 2.0 — Kontragentlar, "Agent" bo'limi, narxlar shaxslarga, 2026-12-02
 - Reja: **docs/AGENT_ILOVA.md** — agent endi kompaniyaning asosiy mijozi (diller), alohida "Yaya Agent" ilovasi.
 - **Kontragentlar** (panel): balansi bor hamma — xonadon, mijoz, ta'minotchi, xodim, agent. Ulardan biri ochilsa — o'zi kontragent bo'ladi

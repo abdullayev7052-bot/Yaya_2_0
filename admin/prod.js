@@ -8,6 +8,7 @@
 
 const prodApi = (method, path, body) => api(method, path, body, '/api/erp/prod');
 const PSHIFT = { open: ['Ochiq', 'pending'], approval: ['Tasdiq kutmoqda', 'pending'], closed: ['Yopilgan', 'sent'] };
+const PREP = { open: ['Boshlangan', 'pending'], done: ['Yakunlangan', 'sent'], cancelled: ['Bekor qilingan', 'error'] };
 const PTASK = { open: ['Jarayonda', 'pending'], approval: ['Tasdiq kutmoqda', 'pending'], done: ['Bajarildi', 'sent'], cancelled: ['Bekor qilingan', 'error'] };
 const badge = (map, s) => `<span class="badge ${map[s]?.[1] ?? ''}">${map[s]?.[0] ?? esc(s)}</span>`;
 const MODE = { fixed: 'Qat\'iy 1 kg tannarxi', percent: 'Umumiy tannarxdan foiz', rest: 'Qolgan tannarx' };
@@ -76,19 +77,23 @@ views.prod = async (v) => {
   const q = hashParams();
   const f = { stage: q.get('stage') || 'produce', sub: q.get('sub') || 'reprocess_ok', status: q.get('status') || '', userId: q.get('userId') || '',
     from: q.get('from') || addDays(todayLocal(), -6), to: q.get('to') || todayLocal() };
-  const code = f.stage === 'reprocess' ? f.sub : f.stage;
+  const rp = f.stage === 'reprocess';
+  const code = rp ? (f.sub === 'all' ? null : f.sub) : f.stage;
   const [stages, staff] = await Promise.all([prodApi('GET', '/stages'), api('GET', '/staff/names').catch(() => [])]);
   const st = stages.find((x) => x.code === code);
   const tech = f.stage === 'produce';
   const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, x]) => x));
   const list = tech
     ? await prodApi('GET', `/shifts?${qs({ status: f.status, userId: f.userId, from: f.from, to: f.to })}`)
+    : rp ? (await prodApi('GET', `/reprocess?${qs({ stageId: st?.id, from: f.from, to: f.to })}`)).filter((d) => !f.userId || String(d.created_by_id) === f.userId)
     : st ? await prodApi('GET', `/journal?${qs({ stageId: st.id, userId: f.userId, from: f.from, to: f.to })}`) : [];
   const go = (patch) => setHash('prod', { ...f, ...patch });
   v.innerHTML = `<div class="card">
       <div class="presets">${SHIFT_STAGES.map(([k, t]) => `<button class="ghost small ${k === f.stage ? 'on' : ''}" data-stage="${k}">${t}</button>`).join('')}</div>
       ${tech ? `<div class="presets" style="margin-top:8px">${[['', 'Hammasi'], ['open', 'Ochiq'], ['approval', 'Tasdiq kutmoqda'], ['closed', 'Yopilgan']]
         .map(([k, t]) => `<button class="ghost small ${k === f.status ? 'on' : ''}" data-st="${k}">${t}</button>`).join('')}</div>` : ''}
+      ${rp ? `<div class="presets" style="margin-top:8px">${[['reprocess_ok', 'Yaroqli'], ['reprocess_bad', 'Yaroqsiz'], ['all', 'Hammasi']]
+        .map(([k, t]) => `<button class="ghost small ${k === f.sub ? 'on' : ''}" data-sub="${k}">${t}</button>`).join('')}</div>` : ''}
       <div class="row" style="margin-top:8px"><label>Dan <input type="date" id="from" value="${f.from}"></label><label>Gacha <input type="date" id="to" value="${f.to}"></label>
         <label>Xodim <select id="emp"><option value="">Hammasi</option>${staff.map((u) => `<option value="${u.id}" ${String(u.id) === f.userId ? 'selected' : ''}>${esc(u.name || u.login)}</option>`).join('')}</select></label></div></div>
     ${tech ? `<div class="card table-wrap"><table><thead><tr><th>Smena</th><th>Texnolog</th><th>Holati</th><th>Ochildi</th><th>Yopildi</th><th class="num">Topshiriq</th><th class="num">Sut ishlatildi, kg</th></tr></thead><tbody>
@@ -96,6 +101,7 @@ views.prod = async (v) => {
         <td>${fmtDate(s.opened_at)}</td><td>${fmtDate(s.closed_at)}</td><td class="num">${s.tasks.n}</td><td class="num">${fmtNum(s.tasks.milk, 3)}</td></tr>`).join('')
         || '<tr><td colspan="7" class="muted">Smena yo\'q. Texnolog ilovada "Ishlab chiqarish" bo\'limidan smena ochadi.</td></tr>'}
       </tbody></table></div>`
+    : rp ? repTable(list)
     : `<div class="card table-wrap">${st ? '' : `<p class="warn">"${esc(code)}" bosqichi topilmadi (Bosqichlar va xarita).</p>`}
       <p class="muted" style="margin-top:0">${st ? `${esc(st.name)}: bu bosqichda smena ochilmaydi — har bir bajarilgan ish (topshiriq) shu yerda, kim bajargani bilan.` : ''}
         ${list.length ? ` Jami: <b>${list.length}</b> ta topshiriq, chiqdi <b>${fmtNum(list.filter((t) => t.status === 'done').reduce((a, t) => a + (t.outputs?.[0]?.qty ?? 0), 0), 3)}</b>.` : ''}</p>
@@ -110,8 +116,7 @@ views.prod = async (v) => {
         tanlangan yig'uvchi smenalari bo'shaydi, smena o'chadi. <b>Quyish, Qopqoq yopish, Qayta ishlash</b> va boshqa bosqichlar — tugallanmagan va bugungi topshiriqlar bekor qilinadi.
         Mahsulot keyingi bosqichga o'tib bo'lgan bo'lsa, hech narsa o'chmaydi — avval keyingi bosqichdagini o'chiring. Tiklash nusxasi 3 kun saqlanadi.</p>
       <form id="delWork" class="row">
-        <label>Bosqich <select name="stage" data-plain>${[['produce', 'Texnolog (Ishlab chiqarish)'], ['pour', 'Quyuvchi (Quyish)'], ['cap', 'Qopqoq yopuvchi (Qopqoq yopish)'], ['pack', 'Qadoqlash'],
-          ['reprocess_ok', 'Qayta ishlash — Yaroqli']].map(([k, t]) => `<option value="${k}" ${k === code ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label>Bosqich <select name="stage" data-plain>${[['produce', 'Texnolog (Ishlab chiqarish)'], ['pour', 'Quyuvchi (Quyish)'], ['cap', 'Qopqoq yopuvchi (Qopqoq yopish)'], ['pack', 'Qadoqlash']].map(([k, t]) => `<option value="${k}" ${k === code ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label>Xodim <select name="userId"><option value="">Hammasi</option>${staff.map((u) => `<option value="${u.id}" ${String(u.id) === f.userId ? 'selected' : ''}>${esc(u.name || u.login)}</option>`).join('')}</select></label>
         <label>Admin paroli <input name="password" type="password" required autocomplete="current-password"></label>
         <button class="danger">O'chirish</button></form></div>` : ''}`;
@@ -128,10 +133,52 @@ views.prod = async (v) => {
   $$('[data-stage]', v).forEach((b) => { b.onclick = () => go({ stage: b.dataset.stage, status: '' }); });
   $$('[data-sub]', v).forEach((b) => { b.onclick = () => go({ sub: b.dataset.sub }); });
   $$('[data-st]', v).forEach((b) => { b.onclick = () => go({ status: b.dataset.st }); });
+  $$('[data-rep]', v).forEach((b) => { b.onclick = act(() => repDialog(Number(b.dataset.rep))); });
   $('#from', v).onchange = (e) => go({ from: e.target.value });
   $('#to', v).onchange = (e) => go({ to: e.target.value });
   $('#emp', v).onchange = (e) => go({ userId: e.target.value });
 };
+
+// Yaroqli / Yaroqsiz qayta ishlash: each run (QI-…) — what came from Vozvrat, the
+// containers and labels back "Yuvilgan", the recycled product, and what was lost.
+const repProducts = (d) => d.products.map((x) => `${esc(x.product)} × ${fmtNum(x.qty, 3)}`).join(', ');
+const repOut = (d) => d.products.flatMap((x) => x.fill).map((o) => `${esc(o.product)}: <b>${fmtNum(o.qty, 3)} ${esc(o.unit)}</b>`).join(', ');
+function repTable(list) {
+  return `<div class="card table-wrap">
+    <p class="muted" style="margin-top:0">Vozvrat omboridagi muddati o'tgan mahsulot qayta ishlanadi: idish va etiketkasi "Yuvilgan" bo'lib o'z omboriga qaytadi (oxirgi xarid narxida),
+      qolgan tannarx Tex kartada tanlangan "Qayta ishlangan" mahsulotga o'tadi. Qayta ishlovchi ilovada yoki monoblokda <b>Qayta ishlash</b> bo'limidan ishlaydi.</p>
+    <table><thead><tr><th>Raqam</th><th>Sana</th><th>Bosqich</th><th>Mahsulotlar</th><th>Chiqdi</th><th class="num">Yo'qotish</th>${costs() ? '<th class="num">Tannarx</th>' : ''}<th>Holati</th><th>Kim</th></tr></thead><tbody>
+    ${list.map((d) => `<tr><td><button type="button" class="ghost small" data-rep="${d.id}">${esc(d.label)}</button></td><td>${fmtDate(d.doc_date)}</td><td>${esc(d.stage ?? '')}</td>
+      <td>${repProducts(d)}</td><td>${repOut(d) || '<span class="muted">—</span>'}</td>
+      <td class="num">${fmtNum(d.products.reduce((a, x) => a + x.losses.reduce((b, l) => b + l.qty, 0), 0), 0) || ''}</td>
+      ${costs() ? `<td class="num">${d.cost != null ? fmtMoney(d.cost) : ''}</td>` : ''}<td>${badge(PREP, d.phase)}</td>
+      <td class="muted">${esc(String(d.created_by ?? '').replace(/^user:/, ''))}</td></tr>`).join('') || `<tr><td colspan="${costs() ? 9 : 8}" class="muted">Bu davrda qayta ishlash yo'q</td></tr>`}
+    </tbody></table></div>`;
+}
+function wideDialog(dlg, px) {
+  dlg.style.width = `min(${px}px, calc(100vw - 32px))`;
+  dlg.addEventListener('close', () => { dlg.style.width = ''; }, { once: true });
+}
+async function repDialog(id) {
+  const d = await prodApi('GET', `/reprocess/${id}`);
+  const dlg = $('#dlg');
+  const money = (x) => (costs() && x != null ? fmtMoney(x) : '');
+  const rows = (arr, what) => arr.map((o) => `<tr><td>${what}</td><td>${esc(o.product)}</td><td class="num">${fmtNum(o.qty, 3)} ${esc(o.unit)}</td>${costs() ? `<td class="num">${money(o.unit_cost)}</td><td class="num">${money(o.cost)}</td>` : ''}<td class="muted">${o.reason ? `${esc(o.reason)}${o.charge_user ? ` → ${esc(o.charge_user)}` : ' → kompaniya xarajati'}` : ''}</td></tr>`).join('');
+  wideDialog(dlg, 760);
+  dlg.innerHTML = `<form method="dialog"><h2>${esc(d.label)} · ${esc(d.stage ?? '')} ${badge(PREP, d.phase)}</h2>
+    <p class="muted">${fmtDate(d.doc_date)} · ${esc(String(d.created_by ?? '').replace(/^user:/, ''))}${d.finished_at ? ` · yakunlandi ${fmtDate(d.finished_at)}` : ''}${d.cancel_reason ? ` · <span class="err">bekor: ${esc(d.cancel_reason)}</span>` : ''}</p>
+    ${d.products.map((x) => `<div class="card" style="margin:8px 0"><h3 style="margin:0 0 6px">${esc(x.product)} — ${fmtNum(x.qty, 3)} ${esc(x.unit)}${costs() ? ` · tannarx ${money(x.cost)}` : ''}</h3>
+      ${d.phase === 'open' ? `<p class="muted">Hali yakunlanmagan: chiqishi kerak — idish ${fmtNum(x.expect?.pack?.qty ?? 0, 0)}, etiketka ${fmtNum(x.expect?.label?.qty ?? 0, 0)}, ${esc(x.expect?.fill ?? '')} ${fmtNum(x.expect?.kg ?? 0, 3)} kg</p>` : `
+      <div class="table-wrap"><table><thead><tr><th></th><th>Mahsulot</th><th class="num">Miqdor</th>${costs() ? '<th class="num">1 birlik</th><th class="num">Summa</th>' : ''}<th>Sabab</th></tr></thead><tbody>
+      ${rows(x.packs, 'Idish (yuvilgan)')}${rows(x.labels, 'Etiketka (yuvilgan)')}${rows(x.fill, 'Qayta ishlangan')}${rows(x.losses, "Yo'qotish")}</tbody></table></div>`}</div>`).join('')}
+    <div class="actions">${d.status === 'posted' && can('prod.manage') ? '<button type="button" class="danger" id="repCancel">Bekor qilish</button>' : ''}<button value="cancel">Yopish</button></div></form>`;
+  $('#repCancel', dlg) && ($('#repCancel', dlg).onclick = async () => {
+    const why = prompt(`${d.label} bekor qilinsinmi? Mahsulotlar Vozvrat omboriga qaytadi, yuvilgan idish va qayta ishlangan mahsulot ayriladi. Sababi:`);
+    if (!why) return;
+    try { await prodApi('POST', `/reprocess/${d.id}/cancel`, { reason: why }); dlg.close(); flash(`${d.label} bekor qilindi`); route(); } catch (e) { flash(e.message, 'err'); }
+  });
+  dlg.showModal();
+}
 
 views['prod-shift'] = async (v) => {
   const s = await prodApi('GET', `/shifts/${hashParams().get('id')}`);
@@ -500,10 +547,12 @@ async function texCard(productId) {
   const t = await prodApi('GET', `/tex/${productId}`);
   const dlg = $('#dlg');
   const HINT = { produce: 'Quyma mahsuloti (quyma tarkibi)', reprocess_ok: 'Qayta ishlash tarkibi' };
-  dlg.innerHTML = `<form method="dialog" style="min-width:min(560px,90vw)"><h2>Tex karta — ${esc(t.product.name)}</h2>
+  wideDialog(dlg, 720);
+  dlg.innerHTML = `<form method="dialog"><h2>Tex karta — ${esc(t.product.name)}</h2>
     <div style="display:grid;gap:6px">${t.stages.map((s) => `<div class="row" data-s="${s.id}" style="align-items:center;border-bottom:1px solid var(--line);padding:6px 0">
       <label style="display:flex;gap:8px;color:var(--text);flex:1;align-items:center"><input type="checkbox" data-on ${s.on ? 'checked' : ''}> <b>${esc(s.name)}</b></label>
-      ${s.tex ? `<div style="flex:2;display:grid;gap:4px">
+      ${s.reprocess ? `<label style="flex:2">Qayta ishlangan mahsulot<select data-fill data-plain><option value="">— tanlang —</option>${t.recycled.map((x) => `<option value="${x.id}" ${x.id === s.fill_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>${t.recycled.length ? '' : '<small class="warn">"Qayta ishlangan" turidagi mahsulot yo\'q — Mahsulotlarda qo\'shing</small>'}</label>`
+      : s.tex ? `<div style="flex:2;display:grid;gap:4px">
           <label>Nima quyiladi<select data-fill data-plain><option value="">— Ishlab chiqarish quymasi —</option>${t.fills.map((x) => `<option value="${x.id}" ${x.id === s.fill_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
           <label>Qo'shimcha xarajat (1 dona)<select data-wage data-plain><option value="">— yo'q —</option>${t.wageTypes.map((x) => `<option value="${x.id}" ${x.id === s.wage_type_id ? 'selected' : ''}>${esc(x.name)} — ${fmtNum(x.amount)} so'm</option>`).join('')}</select></label></div>`
       : s.type === 'keep' ? `<label style="flex:2">Qo'shimcha xarajat (1 dona)<select data-wage data-plain><option value="">— yo'q —</option>${t.wageTypes.map((x) => `<option value="${x.id}" ${x.id === s.wage_type_id ? 'selected' : ''}>${esc(x.name)} — ${fmtNum(x.amount)} so'm</option>`).join('')}</select></label>`
@@ -515,6 +564,8 @@ async function texCard(productId) {
     </div>
     <p class="muted">Quyish / Qadoqlashda tarkib yo'q: 1 donaga quyma (netto og'irligicha), 1 idish, 1 etiketka va tanlangan ish bay haq. Quyuvchi idishning Yangi yoki Yuvilganini tanlaydi;
       Oxliqqa olinganda idish va etiketka "Yuvilgan" bo'lib omborga qaytadi.</p>
+    <p class="muted"><b>Vozvrat omboridan keyin</b> ikki yo'l bor: <b>Yaroqli</b> va <b>Yaroqsiz qayta ishlash</b> (biri yoki ikkalasi yoqiladi). Har biriga "Qayta ishlangan" mahsulot tanlanadi:
+      qayta ishlovchi muddati o'tgan mahsulotni olganda idish va etiketka "Yuvilgan" bo'lib qaytadi, qolgani netto og'irligicha shu mahsulotga aylanadi.</p>
     <p class="muted">Quyuvchi qaysi mahsulotni quyishni tanlaydi (keyinchalik buyurtma asosidagi reja ko'rsatadi).</p>
     <p class="err" id="dlgErr"></p><div class="actions"><button type="button" class="ghost" value="cancel">Bekor</button><button value="ok">Saqlash</button></div></form>`;
   const form = $('form', dlg);

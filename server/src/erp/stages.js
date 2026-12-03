@@ -127,6 +127,14 @@ export function setProductMap(db, productId, entries) {
       rows.push({ stageId: st.id, recipeId: keepR && db.prepare('SELECT auto FROM recipes WHERE id = ?').get(keepR)?.auto ? keepR : null, wageTypeId: wt, fillId: fill });
       continue;
     }
+    // Yaroqli / Yaroqsiz qayta ishlash: the "Qayta ishlangan" product it becomes
+    if (st.stage_code === 'reprocess_ok' || st.stage_code === 'reprocess_bad') {
+      const fill = e.fillId !== undefined ? e.fillId : before.get(st.id)?.fill_id ?? null;
+      if (!fill) throw new StockError(`"${st.name}": qayta ishlangan mahsulotni tanlang`);
+      if (!db.prepare("SELECT 1 FROM products WHERE id = ? AND kind = 'recycled' AND has_variants = 0").get(fill)) throw new StockError(`"${st.name}": faqat "Qayta ishlangan" turidagi mahsulot tanlanadi`);
+      rows.push({ stageId: st.id, recipeId: null, wageTypeId: null, fillId: fill });
+      continue;
+    }
     const wtKeep = e.wageTypeId !== undefined ? e.wageTypeId : before.get(st.id)?.wage_type_id ?? null;
     if (wtKeep && !db.prepare('SELECT 1 FROM wage_types WHERE id = ?').get(wtKeep)) throw new StockError("Qo'shimcha xarajat turi topilmadi");
     if (e.recipeId) {
@@ -154,13 +162,17 @@ export function setProductPack(db, productId, { packId, labelId }) {
 export const texRecipe = (db, productId, stageId) => db.prepare('SELECT recipe_id FROM product_stages WHERE product_id = ? AND stage_id = ?').get(productId, stageId)?.recipe_id ?? null;
 // The stage before / after `stageId` on the product's map (null when there is none,
 // or when the stage is off for this product).
+// Vozvrat ombori and the reprocessing stages stand apart from the production chain: goods
+// reach them only by returns and reprocessing, never by passing on from the stage before.
+const SIDE = new Set(['returns', 'reprocess_ok', 'reprocess_bad']);
+const chain = (db, productId, stageId) => (SIDE.has(getStage(db, stageId)?.stage_code) ? [] : productMap(db, productId).filter((s) => !SIDE.has(s.code)));
 export function prevStage(db, productId, stageId) {
-  const map = productMap(db, productId);
+  const map = chain(db, productId, stageId);
   const i = map.findIndex((s) => s.id === Number(stageId));
   return i > 0 ? map[i - 1].id : null;
 }
 export function nextStage(db, productId, stageId) {
-  const map = productMap(db, productId);
+  const map = chain(db, productId, stageId);
   const i = map.findIndex((s) => s.id === Number(stageId));
   return i >= 0 && i < map.length - 1 ? map[i + 1].id : null;
 }
@@ -169,6 +181,7 @@ export function nextStage(db, productId, stageId) {
 // keep: every product whose map has this stage and whose previous stage holds some.
 // change: every recipe of the stage, with how much of its main input is waiting.
 export function stageWaiting(db, stage) {
+  if (SIDE.has(stage.stage_code)) return [];
   if (stage.stage_type === 'keep') {
     return db.prepare(`SELECT p.id, p.name, p.unit FROM product_stages ps JOIN products p ON p.id = ps.product_id WHERE ps.stage_id = ? AND p.active = 1 ORDER BY p.name`).all(stage.id)
       .map((p) => {

@@ -14,6 +14,7 @@ import { Pos, canPos } from './Pos';
 import { PosHistory } from './PosHistory';
 import { Customers } from './Customers';
 import { Oxliq, canOxliq, loadOxliqPlaces } from './Oxliq';
+import { Reprocess, canReprocess, loadReprocessStages } from './Reprocess';
 import { AlertBanner } from '../AlertBanner';
 import { OutboxBadge } from '../Outbox';
 import { C, s } from '../ui';
@@ -35,6 +36,7 @@ const TABS = [
   ['today', 'Kun', () => api.can('reports.view')],
   ['shifts', 'Smenalar', () => api.can('shifts.view_all')],
   ['prod', 'Ishlab chiqarish', canProduce],
+  ['reprocess', 'Qayta ishlash', canReprocess],
   ['stock', 'Ombor', canStock],
   ['debts', 'Qarzlar', () => api.can('debts.view')],
   ['pays', 'To\'lovlar', () => api.can('debts.view')],
@@ -47,6 +49,8 @@ export default function Home({ tick, refresh, onLogout }) {
   // the Oxliq tab depends on the warehouses this person keeps (asked once)
   const [, setOxReady] = useState(0);
   useEffect(() => { loadOxliqPlaces().then(() => setOxReady((n) => n + 1)); }, []);
+  // …and the Qayta ishlash tab on the reprocessing stages they may run
+  useEffect(() => { loadReprocessStages().then(() => setOxReady((n) => n + 1)); }, []);
   const tabs = TABS.filter((t) => t[2]());
   const [tab, setTab] = useState(tabs[0][0]);
   const [full, setFull] = useState(false);
@@ -112,6 +116,7 @@ export default function Home({ tick, refresh, onLogout }) {
   else if (current === 'pos') body = <Pos preset={posPreset} onPresetUsed={() => setPosPreset(null)} onDone={(m) => { say(m); refresh(); }} />;
   else if (current === 'customers') body = <Customers tick={tick} />;
   else if (current === 'posHist') body = <PosHistory tick={tick} onDone={(m) => { say(m); refresh(); }} onReturn={(p) => { setPosPreset(p); setTab('pos'); }} />;
+  else if (current === 'reprocess') body = <Reprocess tick={tick} onDone={(m) => { say(m); refresh(); }} />;
   else if (current === 'oxliq') body = <Oxliq tick={tick} onDone={(m) => { say(m); refresh(); }} />;
   else if (current === 'today') body = <Today onShift={setShiftId} />;
   else if (current === 'shifts') body = <Shifts onShift={setShiftId} tick={tick} />;

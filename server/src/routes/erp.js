@@ -169,7 +169,7 @@ export default async function erpRoutes(app, { db }) {
     if (!name) return bad(reply, 'Nomi shart');
     if (db.prepare('SELECT 1 FROM products WHERE lower(name) = lower(?)').get(name)) return bad(reply, 'Bunday nomli mahsulot bor');
     const d = productData({ kind: 'finished', ...req.body }, reply);
-    if (reply.sent) return reply;
+    if (d === reply || reply.sent) return reply; // a refusal was already sent (send is async with the cost hook)
     const variants = req.body?.hasVariants ? cleanVariants(req.body.variants) : [];
     if (req.body?.hasVariants && !variants.length) return bad(reply, 'Variantlarni kiriting (masalan: 499, 505)');
     if (variants.length) d.has_variants = 1;
@@ -196,7 +196,7 @@ export default async function erpRoutes(app, { db }) {
     const p = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id);
     if (!p) return reply.code(404).send({ error: 'Topilmadi' });
     const d = productData(req.body ?? {}, reply);
-    if (reply.sent) return reply;
+    if (d === reply || reply.sent) return reply; // a refusal was already sent (send is async with the cost hook)
     if (req.body?.name !== undefined) {
       const name = str(req.body.name, 120);
       if (!name) return bad(reply, 'Nomi shart');
@@ -412,6 +412,8 @@ export default async function erpRoutes(app, { db }) {
     if (effect !== undefined) {
       if (!REASON_EFFECTS[effect]) return bad(reply, "Ta'sir noto'g'ri");
       if (effect === 'cost' && (d.section ?? current.section ?? 'warehouse') === 'warehouse') return bad(reply, "Ombor sababi tannarxga yozilmaydi");
+      // a lost container in reprocessing never raises the recycled product's cost
+      if (effect === 'cost' && (d.section ?? current.section) === 'reprocess') return bad(reply, "Qayta ishlash sababi tannarxga yozilmaydi: kompaniya xarajati yoki xodim hisobi");
       d.effect = effect; d.charge = effect === 'staff' ? 'staff' : 'company';
     }
     for (const k of ['limitQty', 'limitBase']) {
@@ -431,7 +433,7 @@ export default async function erpRoutes(app, { db }) {
     const section = req.body?.section ?? 'warehouse';
     if (!reasonPerm(req, section)) return reply.code(403).send({ error: "Ruxsat yo'q" });
     const d = reasonData({ section, ...req.body }, reply);
-    if (reply.sent) return reply;
+    if (d === reply || reply.sent) return reply; // a refusal was already sent (send is async with the cost hook)
     d.name = name;
     if (!d.category_id) d.category_id = db.prepare('SELECT id FROM pnl_categories WHERE code = ?').get(section === 'warehouse' ? 'writeoff' : 'production_loss').id;
     const id = db.prepare(`INSERT INTO stock_reasons (${Object.keys(d).join(', ')}) VALUES (${Object.keys(d).map(() => '?').join(', ')})`).run(...Object.values(d)).lastInsertRowid;
@@ -443,7 +445,7 @@ export default async function erpRoutes(app, { db }) {
     if (!r) return reply.code(404).send({ error: 'Topilmadi' });
     if (!reasonPerm(req, r.section)) return reply.code(403).send({ error: "Ruxsat yo'q" });
     const d = reasonData(req.body ?? {}, reply, r);
-    if (reply.sent) return reply;
+    if (d === reply || reply.sent) return reply; // a refusal was already sent (send is async with the cost hook)
     if (req.body?.name !== undefined) { const n = str(req.body.name, 60); if (!n) return bad(reply, 'Nomi shart'); d.name = n; }
     if (Object.keys(d).length) db.prepare(`UPDATE stock_reasons SET ${Object.keys(d).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...Object.values(d), r.id);
     log(req, 'reason.update', { id: r.id, name: d.name ?? r.name });

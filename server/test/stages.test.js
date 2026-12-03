@@ -82,10 +82,10 @@ const bal = (db, whId, productId) => db.prepare('SELECT COALESCE(ROUND(SUM(qty),
 const pnl = (db, code) => db.prepare('SELECT COALESCE(ROUND(SUM(e.amount), 2), 0) a FROM pnl_entries e JOIN pnl_categories c ON c.id = e.category_id WHERE c.code = ?').get(code).a;
 const near = (a, b, what, eps = 0.05) => assert.ok(Math.abs(a - b) < eps, `${what}: ${a} vs ${b}`);
 
-test('stages: ten stages in order, stages are warehouses, maps decide the previous stage, a new stage can be placed between two', async () => {
+test('stages: the stages in order, stages are warehouses, maps decide the previous stage, a new stage can be placed between two', async () => {
   const { app, db, b, S, p, ok } = await plant();
   const stages = (await call(app, 'GET', '/api/erp/prod/stages', b)).body;
-  assert.deepEqual(stages.map((s) => s.code), ['produce', 'pour', 'pack', 'incubator', 'cold', 'cap', 'finished', 'returns', 'reprocess_ok']);
+  assert.deepEqual(stages.map((s) => s.code), ['produce', 'pour', 'pack', 'incubator', 'cold', 'cap', 'finished', 'returns', 'reprocess_ok', 'reprocess_bad']);
   const capRow = (await call(app, 'GET', `/api/erp/prod/tex/${p.qatiq}`, b)).body.stages.find((s) => s.code === 'cap');
   assert.equal(capRow.wage_type_id != null, true, 'capping cost is on the Tex karta');
   assert.ok((await call(app, 'GET', '/api/erp/warehouses', b)).body.filter((w) => w.is_stage).every((w) => w.kind_label === 'Bosqich'));

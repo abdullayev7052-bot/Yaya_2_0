@@ -126,6 +126,7 @@ test('migration: hand-made pouring recipes become Tex karta entries; reprocessin
   for (const [pid, q] of [[p.siyro, 0.4], [p.jar, 1], [p.label, 1]]) db.prepare('INSERT INTO recipe_lines (recipe_id, product_id, qty) VALUES (?, ?, ?)').run(pour, pid, q);
   const wt = Number(db.prepare("INSERT INTO wage_types (name, amount) VALUES ('Quyish', 170)").run().lastInsertRowid);
   db.prepare("INSERT INTO recipe_rates (recipe_id, name, amount, wage_type_id) VALUES (?, 'Quyish', 170, ?)").run(pour, wt);
+  db.prepare("DELETE FROM warehouses WHERE stage_code = 'reprocess_bad'").run(); // today's stage is made again after the migration
   const bad = Number(db.prepare("INSERT INTO warehouses (name, kind, is_stage, stage_code, stage_type) VALUES ('Yaroqsiz qayta ishlash', 'stage', 1, 'reprocess_bad', 'change')").run().lastInsertRowid);
   db.prepare('INSERT INTO product_stages (product_id, stage_id, recipe_id) VALUES (?, ?, ?), (?, ?, ?), (?, ?, NULL)').run(p.qatiq, S.produce, cook, p.qatiq, S.pour, pour, p.qatiq, bad);
   const back = Number(db.prepare("INSERT INTO products (name, kind, unit) VALUES ('Vozvrat', 'returned', 'kg')").run().lastInsertRowid);

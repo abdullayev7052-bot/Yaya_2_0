@@ -8,6 +8,7 @@
 // Every incoming quantity is a lot with its own unit cost; outgoing quantities take
 // the oldest lots first (FIFO).
 import { migrateStageRates, migrateTexV2 } from './tex.js';
+import { ensureReprocessStages } from './reprocess.js';
 import { migratePrice2, migratePriceTypes } from './prices.js';
 import { setupCounterparties } from './counterparties.js';
 import { mergeFinishedWarehouse } from './stock.js';
@@ -752,6 +753,7 @@ export const PRODUCT_KINDS = {
   pack: 'Idish / tara',
   label: 'Etiketka',
   finished: 'Tayyor mahsulot',
+  recycled: 'Qayta ishlangan',
   other: 'Boshqa',
 };
 
@@ -891,6 +893,7 @@ export function setupErp(db, addColumn) {
   addColumn('product_stages', 'fill_id', 'INTEGER REFERENCES products(id)');
   seedErp(db);
   migrateTexV2(db);
+  ensureReprocessStages(db);
   migrateStageRates(db);
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").get()) mergeFinishedWarehouse(db);
   // a person's layer for prices (Xodim / Ta'minotchi / Xonadon); old prices → price types

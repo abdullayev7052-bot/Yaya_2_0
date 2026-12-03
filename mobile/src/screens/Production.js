@@ -59,7 +59,7 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
   const { data, err, busy, load } = useLoad(() => prod('GET', '/board'), [tick]);
   // today's plan for a product (pourer)
   const planOf = (w) => (data?.plan?.pour ?? []).find((x) => x.product_id === w.product_id);
-  const stages = data?.stages ?? [];
+  const stages = (data?.stages ?? []).filter((x) => x.code !== 'reprocess_ok' && x.code !== 'reprocess_bad');
   const sh = data?.shift;
   const produce = stages.find((x) => x.code === 'produce');
   const sm = sh?.summary;

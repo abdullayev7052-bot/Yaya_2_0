@@ -16,6 +16,7 @@ import {
 } from '../erp/production.js';
 import { getStage, isKeeper, keptWarehouses, productMap, saveStage, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
 import { stripCosts } from './erp.js';
+import { cancelReprocess, finishReprocess, isReprocess, listReprocess, reprocessDetail, reprocessProducts, reprocessStages, startReprocess } from '../erp/reprocess.js';
 import { deletePlan, listPlans, planOf, planReport, planView, savePlan, today } from '../erp/plans.js';
 
 export default async function productionRoutes(app, { db }) {
@@ -110,9 +111,9 @@ export default async function productionRoutes(app, { db }) {
     const list = (kind) => db.prepare('SELECT id, name FROM products WHERE kind = ? AND active = 1 AND has_variants = 0 ORDER BY name').all(kind);
     const wageTypes = db.prepare('SELECT id, name, amount FROM wage_types WHERE active = 1 ORDER BY sort, name').all();
     const fills = db.prepare("SELECT id, name FROM products WHERE kind IN ('semi', 'raw', 'main_raw') AND active = 1 AND has_variants = 0 ORDER BY kind = 'semi' DESC, name").all();
-    return { product: p, packs: list('pack'), labels: list('label'), wageTypes, fills, stages: db.prepare('SELECT * FROM warehouses WHERE is_stage = 1 AND active = 1 ORDER BY sort, id').all().map((w) => ({
+    return { product: p, packs: list('pack'), labels: list('label'), recycled: list('recycled'), wageTypes, fills, stages: db.prepare('SELECT * FROM warehouses WHERE is_stage = 1 AND active = 1 ORDER BY sort, id').all().map((w) => ({
       id: w.id, name: w.name, code: w.stage_code, type: w.stage_type, on: on.has(w.id), recipe_id: on.get(w.id)?.recipe_id ?? null,
-      tex: TEX_STAGES.has(w.stage_code), wage_type_id: on.get(w.id)?.wage_type_id ?? null, fill_id: on.get(w.id)?.fill_id ?? null,
+      tex: TEX_STAGES.has(w.stage_code), reprocess: isReprocess(w.stage_code), wage_type_id: on.get(w.id)?.wage_type_id ?? null, fill_id: on.get(w.id)?.fill_id ?? null,
       recipes: w.stage_type === 'change' ? texRecipes(db, p.id, w) : [] })) };
   });
   app.put('/map/:productId', need('prod.manage'), async (req, reply) => run(reply, () => {
@@ -315,4 +316,64 @@ export default async function productionRoutes(app, { db }) {
     log(req, 'plan.delete', { day: req.params.day });
     return { ok: true };
   }));
+  // ---------------------------------------------------------------- Yaroqli / Yaroqsiz qayta ishlash
+  // The reprocessor (prod.reprocess), a keeper of the stage, or a manager. Two steps:
+  // Boshlash (products from Vozvrat to the stage), Yakunlash (containers / labels back
+  // "Yuvilgan", the rest becomes the recycled product). Costs are stripped as everywhere.
+  const repStages = (req) => reprocessStages(db).filter((st) => manager(req) || has(req, 'prod.reprocess') || isKeeper(db, req.me.id, st.id));
+  const repOk = (req, stageId) => repStages(req).some((st) => st.id === Number(stageId));
+  const repAll = (req) => viewAll(req) || manager(req);
+  app.get('/reprocess/stages', need(), async (req) => repStages(req));
+  app.get('/reprocess/products', need(), async (req, reply) => {
+    if (!repOk(req, req.query.stageId)) return deny(reply);
+    return run(reply, () => reprocessProducts(db, Number(req.query.stageId), { showStock: true }));
+  });
+  // whom a lost container may be charged to
+  app.get('/reprocess/staff', need(), async (req, reply) => {
+    if (!repStages(req).length) return deny(reply);
+    return db.prepare("SELECT u.id, u.name FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.active = 1 AND COALESCE(r.code, '') <> 'agent' ORDER BY u.name").all();
+  });
+  app.get('/reprocess', need(), async (req, reply) => {
+    if (!repAll(req) && !repStages(req).length) return deny(reply);
+    return listReprocess(db, { from: isDay(req.query.from) ? req.query.from : null, to: isDay(req.query.to) ? req.query.to : null,
+      stageId: Number(req.query.stageId) || null, phase: req.query.phase === 'open' ? 'open' : null,
+      // a worker sees what is open at their stages and what they did
+      userId: repAll(req) || req.query.phase === 'open' ? null : req.me.id })
+      .filter((d) => repAll(req) || repOk(req, d.stage_id));
+  });
+  app.get('/reprocess/:id', need(), async (req, reply) => {
+    const d = reprocessDetail(db, Number(req.params.id));
+    if (!d) return reply.code(404).send({ error: 'Topilmadi' });
+    if (!repAll(req) && !repOk(req, d.stage_id)) return deny(reply);
+    return d;
+  });
+  app.post('/reprocess', need(), async (req, reply) => {
+    if (!repOk(req, req.body?.stageId)) return deny(reply);
+    return run(reply, () => {
+      const d = startReprocess(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+      log(req, 'reprocess.start', { id: d.id, number: d.number, stage: d.stage });
+      return d;
+    });
+  });
+  app.post('/reprocess/:id/finish', need(), async (req, reply) => {
+    const d = reprocessDetail(db, Number(req.params.id));
+    if (!d) return reply.code(404).send({ error: 'Topilmadi' });
+    if (!repOk(req, d.stage_id)) return deny(reply);
+    return run(reply, () => {
+      const x = finishReprocess(db, d.id, req.body ?? {}, { actor: req.actor });
+      log(req, 'reprocess.finish', { id: x.id, number: x.number });
+      return x;
+    });
+  });
+  // a started one by whoever runs the stage; a finished one only by a manager
+  app.post('/reprocess/:id/cancel', need(), async (req, reply) => {
+    const d = reprocessDetail(db, Number(req.params.id));
+    if (!d) return reply.code(404).send({ error: 'Topilmadi' });
+    if (!(manager(req) || (d.phase === 'open' && repOk(req, d.stage_id)))) return deny(reply);
+    return run(reply, () => {
+      const x = cancelReprocess(db, d.id, String(req.body?.reason ?? '').trim() || 'Bekor qilindi', req.actor);
+      log(req, 'reprocess.cancel', { id: x.id, number: x.number, reason: req.body?.reason });
+      return x;
+    });
+  });
 }
