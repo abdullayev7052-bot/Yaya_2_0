@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Omborni o'chirish, 2026-12-04
+- **Ombor → Omborlar**: nofaol omborda **O'chirish** tugmasi (tasdiq so'raladi). Faqat ichida mahsulot bo'lmasa o'chadi.
+- Hech qachon ishlatilmagan ombor butunlay o'chadi; tarixi bor ombor ro'yxatdan yo'qoladi, eski hujjatlarda nomi qoladi.
+- O'chirib bo'lmaydi: bosqichlar, agent mashinasi omborlari, Ombor turining asosiy ombori, sut qabul qilinadigan ombor (avval boshqasini tanlash kerak).
+
 ## Yaya 2.0 — Mahsulot va xodim rasmlari, 2026-12-04
 - **Ombor → Mahsulotlar** (yangi yoki tahrirlash) va **Boshqaruv → Xodimlar** (yangi yoki tahrirlash): kartaning tepasida **Rasm yuklash** — qurilma xotirasidan (galereya / fayl) tanlanadi; **Olib tashlash** ham bor.
 - Rasm brauzerning o'zida kvadrat qilib qirqiladi va 320×320 JPEG ga kichraytiriladi (odatda 20–40 KB) — serverga og'irlik tushmaydi; bazada saqlanadi (zaxira nusxaga ham kiradi).

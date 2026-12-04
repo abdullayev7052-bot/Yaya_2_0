@@ -361,7 +361,7 @@ export default async function erpRoutes(app, { db }) {
     ...w, kind_label: w.is_stage ? 'Bosqich' : WAREHOUSE_KINDS[w.kind] ?? w.kind, stage_type_label: w.is_stage ? STAGE_TYPES[w.stage_type] : null,
     keepers: keepersOf(db, 'warehouse', w.id),
   });
-  app.get('/warehouses', need(), async (req) => db.prepare('SELECT * FROM warehouses ORDER BY active DESC, is_stage, sort, name').all()
+  app.get('/warehouses', need(), async (req) => db.prepare('SELECT * FROM warehouses WHERE deleted = 0 ORDER BY active DESC, is_stage, sort, name').all()
     .filter((w) => canSee(req, { warehouseId: w.id }) || w.active).map(warehouseRow));
 
   // keepers: user ids (→ To'liq) or {userId, kind: 'full'|'partial', actions}
@@ -392,6 +392,30 @@ export default async function erpRoutes(app, { db }) {
     saveKeepers(w.id, b.keepers);
     log(req, 'warehouse.update', { id: w.id, name: b.name ?? w.name });
     return { ok: true };
+  });
+
+  // O'chirish: only an inactive (nofaol), empty, ordinary warehouse. Never used → removed for good;
+  // with history (documents, moves) → hidden, so old documents keep its name.
+  app.delete('/warehouses/:id', need('stock.manage'), async (req, reply) => {
+    const w = db.prepare('SELECT * FROM warehouses WHERE id = ? AND deleted = 0').get(req.params.id);
+    if (!w) return reply.code(404).send({ error: 'Topilmadi' });
+    if (w.active) return bad(reply, "Avval omborni nofaol qiling, keyin o'chirish mumkin");
+    if (w.is_stage) return bad(reply, "Bosqichni o'chirib bo'lmaydi — u ishlab chiqarish zanjirining qismi");
+    if (db.prepare('SELECT 1 FROM stock_moves WHERE warehouse_id = ? GROUP BY product_id HAVING ABS(SUM(qty)) > 0.0005 LIMIT 1').get(w.id)) return bad(reply, "Omborda mahsulot bor — o'chirib bo'lmaydi");
+    if (w.kind === 'vehicle' || db.prepare('SELECT 1 FROM vehicles WHERE warehouse_id = ? OR expired_warehouse_id = ?').get(w.id, w.id)) return bad(reply, "Bu ombor agent mashinasiga bog'langan — o'chirib bo'lmaydi");
+    const type = db.prepare('SELECT name FROM warehouse_types WHERE warehouse_id = ?').get(w.id);
+    if (type) return bad(reply, `Bu ombor "${type.name}" ombor turining asosiy ombori — avval turini boshqa omborga bog'lang`);
+    if (Number(getSetting(db, 'erp_milk_warehouse')) === w.id) return bad(reply, "Bu ombor sut qabul qilinadigan ombor (sozlamada) — avval boshqasini tanlang");
+    const used = db.prepare(`SELECT
+        EXISTS (SELECT 1 FROM stock_moves WHERE warehouse_id = @id) OR EXISTS (SELECT 1 FROM docs WHERE from_wh = @id OR to_wh = @id)
+        OR EXISTS (SELECT 1 FROM neg_links WHERE warehouse_id = @id) OR EXISTS (SELECT 1 FROM return_types WHERE warehouse_id = @id) AS u`).get({ id: w.id }).u;
+    db.transaction(() => {
+      db.prepare('DELETE FROM warehouse_keepers WHERE warehouse_id = ?').run(w.id);
+      if (used) db.prepare('UPDATE warehouses SET deleted = 1 WHERE id = ?').run(w.id);
+      else db.prepare('DELETE FROM warehouses WHERE id = ?').run(w.id);
+    })();
+    log(req, 'warehouse.delete', { id: w.id, name: w.name, kept_for_history: !!used });
+    return { ok: true, hidden: !!used };
   });
 
   // Where accepted milk from shifts goes.

@@ -454,7 +454,7 @@ const stockTabs = {
         <td>${esc(w.kind_label)}${w.is_stage ? ` <span class="muted">· ${esc(w.stage_type_label ?? '')}</span>` : ''}</td>
         <td>${w.keepers.map(keeperName).join(', ') || '<span class="muted">—</span>'}</td>
         <td>${w.allow_negative ? '<span class="warn">Ruxsat</span>' : 'Yo\'q'}</td><td>${w.warn_negative ? 'Ha' : 'Yo\'q'}</td>
-        <td>${w.is_stage ? '<a href="#prod-stages">Bosqichlar →</a>' : can('stock.manage') ? `<button class="ghost small" data-edit="${w.id}">Tahrirlash</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Ombor yo\'q</td></tr>'}
+        <td>${w.is_stage ? '<a href="#prod-stages">Bosqichlar →</a>' : can('stock.manage') ? `<button class="ghost small" data-edit="${w.id}">Tahrirlash</button>${w.active ? '' : ` <button class="ghost small danger" data-delwh="${w.id}">O'chirish</button>`}` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Ombor yo\'q</td></tr>'}
       </tbody></table></div>
       <p class="muted">Manfiy qoldiq: mahsulot hali kirim bo'lmasdan berilishi mumkinmi. Ruxsat bo'lsa, keyingi kirim kamomadni yopadi; narx farqi "Tannarx farqi" xarajatiga yoziladi.</p>`;
     $('#milkWh', box).onchange = act(async (e) => { if (e.target.value) { await erp('PUT', '/settings/milk-warehouse', { warehouseId: Number(e.target.value) }); flash('Saqlandi'); } });
@@ -485,6 +485,14 @@ const stockTabs = {
     };
     $('#newWh', box)?.addEventListener('click', () => edit());
     $$('[data-edit]', box).forEach((b) => { b.onclick = () => edit(list.find((w) => w.id === Number(b.dataset.edit))); });
+    // a nofaol, empty warehouse can be deleted (one with history is only hidden; old documents keep its name)
+    $$('[data-delwh]', box).forEach((b) => { b.onclick = act(async () => {
+      const w = list.find((x) => x.id === Number(b.dataset.delwh));
+      if (!confirm(`"${w.name}" omborini o'chirasizmi? Ro'yxatdan butunlay yo'qoladi va qaytarib bo'lmaydi (eski hujjatlarda nomi qoladi).`)) return;
+      await erp('DELETE', `/warehouses/${w.id}`);
+      flash(`"${w.name}" o'chirildi`); erpMeta = null;
+      await stockTabs.ombor(box);
+    }); });
   },
 
   // "Ombor turlari": which product kinds live in which warehouse. One warehouse per

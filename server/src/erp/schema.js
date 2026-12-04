@@ -844,6 +844,7 @@ export function setupErp(db, addColumn) {
   // Stage 10: stages are warehouses; recipes belong to a stage; tasks name their
   // stage and the person who did them; the monoblock is only for people marked so.
   for (const [c, def] of [['is_stage', 'INTEGER NOT NULL DEFAULT 0'], ['stage_code', 'TEXT'], ['stage_type', 'TEXT'], ['piece_rate', 'REAL']]) addColumn('warehouses', c, def);
+  addColumn('warehouses', 'deleted', 'INTEGER NOT NULL DEFAULT 0'); // O'chirilgan: hidden, kept only for its history
   addColumn('recipes', 'stage_id', 'INTEGER REFERENCES warehouses(id)');
   migrateProdTasks(db);
   addColumn('prod_tasks', 'stage_id', 'INTEGER REFERENCES warehouses(id)');
