@@ -22,7 +22,7 @@ test('Kassa: Kirim / Chiqim by transaction type — a section changes that count
   assert.equal(T("Mijoz to'lovi").role, 'person');
 
   // a new "Boshqa" Chiqim type gets its own P&L line named after it
-  const rent = (await call(app, 'POST', `${F}/cash-types`, b, { name: 'Ijara', direction: 'out' })).body.id;
+  const rent = (await call(app, 'POST', `${F}/cash-types`, b, { name: 'Ijara', direction: 'out', pnl: true })).body.id;
   assert.ok(!db.prepare('PRAGMA table_info(cash_types)').all().some((c) => c.name === 'category_id'), 'no category on a type');
   assert.equal((await call(app, 'POST', `${F}/cash-types`, b, { name: 'Xato', direction: 'in', role: 'household' })).status, 400, 'household is Chiqim only');
   const r1 = (await call(app, 'POST', `${F}/cash/tx`, b, { typeId: rent, cashboxId: main, methodId: methods.Naqd, amount: 200000, note: 'Dekabr' })).body;

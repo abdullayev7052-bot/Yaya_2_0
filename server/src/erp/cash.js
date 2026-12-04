@@ -77,7 +77,7 @@ function consolidateCashboxes(db) {
 
 // ---------------------------------------------------------------- types
 const typeRow = (db, id) => db.prepare('SELECT t.* FROM cash_types t WHERE t.id = ?').get(Number(id));
-const typeOut = (db, t) => ({ ...t, active: !!t.active, role_label: t.role ? CASH_ROLES[t.role] : 'Boshqa', direction_label: DIRS[t.direction],
+const typeOut = (db, t) => ({ ...t, active: !!t.active, pnl: !t.role && !!t.pnl, pnl_label: t.role || !t.pnl ? null : t.direction === 'in' ? 'Daromad moddasi' : 'Xarajat moddasi', role_label: t.role ? CASH_ROLES[t.role] : 'Boshqa', direction_label: DIRS[t.direction],
   used: !!db.prepare("SELECT 1 FROM docs WHERE type = 'cash_tx' AND json_extract(meta, '$.typeId') = ? LIMIT 1").get(t.id) });
 export const listCashTypes = (db, { all = false } = {}) => db.prepare(`SELECT t.* FROM cash_types t
   ${all ? '' : 'WHERE t.active = 1'} ORDER BY t.active DESC, t.direction, t.sort, t.name`).all().map((t) => typeOut(db, t));
@@ -100,8 +100,11 @@ export function saveCashType(db, id, b) {
     // A "Boshqa" type is its own line of profit and loss, named after it: a renamed type
     // renames its past lines too.
     const active = b.active == null ? cur?.active ?? 1 : Number(!!b.active);
+    // Daromad / Xarajat moddasi: only a "Boshqa" type; switching it on or off counts from
+    // the next transaction (past lines stay as they were).
+    const pnlOn = role ? 0 : b.pnl == null ? (cur ? cur.pnl : 0) : Number(!!b.pnl);
     if (id) {
-      db.prepare('UPDATE cash_types SET name = ?, direction = ?, role = ?, active = ? WHERE id = ?').run(name, direction, role, active, id);
+      db.prepare('UPDATE cash_types SET name = ?, direction = ?, role = ?, active = ?, pnl = ? WHERE id = ?').run(name, direction, role, active, pnlOn, id);
       if (!role && cur.name !== name) {
         db.prepare(`UPDATE pnl_entries SET line = ? WHERE line = ? AND code IS NULL
           AND doc_id IN (SELECT id FROM docs WHERE type = 'cash_tx' AND json_extract(meta, '$.typeId') = ?)`).run(name, cur.name, id);
@@ -109,7 +112,7 @@ export function saveCashType(db, id, b) {
       return id;
     }
     const sort = (db.prepare('SELECT MAX(sort) s FROM cash_types').get().s ?? 0) + 1;
-    return Number(db.prepare('INSERT INTO cash_types (name, direction, role, sort) VALUES (?, ?, ?, ?)').run(name, direction, role, sort).lastInsertRowid);
+    return Number(db.prepare('INSERT INTO cash_types (name, direction, role, sort, pnl) VALUES (?, ?, ?, ?, ?)').run(name, direction, role, sort, pnlOn).lastInsertRowid);
   })();
 }
 // A used type is only switched off (old transactions keep their name); an unused one goes.
@@ -201,8 +204,8 @@ export function createCashTx(db, b, { actor, userId }) {
     if (t.role === 'vendor') party('vendor', sign * amount);
     // The agent hands over the cash they hold (their cashbox goes down), or gets some.
     if (t.role === 'agent') cashIns.run(ensureAgentCashbox(db, p.id), -sign * amount, method.id, id, 'cash_tx', `${t.name}: ${box.name}`, at, null);
-    if (!t.role) pnl(db, ctx, { kind: t.direction === 'in' ? 'income' : 'expense', name: t.name }, amount, note ?? t.name);
-    const meta = { direction: t.direction, typeId: t.id, type: t.name, role: t.role, partyId: p?.id ?? null, party: p?.name ?? null, cashboxId: box.id, cashbox: box.name,
+    if (!t.role && t.pnl) pnl(db, ctx, { kind: t.direction === 'in' ? 'income' : 'expense', name: t.name }, amount, note ?? t.name);
+    const meta = { direction: t.direction, typeId: t.id, type: t.name, role: t.role, pnl: !t.role && !!t.pnl, partyId: p?.id ?? null, party: p?.name ?? null, cashboxId: box.id, cashbox: box.name,
       methodId: method.id, method: method.name, amount, paymentId, balance_before: before, balance_after: p ? roleBalance(db, t.role, p.id) : null };
     db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ?, meta = ? WHERE id = ?").run(actor, at, JSON.stringify(meta), id);
     return getDoc(db, id);

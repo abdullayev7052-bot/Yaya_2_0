@@ -810,6 +810,9 @@ export function setupErp(db, addColumn) {
   for (const [c, def] of REASON_COLUMNS) addColumn('stock_reasons', c, def);
   // Whether the worker's screen shows suggested quantities (grey numbers): per
   // recipe ("tavsiya") and per day's plan (the plan as a suggestion).
+  // Tranzaksiya turlari: a "Boshqa" type writes to profit and loss only while this is on
+  // (Daromad moddasi for Kirim, Xarajat moddasi for Chiqim); old types keep writing.
+  addColumn('cash_types', 'pnl', 'INTEGER NOT NULL DEFAULT 1');
   addColumn('recipes', 'suggest', 'INTEGER NOT NULL DEFAULT 1');
   addColumn('plans', 'suggest', 'INTEGER NOT NULL DEFAULT 1');
   addColumn('recipe_rates', 'wage_type_id', 'INTEGER REFERENCES wage_types(id)');

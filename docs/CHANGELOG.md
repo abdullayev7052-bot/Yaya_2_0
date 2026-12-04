@@ -2,6 +2,12 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Tranzaksiya turlarida Daromad / Xarajat moddasi, 2026-12-04
+- "Boshqa" (kontragentsiz) tranzaksiya turiga belgi: **Daromad moddasi** (Kirim turi) yoki **Xarajat moddasi** (Chiqim turi) — "Foyda-zararga yozilsin".
+- Belgilangan tur Foyda-zararda o'z nomi bilan qator bo'ladi; belgilanmagan tur faqat kassa kirdi-chiqdisida ko'rinadi (masalan qarz berish, egasining puli).
+- Belgini istalgan payt yoqib-o'chirish mumkin: o'sha paytdan keyingi tranzaksiyalarga ta'sir qiladi, eski yozuvlar o'zgarmaydi.
+- Mavjud turlar avvalgidek yozishda davom etadi (belgisi yoqilgan); yangi tur belgisiz ochiladi. Kontragent turlarida belgi yo'q (ular balansni o'zgartiradi).
+
 ## Yaya 2.0 — Kassa balansini o'rnatish (faqat panel), 2026-12-04
 - Moliya → Kassa sahifasining eng pastida kichik havola **"Kassa balansini o'rnatish →"**.
 - Ochilganda: **Kassani tanlang** (Asosiy / Seh), keyin har to'lov usuli (Naqd, Karta, O'tkazma) uchun **Tizimda / Real / Farq**. Bo'sh qoldirilgan usul o'zgarmaydi. Izoh ixtiyoriy.

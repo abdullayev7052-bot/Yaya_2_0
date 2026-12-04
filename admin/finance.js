@@ -256,12 +256,13 @@ views['cash-types'] = async (v) => {
   const table = (dir) => `<div class="card"><h2>${dir === 'in' ? 'Kirim turlari' : 'Chiqim turlari'}</h2><div class="table-wrap"><table><thead><tr><th>Nomi</th><th>Kim</th><th>Ta'siri</th><th></th></tr></thead><tbody>
     ${types.filter((t) => t.direction === dir).map((t) => `<tr class="${t.active ? '' : 'voided'}"><td><b>${esc(t.name)}</b>${t.active ? '' : ' <span class="muted">(o\'chirilgan)</span>'}</td>
       <td>${t.role ? `Kontragent: ${esc(t.role_label)}` : 'Boshqa'}</td>
-      <td class="muted">${t.role ? `${esc(t.role_label)} balansi o'zgaradi` : `Foyda-zarar: ${dir === 'in' ? 'daromad' : 'xarajat'} "${esc(t.name)}"`}</td>
+      <td class="muted">${t.role ? `${esc(t.role_label)} balansi o'zgaradi` : t.pnl ? `<b style="color:var(--text)">${esc(t.pnl_label)}</b> — Foyda-zararda "${esc(t.name)}"` : 'Faqat kassa (Foyda-zararga yozilmaydi)'}</td>
       <td class="row">${manage ? `<button class="ghost small" data-ed="${t.id}">Tahrirlash</button>${t.active ? `<button class="ghost small" data-del="${t.id}">🗑</button>` : ''}` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Yo\'q</td></tr>'}
     </tbody></table></div></div>`;
   v.innerHTML = `<p><a href="#finance">← Kassa</a></p><div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Tranzaksiya turlari</h2>${manage ? '<button id="add">+ Tur</button>' : ''}</div>
     <p class="muted">Kassada har bir Kirim / Chiqim shu turlardan biri bilan yoziladi. "Kontragent" turida tegishli bo'lim (Mijoz, Ta'minotchi, Xodim, Agent, Xonadon) tanlanadi va
-      o'sha kontragentning balansi o'zgaradi. "Boshqa" — kompaniyaning daromadi yoki xarajati: tur nomi Foyda-zararda alohida qator bo'ladi.
+      o'sha kontragentning balansi o'zgaradi. "Boshqa" turda <b>Daromad moddasi</b> (Kirim) yoki <b>Xarajat moddasi</b> (Chiqim) belgilansa, tur nomi Foyda-zararda alohida qator bo'ladi;
+      belgilanmasa — faqat kassa kirdi-chiqdisida ko'rinadi. Belgini istalgan payt yoqib-o'chirish mumkin: o'sha paytdan keyingi yozuvlarga ta'sir qiladi, eskilari o'zgarmaydi.
       Ishlatilgan tur o'chirilmaydi — faqat o'chirib qo'yiladi (eski yozuvlarda nomi qoladi), uning yo'nalishi va bo'limi o'zgarmaydi.</p></div>
     <div class="grid2">${table('in')}${table('out')}</div>`;
   if (!manage) return;
@@ -269,6 +270,8 @@ views['cash-types'] = async (v) => {
     fields: [{ name: 'name', label: 'Nomi', value: t?.name, required: true },
       { name: 'direction', label: "Yo'nalishi", type: 'select', options: [['in', 'Kirim'], ['out', 'Chiqim']], value: t?.direction ?? 'out' },
       { name: 'role', label: 'Kim', type: 'select', options: who, value: t?.role ?? '' },
+      { name: 'pnl', type: 'checkbox', value: t ? !!t.pnl : false,
+        label: t ? `${t.direction === 'in' ? 'Daromad moddasi' : 'Xarajat moddasi'} — Foyda-zararga yozilsin (faqat "Boshqa")` : 'Daromad / Xarajat moddasi — Foyda-zararga yozilsin (faqat "Boshqa": Kirim → daromad, Chiqim → xarajat)' },
       ...(t ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: t.active }] : [])],
     intro: t?.used ? '<p class="muted">Bu tur ishlatilgan: yo\'nalishi va bo\'limi o\'zgarmaydi.</p>' : '',
     onSubmit: (d) => (t ? finApi('PUT', `/cash-types/${t.id}`, d) : finApi('POST', '/cash-types', d)) });
