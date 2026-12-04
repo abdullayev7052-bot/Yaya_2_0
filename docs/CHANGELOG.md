@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Bitta orqaga tugmasi, 2026-12-04
+- Bo'lim ichida forma ochilganda (masalan Moliya → "+ Kirim", Ombor → sanoq natijasi, Ishlab chiqarish → bosqich) bo'lim sarlavhasi va tablari yashirinadi —
+  ekranda faqat formaning o'z "‹" tugmasi qoladi. Orqaga bosilganda bo'lim sarlavhasi qaytadi. Telefonda ham, monoblokda ham.
+
 ## Yaya 2.0 — Telefonda Sotuv: pastki savat paneli, 2026-12-04
 - Telefonda mahsulotlar ro'yxati butun ekranni egallaydi; pastda **savat paneli** (nechta mahsulot, jami summa, mijoz) turadi.
   Panel bosilsa savat ochiladi (miqdor, mijoz, Qaytarish / Sotish); "‹ Mahsulotlar" bilan ro'yxatga qaytiladi. Sotuvdan keyin ro'yxat yana ochiladi.

@@ -13,9 +13,24 @@ export function Logo({ size = 48 }) {
   return null;
 }
 
-export function Header({ title, onBack, right }) {
+// Inner screens (a form opened inside a section) have their own Header with a
+// back arrow. While one is shown, the section's header and tabs hide, so there
+// is only one back arrow on screen. `root` marks the section header itself.
+let innerHeaders = 0;
+const innerSubs = new Set();
+export function useInnerHeaderOpen() {
+  const [n, setN] = useState(innerHeaders);
+  useEffect(() => { const f = (x) => setN(x); innerSubs.add(f); f(innerHeaders); return () => innerSubs.delete(f); }, []);
+  return n > 0;
+}
+export function Header({ title, onBack, right, root }) {
   // The phone's own back button mirrors this arrow.
   useBack(onBack, !!onBack);
+  useEffect(() => {
+    if (root) return undefined;
+    innerHeaders += 1; innerSubs.forEach((f) => f(innerHeaders));
+    return () => { innerHeaders -= 1; innerSubs.forEach((f) => f(innerHeaders)); };
+  }, [root]);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 10 }}>
       {onBack && (

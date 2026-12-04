@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import * as api from '../api';
-import { Header, Logo } from '../components';
+import { Header, Logo, useInnerHeaderOpen } from '../components';
 import Collector from './Collector';
 import Profile from './Profile';
 import { MyPayments, ShiftDetail, Shifts, Today } from './Office';
@@ -253,6 +253,7 @@ export default function Home({ tick, refresh, onLogout }) {
   const collector = api.can('collect.shift');
   // monoblok (15.6") / computer: sidebar layout
   const desk = useWindowDimensions().width >= 900;
+  const innerOpen = useInnerHeaderOpen(); // a form inside a section has its own back arrow
   const [tab, setTab] = useState('today'); // today | sections | me
   const [section, setSection] = useState(null);
   const [screens, setScreens] = useState({}); // section key -> the screen open in it
@@ -345,7 +346,7 @@ export default function Home({ tick, refresh, onLogout }) {
     else if (screen === 'mypays') inner = <MyPayments />;
     body = (
       <View style={{ flex: 1 }}>
-        {desk ? (
+        {innerOpen ? null : desk ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8 }}>
             <Text style={[s.h1, { fontSize: 24 }]} numberOfLines={1}>{sec.name}</Text>
             {sec.list.length > 1 && (
@@ -359,8 +360,8 @@ export default function Home({ tick, refresh, onLogout }) {
               </View>
             )}
           </View>
-        ) : <Header title={sec.name} onBack={() => setSection(null)} />}
-        {!desk && sec.list.length > 1 && (
+        ) : <Header root title={sec.name} onBack={() => setSection(null)} />}
+        {!innerOpen && !desk && sec.list.length > 1 && (
           <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingBottom: 8 }}>
             {sec.list.map(([k, label]) => (
               <Pressable key={k} onPress={() => setScreens((x) => ({ ...x, [sec.key]: k }))}
