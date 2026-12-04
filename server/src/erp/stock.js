@@ -59,6 +59,7 @@ export const DOC_TYPES = {
   staff_pay: { label: "Xodimga to'lov", prefix: 'IP' },
   staff_open: { label: "Xodim boshlang'ich balansi", prefix: 'XB' },
   cash_count: { label: 'Kassa sanog\'i', prefix: 'KS' },
+  cash_set: { label: "Kassa to'g'rilanishi", prefix: 'KT' },
   oxliq: { label: 'Oxliq', prefix: 'OX' },
   reprocess: { label: 'Qayta ishlash', prefix: 'QI' },
 };

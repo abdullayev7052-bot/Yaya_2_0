@@ -221,6 +221,65 @@ export function cancelCashTx(db, id, actor, reason) {
   return getDoc(db, id);
 }
 
+// ---------------------------------------------------------------- Kassa balansini o'rnatish
+// (2026-12-04, panel only) The real money in one cashbox is written per payment method;
+// each difference is booked as "Kassa to'g'rilanishi" (a cash entry per method and a line
+// of profit and loss: more = income, less = expense). From then on the cashbox goes on
+// from those figures. lines: [{ methodId, target }] — only the methods that were filled.
+const methodBalance = (db, boxId, methodId) => {
+  const cash = naqdId(db);
+  return r2(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ? AND COALESCE(method_id, ?) = ?').get(boxId, cash, methodId).a);
+};
+export function createCashSet(db, b, { actor, userId }) {
+  const uuid = String(b?.uuid || randomUUID()).slice(0, 80);
+  const ex = db.prepare('SELECT * FROM docs WHERE uuid = ?').get(uuid);
+  if (ex) { if (ex.type !== 'cash_set') fail('Bu UUID boshqa hujjatda ishlatilgan'); return ex; }
+  const box = companyBox(db, b?.cashboxId);
+  const note = b?.note ? String(b.note).trim().slice(0, 300) || null : null;
+  const seen = new Set();
+  const lines = (Array.isArray(b?.lines) ? b.lines : []).filter((l) => l && l.target !== '' && l.target != null).map((l) => {
+    const m = db.prepare('SELECT id, name FROM payment_methods WHERE id = ?').get(Number(l.methodId));
+    if (!m) fail("To'lov usuli topilmadi");
+    if (seen.has(m.id)) fail(`${m.name} ikki marta yozilgan`);
+    seen.add(m.id);
+    const target = Number(l.target);
+    if (!Number.isFinite(target) || target < 0 || target > 1e11) fail(`${m.name}: haqiqiy summani to'g'ri yozing`);
+    return { methodId: m.id, method: m.name, target: r2(target) };
+  });
+  if (!lines.length) fail('Kamida bitta haqiqiy summani yozing');
+  return db.transaction(() => {
+    const at = nowIso();
+    const id = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, note, created_by, created_by_id)
+      VALUES (?, 'cash_set', ?, 'draft', ?, ?, ?, ?)`).run(uuid, nextNumber(db, 'cash_set'), at, note, actor, userId).lastInsertRowid);
+    const ctx = { doc: getDoc(db, id), at, touched: new Set() };
+    const text = note ? `Kassa to'g'rilanishi: ${note}` : "Kassa to'g'rilanishi";
+    const out = lines.map((l) => {
+      const before = methodBalance(db, box.id, l.methodId);
+      const diff = r2(l.target - before);
+      if (Math.abs(diff) >= 0.005) {
+        db.prepare("INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at) VALUES (?, ?, ?, ?, 'cash_set', ?, ?)").run(box.id, diff, l.methodId, id, text, at);
+        pnl(db, ctx, { kind: diff > 0 ? 'income' : 'expense', name: "Kassa to'g'rilanishi", code: 'cash_set' }, Math.abs(diff), `${box.name} · ${l.method}`);
+      }
+      return { ...l, before, diff };
+    });
+    const meta = { cashboxId: box.id, cashbox: box.name, lines: out, diff: r2(out.reduce((s, l) => s + l.diff, 0)) };
+    db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ?, meta = ? WHERE id = ?").run(actor, at, JSON.stringify(meta), id);
+    return getDoc(db, id);
+  })();
+}
+// Cancelling books every difference back (the cashbox must still hold what was added).
+export function cancelCashSet(db, id, actor, reason) {
+  const d = getDoc(db, id);
+  if (!d || d.type !== 'cash_set') fail('Topilmadi');
+  if (d.status === 'cancelled') fail('Allaqachon bekor qilingan');
+  const m = J(d.meta);
+  for (const l of m.lines ?? []) {
+    if (l.diff > 0.004 && methodBalance(db, m.cashboxId, l.methodId) < l.diff - 0.005) fail(`"${m.cashbox}" da ${l.method} yetarli emas — to'g'rilashni bekor qilib bo'lmaydi`);
+  }
+  db.transaction(() => cancelDocTx(db, d, actor, reason || 'Bekor qilindi'))();
+  return getDoc(db, id);
+}
+
 // ---------------------------------------------------------------- reading
 const naqdId = (db) => db.prepare("SELECT id FROM payment_methods WHERE name = 'Naqd'").get()?.id ?? null;
 // Every company cashbox with its balance split by payment method (no method = cash).
@@ -238,8 +297,8 @@ export function cashOverview(db) {
 }
 
 const FIXED = { sale: 'Sotuv', return: 'Qaytarish', vendor_pay: "Ta'minotchiga to'lov", purchase: 'Xarid', staff_pay: "Xodimga to'lov", cash_move: 'Kassadan kassaga',
-  cash_open: "Boshlang'ich qoldiq", cash_count: "Kassa sanog'i", vendor_return: "Ta'minotchiga qaytarish", payment: "Mijozdan to'lov" };
-const PREFIX = { cash_tx: 'TR', expense: 'XR', income: 'KR', cash_move: 'KO', cash_open: 'KB', cash_count: 'KS', vendor_pay: 'YT', staff_pay: 'IP', purchase: 'XK' };
+  cash_open: "Boshlang'ich qoldiq", cash_count: "Kassa sanog'i", cash_set: "Kassa to'g'rilanishi", vendor_return: "Ta'minotchiga qaytarish", payment: "Mijozdan to'lov" };
+const PREFIX = { cash_tx: 'TR', expense: 'XR', income: 'KR', cash_move: 'KO', cash_open: 'KB', cash_count: 'KS', cash_set: 'KT', vendor_pay: 'YT', staff_pay: 'IP', purchase: 'XK' };
 const userName = (db, id) => (id ? holderName(db, { userId: id }) : null);
 function describe(db, row) {
   const d = row.doc_id ? getDoc(db, row.doc_id) : null;
@@ -299,6 +358,7 @@ export function cashTxDetail(db, key) {
   const dir = x.d?.type === 'cash_tx' ? m.direction : sum > 0 ? 'in' : sum < 0 ? 'out' : 'move';
   let cancel = null; let hint = null;
   if (x.d?.type === 'cash_tx') cancel = 'cash_tx';
+  else if (x.d?.type === 'cash_set') cancel = 'cash_set';
   else if (x.d && FIN_CANCEL.has(x.d.type)) cancel = 'fin';
   else if (x.d?.source === 'pos') hint = "Oddiy savdo tarixidan bekor qilinadi";
   else if (x.pay) hint = "Xonadon to'lovlaridan bekor qilinadi";

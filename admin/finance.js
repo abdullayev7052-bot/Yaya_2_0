@@ -65,7 +65,8 @@ views.finance = async (v) => {
     </tbody></table>
       <p class="muted">Kompaniyada ikki kassa: Asosiy va Seh. Agentlar qo'lidagi naqd — Agent bo'limida, har agentning kartasida ("Agent to'lovi" bilan kassaga olinadi).
         Oddiy savdoning naqd puli Savdo sozlamalarida tanlangan kassaga tushadi; karta va o'tkazma — Asosiy kassaga.</p></div>
-    ${o.canTypes ? '<div class="card" id="pmCard"></div>' : ''}`;
+    ${o.canTypes ? '<div class="card" id="pmCard"></div>' : ''}
+    ${o.canTypes ? `<p style="text-align:right"><a href="#cash-set${f.box ? `?box=${f.box}` : ''}" class="muted" style="font-size:13px">Kassa balansini o'rnatish →</a></p>` : ''}`;
   $$('[data-box]', v).forEach((t) => { t.onclick = () => go({ box: t.dataset.box }); });
   $$('[data-dir]', v).forEach((b) => { b.onclick = () => go({ dir: b.dataset.dir }); });
   $('#ftype', v).onchange = (e) => go({ type: e.target.value });
@@ -98,6 +99,54 @@ views.finance = async (v) => {
     onSubmit: (d) => (x ? finApi('PATCH', `/methods/${x.id}`, d) : finApi('POST', '/methods', d)) });
   $('#newPm', pm).onclick = () => pmForm();
   $$('[data-pm]', pm).forEach((b) => { b.onclick = () => pmForm(methods.find((x) => x.id === Number(b.dataset.pm))); });
+};
+
+// Kassa balansini o'rnatish (panel only): pick a cashbox, write the real money per payment
+// method; the difference goes into the feed as "Kassa to'g'rilanishi".
+views['cash-set'] = async (v) => {
+  if (!can('finance.cash')) { v.innerHTML = '<p class="muted">Ruxsat yo\'q</p>'; return; }
+  const q = hashParams();
+  const o = await finApi('GET', '/cash');
+  const st = { box: Number(q.get('box')) || null, real: {} };
+  v.innerHTML = `<p><a href="#finance">← Kassa</a></p>
+    <div class="card"><h2>Kassa balansini o'rnatish</h2>
+      <div class="muted" style="font-size:13px;margin-bottom:6px">Kassani tanlang</div>
+      <div class="presets" id="boxes">${o.boxes.map((b) => `<button type="button" class="ghost" data-b="${b.id}">${esc(b.name)} <span class="muted">${fmtMoney(b.balance)}</span></button>`).join('')}</div>
+      <label style="margin-top:10px">Izoh<input id="note" maxlength="300" placeholder="Masalan: kassa sanaldi"></label></div>
+    <div class="card" id="tbl"></div>`;
+  const draw = () => {
+    $$('[data-b]', v).forEach((b) => b.classList.toggle('on', Number(b.dataset.b) === st.box));
+    const box = o.boxes.find((b) => b.id === st.box);
+    if (!box) { $('#tbl', v).innerHTML = '<p class="muted">Yuqoridan kassani tanlang.</p>'; return; }
+    const diff = (m) => (st.real[m.id] === undefined || st.real[m.id] === '' ? null : Number(st.real[m.id]) - m.balance);
+    const total = () => box.methods.reduce((s, m) => s + (diff(m) ?? 0), 0);
+    $('#tbl', v).innerHTML = `<h2>${esc(box.name)}</h2><div class="table-wrap"><table><thead><tr><th>To'lov usuli</th><th class="num">Tizimda</th><th class="num">Real</th><th class="num">Farq</th></tr></thead><tbody>
+      ${box.methods.map((m) => `<tr data-m="${m.id}"><td><b>${esc(m.name)}</b></td><td class="num">${fmtMoney(m.balance)}</td>
+        <td class="num"><input type="number" step="1" min="0" inputmode="decimal" data-r value="${esc(st.real[m.id] ?? '')}" placeholder="${esc(String(m.balance))}" style="width:160px;text-align:right"></td>
+        <td class="num" data-d>${diff(m) == null ? '' : signed(diff(m))}</td></tr>`).join('')}
+      <tr><td colspan="3"><b>Jami farq</b></td><td class="num"><b id="tot">${signed(total())}</b></td></tr></tbody></table></div>
+      <p class="muted">Real — kassada hozir haqiqatda bor pul. Bo'sh qoldirilgan usul o'zgarmaydi. Farq Kassa harakatlarida <b>"Kassa to'g'rilanishi"</b> bo'lib yoziladi va kassa shu summadan davom etadi.</p>
+      <p class="err" id="err"></p>
+      <div class="row" style="justify-content:flex-end"><button class="ghost" id="back">Bekor qilish</button><button id="save">Saqlash</button></div>`;
+    $('#tbl', v).oninput = (e) => {
+      const tr = e.target.closest('tr[data-m]'); if (!tr) return;
+      const m = box.methods.find((x) => x.id === Number(tr.dataset.m));
+      st.real[m.id] = e.target.value;
+      $('[data-d]', tr).innerHTML = diff(m) == null ? '' : signed(diff(m));
+      $('#tot', v).innerHTML = signed(total());
+    };
+    $('#back', v).onclick = () => setHash('finance', {});
+    $('#save', v).onclick = act(async () => {
+      $('#err', v).textContent = '';
+      const lines = box.methods.filter((m) => st.real[m.id] !== undefined && st.real[m.id] !== '').map((m) => ({ methodId: m.id, target: Number(st.real[m.id]) }));
+      if (!lines.length) { $('#err', v).textContent = 'Kamida bitta real summani yozing'; return; }
+      const d = await finApi('POST', '/cash/set', { uuid: uuid(), cashboxId: box.id, note: $('#note', v).value || null, lines });
+      flash(`${d.label} saqlandi: ${box.name} to'g'rilandi`);
+      setHash('finance', { box: box.id });
+    });
+  };
+  $$('[data-b]', v).forEach((b) => { b.onclick = () => { st.box = Number(b.dataset.b); st.real = {}; draw(); }; });
+  draw();
 };
 
 // Tranzaksiya ma'lumotlari: one money movement as a document.
@@ -239,7 +288,7 @@ views.cashbox = async (v) => {
   const f = { from: q.get('from') || addDays(todayLocal(), -30), to: q.get('to') || todayLocal() };
   const id = q.get('id');
   const c = await finApi('GET', `/cashboxes/${id}?from=${f.from}&to=${f.to}`);
-  const TYPE = { cash_tx: 'Kirim / Chiqim', sale: 'Sotuv', payment: "Mijoz to'lovi (eski)", expense: 'Xarajat', income: 'Boshqa kirim', cash_move: "O'tkazma", cash_open: "Boshlang'ich", purchase: 'Xarid', vendor_pay: "Yetkazib beruvchiga", staff_pay: "Xodimga to'lov", cash_count: "Kassa sanog'i" };
+  const TYPE = { cash_tx: 'Kirim / Chiqim', sale: 'Sotuv', payment: "Mijoz to'lovi (eski)", expense: 'Xarajat', income: 'Boshqa kirim', cash_move: "O'tkazma", cash_open: "Boshlang'ich", purchase: 'Xarid', vendor_pay: "Yetkazib beruvchiga", staff_pay: "Xodimga to'lov", cash_count: "Kassa sanog'i", cash_set: "Kassa to'g'rilanishi" };
   const KIND = { household: "Xonadonga to'lov (sut)", household_void: "Xonadon to'lovi bekor qilindi" };
   v.innerHTML = `<p><a href="#finance">← Kassa</a></p>
     <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(c.name)}</h2>
@@ -601,4 +650,4 @@ PAGES.push(
   ['payroll', 'Oylik', ['finance.payroll', 'finance.view'], 'finance'],
   ['pnl', 'Foyda-zarar', 'finance.view', 'finance'],
 );
-Object.assign(PAGE_PARENT, { cashbox: 'finance', vendor: 'vendors', 'staff-fin': 'payroll' });
+Object.assign(PAGE_PARENT, { cashbox: 'finance', 'cash-set': 'finance', vendor: 'vendors', 'staff-fin': 'payroll' });

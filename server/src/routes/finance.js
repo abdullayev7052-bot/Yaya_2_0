@@ -13,7 +13,7 @@ import {
 } from '../erp/finance.js';
 
 import {
-  CASH_ROLES, cancelCashTx, cashFeed, cashOverview, cashTxDetail, createCashTx, deleteCashType, listCashTypes, roleParties, saveCashType,
+  CASH_ROLES, cancelCashSet, cancelCashTx, cashFeed, createCashSet, cashOverview, cashTxDetail, createCashTx, deleteCashType, listCashTypes, roleParties, saveCashType,
 } from '../erp/cash.js';
 import { setSetting } from '../settings.js';
 import { posCashbox } from '../erp/pos.js';
@@ -131,9 +131,17 @@ export default async function financeRoutes(app, { db }) {
     const reason = req.body?.reason ? String(req.body.reason).trim().slice(0, 300) : '';
     if (!reason) return bad(reply, 'Sababini yozing');
     if (d.cancel === 'cash_tx') cancelCashTx(db, d.doc_id, req.actor, reason);
+    else if (d.cancel === 'cash_set') cancelCashSet(db, d.doc_id, req.actor, reason);
     else cancelDoc(db, d.doc_id, req.actor, reason);
     log(req, 'finance.cash_cancel', { key: d.key, label: d.label, amount: d.amount });
     return cashTxDetail(db, req.params.key);
+  }));
+  // Kassa balansini o'rnatish (panel): the real money per payment method of one cashbox.
+  app.post('/cash/set', guard('finance.cash'), async (req, reply) => run(reply, () => {
+    const d = createCashSet(db, req.body ?? {}, ctx(req));
+    const m = JSON.parse(d.meta || '{}');
+    log(req, 'finance.cash_set', { id: d.id, label: `KT-${d.number}`, cashbox: m.cashbox, diff: m.diff, note: d.note });
+    return { id: d.id, label: `KT-${d.number}`, key: `d${d.id}`, ...m };
   }));
   app.post('/cash/tx', need(), async (req, reply) => run(reply, () => {
     const b = req.body ?? {};

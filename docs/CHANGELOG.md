@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Kassa balansini o'rnatish (faqat panel), 2026-12-04
+- Moliya → Kassa sahifasining eng pastida kichik havola **"Kassa balansini o'rnatish →"**.
+- Ochilganda: **Kassani tanlang** (Asosiy / Seh), keyin har to'lov usuli (Naqd, Karta, O'tkazma) uchun **Tizimda / Real / Farq**. Bo'sh qoldirilgan usul o'zgarmaydi. Izoh ixtiyoriy.
+- Saqlanganda kassa real summaga to'g'rilanadi; Kassa harakatlarida farq **"Kassa to'g'rilanishi"** (hujjat KT-…) bo'lib yoziladi: ko'p chiqsa Kirim, kam chiqsa Chiqim.
+  Foyda-zararda ham "Kassa to'g'rilanishi" qatori (ortiqcha — daromad, kamomad — xarajat). Tranzaksiyani ochib "Bekor qilish" mumkin — hammasi teskari yoziladi.
+- Faqat "Kassa (to'liq)" ruxsati borlarga; mobil ilovada yo'q.
+
 ## Yaya 2.0 — Bitta orqaga tugmasi, 2026-12-04
 - Bo'lim ichida forma ochilganda (masalan Moliya → "+ Kirim", Ombor → sanoq natijasi, Ishlab chiqarish → bosqich) bo'lim sarlavhasi va tablari yashirinadi —
   ekranda faqat formaning o'z "‹" tugmasi qoladi. Orqaga bosilganda bo'lim sarlavhasi qaytadi. Telefonda ham, monoblokda ham.
