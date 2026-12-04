@@ -883,6 +883,10 @@ export function setupErp(db, addColumn) {
   addColumn('recipes', 'auto', 'INTEGER NOT NULL DEFAULT 0');
   // the separator cream the technologist entered during the shift ({ productId: qty }); posted at closing
   addColumn('prod_shifts', 'sep_input', 'TEXT');
+  // "Omborda qoldirish": milk of this shift left in Sut ombori for the next shift, and the
+  // shift whose left milk this shift took in ("Ombordan olindi")
+  addColumn('prod_shifts', 'keep_qty', 'REAL');
+  addColumn('prod_shifts', 'carry_from', 'INTEGER REFERENCES prod_shifts(id)');
   addColumn('product_stages', 'wage_type_id', 'INTEGER REFERENCES wage_types(id)');
   // what is poured / packed when it is not the production stage's quyma (a bought product...)
   addColumn('product_stages', 'fill_id', 'INTEGER REFERENCES products(id)');

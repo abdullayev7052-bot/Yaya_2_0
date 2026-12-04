@@ -7,7 +7,7 @@ import Profile from './Profile';
 import { MyPayments, ShiftDetail, Shifts, Today } from './Office';
 import { PaymentForm, SupplierCard } from './Supplier';
 import { InventoryForm, Stock, StockForm, canStock } from './Stock';
-import { CloseShift, MoveScreen, NewTask, Production, TaskScreen, ToSaleForm, canProduce } from './Production';
+import { CloseShift, MoveScreen, NewTask, Production, TaskScreen, ToSaleForm, KeepForm, canProduce } from './Production';
 import { AgentOrder, AgentShop, AgentShops, AgentWriteoff, canAgent } from './Agent';
 import { LoadingDay, LoadingSheet, canLoad } from './Loading';
 import { Pos, canPos } from './Pos';
@@ -101,6 +101,8 @@ export default function Home({ tick, refresh, onLogout }) {
     body = <TaskScreen id={prodView.id} onBack={() => { setProdView(null); refresh(); }} onDone={prodDone} />;
   } else if (prodView?.screen === 'close') {
     body = <CloseShift onBack={() => setProdView(null)} onDone={prodDone} />;
+  } else if (stockForm?.type === 'keep') {
+    body = <KeepForm onBack={() => setStockForm(null)} onDone={stockDone} />;
   } else if (stockForm?.type === 'tosale') {
     body = <ToSaleForm onBack={() => setStockForm(null)} onDone={stockDone} />;
   } else if (stockForm?.type === 'inventory') {

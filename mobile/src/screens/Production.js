@@ -671,7 +671,7 @@ export function CloseShift({ onBack, onDone }) {
       <Text style={[s.text, { fontWeight: bold ? '700' : '600' }, color && { color }]}>{value}</Text>
     </View>
   );
-  const canClose = !openTasks.length && !sm.need_separation && (sm.total <= 0.0005 || sm.milk_shifts.length) && sm.loss_qty >= -0.0005 && Math.abs(lossSum - lossQty) <= 0.0005;
+  const canClose = !openTasks.length && !sm.need_separation && (sm.total <= (sm.carry_in ?? 0) + 0.0005 || sm.milk_shifts.length) && sm.loss_qty >= -0.0005 && Math.abs(lossSum - lossQty) <= 0.0005;
   return (
     <View style={{ flex: 1 }}>
       <Header title={`${shift.label} — yopish`} onBack={onBack} />
@@ -698,13 +698,19 @@ export function CloseShift({ onBack, onDone }) {
             <Text style={[s.text, { fontWeight: '700' }]}>Qabul qilingan sut: {fmtQty(sm.received)} kg</Text>
             <Pressable onPress={() => setPicking(true)} style={[s.card, { paddingVertical: 6, paddingHorizontal: 12 }]}><Text style={{ fontSize: 20 }}>⬇</Text></Pressable>
           </View>
+          {/* the exceptions show only when they happened */}
+          {sm.carry_in > 0 && <Row label={`Ombordan olindi${sm.carry_from ? ` (${sm.carry_from})` : ''}`} value={`${fmtQty(sm.carry_in)} kg`} />}
+          {sm.carry_in > 0 && <Row label="Jami" value={`${fmtQty(sm.available)} kg`} bold />}
+          <View style={{ height: 6 }} />
           <Row label="Sarflandi" value={`${fmtQty(r3(sm.milk_direct + sm.skim_used))} kg`} bold />
           <Row label="Yog'li sut" value={`${fmtQty(sm.milk_direct)} kg`} sub />
           <Row label="Yog'siz sut" value={`${fmtQty(sm.skim_used)} kg`} sub />
           <Row label="Separator qaymog'i" value={sm.cream != null ? `${fmtQty(sm.cream)} kg` : sm.cream_input > 0 ? `${fmtQty(sm.cream_input)} kg` : 'kiritilmagan'} />
-          <Row label="Sotuvga o'tkazildi" value={`${fmtQty(sm.to_sale ?? 0)} kg`} bold={sm.to_sale > 0} />
-          {sm.to_sale > 0 && <Row label="Yog'li sut" value={`${fmtQty(sm.to_sale_milk)} kg`} sub />}
-          {sm.to_sale > 0 && <Row label="Yog'siz sut" value={`${fmtQty(sm.to_sale_skim)} kg`} sub />}
+          {sm.to_sale > 0 && <Row label="Sotuvga o'tkazildi" value={`${fmtQty(sm.to_sale)} kg`} />}
+          {sm.to_sale_milk > 0 && sm.to_sale_skim > 0 && <Row label="Yog'li sut" value={`${fmtQty(sm.to_sale_milk)} kg`} sub />}
+          {sm.to_sale_milk > 0 && sm.to_sale_skim > 0 && <Row label="Yog'siz sut" value={`${fmtQty(sm.to_sale_skim)} kg`} sub />}
+          {(sm.writeoffs ?? []).map((w) => <Row key={w.reason} label={`Hisobdan chiqarildi (${w.reason})`} value={`${fmtQty(w.qty)} kg`} />)}
+          {sm.kept > 0 && <Row label="Omborda qoldi" value={`${fmtQty(sm.kept)} kg`} />}
           <Row label="Jami" value={`${fmtQty(sm.total)} kg`} bold />
           <Row label="Yo'qotish" value={`${fmtQty(sm.loss_qty)} kg`} bold color={sm.loss_qty < -0.0005 ? C.err : C.warn} />
           {sm.loss_qty < -0.0005 && <Text style={s.err}>Qabul qilingan sut sarflangandan kam — yana smena tanlang (⬇)</Text>}
@@ -809,6 +815,43 @@ function ReprocessTask({ t, r, onBack, onDone, reload }) {
         )}
         {editable && <Btn title={busy ? '...' : 'Yakunlash'} onPress={finish} disabled={busy || (missing > 0 && Math.abs(told - missing) > 0.0005)} />}
         {t.status === 'approval' && <Text style={{ color: C.warn }}>Rahbar tasdig'ini kuting.</Text>}
+      </ScrollView>
+    </View>
+  );
+}
+
+// "Omborda qoldirish" (technologist, open shift): part of the received milk stays in Sut ombori
+// for tomorrow; the next shift takes it in automatically ("Ombordan olindi"). 0 clears it.
+export function KeepForm({ onBack, onDone }) {
+  const { data, err } = useLoad(() => prod('GET', '/shift'), []);
+  const sh = data?.shift;
+  const [qty, setQty] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [e, setE] = useState(null);
+  const val = qty ?? (sh?.keep_qty ? String(sh.keep_qty) : '');
+  const save = async () => {
+    const q = toNumber(val || 0);
+    if (!(q >= 0)) { setE(new Error("Miqdor noto'g'ri")); return; }
+    setBusy(true); setE(null);
+    try {
+      await prod('PUT', '/shift/keep', { qty: q });
+      onDone(q > 0 ? `${fmtQty(q)} kg sut omborda qoldi — ertangi smenaga qo'shiladi` : 'Omborda qoldirish bekor qilindi');
+    } catch (x) { setE(x); setBusy(false); }
+  };
+  return (
+    <View style={{ flex: 1 }}>
+      <Header title="Omborda qoldirish" onBack={onBack} />
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
+        <Err err={err || e} />
+        {sh && sh.status !== 'open' && <Text style={s.err}>Ochiq smena yo'q — avval ishlab chiqarishni boshlang</Text>}
+        <View style={[s.card, { gap: 10 }]}>
+          <Text style={s.muted}>Qabul qilingan sutning ertaga ishlatiladigan qismi Sut omborida qoladi. Ertangi smenada u "Ombordan olindi" bo'lib qabul qilingan sutga avtomatik qo'shiladi. Smena yopish hisobotida ko'rinadi.</Text>
+          {sh?.milk && <Text style={s.text}>{sh.milk.warehouse}da hozir: <Text style={{ fontWeight: '700' }}>{fmtQty(sh.milk.book)} kg</Text></Text>}
+          <Text style={s.muted}>Omborda qoladigan miqdor (kg)</Text>
+          <TextInput style={s.input} value={val} onChangeText={setQty} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={C.placeholder} />
+          {!!sh?.keep_qty && <Text style={s.muted}>0 kiritilsa omborda qoldirish bekor bo'ladi</Text>}
+        </View>
+        <Btn title={busy ? '…' : 'Saqlash'} onPress={save} disabled={busy || !sh || sh.status !== 'open' || val === ''} />
       </ScrollView>
     </View>
   );

@@ -58,9 +58,13 @@ function closeBlock(s) {
   return `<div class="card"><h2>Smena yakuni — sut hisobi</h2>
     <table><tbody>
       ${c.received != null ? row(`Qabul qilingan sut <span class="muted">(${(c.milk_shifts ?? []).length} ta yig'uvchi smenasi)</span>`, `${fmtNum(c.received, 3)} kg`) : ''}
+      ${c.carry_in > 0 ? row(`Ombordan olindi${c.carry_from ? ` <span class="muted">(${esc(c.carry_from)})</span>` : ''}`, `${fmtNum(c.carry_in, 3)} kg`) + row('<b>Jami</b>', `<b>${fmtNum(c.available, 3)} kg</b>`) : ''}
       ${c.milk_direct != null ? row("Sarflandi: yog'li sut", `${fmtNum(c.milk_direct, 3)} kg`) : ''}
       ${c.skim_used != null ? row("Sarflandi: yog'siz sut", `${fmtNum(c.skim_used, 3)} kg`) : ''}
       ${c.cream != null ? row('Toza qaymoq (separatsiya)', `${fmtNum(c.cream, 3)} kg`) : ''}
+      ${c.to_sale > 0 ? row("Sotuvga o'tkazildi", `${fmtNum(c.to_sale, 3)} kg`) : ''}
+      ${(c.writeoffs ?? []).map((w) => row(`Hisobdan chiqarildi (${esc(w.reason)})`, `${fmtNum(w.qty, 3)} kg`)).join('')}
+      ${c.kept > 0 ? row('Omborda qoldi', `${fmtNum(c.kept, 3)} kg`) : ''}
       ${c.total != null ? row('<b>Jami</b>', `<b>${fmtNum(c.total, 3)} kg</b>`) : ''}
       ${(c.losses ?? []).map((l) => row(esc(l.reason), `−${fmtNum(l.qty, 3)} kg`, 'err')).join('')}
     </tbody></table>

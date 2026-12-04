@@ -60,6 +60,8 @@ export function Stock({ onForm, tick }) {
   const keeps = (mine?.warehouses ?? []).length > 0;
   // the technologist's open shift: "Sotuvga o'tkazish" (milk straight to the finished-goods warehouse)
   const [shiftOpen, setShiftOpen] = useState(false);
+  // a technologist (not a manager who may also work shifts)
+  const tech = api.can('prod.work') && !api.can('stock.view_all');
   useEffect(() => {
     let alive = true;
     if (api.can('prod.work')) api.erp('GET', '/prod/shift').then((r) => { if (alive) setShiftOpen(r?.shift?.status === 'open'); }).catch(() => {});
@@ -69,10 +71,13 @@ export function Stock({ onForm, tick }) {
     <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
       <Err err={err} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {/* the technologist moves Sut ombori milk only inside a started shift (the close report counts from then) */}
         {shiftOpen && <Btn title="Sotuvga o'tkazish" kind="ghost" onPress={() => onForm('tosale')} style={{ flexGrow: 1 }} />}
-        {api.can('stock.writeoff') && <Btn title="Hisobdan chiqarish" kind="ghost" onPress={() => onForm('writeoff')} style={{ flexGrow: 1 }} />}
+        {api.can('stock.writeoff') && (!tech || shiftOpen) && <Btn title="Hisobdan chiqarish" kind="ghost" onPress={() => onForm('writeoff')} style={{ flexGrow: 1 }} />}
+        {shiftOpen && <Btn title="Omborda qoldirish" kind="ghost" onPress={() => onForm('keep')} style={{ flexGrow: 1 }} />}
         {api.can('stock.inventory') && keeps && <Btn title="Inventarizatsiya" kind="ghost" onPress={() => onForm('inventory')} style={{ flexGrow: 1 }} />}
       </View>
+      {tech && !shiftOpen && <Text style={s.muted}>Sut omboridagi harakatlar (sotuvga o'tkazish, hisobdan chiqarish, omborda qoldirish) — avval ishlab chiqarishni boshlang.</Text>}
 
       {!!mine?.inbox?.length && (
         <View style={[s.card, { gap: 10, borderColor: C.warn }]}>

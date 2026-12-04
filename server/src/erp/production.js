@@ -293,7 +293,16 @@ export function openShift(db, { uuid, userId }) {
   if (myShift(db, userId)) throw new StockError('Sizda ochiq smena bor');
   const n = db.prepare('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM prod_shifts').get().n;
   const id = Number(db.prepare('INSERT INTO prod_shifts (uuid, number, user_id, opened_at) VALUES (?, ?, ?, ?)').run(u, n, userId, nowIso()).lastInsertRowid);
+  takeCarry(db, getShift(db, id));
   return getShift(db, id);
+}
+// "Ombordan olindi": the milk a closed shift left in Sut ombori goes to the next open shift
+// (once) and is added to its received milk.
+function takeCarry(db, s) {
+  if (!s || s.status !== 'open' || s.carry_from) return;
+  const prev = db.prepare(`SELECT id FROM prod_shifts p WHERE status = 'closed' AND keep_qty > 0 AND id <> ?
+    AND NOT EXISTS (SELECT 1 FROM prod_shifts x WHERE x.carry_from = p.id) ORDER BY closed_at DESC, id DESC LIMIT 1`).get(s.id);
+  if (prev) db.prepare('UPDATE prod_shifts SET carry_from = ? WHERE id = ?').run(prev.id, s.id);
 }
 function ensureShift(db, userId) {
   const s = myShift(db, userId);
@@ -387,14 +396,45 @@ export function shiftSummary(db, s) {
   const sold = toSaleOf(db, s.id);
   const soldMilk = r3(sold.get(milkId) ?? 0);
   const soldSkim = r3([...restIds].reduce((a, id) => a + (sold.get(id) ?? 0), 0));
-  const total = r3(milkDirect + soldMilk + (sepTask ? sepMilk : skimUsed + soldSkim + creamInput));
+  // "Hisobdan chiqarish": milk the technologist wrote off from Sut ombori during the shift
+  const written = shiftWriteoffs(db, s, milkId);
+  const writtenOff = r3(written.reduce((a, w) => a + w.qty, 0));
+  // "Omborda qoldirish" (left for the next shift) and "Ombordan olindi" (left by the previous one)
+  const kept = r3(s.keep_qty ?? 0);
+  const carry = s.carry_from ? db.prepare('SELECT id, number, keep_qty FROM prod_shifts WHERE id = ?').get(s.carry_from) : null;
+  const carryIn = r3(carry?.keep_qty ?? 0);
+  const total = r3(milkDirect + soldMilk + writtenOff + kept + (sepTask ? sepMilk : skimUsed + soldSkim + creamInput));
+  const available = r3(received + carryIn);
   return {
-    milk_shifts: ids, received, milk_direct: milkDirect, skim_used: skimUsed, cream: sepTask ? cream : null, sep_milk: sepMilk, total,
+    milk_shifts: ids, received, carry_in: carryIn, carry_from: carry ? `TS-${carry.number}` : null, available, written_off: writtenOff, writeoffs: written, kept,
+    milk_direct: milkDirect, skim_used: skimUsed, cream: sepTask ? cream : null, sep_milk: sepMilk, total,
     cream_input: sepTask ? null : creamInput, sep_input: input, to_sale_milk: soldMilk, to_sale_skim: soldSkim, to_sale: r3(soldMilk + soldSkim),
-    loss_qty: r3(received - total), separated: !!sepTask, need_separation: skimUsed + soldSkim > EPS && !sepTask && !(creamInput > EPS), separation_recipe: sep
+    loss_qty: r3(available - total), separated: !!sepTask, need_separation: skimUsed + soldSkim > EPS && !sepTask && !(creamInput > EPS), separation_recipe: sep
       ? { id: sep.id, name: sep.name, outputs: sep.outputs.map((o) => ({ product_id: o.product_id, product: o.product, unit: o.unit, mode: o.cost_mode,
         qty: o.cost_mode === 'rest' ? r3((used.get(o.product_id) ?? 0) + (sold.get(o.product_id) ?? 0)) : null })) } : null,
   };
+}
+
+// Whole milk written off from Sut ombori by the shift's technologist while the shift was open, by reason.
+function shiftWriteoffs(db, s, milkId) {
+  return db.prepare(`SELECT COALESCE(r.name, 'Hisobdan chiqarildi') AS reason, ROUND(SUM(dl.qty), 3) AS qty FROM docs d JOIN doc_lines dl ON dl.doc_id = d.id
+    LEFT JOIN stock_reasons r ON r.id = d.reason_id
+    WHERE d.type = 'writeoff' AND d.status = 'posted' AND d.created_by_id = ? AND d.from_wh = ? AND dl.product_id = ?
+      AND d.doc_date >= ? AND (? IS NULL OR d.doc_date <= ?) GROUP BY r.id ORDER BY MIN(d.id)`)
+    .all(s.user_id, milkWarehouse(db), milkId, s.opened_at, s.closed_at ?? null, s.closed_at ?? null);
+}
+
+// "Omborda qoldirish" (technologist, open shift): part of the received milk stays in Sut ombori
+// for tomorrow (0 clears it). Nothing moves now; the next shift takes it in automatically.
+export function setShiftKeep(db, body, { userId }) {
+  const s = myShift(db, userId);
+  if (!s || s.status !== 'open') throw new StockError("Ochiq smena yo'q — avval ishlab chiqarishni boshlang");
+  const qty = r3(Number(body?.qty) || 0);
+  if (qty < 0) throw new StockError("Miqdor noto'g'ri");
+  const book = productBalance(db, { warehouseId: milkWarehouse(db) }, rawMilkProduct(db));
+  if (qty > book + EPS) throw new StockError(`Sut omborida ${r3(book)} kg bor — undan ko'p qoldirib bo'lmaydi`);
+  db.prepare('UPDATE prod_shifts SET keep_qty = ? WHERE id = ?').run(qty > 0 ? qty : null, s.id);
+  return shiftDetail(db, s.id);
 }
 
 // What a shift sent to sale, by product.
@@ -546,6 +586,7 @@ function taskRow(db, t) {
 }
 
 export function shiftDetail(db, id) {
+  takeCarry(db, getShift(db, id));
   const s = getShift(db, id);
   if (!s) return null;
   const tasks = db.prepare('SELECT * FROM prod_tasks WHERE shift_id = ? ORDER BY id').all(id).map((t) => taskRow(db, t));
@@ -1163,8 +1204,8 @@ export function closeShift(db, shiftId, body, { actor, approve = false }) {
       separateShift(db, s.id, { outputs: Object.entries(sum.sep_input).map(([productId, qty]) => ({ productId: Number(productId), qty })) }, { actor, userId: s.user_id });
       sum = shiftSummary(db, getShift(db, s.id));
     }
-    if (sum.total > EPS && !sum.milk_shifts.length) throw new StockError("Qabul qilingan sutni tanlang (sut yig'uvchilar smenalari)");
-    if (sum.loss_qty < -EPS) throw new StockError(`Tanlangan smenalardagi sut (${sum.received} kg) sarflangandan (${sum.total} kg) kam — yana smena tanlang`, { received: sum.received, total: sum.total });
+    if (sum.total > sum.carry_in + EPS && !sum.milk_shifts.length) throw new StockError("Qabul qilingan sutni tanlang (sut yig'uvchilar smenalari)");
+    if (sum.loss_qty < -EPS) throw new StockError(`Qabul qilingan sut (${sum.available} kg) sarflangandan (${sum.total} kg) kam — yana smena tanlang`, { received: sum.available, total: sum.total });
     const losses = (Array.isArray(b.losses) ? b.losses : []).map((l) => {
       const reason = db.prepare("SELECT * FROM stock_reasons WHERE id = ? AND section = 'tech' AND active = 1").get(Number(l.reasonId));
       if (!reason) throw new StockError('Yo\'qotish sababi topilmadi');
@@ -1180,6 +1221,10 @@ export function closeShift(db, shiftId, body, { actor, approve = false }) {
     const over = losses.filter((l) => l.reason.limit_qty != null && l.reason.limit_base > 0)
       .map((l) => ({ reason: l.reason.name, qty: l.qty, allowed: r3((l.reason.limit_qty * sum.total) / l.reason.limit_base) }))
       .filter((x) => x.qty > x.allowed + EPS);
+    if (sum.kept > EPS) {
+      const book = productBalance(db, { warehouseId: milkWarehouse(db) }, rawMilkProduct(db));
+      if (sum.kept > r3(book - lossSum) + EPS) throw new StockError(`Omborda qoldi ${sum.kept} kg — Sut omborida yo'qotishdan keyin ${r3(book - lossSum)} kg qoladi`);
+    }
     const data = { body: b, ...sum, losses: losses.map((l) => ({ reasonId: l.reason.id, reason: l.reason.name, qty: l.qty })), over };
     if (over.length && !approve) {
       db.prepare("UPDATE prod_shifts SET status = 'approval', close_data = ? WHERE id = ?").run(JSON.stringify(data), s.id);
@@ -1208,9 +1253,10 @@ export function closeShift(db, shiftId, body, { actor, approve = false }) {
     const T = r3(consumed.reduce((a, m) => a - m.qty, 0));
     const Cold = r2(consumed.reduce((a, m) => a - m.cost, 0));
     let unitNew = T > 0 ? Cold / T : 0;
-    if (T > EPS && sum.milk_shifts.length) {
+    if (T > EPS && (sum.milk_shifts.length || s.carry_from)) {
       for (const m of consumed) insertMove(db, ctx, { productId: milkId, lotId: m.lot_id, h: milkH, qty: -m.qty, cost: -m.cost, kind: 'swap' });
-      const lots = db.prepare(`SELECT l.id, l.unit_cost FROM lots l WHERE l.product_id = ? AND l.doc_id IN (${milkDocsOf(db, sum.milk_shifts).map((d) => d.doc_id).join(',') || '0'}) ORDER BY l.produced_at, l.id`).all(milkId);
+      const carried = s.carry_from ? (J(getShift(db, s.carry_from)?.milk_shifts) ?? []) : [];
+      const lots = db.prepare(`SELECT l.id, l.unit_cost FROM lots l WHERE l.product_id = ? AND l.doc_id IN (${milkDocsOf(db, [...carried, ...sum.milk_shifts]).map((d) => d.doc_id).join(',') || '0'}) ORDER BY l.produced_at, l.id`).all(milkId);
       let left = T; let Cnew = 0;
       for (const l of lots) {
         if (left <= EPS) break;

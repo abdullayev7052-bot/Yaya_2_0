@@ -609,3 +609,50 @@ test("Sotuvga o'tkazish: the technologist sends whole / skim milk straight to th
   await post(b, '/api/erp/sales/pos/sale', { lines: [{ productId: p.milk, qty: 5 }], payments: [{ method: 'cash', amount: 45000 }] });
   assert.equal(bal(db, S.finished, p.milk).q, 45);
 });
+
+test("Omborda qoldirish: part of the received milk stays in Sut ombori; the next shift takes it in (Ombordan olindi); milk written off in the shift shows in the report", async () => {
+  const { app, db, b, T, ok, post, wh, p, r, reasons } = await plant();
+  const a = await ali(app);
+  const collect = async (uu, sup, q) => {
+    await runShift(app, a, uu, [{ supplierId: sup, quantity: q }], { close: true });
+    await post(b, `/api/admin/shifts/${db.prepare('SELECT id FROM shifts WHERE client_uuid = ?').get(uu).id}/accept`, {});
+    return (await call(app, 'GET', '/api/erp/prod/milk-shifts', T.tech)).body.find((x) => !x.used && !x.selected && x.qty === q).id;
+  };
+  const spilt = reasons.find((x) => x.name === "To'kildi").id;
+  // no shift yet: nothing to keep
+  assert.equal((await call(app, 'PUT', '/api/erp/prod/shift/keep', T.tech, { qty: 10 })).status, 400);
+
+  // ---- day 1: 500 kg received; 320 used, 10 written off (Boshqa), 100 left for tomorrow
+  const cs1 = await collect('k-1', 1, 500);
+  const t1 = await post(T.tech, '/api/erp/prod/tasks', { recipeId: r.r5.id, milkQty: 320 });
+  await post(T.tech, `/api/erp/prod/tasks/${t1.id}/complete`, { outputQty: 326 });
+  const other = db.prepare("SELECT id FROM stock_reasons WHERE section = 'warehouse' AND name = 'Boshqa'").get().id;
+  await post(T.tech, '/api/erp/docs', { type: 'writeoff', from: { warehouseId: wh.raw }, reasonId: other, lines: [{ productId: p.milk, qty: 10 }] });
+  assert.equal((await call(app, 'PUT', '/api/erp/prod/shift/keep', T.tech, { qty: 99999 })).status, 400, 'not more than Sut ombori holds');
+  let sh = (await ok(call(app, 'PUT', '/api/erp/prod/shift/keep', T.tech, { qty: 100 }), 'keep')).shift;
+  await ok(call(app, 'PUT', `/api/erp/prod/shifts/${sh.id}/milk`, T.tech, { shiftIds: [cs1] }), 'milk');
+  sh = (await call(app, 'GET', '/api/erp/prod/shift', T.tech)).body.shift;
+  const s1 = sh.summary;
+  assert.deepEqual([s1.received, s1.carry_in, s1.written_off, s1.kept, s1.total, s1.loss_qty], [500, 0, 10, 100, 430, 70]);
+  assert.deepEqual(s1.writeoffs, [{ reason: 'Boshqa', qty: 10 }]);
+  const before = bal(db, wh.raw, p.milk).q;
+  const c1 = await post(T.tech, `/api/erp/prod/shifts/${sh.id}/close`, { losses: [{ reasonId: spilt, qty: 70 }] });
+  assert.equal(c1.shift.status, 'closed');
+  assert.equal(bal(db, wh.raw, p.milk).q, before - 70, 'only the loss leaves; the kept milk stays in Sut ombori');
+
+  // ---- day 2: the next shift takes the 100 kg in automatically
+  sh = (await post(T.tech, '/api/erp/prod/shift', {})).shift;
+  assert.deepEqual([sh.summary.carry_in, sh.summary.carry_from, sh.summary.received, sh.summary.available], [100, c1.shift.label, 0, 100]);
+  const cs2 = await collect('k-2', 2, 200);
+  const t2 = await post(T.tech, '/api/erp/prod/tasks', { recipeId: r.r5.id, milkQty: 280 });
+  await post(T.tech, `/api/erp/prod/tasks/${t2.id}/complete`, { outputQty: 285 });
+  sh = (await ok(call(app, 'PUT', `/api/erp/prod/shifts/${sh.id}/milk`, T.tech, { shiftIds: [cs2] }), 'milk')).shift;
+  assert.deepEqual([sh.summary.received, sh.summary.carry_in, sh.summary.available, sh.summary.total, sh.summary.loss_qty, sh.summary.written_off, sh.summary.kept],
+    [200, 100, 300, 280, 20, 0, 0]);
+  const c2 = await post(T.tech, `/api/erp/prod/shifts/${sh.id}/close`, { losses: [{ reasonId: spilt, qty: 20 }] });
+  assert.equal(c2.shift.status, 'closed');
+  assert.equal(c2.shift.close_data.carry_in, 100);
+  // taken in once: a third shift gets nothing
+  const s3 = (await post(T.tech, '/api/erp/prod/shift', {})).shift;
+  assert.equal(s3.summary.carry_in, 0);
+});

@@ -12,7 +12,7 @@ import { StockError } from '../erp/stock.js';
 import { TEX_STAGES, syncTexRecipes } from '../erp/tex.js';
 import {
   approvals, approveShift, approveTask, cancelTask, closeShift, completeTask, createTask, deleteActiveWork, keepTask, listRecipes, listShifts, milkShifts, myShift, openShift,
-  recipeDetail, setShiftCream, shiftToSale, toSaleProducts, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, setPourLimit,
+  recipeDetail, setShiftCream, shiftToSale, setShiftKeep, toSaleProducts, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, setPourLimit,
 } from '../erp/production.js';
 import { getStage, isKeeper, keptWarehouses, productMap, saveStage, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
 import { stripCosts } from './erp.js';
@@ -194,6 +194,12 @@ export default async function productionRoutes(app, { db }) {
     const r = shiftToSale(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
     log(req, 'prod.shift.to_sale', { doc: r.doc.id, productId: req.body?.productId, qty: req.body?.qty });
     return r;
+  }));
+  // "Omborda qoldirish": milk left in Sut ombori for the next shift
+  app.put('/shift/keep', need(), async (req, reply) => run(reply, () => {
+    const d = setShiftKeep(db, req.body ?? {}, { userId: req.me.id });
+    log(req, 'prod.shift.keep', { id: d.id, qty: req.body?.qty });
+    return { shift: d };
   }));
   // The separator cream, any time during the shift (posted at closing).
   app.put('/shifts/:id/cream', need(), async (req, reply) => run(reply, () => {

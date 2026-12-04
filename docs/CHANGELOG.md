@@ -2,6 +2,15 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Texnolog: Omborda qoldirish, 2026-12-04
+- **Omborda qoldirish** — texnologning Ombor tabida, "Sotuvga o'tkazish" va "Hisobdan chiqarish" yonida: qabul qilingan sutning ertaga ishlatiladigan qismi
+  Sut omborida qoladi (hech narsa ko'chmaydi; 0 kiritilsa bekor bo'ladi). Keyingi ochilgan smenada bu miqdor **"Ombordan olindi"** bo'lib qabul qilingan sutga
+  avtomatik qo'shiladi (bir marta); tannarxi o'sha kungi yig'uvchi smenalari sutidan olinadi.
+- Sut omboridagi uchala harakat ham **faqat boshlangan smena ichida**: smena ochilmaguncha texnologga bu tugmalar ko'rinmaydi. Smena ichida Sut omboridan hisobdan
+  chiqarilgan sut endi smena yopish hisobotida sabab bilan ko'rinadi va jamiga kiradi (ilgari yo'qotish sifatida yana bir marta chiqib ketardi).
+- Smena yopish hisoboti: Qabul qilingan sut → (Ombordan olindi, Jami) → Sarflandi (yog'li / yog'siz) → Separator qaymog'i → Sotuvga o'tkazildi → Hisobdan chiqarildi
+  (sabab) → Omborda qoldi → Jami → Yo'qotish. Bo'lmagan istisnolar (0) ko'rsatilmaydi. Panelda smena sahifasida ham shunday.
+
 ## Yaya 2.0 — Bosqichlarda xomashyo saqlanmaydi, Texnolog: Sotuvga o'tkazish, "Ko'rdim", 2026-12-04
 - **Umumiy qoida**: Ishlab chiqarish, Quyish, Qadoqlash, Qayta ishlash bosqichlarida sut, xomashyo, idish, etiketka, toza qaymoq saqlanmaydi — ular doim o'z omboridan
   sarflanadi (o'z omboriga qaytadi). Ilgari oldingi bosqichda ozgina etiketka bo'lsa, hammasi o'sha bosqichdan olinib, u yer manfiyga tushardi ("Etiketka ... manfiy
