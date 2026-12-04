@@ -30,13 +30,13 @@ export function PinPad({ title, subtitle, error, onComplete, bio, onBio }) {
     return () => globalThis.removeEventListener('keydown', onKey);
   }, [press]);
   return (
-    <View style={{ gap: 18, alignItems: 'center' }}>
-      <Text style={[s.h2, { textAlign: 'center' }]}>{title}</Text>
+    <View style={{ gap: 18, alignItems: 'center', width: '100%', maxWidth: 380, alignSelf: 'center' }}>
+      <Text style={[s.h1, { textAlign: 'center', fontSize: 24 }]}>{title}</Text>
       {!!subtitle && <Text style={[s.muted, { textAlign: 'center' }]}>{subtitle}</Text>}
       <View style={{ flexDirection: 'row', gap: 18, marginVertical: 8 }}>
         {[0, 1, 2, 3].map((i) => (
-          <View key={i} style={{ width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: C.accent,
-            backgroundColor: i < pin.length ? C.accent : 'transparent' }} />
+          <View key={i} style={{ width: 16, height: 16, borderRadius: 8, borderWidth: 2, borderColor: i < pin.length ? C.accent : C.line,
+            backgroundColor: i < pin.length ? C.accent : C.card }} />
         ))}
       </View>
       <Text style={[s.err, { minHeight: 22, textAlign: 'center' }]}>{error ?? ''}</Text>
@@ -46,8 +46,9 @@ export function PinPad({ title, subtitle, error, onComplete, bio, onBio }) {
           return (
             <Pressable key={k} onPress={() => (k === 'bio' ? onBio() : press(k))} accessibilityLabel={k === 'bio' ? 'Barmoq izi' : k}
               style={({ pressed }) => [s.card, { width: '30%', flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 0,
-                minHeight: 66 }, pressed && { backgroundColor: C.line }]}>
-              <Text style={{ fontSize: k === 'bio' ? 26 : 30, fontWeight: '600', color: C.text }}>{k === 'bio' ? '👆' : k}</Text>
+                minHeight: 66, borderRadius: 18 }, k === '⌫' && { backgroundColor: 'transparent', borderColor: 'transparent' },
+                pressed && { backgroundColor: C.accentSoft, borderColor: C.accent }]}>
+              <Text style={{ fontSize: k === 'bio' ? 26 : 28, fontWeight: '700', color: k === '⌫' ? C.muted : C.text }}>{k === 'bio' ? '👆' : k}</Text>
             </Pressable>
           );
         })}

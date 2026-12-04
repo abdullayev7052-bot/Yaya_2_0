@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Text, TextInput } from 'react-native';
+import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as api from '../api';
 import { Logo } from '../components';
@@ -46,11 +46,16 @@ export default function Login({ onDone, onKiosk }) {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={[s.pad, { flexGrow: 1, justifyContent: 'center', gap: 16 }]} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[s.pad, { flexGrow: 1, justifyContent: 'center', gap: 16, width: '100%', maxWidth: 440, alignSelf: 'center' }]} keyboardShouldPersistTaps="handled">
         <Pressable onPress={() => setTaps((t) => t + 1)} style={{ alignItems: 'center', gap: 8 }}>
           <Logo size={brand.logo ? 96 : 0} />
-          <Text style={[s.h1, { fontSize: 36, color: C.accent, textAlign: 'center' }]}>{brand.companyName || 'Yaya'}</Text>
+          <Text style={[s.h1, { fontSize: 36, color: C.accent, textAlign: 'center', letterSpacing: -0.6 }]}>{brand.companyName || 'Yaya'}</Text>
         </Pressable>
+        <View style={[s.card, { gap: 14, padding: 20 }]}>
+        <View style={{ gap: 2 }}>
+          <Text style={[s.h2, { fontWeight: '800' }]}>Tizimga kirish</Text>
+          <Text style={s.muted}>Login va parolingizni kiriting</Text>
+        </View>
         {taps >= 5 && (
           <TextInput style={s.input} value={url} onChangeText={setUrl} placeholder="https://server-manzili" placeholderTextColor={C.placeholder}
             autoCapitalize="none" autoCorrect={false} keyboardType="url" />
@@ -64,8 +69,9 @@ export default function Login({ onDone, onKiosk }) {
           <Text style={s.btnText}>{busy ? 'Kirilmoqda...' : 'Kirish'}</Text>
         </Pressable>
         <Pressable onPress={forgot} hitSlop={10} style={{ alignItems: 'center' }}>
-          <Text style={[s.muted, { fontSize: 13, textDecorationLine: 'underline' }]}>Parol esdan chiqdi</Text>
+          <Text style={{ fontSize: 14, color: C.accent, fontWeight: '600' }}>Parol esdan chiqdi</Text>
         </Pressable>
+        </View>
         {!!onKiosk && (
           <Pressable onPress={onKiosk} hitSlop={10} style={{ alignItems: 'center', marginTop: 8 }}>
             <Text style={[s.muted, { fontSize: 13 }]}>🖥  Monoblok rejimi (bir nechta xodim, PIN bilan)</Text>

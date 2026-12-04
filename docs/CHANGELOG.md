@@ -7,6 +7,7 @@ Eng yangisi tepada. Qavs ichida Android `versionCode`.
 - Tepadagi menyu bir qatorda (sig'masa yon tomonga suriladi), ichki bo'limlar tagiga chiziq bilan belgilanadi.
 - Jadval sarlavhalari va ko'rsatkich nomlari kichik bosh harflarda; holat yorliqlari rangli yumshoq fonda; tungi rejim ranglari ilovadagidek.
 - Faqat ko'rinish o'zgardi — panel ishlashi o'sha-o'sha.
+- Ilovada kirish oynasi kartochkada ("Tizimga kirish"), monoblokda o'rtada; PIN oynasi (qulf, yangi PIN, monoblokka kirish) — yumaloq tugmalar, nuqtalar ko'k.
 
 ## Yaya 2.0 — Ilovaning yangi ko'rinishi "Bugungi ishlar", 2026-12-04
 - **Pastki menyu: Bugun / Bo'limlar / Profil.** Ranglar logotip ko'kida (#1B10A3), tungi rejim ham yangilandi.
