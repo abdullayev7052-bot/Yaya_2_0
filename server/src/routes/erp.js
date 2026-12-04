@@ -7,6 +7,7 @@ import { audit } from '../db/index.js';
 import { makeGuard } from '../auth.js';
 import { getSetting, setSetting } from '../settings.js';
 import { lotCostReport } from '../erp/lotcost.js';
+import { cancelCostSet, costInfo, createCostSet, listCostSets } from '../erp/costset.js';
 import { PRODUCT_KINDS, REASON_EFFECTS, REASON_SECTIONS, SHAPES, STAGE_TYPES, WAREHOUSE_KINDS } from '../erp/schema.js';
 import {
   DOC_TYPES, StockError, addAlert, cancelDoc, createDoc, createOpeningByKind, docDetail, ensureWarehouseTypes, homeWarehouse, moveToHome, typeOfKind, inbox, inventoryPreview, listDocs, lotReport, milkWarehouse, parseHolder, postDoc,
@@ -466,6 +467,23 @@ export default async function erpRoutes(app, { db }) {
   const holderQuery = (q) => parseHolder(db, { warehouseId: q.warehouseId, userId: q.userId });
   // "Mahsulotlar tannarxi": lots with their status and cost (costs only)
   app.get('/lot-costs', need('stock.costs'), async (req) => lotCostReport(db, req.query ?? {}));
+  // Mahsulot tannarxini o'zgartirish (panel): the product's held quantity and average cost; a TO document.
+  app.get('/cost-set', need('stock.costs'), async (req) => listCostSets(db, req.query ?? {}));
+  app.get('/cost-set/info', need('stock.costs'), async (req, reply) => { try { return costInfo(db, req.query?.productId); } catch (e) { return stockErr(reply, e); } });
+  app.post('/cost-set', need('stock.costs', 'stock.manage'), async (req, reply) => {
+    try {
+      const r = createCostSet(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+      log(req, 'cost_set.create', { id: r.id, product: r.product, new_cost: r.new_cost, diff: r.diff, pnl: r.pnl });
+      return r;
+    } catch (e) { return stockErr(reply, e); }
+  });
+  app.post('/cost-set/:id/cancel', need('stock.costs', 'stock.manage'), async (req, reply) => {
+    try {
+      const r = cancelCostSet(db, req.params.id, req.actor, req.body?.reason);
+      log(req, 'cost_set.cancel', { id: r.id, reason: r.cancel_reason });
+      return r;
+    } catch (e) { return stockErr(reply, e); }
+  });
   app.get('/stock', need(), async (req, reply) => {
     const h = holderQuery(req.query);
     if ((req.query.warehouseId || req.query.userId) && !h) return bad(reply, 'Joy topilmadi');

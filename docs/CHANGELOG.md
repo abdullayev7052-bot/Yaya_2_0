@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Mahsulot tannarxini o'zgartirish, 2026-12-04
+- **Ombor → Tannarxni o'zgartirish** (faqat panel, tannarxni ko'rish huquqi bilan; saqlash uchun ombor boshqaruvi ham kerak). Mahsulot tanlanadi: kompaniyadagi umumiy miqdor, hozirgi o'rtacha tannarx va umumiy summa, joylar bo'yicha qoldiq ko'rinadi.
+  Yangi tannarx (1 birlik uchun) yoziladi — yangi umumiy summa va farq chiqadi.
+- Qoldiq: omborlar va bosqichlardagi barcha partiyalar yangi tannarxga o'tadi; agent mashinalaridagi mahsulot kirmaydi (u allaqachon agentga sotilgan). Keyingi chiqimlar yangi tannarx bilan ketadi.
+- Savol: **Yo'qotilgan tannarx Kompaniya zarariga yozilsinmi?** (oshganda — daromadiga). Ha — Foyda-zararda "Mahsulot tannarxining o'zgarishi" qatori (kamaysa xarajat, oshsa daromad). Yo'q — faqat ombor qoldig'i qiymati o'zgaradi.
+- Hujjat **TO-n** ("Tannarx o'zgarishi"), sahifada ro'yxati. Bekor qilsa bo'ladi — eski tannarx va Foyda-zarar yozuvi qaytadi; o'shandan beri mahsulot sotilgan, ishlatilgan yoki ko'chirilgan bo'lsa, bekor qilinmaydi (yangi o'zgarish bilan to'g'rilanadi).
+
 ## Yaya 2.0 — Mijozlardan "Pul olish" va tasdiq kutayotgan kirim, 2026-12-04
 - **Savdo → Mijozlar** (monoblok va telefon): har mijoz qatorida **Pul olish** tugmasi. Kassaga kirim ochiladi: "Mijoz to'lovi" va o'sha mijoz tanlangan, balansi ko'rinadi — faqat summani yozib saqlash qoladi. Tepada kassa tanlanadi; xodim to'liq mas'ul bo'lgan kassa standart tanlangan.
 - **Qoida:** xodim o'zi to'liq mas'ul bo'lmagan kassaga kirim qilsa, kirim **Kutilmoqda** bo'ladi — kassaga ham, kontragent balansiga ham hali tushmaydi. Kassaning to'liq mas'uliga tasdiq so'rovi boradi (ilovada "Bugun" ro'yxatida, Moliya va panel Moliya → Kassa sahifasida "Tasdiq kutayotgan kirimlar").

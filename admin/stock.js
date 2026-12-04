@@ -14,7 +14,7 @@ const DOC_STATUS = {
 };
 const docBadge = (s) => `<span class="badge ${DOC_STATUS[s]?.[1] ?? ''}">${DOC_STATUS[s]?.[0] ?? esc(s)}</span>`;
 const STOCK_TABS = [
-  ['qoldiq', 'Qoldiqlar'], ['tannarx', 'Mahsulotlar tannarxi', 'stock.costs'], ['hujjat', 'Hujjatlar'], ['ombor', 'Omborlar'], ['turlar', 'Ombor turlari'], ['mahsulot', 'Mahsulotlar'],
+  ['qoldiq', 'Qoldiqlar'], ['tannarx', 'Mahsulotlar tannarxi', 'stock.costs'], ['tannarxozgar', "Tannarxni o'zgartirish", 'stock.costs'], ['hujjat', 'Hujjatlar'], ['ombor', 'Omborlar'], ['turlar', 'Ombor turlari'], ['mahsulot', 'Mahsulotlar'],
   ['oxliq', 'Oxliq'], ['ogoh', 'Ogohlantirishlar'], ['sozlama', 'Sozlamalar'], ['import', 'Excel import'],
 ];
 
@@ -231,6 +231,84 @@ async function inventoryPost(id) {
 
 // ------------------------------------------------------------------ tabs
 const stockTabs = {
+  // Mahsulot tannarxini o'zgartirish: a product's whole company stock (warehouses and stages,
+  // not the agents' vehicles) takes a new unit cost — a TO document; the difference goes to
+  // profit and loss only when "Ha" is chosen.
+  async tannarxozgar(box) {
+    const [products, hist] = await Promise.all([erp('GET', '/products?stock=1'), erp('GET', '/cost-set')]);
+    const n2 = (v) => (v == null ? '—' : fmtNum(v, 2));
+    const sg = (v) => { const x = Math.abs(v) < 0.005 ? 0 : v; return `<b style="color:${x > 0 ? 'var(--ok)' : x < 0 ? 'var(--err)' : 'inherit'}">${x > 0 ? '+' : ''}${fmtMoney(x)}</b>`; };
+    const manage = can('stock.manage');
+    box.innerHTML = `<div class="card" style="max-width:760px">
+      <h2 style="margin-top:0">Mahsulot tannarxini o'zgartirish</h2>
+      <p class="muted" style="margin-top:0">Mahsulot noto'g'ri narxda xarid qilingan yoki ishlab chiqarish xato hisoblangan bo'lsa, yoki tannarxni nolga tushirish kerak bo'lsa.
+        Kompaniyadagi butun qoldiq (omborlar va bosqichlar) yangi tannarxga o'tadi; agent mashinalaridagi mahsulot kirmaydi — u allaqachon agentga sotilgan.</p>
+      <label>Mahsulot<select id="csProd"><option value="">— mahsulot —</option>${products.map((p) => `<option value="${p.id}">${esc(p.name)} (${esc(p.unit)})</option>`).join('')}</select></label>
+      <div id="csBody"></div>
+    </div>
+    <div class="card"><h2 style="margin-top:0">Tannarx o'zgarishlari</h2>
+      ${hist.length ? `<div class="table-wrap"><table><thead><tr><th>Vaqt</th><th>Hujjat</th><th>Mahsulot</th><th class="num">Miqdor</th><th class="num">Oldingi o'rtacha</th><th class="num">Yangi tannarx</th>
+        <th class="num">Farq</th><th>Foyda-zarar</th><th>Holat</th><th></th></tr></thead><tbody>
+        ${hist.map((h) => `<tr style="${h.status === 'cancelled' ? 'opacity:.55' : ''}"><td>${fmtDate(h.at)}</td><td>${esc(h.label)}</td><td>${esc(h.product ?? '')}</td>
+          <td class="num">${fmtQty(h.qty)} ${esc(h.unit ?? '')}</td><td class="num">${n2(h.before_avg)}</td><td class="num">${n2(h.new_cost)}</td><td class="num">${sg(h.diff)}</td>
+          <td>${h.pnl ? (h.diff < 0 ? 'Zarar' : h.diff > 0 ? 'Daromad' : 'Ha') : '<span class="muted">Yozilmagan</span>'}</td>
+          <td>${h.status === 'cancelled' ? `<span class="badge error" title="${esc(h.cancel_reason ?? '')}">Bekor qilingan</span>` : '<span class="badge sent">Bajarilgan</span>'}${h.note ? `<div class="muted">${esc(h.note)}</div>` : ''}</td>
+          <td>${h.status === 'posted' && manage ? `<button class="ghost small danger" data-cscancel="${h.id}" data-label="${esc(h.label)}">Bekor qilish</button>` : ''}</td></tr>`).join('')}
+        </tbody></table></div>` : '<p class="muted">Hali tannarx o\'zgartirilmagan</p>'}</div>`;
+    const body = $('#csBody', box);
+    const again = () => stockTabs.tannarxozgar(box);
+    $('#csProd', box).onchange = act(async (e) => {
+      const id = e.target.value;
+      if (!id) { body.innerHTML = ''; return; }
+      const info = await erp('GET', `/cost-set/info?productId=${id}`);
+      if (!(info.qty > 0)) { body.innerHTML = `<p class="muted">${esc(info.product)}: kompaniya omborlarida qoldiq yo'q — tannarxni o'zgartirib bo'lmaydi.</p>`; return; }
+      body.innerHTML = `<div class="row" style="gap:24px;margin:12px 0">
+          <div><div class="muted">Ombordagi umumiy miqdor</div><b style="font-size:18px">${fmtQty(info.qty)} ${esc(info.unit)}</b></div>
+          <div><div class="muted">Hozirgi o'rtacha tannarx</div><b style="font-size:18px">${n2(info.avg)}</b></div>
+          <div><div class="muted">Umumiy summa</div><b style="font-size:18px">${fmtMoney(info.total)}</b></div></div>
+        <p class="muted" style="margin:0 0 10px">${info.places.map((x) => `${esc(x.place)}${x.stage ? ' (bosqich)' : ''}: ${fmtQty(x.qty)}`).join(' · ')}</p>
+        ${manage ? `<form id="csForm">
+          <label>Yangi tannarx (1 ${esc(info.unit)} uchun)<input name="newCost" type="number" min="0" step="any" required autocomplete="off" placeholder="0"></label>
+          <div id="csDiff" class="muted" style="margin:6px 0 10px"></div>
+          <div id="csAsk" hidden style="margin-bottom:10px"><div id="csQ" style="margin-bottom:6px"></div>
+            <label style="display:inline-flex;gap:6px;align-items:center;margin-right:18px;color:var(--text)"><input type="radio" name="pnl" value="1"> Ha</label>
+            <label style="display:inline-flex;gap:6px;align-items:center;color:var(--text)"><input type="radio" name="pnl" value="0"> Yo'q</label>
+            <div class="muted" id="csHint" style="margin-top:4px"></div></div>
+          <label>Izoh (ixtiyoriy)<input name="note" autocomplete="off"></label>
+          <div class="actions" style="justify-content:flex-start"><button type="submit">Saqlash</button></div>
+        </form>` : '<p class="muted">Tannarxni o\'zgartirish uchun ombor boshqaruvi huquqi kerak.</p>'}`;
+      const f = $('#csForm', body);
+      if (!f) return;
+      let diff = 0;
+      const draw = () => {
+        const v = f.elements.newCost.value;
+        if (v === '' || !(Number(v) >= 0)) { $('#csDiff', body).innerHTML = ''; $('#csAsk', body).hidden = true; diff = 0; return; }
+        const after = Math.round(info.qty * Number(v) * 100) / 100;
+        diff = Math.round((after - info.total) * 100) / 100;
+        $('#csDiff', body).innerHTML = `Yangi umumiy summa: <b>${fmtMoney(after)}</b> · Farq: ${sg(diff)}`;
+        $('#csAsk', body).hidden = Math.abs(diff) < 0.005;
+        $('#csQ', body).innerHTML = diff < 0 ? "<b>Yo'qotilgan tannarx Kompaniya zarariga yozilsinmi?</b>" : '<b>Oshgan tannarx Kompaniya daromadiga yozilsinmi?</b>';
+        $('#csHint', body).textContent = diff < 0
+          ? "Ha — Foyda va zarar hisobotida \"Mahsulot tannarxining o'zgarishi\" xarajati bo'lib turadi. Yo'q — faqat ombor qoldig'i qiymati kamayadi."
+          : "Ha — Foyda va zarar hisobotida \"Mahsulot tannarxining o'zgarishi\" daromadi bo'lib turadi. Yo'q — faqat ombor qoldig'i qiymati oshadi.";
+      };
+      f.elements.newCost.oninput = draw;
+      f.onsubmit = act(async (ev) => {
+        ev.preventDefault();
+        const pick = f.querySelector('input[name=pnl]:checked');
+        if (Math.abs(diff) >= 0.005 && !pick) throw new Error("Ha yoki Yo'q ni tanlang");
+        const r = await erp('POST', '/cost-set', { productId: Number(id), newCost: Number(f.elements.newCost.value), pnl: pick?.value === '1', note: f.elements.note.value || null });
+        flash(`${r.label}: ${r.product} tannarxi ${n2(r.new_cost)} bo'ldi · farq ${fmtMoney(r.diff)}${r.pnl && Math.abs(r.diff) >= 0.005 ? ' — Foyda-zararga yozildi' : ''}`);
+        await again();
+      });
+    });
+    $$('[data-cscancel]', box).forEach((b) => {
+      b.onclick = () => openForm({ title: `${b.dataset.label} — bekor qilish`, danger: true, submit: 'Bekor qilish',
+        intro: '<p class="muted">Eski tannarx qaytadi (Foyda-zarar yozuvi ham). O\'shandan beri mahsulot sotilgan, ishlatilgan yoki ko\'chirilgan bo\'lsa, bekor qilib bo\'lmaydi.</p>',
+        fields: [{ name: 'reason', label: 'Sabab', required: true }],
+        onSubmit: async (x) => { await erp('POST', `/cost-set/${b.dataset.cscancel}/cancel`, x); flash(`${b.dataset.label} bekor qilindi — eski tannarx qaytdi`); } });
+    });
+  },
   // Every lot (partiya): where it is, what became of it and its cost.
   async tannarx(box) {
     const p = hashParams();

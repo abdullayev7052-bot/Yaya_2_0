@@ -62,6 +62,7 @@ export const DOC_TYPES = {
   cash_set: { label: "Kassa to'g'rilanishi", prefix: 'KT' },
   oxliq: { label: 'Oxliq', prefix: 'OX' },
   reprocess: { label: 'Qayta ishlash', prefix: 'QI' },
+  cost_set: { label: "Tannarx o'zgarishi", prefix: 'TO' },
 };
 // Lot statuses: containers and labels come back "Yuvilgan" (washed) from Oxliq;
 // returned goods are "Muddati o'tgan".
@@ -596,6 +597,7 @@ export function cancelDoc(db, id, actor, reason) {
   if (d.source === 'oxliq') throw new StockError("Oxliq hujjati Oxliq bo'limidan bekor qilinadi");
   if (d.source === 'reprocess') throw new StockError("Qayta ishlash hujjati Qayta ishlash bo'limidan bekor qilinadi");
   if (d.source === 'visit') throw new StockError('Do\'kon tashrifi hujjatini bu yerdan bekor qilib bo\'lmaydi');
+  if (d.type === 'cost_set') throw new StockError("Tannarx o'zgarishi Ombor → Tannarxni o'zgartirish sahifasidan bekor qilinadi");
   if (d.source === 'load') throw new StockError('Agent yuklamasi Savdo → Yuklama bo\'limidan bekor qilinadi');
   if (d.status === 'cancelled' || d.status === 'rejected') throw new StockError('Hujjat allaqachon yopilgan');
   if (!reason) throw new StockError('Bekor qilish sababini yozing');
