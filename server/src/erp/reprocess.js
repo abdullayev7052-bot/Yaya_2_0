@@ -13,7 +13,7 @@
 //     member chosen — never onto the kg product, and the container's own price never moves.
 // Several products in one run are each costed apart. Cancelling reverses it exactly.
 import { randomUUID } from 'node:crypto';
-import { StockError, addIn, cancelDocTx, chargeStaff, getDoc, homeWarehouse, lastPurchaseCost, moveStock, nextNumber, pnl, productBalance, reasonLine, r2, r3, takeOut } from './stock.js';
+import { StockError, addIn, cancelDocTx, chargeStaff, getDoc, homeWarehouse, lastPurchaseCost, moveStock, nextNumber, pnl, productBalance, reasonLine, lossPnl, r2, r3, takeOut } from './stock.js';
 import { stageByCode } from './stages.js';
 
 const fail = (msg, details) => { throw new StockError(msg, details); };
@@ -168,7 +168,7 @@ export function finishReprocess(db, id, b, { actor }) {
             db.prepare('UPDATE doc_lines SET meta = ? WHERE id = ?').run(JSON.stringify({ role: 'loss', of: l.id, part, reason: reason.name, reason_id: reason.id, charge_user: who }), lid);
             chargeStaff(db, ctx, who, c, 'reprocess', `QI-${d.number}: ${x.product} — ${reason.name}`);
           } else {
-            pnl(db, ctx, reasonLine(reason, 'reprocess'), c, `QI-${d.number}: ${x.product} — ${reason.name}`);
+            lossPnl(db, ctx, reason, 'reprocess', c, `QI-${d.number}: ${x.product} — ${reason.name}`);
           }
         }
         used += r2(unit * l.qty);

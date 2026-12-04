@@ -753,7 +753,7 @@ export const LOT_COLUMNS = [['qty0', 'REAL'], ['provisional', 'INTEGER NOT NULL 
 // Added to stock_reasons: section = where the reason is offered (warehouse, tech =
 // technologist, pour, reprocess); effect = cost (raises the batch cost), company
 // (expense) or staff (the person pays); limit = limit_qty per limit_base of milk used.
-export const REASON_COLUMNS = [['section', "TEXT NOT NULL DEFAULT 'warehouse'"], ['effect', 'TEXT'], ['limit_qty', 'REAL'], ['limit_base', 'REAL']];
+export const REASON_COLUMNS = [['section', "TEXT NOT NULL DEFAULT 'warehouse'"], ['effect', 'TEXT'], ['limit_qty', 'REAL'], ['limit_base', 'REAL'], ['pnl', 'INTEGER NOT NULL DEFAULT 1']];
 export const REASON_SECTIONS = { warehouse: 'Ombor', tech: 'Texnolog', reprocess: 'Qayta ishlash' };
 export const REASON_EFFECTS = { cost: 'Tannarxga (partiya qimmatlashadi)', company: 'Kompaniya xarajatiga', staff: 'Xodim hisobiga' };
 

@@ -608,14 +608,18 @@ const stockTabs = {
   },
 
   async sozlama(box) {
-    const [reasons, units] = await Promise.all([erp('GET', '/reasons?section=warehouse'), erp('GET', '/units')]);
+    const [reasons, units, sp] = await Promise.all([erp('GET', '/reasons?section=warehouse'), erp('GET', '/units'), erp('GET', '/stock-pnl')]);
     const manage = can('stock.manage');
     box.innerHTML = `<div class="grid2">
       <div class="card"><h2>Hisobdan chiqarish sabablari</h2>
-        <p class="muted">"Xodim hisobiga" sabab tanlansa, mahsulot tannarxi xodim qarziga yoziladi (oylikdan ushlanadi). Aks holda — kompaniya zarari: Foyda-zarar hisobotida "Hisobdan chiqarish — sabab nomi" qatorida ko'rinadi.</p>
-        <table><tbody>${reasons.map((r) => `<tr class="${r.active ? '' : 'voided'}"><td>${esc(r.name)}</td><td class="muted">${r.charge === 'staff' ? 'Xodim hisobiga' : 'Kompaniya (zarar)'}</td>
+        <p class="muted">"Xodim hisobiga" sabab tanlansa, mahsulot tannarxi xodim qarziga yoziladi (oylikdan ushlanadi). Aks holda — kompaniya zarari: <b>Xarajat moddasi</b> belgilangan bo'lsa Foyda-zarar hisobotida "Hisobdan chiqarish — sabab nomi" qatorida ko'rinadi, belgilanmagan bo'lsa yozilmaydi.</p>
+        <table><tbody>${reasons.map((r) => `<tr class="${r.active ? '' : 'voided'}"><td>${esc(r.name)}</td><td class="muted">${r.charge === 'staff' ? 'Xodim hisobiga' : 'Kompaniya (zarar)'}${r.charge !== 'staff' ? (r.pnl ? ' · <b>Xarajat moddasi</b>' : ' · <span class="muted">Foyda-zararga yozilmaydi</span>') : ''}</td>
           <td>${manage ? `<button class="ghost small" data-reason="${r.id}">Tahrirlash</button>` : ''}</td></tr>`).join('')}</tbody></table>
         ${manage ? '<button class="small" id="newReason" style="margin-top:8px">+ Sabab</button>' : ''}</div>
+      <div class="card"><h2>Inventarizatsiya — Foyda-zarar</h2>
+        <p class="muted">Belgilangani Foyda-zarar hisobotiga yoziladi; belgisi olinsa o'sha paytdan keyingi inventarizatsiyalar yozilmaydi (eskilari o'zgarmaydi).</p>
+        <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" data-sp="loss" ${sp.loss ? 'checked' : ''} ${manage ? '' : 'disabled'}> Kamomad (yutqazish) — <b>Xarajat moddasi</b></label>
+        <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:8px"><input type="checkbox" data-sp="surplus" ${sp.surplus ? 'checked' : ''} ${manage ? '' : 'disabled'}> Ortiqcha (yutish) — <b>Daromad moddasi</b></label></div>
       <div class="card"><h2>O'lchov birliklari</h2>
         <table><tbody>${units.map((u) => `<tr class="${u.active ? '' : 'voided'}"><td>${esc(u.name)}</td><td class="muted">${esc(u.short ?? '')}</td><td class="muted">${u.decimals} xona</td>
           <td>${can('catalog.manage') ? `<button class="ghost small" data-unit="${u.id}">Tahrirlash</button>` : ''}</td></tr>`).join('')}</tbody></table>
@@ -627,10 +631,15 @@ const stockTabs = {
       fields: [
         { name: 'name', label: 'Nomi', value: r?.name, required: true },
         { name: 'charge', label: 'Kim hisobiga', type: 'select', options: [['company', 'Kompaniya (zarar)'], ['staff', 'Xodim hisobiga']], value: r?.charge ?? 'company' },
+        { name: 'pnl', label: "Xarajat moddasi — Foyda-zararga yozilsin (kompaniya zarari bo'lsa)", type: 'checkbox', value: r ? !!r.pnl : true },
         ...(r ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: !!r.active }] : []),
       ],
       onSubmit: (d) => (r ? erp('PATCH', `/reasons/${r.id}`, d) : erp('POST', '/reasons', d)),
     });
+    $$('[data-sp]', box).forEach((c) => { c.onchange = act(async () => {
+      await erp('PUT', '/stock-pnl', { [c.dataset.sp]: c.checked });
+      flash(c.checked ? "Foyda-zararga yoziladi (shu paytdan)" : "Foyda-zararga yozilmaydi (shu paytdan)");
+    }); });
     $('#newReason', box)?.addEventListener('click', () => reasonForm2());
     $$('[data-reason]', box).forEach((b) => { b.onclick = () => reasonForm2(reasons.find((x) => x.id === Number(b.dataset.reason))); });
     const unitForm = (u = null) => openForm({

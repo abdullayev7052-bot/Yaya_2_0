@@ -165,6 +165,16 @@ export const PNL_LINES = {
 };
 // A loss by a reason: its own line, "<family> — <reason>" (e.g. "Hisobdan chiqarish — Singan").
 const REASON_FAMILY = { warehouse: 'writeoff', tech: 'production_loss', reprocess: 'container_loss' };
+// A company loss by a reason goes to profit and loss only while the reason's "Xarajat moddasi"
+// mark is on (read when the loss is booked: switching it counts from then on).
+export function lossPnl(db, ctx, reason, section, amount, note = null) {
+  const on = reason?.id ? db.prepare('SELECT pnl FROM stock_reasons WHERE id = ?').get(reason.id)?.pnl : 1;
+  if (on === 0) return;
+  pnl(db, ctx, reasonLine(reason, section), amount, note);
+}
+// Inventarizatsiya: kamomad (Xarajat moddasi) / ortiqcha (Daromad moddasi) — one mark each for
+// the whole company, on unless switched off.
+export const stockPnlOn = (db, which) => getSetting(db, which === 'loss' ? 'pnl_stock_loss' : 'pnl_stock_surplus') !== '0';
 export const reasonLine = (reason, section = reason?.section ?? 'warehouse') => {
   const code = REASON_FAMILY[section] ?? 'writeoff';
   return { code, kind: 'expense', name: reason?.name ? `${PNL_LINES[code][1]} — ${reason.name}` : PNL_LINES[code][1] };
@@ -506,7 +516,7 @@ function postDocTx(db, id, actor, opts = {}) {
     let total = 0;
     for (const l of lines) total += takeOut(db, ctx, { productId: l.product_id, h: from, qty: l.qty, lineId: l.id }).reduce((a, t) => a + t.cost, 0);
     if (d.charge_user) chargeStaff(db, ctx, d.charge_user, total, 'writeoff', reason?.name);
-    else pnl(db, ctx, reasonLine(reason, 'warehouse'), total, reason?.name);
+    else lossPnl(db, ctx, reason, 'warehouse', total, reason?.name);
   } else if (d.type === 'inventory') {
     const wh = toOf(d);
     const counted = new Map(lines.map((l) => [l.product_id, l]));
@@ -550,10 +560,10 @@ function postDocTx(db, id, actor, opts = {}) {
       }
       const { list, total } = cleanCharges(db, charges, loss);
       for (const c of list) chargeStaff(db, ctx, c.userId, c.amount, 'inventory', 'Inventarizatsiya kamomadi');
-      pnl(db, ctx, 'stock_loss', loss - total);
+      if (stockPnlOn(db, 'loss')) pnl(db, ctx, 'stock_loss', loss - total);
       if (list.length) db.prepare('UPDATE docs SET meta = ? WHERE id = ?').run(JSON.stringify({ ...meta(d.meta), charges: list }), id);
     }
-    pnl(db, ctx, 'stock_surplus', surplus);
+    if (stockPnlOn(db, 'surplus')) pnl(db, ctx, 'stock_surplus', surplus);
     result = { loss, surplus };
   }
   db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ? WHERE id = ?").run(actor, nowIso(), id);

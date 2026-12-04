@@ -11,7 +11,7 @@
 // The agent's balance (party_type 'agent') is apart from the cashbox and wages and
 // is not shown with today's work; only a writeoff at the agent's fault changes it.
 import { randomUUID } from 'node:crypto';
-import { StockError, createDoc, getDoc, homeWarehouse, nextNumber, pnl, postDoc, reasonLine, r3, rejectDoc, takeOut } from './stock.js';
+import { StockError, createDoc, getDoc, homeWarehouse, nextNumber, pnl, postDoc, reasonLine, lossPnl, r3, rejectDoc, takeOut } from './stock.js';
 import { stageByCode } from './stages.js';
 import { ensureAgentCashbox } from './sales.js';
 
@@ -195,7 +195,7 @@ export function agentWriteoff(db, input, { actor, userId }) {
     });
     total = r2(total);
     if (reason.charge === 'staff') db.prepare("INSERT INTO party_entries (party_type, party_id, amount, kind, doc_id, note, at) VALUES ('agent', ?, ?, 'writeoff', ?, ?, ?)").run(userId, total, docId, reason.name, at);
-    else pnl(db, ctx, reasonLine(reason, 'warehouse'), total, `Agent: ${reason.name}`);
+    else lossPnl(db, ctx, reason, 'warehouse', total, `Agent: ${reason.name}`);
     db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ? WHERE id = ?").run(actor, at, docId);
     return getDoc(db, docId);
   })();

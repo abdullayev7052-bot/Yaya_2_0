@@ -424,9 +424,20 @@ export default async function erpRoutes(app, { db }) {
       d[k === 'limitQty' ? 'limit_qty' : 'limit_base'] = n;
     }
     if (b.active !== undefined) d.active = Number(!!b.active);
+    // Xarajat moddasi: a company loss by this reason goes to profit and loss while on
+    if (b.pnl !== undefined) d.pnl = Number(!!b.pnl && b.pnl !== '0');
     if (b.sort !== undefined) d.sort = Number(b.sort) || 0;
     return d;
   };
+  // Inventarizatsiya: kamomad → Xarajat moddasi, ortiqcha → Daromad moddasi (on unless switched off)
+  app.get('/stock-pnl', need(), async () => ({ loss: getSetting(db, 'pnl_stock_loss') !== '0', surplus: getSetting(db, 'pnl_stock_surplus') !== '0' }));
+  app.put('/stock-pnl', need('stock.manage'), async (req) => {
+    const b = req.body ?? {};
+    if (b.loss !== undefined) setSetting(db, 'pnl_stock_loss', b.loss ? '1' : '0');
+    if (b.surplus !== undefined) setSetting(db, 'pnl_stock_surplus', b.surplus ? '1' : '0');
+    log(req, 'stock.pnl', { loss: b.loss, surplus: b.surplus });
+    return { loss: getSetting(db, 'pnl_stock_loss') !== '0', surplus: getSetting(db, 'pnl_stock_surplus') !== '0' };
+  });
   app.post('/reasons', need(), async (req, reply) => {
     const name = str(req.body?.name, 60);
     if (!name) return bad(reply, 'Nomi shart');

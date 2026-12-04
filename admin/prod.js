@@ -414,10 +414,10 @@ views['prod-reasons'] = async (v) => {
   const sections = Object.entries(m.reasonSections).filter(([k]) => k !== 'warehouse');
   v.innerHTML = `<div class="presets" style="margin-bottom:12px">${sections.map(([k, t]) => `<button class="ghost small ${k === section ? 'on' : ''}" data-sec="${k}">${t}</button>`).join('')}</div>
     <div class="card"><p class="muted">Har bir bo'limning sabablari faqat o'sha bo'limda ko'rinadi (texnolog sabablari quyuvchiga ko'rinmaydi).
-      <b>Tannarxga</b> — shu smenada chiqqan mahsulotlar qimmatlashadi (ishlatilgan sutga qarab bo'linadi). <b>Kompaniya xarajatiga</b> (Foyda-zararda sabab nomi bilan zarar) va <b>xodim hisobiga</b> partiya tannarxiga ta'sir qilmaydi.
+      <b>Tannarxga</b> — shu smenada chiqqan mahsulotlar qimmatlashadi (ishlatilgan sutga qarab bo'linadi). <b>Kompaniya xarajatiga</b> (<b>Xarajat moddasi</b> belgilansa — Foyda-zararda sabab nomi bilan zarar; belgilanmasa yozilmaydi) va <b>xodim hisobiga</b> partiya tannarxiga ta'sir qilmaydi.
       Limit nisbatda ishlaydi: "1000 kg ga 100 kg" — 500 kg sut ishlatilgan smenada 50 kg gacha.</p>
       <table><thead><tr><th>Sabab</th><th>Ta'siri</th><th>Limit</th><th></th></tr></thead><tbody>
-      ${list.map((r) => `<tr class="${r.active ? '' : 'voided'}"><td>${esc(r.name)}</td><td>${esc(m.reasonEffects[r.effect] ?? r.effect)}</td>
+      ${list.map((r) => `<tr class="${r.active ? '' : 'voided'}"><td>${esc(r.name)}</td><td>${esc(m.reasonEffects[r.effect] ?? r.effect)}${r.effect === 'company' ? (r.pnl ? ' · <b>Xarajat moddasi</b>' : ' · <span class="muted">Foyda-zararga yozilmaydi</span>') : ''}</td>
         <td>${r.limit_qty != null && r.limit_base ? `${fmtNum(r.limit_qty, 3)} kg / ${fmtNum(r.limit_base, 3)} kg` : '<span class="muted">—</span>'}</td>
         <td>${can('prod.manage') ? `<button class="ghost small" data-edit="${r.id}">Tahrirlash</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Sabab yo\'q</td></tr>'}
       </tbody></table>${can('prod.manage') ? '<button class="small" id="newR" style="margin-top:8px">+ Sabab</button>' : ''}</div>`;
@@ -427,6 +427,7 @@ views['prod-reasons'] = async (v) => {
     fields: [
       { name: 'name', label: 'Nomi', value: r?.name, required: true },
       { name: 'effect', label: 'Ta\'siri', type: 'select', options: Object.entries(m.reasonEffects), value: r?.effect ?? 'cost' },
+      { name: 'pnl', label: 'Xarajat moddasi — Foyda-zararga yozilsin ("Kompaniya xarajatiga" bo\'lsa)', type: 'checkbox', value: r ? !!r.pnl : true },
       { name: 'limitQty', label: 'Limit: eng ko\'pi, kg', type: 'number', step: '0.001', min: 0, value: r?.limit_qty ?? '', hint: 'Bo\'sh qolsa limit yo\'q' },
       { name: 'limitBase', label: '... shuncha kg ishlatilgan sutga', type: 'number', step: '0.001', min: 0, value: r?.limit_base ?? '', hint: 'Masalan 100 kg / 1000 kg' },
       ...(r ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: !!r.active }] : []),

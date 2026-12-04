@@ -33,7 +33,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   StockError, addAlert, addIn, allowNegative, cancelDocTx, chargeStaff, getDoc, holderName, homeWarehouse, insertMove, linkNegative, milkWarehouse, nextNumber, pnl,
-  negativeAlerts, productBalance, r2, r3, rawMilkProduct, revalueLot, takeOut, statusBalance, STORE_KINDS, reasonLine } from './stock.js';
+  negativeAlerts, productBalance, r2, r3, rawMilkProduct, revalueLot, takeOut, statusBalance, STORE_KINDS, reasonLine, lossPnl } from './stock.js';
 import { getStage, keptWarehouses, prevStage, stageByCode, texRecipe } from './stages.js';
 
 export { revalueLot };
@@ -960,7 +960,7 @@ function postProduction(db, t, s, r, inputs, outputs, actor, note, workers, shor
       lost += c;
       const effect = x.reason.effect ?? (x.reason.charge === 'staff' ? 'staff' : 'company');
       if (effect === 'staff') chargeStaff(db, ctx, t.user_id, c, 'reprocess', `TQ-${t.number}: idish ${x.reason.name}`);
-      else pnl(db, ctx, reasonLine(x.reason, 'reprocess'), c, `TQ-${t.number}: idish ${x.reason.name} (${x.qty})`);
+      else lossPnl(db, ctx, x.reason, 'reprocess', c, `TQ-${t.number}: idish ${x.reason.name} (${x.qty})`);
     }
     const left2 = r2(rest - lost);
     pnl(db, ctx, left2 >= 0 ? 'reprocess_loss' : 'cost_variance', left2, `TQ-${t.number}: ${r.name}`);
@@ -1284,7 +1284,7 @@ export function closeShift(db, shiftId, body, { actor, approve = false }) {
       const effect = l.reason.effect ?? (l.reason.charge === 'staff' ? 'staff' : 'company');
       if (effect === 'cost') spread += l.cost;
       else if (effect === 'staff') chargeStaff(db, ctx, s.user_id, l.cost, 'production', l.reason.name);
-      else pnl(db, ctx, reasonLine(l.reason, 'tech'), l.cost, `TS-${s.number}: ${l.reason.name}`);
+      else lossPnl(db, ctx, l.reason, 'tech', l.cost, `TS-${s.number}: ${l.reason.name}`);
     }
     spread = r2(spread);
     if (Math.abs(spread) >= 0.005) {

@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Sabablar va Inventarizatsiyada Xarajat / Daromad moddasi, 2026-12-04
+- **Sabablar** (Ombor → Sozlamalar → Hisobdan chiqarish sabablari; Ishlab chiqarish → Sabablar: Texnolog, Qayta ishlash): "Kompaniya xarajatiga" bo'lgan sababga belgi —
+  **Xarajat moddasi — Foyda-zararga yozilsin**. Belgisiz sabab bo'yicha zarar Foyda-zararga yozilmaydi. "Tannarxga" va "Xodim hisobiga" sabablarida belgi ishlatilmaydi.
+  Agentning hisobdan chiqarishi ham shu ombor sababi belgisiga qaraydi.
+- **Inventarizatsiya** (Ombor → Sozlamalar, yangi karta): ikki belgi — **Kamomad (yutqazish) — Xarajat moddasi** va **Ortiqcha (yutish) — Daromad moddasi**. Butun korxona uchun.
+- Belgilarni istalgan payt yoqib-o'chirish mumkin: o'sha paytdan keyingi yozuvlarga ta'sir qiladi, eskilari o'zgarmaydi. Hozirgi va yangi ochiladigan sabablar, inventarizatsiya — boshidan yoqilgan.
+
 ## Yaya 2.0 — Tranzaksiya turlarida Daromad / Xarajat moddasi, 2026-12-04
 - "Boshqa" (kontragentsiz) tranzaksiya turiga belgi: **Daromad moddasi** (Kirim turi) yoki **Xarajat moddasi** (Chiqim turi) — "Foyda-zararga yozilsin".
 - Belgilangan tur Foyda-zararda o'z nomi bilan qator bo'ladi; belgilanmagan tur faqat kassa kirdi-chiqdisida ko'rinadi (masalan qarz berish, egasining puli).
