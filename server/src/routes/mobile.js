@@ -6,6 +6,7 @@ import { supplierBalance } from '../ledger.js';
 import { ShiftError, blockingShift, closeShift, copyShift, displayStatus, ensureShift, reopenShift, shiftDetail, shiftCopyText, shiftLabel, shiftTotals, listShifts } from '../shifts.js';
 import { inbox } from '../erp/stock.js';
 import { approvals } from '../erp/production.js';
+import { pendingKirims } from '../erp/cash.js';
 import { notifyHousehold } from '../integrations.js';
 
 // API for the field part of the mobile app (collecting milk). Everything a
@@ -97,6 +98,11 @@ export default async function mobileRoutes(app, { db }) {
     if (p.has('prod.work')) {
       const open = db.prepare("SELECT 1 FROM prod_shifts WHERE user_id = ? AND status = 'open'").get(req.me.id);
       if (!open) tasks.push({ key: 'prod', title: 'Ishlab chiqarishni boshlang', sub: 'Ishlab chiqarish · smena ochilmagan', action: 'Boshlash', go: 'prod' });
+    }
+    // Kassa: a Kirim waiting for this person (full keeper of that cashbox) to accept it
+    for (const k of pendingKirims(db, { userId: req.me.id, owner: !!req.me.owner }).filter((x) => x.canAccept)) {
+      tasks.push({ key: `kirim-${k.id}`, title: `${k.label} · ${k.type}${k.party ? ` — ${k.party}` : ''} · ${String(Math.round(k.amount)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} so'm`,
+        sub: `Kassa · ${k.cashbox} · kirimni tasdiqlash (${String(k.by ?? '').replace(/^user:/, '')})`, action: 'Ochish', go: 'kirim', id: k.key, warn: true });
     }
     return { tasks };
   });

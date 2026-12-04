@@ -3,19 +3,25 @@ import { Modal, Pressable, RefreshControl, ScrollView, Text, TextInput, View, us
 import * as api from '../api';
 import { notify } from '../dialog';
 import { Btn, Err, SearchBar, fmtDT, fmtMoney, useLoad, READABLE } from '../components';
+import { TxForm } from './Cash';
 import { C, fmtQty, s } from '../ui';
 
 // Mijozlar on the monoblock: the till's customers — search, add, edit, and each
 // one's balance with what they bought and returned. (Staff, suppliers and shops
 // will join them under one card later: "Kontragentlar".)
 
-export function Customers({ tick }) {
+export function Customers({ tick, onDone }) {
   const { width } = useWindowDimensions();
   const wide = width >= 760;
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(null);
   const [form, setForm] = useState(null); // { id?, name, phone, note }
   const [busy, setBusy] = useState(false);
+  // Pul olish: Kassaga kirim — "Mijoz to'lovi" with this customer; only the sum is left to write
+  const [take, setTake] = useState(null); // { overview, party }
+  const { data: cashO } = useLoad(() => api.finApi('GET', '/cash').catch(() => null), [tick]);
+  const canTake = !!cashO?.canCreate;
+  const openTake = (x) => setTake({ overview: cashO, party: { id: x.id, name: x.name, balance: x.balance } });
   const { data, err, busy: loading, load } = useLoad(() => api.erp('GET', `/sales/customers?q=${encodeURIComponent(q)}`), [q, tick]);
   const { data: d, load: loadOne } = useLoad(() => (sel ? api.erp('GET', `/sales/customers/${sel}`) : Promise.resolve(null)), [sel, tick]);
   const save = async () => {
@@ -26,6 +32,10 @@ export function Customers({ tick }) {
       setForm(null); setSel(r.id); load(); loadOne();
     } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
   };
+  if (take) {
+    return <TxForm dir="in" overview={take.overview} preset={{ role: 'person', party: take.party }} onBack={() => setTake(null)}
+      onDone={(m) => { setTake(null); load(); loadOne(); onDone?.(m); }} />;
+  }
   const list = (
     <View style={{ flex: wide ? 1.2 : undefined, gap: 10 }}>
       <SearchBar value={q} onChange={setQ} placeholder="🔍  Ism yoki telefon" right={<Btn title="+ Mijoz" kind="ghost" onPress={() => setForm({ name: q, phone: '', note: '' })} />} />
@@ -37,6 +47,7 @@ export function Customers({ tick }) {
             <Text style={s.muted}>{x.phone || '—'}{x.last_at ? ` · oxirgi xarid ${fmtDT(x.last_at)}` : ''}</Text>
           </View>
           <Text style={{ fontWeight: '700', color: x.balance > 0 ? C.err : C.text }}>{fmtMoney(x.balance)}</Text>
+          {canTake && <Btn title="Pul olish" kind="ghost" onPress={() => openTake(x)} />}
         </Pressable>
       ))}
       {data && !data.length && <Text style={s.muted}>Mijoz topilmadi</Text>}

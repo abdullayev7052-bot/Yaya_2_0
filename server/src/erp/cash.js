@@ -165,10 +165,8 @@ export const companyBox = (db, id) => {
 };
 export const boxBalance = (db, id) => r2(db.prepare('SELECT COALESCE(SUM(amount), 0) AS a FROM cash_entries WHERE cashbox_id = ?').get(id).a);
 const HOUSE_METHOD = { Naqd: 'cash', Karta: 'card' };
-export function createCashTx(db, b, { actor, userId }) {
-  const uuid = String(b?.uuid || randomUUID()).slice(0, 80);
-  const ex = db.prepare('SELECT * FROM docs WHERE uuid = ?').get(uuid);
-  if (ex) { if (ex.type !== 'cash_tx') fail('Bu UUID boshqa hujjatda ishlatilgan'); return ex; }
+// Checks a Kirim / Chiqim request and returns what it is made of.
+function txParts(db, b) {
   const t = typeRow(db, b.typeId);
   if (!t || !t.active) fail("To'lov turini tanlang");
   if (b.direction && b.direction !== t.direction) fail(`"${t.name}" — ${DIRS[t.direction]} turi`);
@@ -181,35 +179,97 @@ export function createCashTx(db, b, { actor, userId }) {
   if (t.role && !p) fail(`${CASH_ROLES[t.role]}ni tanlang`);
   if (t.direction === 'out' && boxBalance(db, box.id) < amount - 0.005) fail(`"${box.name}" da yetarli pul yo'q (${boxBalance(db, box.id)})`);
   const note = b.note ? String(b.note).trim().slice(0, 500) || null : null;
+  return { t, box, method, amount, p, note };
+}
+// Writes the money: cashbox, counterparty, milk ledger, P&L; the document becomes posted.
+function writeTx(db, id, x, actor, extra = {}) {
+  const { t, box, method, amount, p, note } = x;
   const sign = t.direction === 'in' ? 1 : -1;
+  const at = nowIso();
+  const d = getDoc(db, id);
+  const ctx = { doc: d, at, touched: new Set() };
+  const before = p ? roleBalance(db, t.role, p.id) : null;
+  const cashIns = db.prepare('INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at, payment_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const party = (type, amt) => db.prepare('INSERT INTO party_entries (party_type, party_id, amount, kind, doc_id, note, at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(type, p.id, r2(amt), t.direction === 'in' ? 'cash_in' : 'cash_out', id, t.name, at);
+  let paymentId = null;
+  if (t.role === 'household') {
+    // The milk ledger reads payments: the payment is written there too (voided with the transaction).
+    paymentId = Number(db.prepare(`INSERT INTO payments (client_uuid, supplier_id, amount, method, note, paid_at, created_by, number, cashbox_id, doc_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM payments), ?, ?)`).run(`${d.uuid}-p`, p.id, amount, HOUSE_METHOD[method.name] ?? 'transfer',
+      note, at, d.created_by ?? actor, box.id, id).lastInsertRowid);
+  }
+  cashIns.run(box.id, sign * amount, method.id, id, t.role === 'household' ? 'household' : 'cash_tx', note ?? t.name, at, paymentId);
+  if (t.role === 'person' || t.role === 'staff') party(t.role, -sign * amount);
+  if (t.role === 'vendor') party('vendor', sign * amount);
+  // The agent hands over the cash they hold (their cashbox goes down), or gets some.
+  if (t.role === 'agent') cashIns.run(ensureAgentCashbox(db, p.id), -sign * amount, method.id, id, 'cash_tx', `${t.name}: ${box.name}`, at, null);
+  if (!t.role && t.pnl) pnl(db, ctx, { kind: t.direction === 'in' ? 'income' : 'expense', name: t.name }, amount, note ?? t.name);
+  const meta = { ...txMeta(x), paymentId, balance_before: before, balance_after: p ? roleBalance(db, t.role, p.id) : null, ...extra };
+  db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ?, meta = ? WHERE id = ?").run(actor, at, JSON.stringify(meta), id);
+}
+const txMeta = ({ t, box, method, amount, p }) => ({ direction: t.direction, typeId: t.id, type: t.name, role: t.role, pnl: !t.role && !!t.pnl, partyId: p?.id ?? null,
+  party: p?.name ?? null, cashboxId: box.id, cashbox: box.name, methodId: method.id, method: method.name, amount });
+
+// Who answers for a cashbox's Kirim: its full keepers. A Kirim by anyone else (a partial
+// keeper, someone with finance rights) waits ("Kutilmoqda") until one of them accepts it;
+// the owner (Rahbar) and a cashbox without any full keeper post at once.
+export const fullCashKeepers = (db, boxId) => db.prepare("SELECT user_id FROM cashbox_keepers WHERE cashbox_id = ? AND COALESCE(kind, 'full') = 'full'").all(boxId).map((r) => r.user_id);
+export function kirimNeedsApproval(db, { userId, owner }, boxId) {
+  if (owner) return false;
+  const full = fullCashKeepers(db, boxId);
+  return full.length > 0 && !full.includes(userId);
+}
+export const mayAcceptKirim = (db, { userId, owner }, boxId) => !!owner || fullCashKeepers(db, boxId).includes(userId);
+
+export function createCashTx(db, b, { actor, userId, owner = false }) {
+  const uuid = String(b?.uuid || randomUUID()).slice(0, 80);
+  const ex = db.prepare('SELECT * FROM docs WHERE uuid = ?').get(uuid);
+  if (ex) { if (ex.type !== 'cash_tx') fail('Bu UUID boshqa hujjatda ishlatilgan'); return ex; }
+  const x = txParts(db, b);
+  const { t, p, note } = x;
+  const wait = t.direction === 'in' && kirimNeedsApproval(db, { userId, owner }, x.box.id);
   return db.transaction(() => {
     const at = nowIso();
     const id = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, to_user, vendor_id, person_id, note, created_by, created_by_id)
       VALUES (?, 'cash_tx', ?, 'draft', ?, ?, ?, ?, ?, ?, ?)`).run(uuid, nextNumber(db, 'cash_tx'), at, t.role === 'staff' || t.role === 'agent' ? p.id : null,
       t.role === 'vendor' ? p.id : null, t.role === 'person' ? p.id : null, note, actor, userId).lastInsertRowid);
-    const ctx = { doc: getDoc(db, id), at, touched: new Set() };
-    const before = p ? roleBalance(db, t.role, p.id) : null;
-    const cashIns = db.prepare('INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at, payment_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-    const party = (type, amt) => db.prepare('INSERT INTO party_entries (party_type, party_id, amount, kind, doc_id, note, at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(type, p.id, r2(amt), t.direction === 'in' ? 'cash_in' : 'cash_out', id, t.name, at);
-    let paymentId = null;
-    if (t.role === 'household') {
-      // The milk ledger reads payments: the payment is written there too (voided with the transaction).
-      paymentId = Number(db.prepare(`INSERT INTO payments (client_uuid, supplier_id, amount, method, note, paid_at, created_by, number, cashbox_id, doc_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM payments), ?, ?)`).run(`${uuid}-p`, p.id, amount, HOUSE_METHOD[method.name] ?? 'transfer',
-        note, at, actor, box.id, id).lastInsertRowid);
-    }
-    cashIns.run(box.id, sign * amount, method.id, id, t.role === 'household' ? 'household' : 'cash_tx', note ?? t.name, at, paymentId);
-    if (t.role === 'person' || t.role === 'staff') party(t.role, -sign * amount);
-    if (t.role === 'vendor') party('vendor', sign * amount);
-    // The agent hands over the cash they hold (their cashbox goes down), or gets some.
-    if (t.role === 'agent') cashIns.run(ensureAgentCashbox(db, p.id), -sign * amount, method.id, id, 'cash_tx', `${t.name}: ${box.name}`, at, null);
-    if (!t.role && t.pnl) pnl(db, ctx, { kind: t.direction === 'in' ? 'income' : 'expense', name: t.name }, amount, note ?? t.name);
-    const meta = { direction: t.direction, typeId: t.id, type: t.name, role: t.role, pnl: !t.role && !!t.pnl, partyId: p?.id ?? null, party: p?.name ?? null, cashboxId: box.id, cashbox: box.name,
-      methodId: method.id, method: method.name, amount, paymentId, balance_before: before, balance_after: p ? roleBalance(db, t.role, p.id) : null };
-    db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ?, meta = ? WHERE id = ?").run(actor, at, JSON.stringify(meta), id);
+    if (wait) {
+      // Kutilmoqda: nothing moves yet; the request is kept to be written when accepted.
+      const meta = { ...txMeta(x), pending: true, request: { typeId: t.id, cashboxId: x.box.id, methodId: x.method.id, amount: x.amount, partyId: p?.id ?? null, note },
+        balance_before: p ? roleBalance(db, t.role, p.id) : null };
+      db.prepare("UPDATE docs SET status = 'sent', meta = ? WHERE id = ?").run(JSON.stringify(meta), id);
+    } else writeTx(db, id, x, actor);
     return getDoc(db, id);
   })();
+}
+// The cashbox's full keeper accepts a waiting Kirim: the money goes in now ("Bajarilgan").
+export function acceptCashTx(db, id, actor) {
+  const d = getDoc(db, id);
+  if (!d || d.type !== 'cash_tx') fail('Topilmadi');
+  if (d.status !== 'sent') fail(d.status === 'posted' ? 'Allaqachon qabul qilingan' : 'Bu kirim kutilmayapti');
+  const m = J(d.meta);
+  const x = txParts(db, { ...m.request, direction: 'in' });
+  db.transaction(() => writeTx(db, id, x, actor, { accepted_by: actor, accepted_at: nowIso(), waited: true }))();
+  return getDoc(db, id);
+}
+// ... or refuses it: nothing is written; the Kirim has to be made again.
+export function rejectCashTx(db, id, actor, reason) {
+  const d = getDoc(db, id);
+  if (!d || d.type !== 'cash_tx') fail('Topilmadi');
+  if (d.status !== 'sent') fail('Bu kirim kutilmayapti');
+  db.prepare("UPDATE docs SET status = 'rejected', cancelled_at = ?, cancelled_by = ?, cancel_reason = ? WHERE id = ?").run(nowIso(), actor, reason || 'Qabul qilinmadi', id);
+  return getDoc(db, id);
+}
+// Waiting Kirims: those this person may accept, and their own.
+export function pendingKirims(db, { userId, owner }) {
+  return db.prepare("SELECT * FROM docs WHERE type = 'cash_tx' AND status = 'sent' ORDER BY doc_date DESC, id DESC LIMIT 200").all().map((d) => {
+    const m = J(d.meta);
+    const canAccept = mayAcceptKirim(db, { userId, owner }, m.cashboxId);
+    if (!canAccept && d.created_by_id !== userId) return null;
+    return { key: `d${d.id}`, id: d.id, label: `TR-${d.number}`, at: d.doc_date, amount: m.amount, type: m.type, party: m.party, role_label: m.role ? CASH_ROLES[m.role] : null,
+      cashbox: m.cashbox, cashbox_id: m.cashboxId, method: m.method, by: d.created_by, mine: d.created_by_id === userId, canAccept };
+  }).filter(Boolean);
 }
 export function cancelCashTx(db, id, actor, reason) {
   const d = getDoc(db, id);
@@ -360,7 +420,9 @@ export function cashTxDetail(db, key) {
   if (x.d?.type === 'vendor_pay' && before != null) { before = r2(-before); after = r2(-after); }
   const dir = x.d?.type === 'cash_tx' ? m.direction : sum > 0 ? 'in' : sum < 0 ? 'out' : 'move';
   let cancel = null; let hint = null;
-  if (x.d?.type === 'cash_tx') cancel = 'cash_tx';
+  const waiting = x.d?.type === 'cash_tx' && x.d.status === 'sent'; const refused = x.d?.status === 'rejected';
+  if (waiting || refused) { before = null; after = null; } // nothing reached the balance yet
+  if (x.d?.type === 'cash_tx') cancel = waiting || refused ? null : 'cash_tx';
   else if (x.d?.type === 'cash_set') cancel = 'cash_set';
   else if (x.d && FIN_CANCEL.has(x.d.type)) cancel = 'fin';
   else if (x.d?.source === 'pos') hint = "Oddiy savdo tarixidan bekor qilinadi";
@@ -374,6 +436,8 @@ export function cashTxDetail(db, key) {
     balance_before: before, balance_after: after, change: before != null && after != null ? r2(after - before) : null,
     note: (x.d ? x.d.note : x.pay ? x.pay.note : first.note) ?? null, at: x.d?.doc_date ?? x.pay?.paid_at ?? first.at, by: x.d?.created_by ?? x.pay?.created_by ?? null,
     cancelled: x.cancelled, cancelled_at: x.d?.cancelled_at ?? x.pay?.voided_at ?? null, cancel_reason: x.d?.cancel_reason ?? x.pay?.void_reason ?? null,
-    cancelled_by: x.d?.cancelled_by ?? x.pay?.voided_by ?? null, doc_id: x.d?.id ?? null, doc_type: x.d?.type ?? null, cancel: x.cancelled ? null : cancel, hint: x.cancelled ? null : hint,
+    cancelled_by: x.d?.cancelled_by ?? x.pay?.voided_by ?? null, status: waiting ? 'pending' : refused ? 'rejected' : x.cancelled ? 'cancelled' : 'done',
+    status_label: waiting ? 'Kutilmoqda' : refused ? 'Qabul qilinmadi' : x.cancelled ? 'Bekor qilingan' : 'Bajarilgan', cashbox_id: m.cashboxId ?? company[0]?.cashbox_id ?? null,
+    accepted_by: m.accepted_by ?? null, created_by_id: x.d?.created_by_id ?? null, doc_id: x.d?.id ?? null, doc_type: x.d?.type ?? null, cancel: x.cancelled ? null : cancel, hint: x.cancelled ? null : hint,
   };
 }

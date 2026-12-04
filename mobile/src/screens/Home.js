@@ -15,7 +15,7 @@ import { PosHistory } from './PosHistory';
 import { Customers } from './Customers';
 import { Oxliq, canOxliq, loadOxliqPlaces } from './Oxliq';
 import { Reprocess, canReprocess, loadReprocessStages } from './Reprocess';
-import { Cash, canCash, loadCash } from './Cash';
+import { Cash, TxDetail, canCash, loadCash } from './Cash';
 import { AlertBanner } from '../AlertBanner';
 import { OutboxBadge } from '../Outbox';
 import { C, s } from '../ui';
@@ -49,7 +49,7 @@ const SECTIONS = [
   { key: 'reports', no: 8, name: 'Hisobotlar', sub: 'kunlik ko\'rsatkichlar', screens: [['today', 'Kunlik', () => api.can('reports.view'), "kunlik ko'rsatkichlar"]] },
 ];
 // which section a "Bugun" task belongs to (for the counts on Bo'limlar)
-const TASK_SECTION = { shift: 'milk', stock: 'stock', prod: 'prod' };
+const TASK_SECTION = { shift: 'milk', stock: 'stock', prod: 'prod', kirim: 'cash' };
 const DAYS = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
 const MONTHS = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
 const dateLine = () => { const d = new Date(); return `${DAYS[d.getDay()]}, ${d.getDate()}-${MONTHS[d.getMonth()]}`; };
@@ -261,6 +261,7 @@ export default function Home({ tick, refresh, onLogout }) {
   const [full, setFull] = useState(false);
   // detail screens
   const [shiftId, setShiftId] = useState(null);
+  const [kirimKey, setKirimKey] = useState(null); // a waiting Kirim opened from Bugun
   const [cardId, setCardId] = useState(null);
   const [payFor, setPayFor] = useState(null);
   const [stockForm, setStockForm] = useState(null); // { type, docId }
@@ -289,7 +290,7 @@ export default function Home({ tick, refresh, onLogout }) {
   // leaving an open form / detail (the sidebar is always there on a wide screen)
   const clearDetail = () => {
     setLoadAgent(null); setAgentWo(false); setVisitShop(null); setOrderShop(null); setProdView(null);
-    setStockForm(null); setPayFor(null); setCardId(null); setShiftId(null);
+    setStockForm(null); setPayFor(null); setCardId(null); setShiftId(null); setKirimKey(null);
   };
   const stockDone = (m) => { setStockForm(null); say(m); refresh(); };
   const prodDone = (m) => { setProdView(null); say(m); refresh(); };
@@ -299,6 +300,7 @@ export default function Home({ tick, refresh, onLogout }) {
   };
   const onTask = (t) => {
     if (t.go === 'shift') setShiftId(t.id);
+    else if (t.go === 'kirim') setKirimKey(t.id);
     else if (t.go === 'stock') openSection('stock', 'stock');
     else if (t.go === 'prod') openSection('prod', 'prod');
   };
@@ -324,6 +326,7 @@ export default function Home({ tick, refresh, onLogout }) {
   else if (stockForm) body = <StockForm type={stockForm.type} onBack={() => setStockForm(null)} onDone={stockDone} />;
   else if (payFor) body = <PaymentForm supplier={payFor} onBack={() => setPayFor(null)} onDone={(m) => { setPayFor(null); say(m); refresh(); }} />;
   else if (cardId) body = <SupplierCard id={cardId} onBack={() => setCardId(null)} onPay={setPayFor} />;
+  else if (kirimKey) body = <TxDetail txKey={kirimKey} onBack={() => { setKirimKey(null); refresh(); }} onDone={(m) => { setKirimKey(null); say(m); refresh(); }} />;
   else if (shiftId) body = <ShiftDetail id={shiftId} onBack={() => setShiftId(null)} onChanged={refresh} onCard={setCardId} />;
   else if (tab === 'me') body = <Profile tick={tick} onLogout={onLogout} setFull={setFull} />;
   else if (tab === 'today' && collector) body = <Collector tick={tick} refresh={refresh} setFull={setFull} histReq={histReq} />;
@@ -334,7 +337,7 @@ export default function Home({ tick, refresh, onLogout }) {
     if (screen === 'agent') inner = <AgentShops tick={tick} onOrder={setVisitShop} onWriteoff={() => setAgentWo(true)} onChanged={(m) => { say(m); refresh(); }} />;
     else if (screen === 'loading') inner = <LoadingDay tick={tick} onAgent={setLoadAgent} />;
     else if (screen === 'pos') inner = <Pos preset={posPreset} onPresetUsed={() => setPosPreset(null)} onDone={(m) => { say(m); refresh(); }} />;
-    else if (screen === 'customers') inner = <Customers tick={tick} />;
+    else if (screen === 'customers') inner = <Customers tick={tick} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'posHist') inner = <PosHistory tick={tick} onDone={(m) => { say(m); refresh(); }} onReturn={(p) => { setPosPreset(p); openSection('sales', 'pos'); }} />;
     else if (screen === 'reprocess') inner = <Reprocess tick={tick} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'cash') inner = <Cash tick={tick} onDone={(m) => { say(m); refresh(); }} />;
@@ -377,7 +380,7 @@ export default function Home({ tick, refresh, onLogout }) {
     );
   }
 
-  const detail = !!(agentWo || loadAgent || visitShop || orderShop || prodView || stockForm || payFor || cardId || shiftId);
+  const detail = !!(agentWo || loadAgent || visitShop || orderShop || prodView || stockForm || payFor || cardId || shiftId || kirimKey);
   const chrome = !full && !detail;
   const me = api.me();
   const NAV = [['today', 'Bugun'], ['sections', "Bo'limlar"], ['me', 'Profil']];

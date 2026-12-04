@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Mijozlardan "Pul olish" va tasdiq kutayotgan kirim, 2026-12-04
+- **Savdo → Mijozlar** (monoblok va telefon): har mijoz qatorida **Pul olish** tugmasi. Kassaga kirim ochiladi: "Mijoz to'lovi" va o'sha mijoz tanlangan, balansi ko'rinadi — faqat summani yozib saqlash qoladi. Tepada kassa tanlanadi; xodim to'liq mas'ul bo'lgan kassa standart tanlangan.
+- **Qoida:** xodim o'zi to'liq mas'ul bo'lmagan kassaga kirim qilsa, kirim **Kutilmoqda** bo'ladi — kassaga ham, kontragent balansiga ham hali tushmaydi. Kassaning to'liq mas'uliga tasdiq so'rovi boradi (ilovada "Bugun" ro'yxatida, Moliya va panel Moliya → Kassa sahifasida "Tasdiq kutayotgan kirimlar").
+  Bir bosishda tranzaksiya ochiladi: **Qabul qilish** — kassaga tushadi, "Bajarilgan"; **Bekor qilish** — qabul qilinmaydi ("Qabul qilinmadi"), amalni qaytadan qilish kerak. Rahbar ham qabul qila oladi. Rahbar kiritgan va to'liq mas'uli yo'q kassaga kirim darhol tushadi.
+- Kassaning qisman mas'uli to'lov usullarini ko'ra olmayotgan edi — tuzatildi.
+- Panel Kirim / Chiqim: kontragent ro'yxati faqat qidiruvda chiqadi; tanlangach ro'yxat yopiladi, faqat tanlangani (balansi bilan) ko'rinadi.
+
 ## Yaya 2.0 — Sabablar va Inventarizatsiyada Xarajat / Daromad moddasi, 2026-12-04
 - **Sabablar** (Ombor → Sozlamalar → Hisobdan chiqarish sabablari; Ishlab chiqarish → Sabablar: Texnolog, Qayta ishlash): "Kompaniya xarajatiga" bo'lgan sababga belgi —
   **Xarajat moddasi — Foyda-zararga yozilsin**. Belgisiz sabab bo'yicha zarar Foyda-zararga yozilmaydi. "Tannarxga" va "Xodim hisobiga" sabablarida belgi ishlatilmaydi.

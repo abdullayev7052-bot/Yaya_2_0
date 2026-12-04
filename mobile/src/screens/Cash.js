@@ -41,7 +41,8 @@ export function Cash({ tick, onDone }) {
   const { data: o, err, busy, load } = useLoad(() => api.finApi('GET', '/cash'), [tick]);
   const qs = new URLSearchParams(Object.entries({ cashboxId: box ?? '', dir, from: addDays(todayLocal(), -(days - 1)), to: todayLocal() }).filter(([, x]) => x));
   const { data: feed, err: err2, load: reload } = useLoad(() => api.finApi('GET', `/cash/feed?${qs}`), [tick, box, dir, days]);
-  const reloadAll = () => { load(); reload(); };
+  const { data: pend, load: reloadPend } = useLoad(() => api.finApi('GET', '/cash/pending'), [tick]);
+  const reloadAll = () => { load(); reload(); reloadPend(); };
 
   if (open) return <TxDetail txKey={open} onBack={() => { setOpen(null); reloadAll(); }} onDone={(m) => { setOpen(null); reloadAll(); onDone(m); }} />;
   if (form && o) return <TxForm dir={form} overview={o} cashboxId={box} onBack={() => setForm(null)} onDone={(m) => { setForm(null); reloadAll(); onDone(m); }} />;
@@ -70,6 +71,21 @@ export function Cash({ tick, onDone }) {
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Btn title="+ Kirim" onPress={() => setForm('in')} style={{ flex: 1, backgroundColor: C.ok }} />
           <Btn title="− Chiqim" kind="danger" onPress={() => setForm('out')} style={{ flex: 1 }} />
+        </View>
+      )}
+      {!!pend?.length && (
+        <View style={[s.card, { gap: 8, borderColor: C.warn, backgroundColor: C.warnSoft }]}>
+          <Text style={[s.text, { fontWeight: '700' }]}>Tasdiq kutayotgan kirimlar · {pend.length}</Text>
+          {pend.map((r) => (
+            <Pressable key={r.key} onPress={() => setOpen(r.key)} style={({ pressed }) => [s.card, { padding: 10, gap: 2 }, pressed && { opacity: 0.6 }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Pill text={r.canAccept ? 'Tasdiqlang' : 'Kutilmoqda'} tone="warn" />
+                <Text style={[s.text, { flex: 1, fontWeight: '600' }]} numberOfLines={1}>{r.type}{r.party ? ` — ${r.party}` : ''}</Text>
+                <Text style={{ fontSize: 17, fontWeight: '700', color: C.ok }}>+{fmtMoney(r.amount)}</Text>
+              </View>
+              <Text style={s.muted}>{r.cashbox} · {r.method} · {(r.by ?? '').replace(/^user:/, '')} · {fmtDT(r.at)}</Text>
+            </Pressable>
+          ))}
         </View>
       )}
       <SectionTitle title="Harakatlar" />
@@ -107,7 +123,7 @@ function Row({ k, v }) {
 }
 
 // Tranzaksiya ma'lumotlari.
-function TxDetail({ txKey, onBack, onDone }) {
+export function TxDetail({ txKey, onBack, onDone }) {
   const { data: d, err, load } = useLoad(() => api.finApi('GET', `/cash/feed/${encodeURIComponent(txKey)}`), [txKey]);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -119,6 +135,16 @@ function TxDetail({ txKey, onBack, onDone }) {
       try { await api.finApi('POST', `/cash/feed/${encodeURIComponent(txKey)}/cancel`, { reason: reason.trim() }); onDone(`${d.label} bekor qilindi`); } catch (e) { setE2(e.message); load(); } finally { setBusy(false); }
     });
   };
+  const decide = (what) => {
+    const go = async () => {
+      setBusy(true); setE2('');
+      try {
+        await api.finApi('POST', `/cash/feed/${encodeURIComponent(txKey)}/${what}`, what === 'reject' ? { reason: reason.trim() || null } : {});
+        onDone(what === 'accept' ? `${d.label} qabul qilindi — kassaga tushdi` : `${d.label} bekor qilindi — kassaga tushmadi`);
+      } catch (e) { setE2(e.message); load(); } finally { setBusy(false); }
+    };
+    if (what === 'accept') go(); else ask('Bekor qilish', `${d.label} qabul qilinmasinmi? Kirim kassaga tushmaydi.`, 'Bekor qilish', go);
+  };
   return (
     <View style={{ flex: 1 }}>
       <Header title="Tranzaksiya ma'lumotlari" onBack={onBack} />
@@ -129,7 +155,10 @@ function TxDetail({ txKey, onBack, onDone }) {
             <View style={[s.card, { gap: 6 }]}>
               <DirBadge dir={d.dir} />
               <Text style={{ fontSize: 30, fontWeight: '700', color: d.dir === 'in' ? C.ok : d.dir === 'out' ? C.err : C.text }}>{d.dir === 'in' ? '+' : d.dir === 'out' ? '−' : ''}{fmtMoney(d.amount)}</Text>
-              {d.cancelled && <Text style={s.err}>Bekor qilingan{d.cancel_reason ? `: ${d.cancel_reason}` : ''}</Text>}
+              {d.status === 'pending' && <Pill text={`Kutilmoqda — ${d.cashbox} to'liq mas'uli qabul qiladi`} tone="warn" />}
+              {d.status === 'rejected' && <Text style={s.err}>Qabul qilinmadi{d.cancel_reason ? `: ${d.cancel_reason}` : ''}</Text>}
+              {d.cancelled && d.status !== 'rejected' && <Text style={s.err}>Bekor qilingan{d.cancel_reason ? `: ${d.cancel_reason}` : ''}</Text>}
+              {!!d.accepted_by && <Text style={s.muted}>Qabul qildi: {String(d.accepted_by).replace(/^user:/, '')}</Text>}
               <Row k="Hujjat" v={d.label} />
               <Row k="To'lov turi" v={d.type} />
               <Row k="To'lov usuli" v={d.method} />
@@ -150,6 +179,13 @@ function TxDetail({ txKey, onBack, onDone }) {
               </View>
             )}
             {!!d.hint && <Text style={s.muted}>{d.hint}</Text>}
+            {d.canAccept && (
+              <View style={[s.card, { gap: 8 }]}>
+                <Btn title={busy ? '…' : 'Qabul qilish'} disabled={busy} onPress={() => decide('accept')} style={{ backgroundColor: C.ok }} />
+                <TextInput style={s.input} value={reason} placeholder="Bekor qilish sababi (ixtiyoriy)" placeholderTextColor={C.placeholder} {...kioskField(reason, setReason)} />
+                <Btn title="Bekor qilish" kind="danger" disabled={busy} onPress={() => decide('reject')} />
+              </View>
+            )}
             {d.canCancel && (
               <View style={[s.card, { gap: 8 }]}>
                 <TextInput style={s.input} value={reason} placeholder="Bekor qilish sababi" placeholderTextColor={C.placeholder} {...kioskField(reason, setReason)} />
@@ -166,15 +202,17 @@ function TxDetail({ txKey, onBack, onDone }) {
 
 // New Kirim / Chiqim: kassa, to'lov turi, kontragent (when the type has a section),
 // to'lov usuli, summa, izoh.
-function TxForm({ dir, overview, cashboxId, onBack, onDone }) {
+export function TxForm({ dir, overview, cashboxId, preset = null, onBack, onDone }) {
   const { data: tt } = useLoad(() => api.finApi('GET', '/cash-types'), []);
   const { data: methods } = useLoad(() => api.finApi('GET', '/methods'), []);
   const types = (tt?.types ?? []).filter((t) => t.direction === dir);
   const ms = (methods ?? []).filter((m) => m.active);
-  const [boxId, setBoxId] = useState(cashboxId ?? overview.boxes[0]?.id ?? null);
-  const [typeId, setTypeId] = useState(null);
+  const [boxId, setBoxId] = useState(cashboxId ?? overview.boxes.find((b) => b.my === 'full')?.id ?? overview.boxes[0]?.id ?? null);
+  const [typeId0, setTypeId] = useState(null);
+  // preset (Mijozlar → Pul olish): the type of that section and the counterparty are fixed
+  const typeId = typeId0 ?? (preset ? types.find((t) => t.role === preset.role)?.id ?? null : null);
   const [methodId, setMethodId] = useState(null);
-  const [party, setParty] = useState(null);
+  const [party, setParty] = useState(preset?.party ?? null);
   const [parties, setParties] = useState(null);
   const [pick, setPick] = useState(null); // 'type' | 'party'
   const [amount, setAmount] = useState('');
@@ -196,26 +234,30 @@ function TxForm({ dir, overview, cashboxId, onBack, onDone }) {
     setBusy(true);
     try {
       const r = await api.finApi('POST', '/cash/tx', { uuid: randomUUID(), direction: dir, typeId: type.id, cashboxId: boxId, methodId: mId, amount: a, partyId: party?.id ?? null, note: note.trim() || null });
-      onDone(`${r.label} saqlandi`);
+      onDone(r.status === 'pending' ? `${r.label} kutilmoqda — ${r.cashbox} to'liq mas'uli tasdiqlashi kerak` : `${r.label} saqlandi`);
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   return (
     <View style={{ flex: 1 }}>
-      <Header title={dir === 'in' ? 'Yangi kirim' : 'Yangi chiqim'} onBack={onBack} />
+      <Header title={preset ? `Pul olish — ${preset.party.name}` : dir === 'in' ? 'Yangi kirim' : 'Yangi chiqim'} onBack={onBack} />
       <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <Text style={s.muted}>Kassa</Text>
         <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-          {overview.boxes.map((b) => <Chip key={b.id} label={`${b.name} (${fmtMoney(b.balance)})`} on={boxId === b.id} onPress={() => setBoxId(b.id)} />)}
+          {overview.boxes.map((b) => <Chip key={b.id} label={b.my === 'partial' ? b.name : `${b.name} (${fmtMoney(b.balance)})`} on={boxId === b.id} onPress={() => setBoxId(b.id)} />)}
         </View>
+        {dir === 'in' && overview.boxes.find((b) => b.id === boxId)?.my === 'partial' && (
+          <Text style={{ fontSize: 14, color: C.warn }}>Bu kassaga siz to'liq mas'ul emassiz: kirim "Kutilmoqda" bo'ladi — kassaning to'liq mas'uli qabul qilgach tushadi.</Text>
+        )}
         <Text style={s.muted}>To'lov turi</Text>
-        <Pressable onPress={() => setPick('type')} style={[s.input, { justifyContent: 'center', minHeight: 50 }]}>
+        <Pressable disabled={!!preset} onPress={() => setPick('type')} style={[s.input, { justifyContent: 'center', minHeight: 50 }, preset && { opacity: 0.7 }]}>
           <Text style={type ? s.text : { color: C.placeholder, fontSize: 17 }}>{type ? `${type.name}${type.role ? ` — ${type.role_label}` : ''}` : 'Tanlang'}</Text>
         </Pressable>
         {!!type?.role && (
           <>
             <Text style={s.muted}>{type.role_label}</Text>
-            <Pressable onPress={() => setPick('party')} style={[s.input, { justifyContent: 'center', minHeight: 50 }]}>
-              <Text style={party ? s.text : { color: C.placeholder, fontSize: 17 }}>{party ? party.name : parties ? 'Tanlang' : '…'}</Text>
+            <Pressable disabled={!!preset} onPress={async () => { if (!parties) { try { setParties(await api.finApi('GET', `/cash/parties?role=${type.role}&limit=300`)); } catch (e) { setErr(e.message); } } setPick('party'); }}
+              style={[s.input, { justifyContent: 'center', minHeight: 50 }, preset && { opacity: 0.7 }]}>
+              <Text style={party ? s.text : { color: C.placeholder, fontSize: 17 }}>{party ? party.name : 'Tanlang'}</Text>
             </Pressable>
             {!!party && (
               <Text style={s.muted}>Balans: <Text style={{ color: signColor(party.balance), fontWeight: '700' }}>{signed(party.balance)}</Text>

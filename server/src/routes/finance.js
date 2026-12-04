@@ -13,7 +13,7 @@ import {
 } from '../erp/finance.js';
 
 import {
-  CASH_ROLES, cancelCashSet, cancelCashTx, cashFeed, createCashSet, cashOverview, cashTxDetail, createCashTx, deleteCashType, listCashTypes, roleParties, saveCashType,
+  CASH_ROLES, acceptCashTx, mayAcceptKirim, pendingKirims, rejectCashTx, cancelCashSet, cancelCashTx, cashFeed, createCashSet, cashOverview, cashTxDetail, createCashTx, deleteCashType, listCashTypes, roleParties, saveCashType,
 } from '../erp/cash.js';
 import { setSetting } from '../settings.js';
 import { posCashbox } from '../erp/pos.js';
@@ -73,7 +73,8 @@ export default async function financeRoutes(app, { db }) {
     if (Array.isArray(req.body?.keepers)) saveKeepers(id, req.body.keepers);
     return { ok: true };
   });
-  app.get('/methods', guard('finance.view', 'finance.cash'), async () => db.prepare('SELECT * FROM payment_methods ORDER BY active DESC, sort, id').all());
+  app.get('/methods', need(), async () => // names only; a cashbox keeper needs them for Kirim / Chiqim
+    db.prepare('SELECT * FROM payment_methods ORDER BY active DESC, sort, id').all());
   app.post('/methods', guard('finance.cash'), async (req, reply) => {
     const name = str(req.body?.name, 40);
     if (!name) return bad(reply, 'Nomi shart');
@@ -103,7 +104,10 @@ export default async function financeRoutes(app, { db }) {
   app.get('/cash', need(), async (req, reply) => {
     const mine = myBoxes(req);
     if (mine && !mine.size) return noCash(reply);
-    const o = cashOverview(db);
+    const o0 = cashOverview(db);
+    // my: 'full' | 'partial' | null — the form picks a cashbox the person fully answers for
+    const kinds = new Map(db.prepare("SELECT cashbox_id, COALESCE(kind, 'full') k FROM cashbox_keepers WHERE user_id = ?").all(req.me.id).map((r) => [r.cashbox_id, r.k]));
+    const o = { ...o0, boxes: o0.boxes.map((b) => ({ ...b, my: kinds.get(b.id) ?? null })) };
     if (!mine) return { ...o, canCreate: has(req, 'finance.cash'), canCancel: has(req, 'finance.cash'), canTypes: has(req, 'finance.cash') };
     const boxes = o.boxes.filter((b) => mine.has(b.id));
     return { ...o, boxes, total: boxes.reduce((s, b) => s + b.balance, 0), methods: o.methods.map((m) => ({ ...m, balance: boxes.reduce((s, b) => s + (b.methods.find((x) => x.id === m.id)?.balance ?? 0), 0) })),
@@ -117,13 +121,36 @@ export default async function financeRoutes(app, { db }) {
     const list = cashFeed(db, { cashboxId: cb, dir: req.query.dir || null, from: req.query.from || null, to: req.query.to || null, typeId: req.query.typeId || null, limit: req.query.limit });
     return mine ? list.filter((r) => mine.has(r.cashbox_id)) : list;
   });
+  const who = (req) => ({ userId: req.me.id, owner: !!req.me.owner });
   app.get('/cash/feed/:key', need(), async (req, reply) => {
     const d = cashTxDetail(db, req.params.key);
     if (!d) return reply.code(404).send({ error: 'Topilmadi' });
+    const waiting = d.status === 'pending' || d.status === 'rejected';
+    const canAccept = d.status === 'pending' && mayAcceptKirim(db, who(req), d.cashbox_id);
     const mine = myBoxes(req);
-    if (mine && !d.entries.some((e) => mine.has(e.cashbox_id))) return noCash(reply);
-    return { ...d, canCancel: !!d.cancel && has(req, 'finance.cash') };
+    if (mine && !(waiting ? canAccept || d.created_by_id === req.me.id || mine.has(d.cashbox_id) : d.entries.some((e) => mine.has(e.cashbox_id)))) return noCash(reply);
+    return { ...d, canCancel: !!d.cancel && has(req, 'finance.cash'), canAccept };
   });
+  // Kutilmoqda: a Kirim into a cashbox the person is not a full keeper of waits for that
+  // cashbox's full keeper — Qabul qilish (the money goes in) or Bekor qilish (nothing happens).
+  app.get('/cash/pending', need(), async (req) => pendingKirims(db, who(req)));
+  app.post('/cash/feed/:key/accept', need(), async (req, reply) => run(reply, () => {
+    const d = cashTxDetail(db, req.params.key);
+    if (!d || d.status !== 'pending') return bad(reply, 'Bu kirim kutilmayapti');
+    if (!mayAcceptKirim(db, who(req), d.cashbox_id)) return reply.code(403).send({ error: "Bu kassaning to'liq mas'uli qabul qiladi" });
+    acceptCashTx(db, d.doc_id, req.actor);
+    log(req, 'finance.cash_accept', { key: d.key, label: d.label, amount: d.amount });
+    return cashTxDetail(db, req.params.key);
+  }));
+  app.post('/cash/feed/:key/reject', need(), async (req, reply) => run(reply, () => {
+    const d = cashTxDetail(db, req.params.key);
+    if (!d || d.status !== 'pending') return bad(reply, 'Bu kirim kutilmayapti');
+    if (!mayAcceptKirim(db, who(req), d.cashbox_id)) return reply.code(403).send({ error: "Bu kassaning to'liq mas'uli bekor qiladi" });
+    const reason = req.body?.reason ? String(req.body.reason).trim().slice(0, 300) : '';
+    rejectCashTx(db, d.doc_id, req.actor, reason || 'Qabul qilinmadi');
+    log(req, 'finance.cash_reject', { key: d.key, label: d.label, amount: d.amount, reason });
+    return cashTxDetail(db, req.params.key);
+  }));
   app.post('/cash/feed/:key/cancel', guard('finance.cash'), async (req, reply) => run(reply, () => {
     const d = cashTxDetail(db, req.params.key);
     if (!d) return reply.code(404).send({ error: 'Topilmadi' });
@@ -147,7 +174,7 @@ export default async function financeRoutes(app, { db }) {
     const b = req.body ?? {};
     const t = db.prepare('SELECT direction FROM cash_types WHERE id = ?').get(Number(b.typeId));
     if (!has(req, 'finance.cash') && !(t && canCash(db, req.me.id, Number(b.cashboxId), t.direction === 'in' ? 'payment_in' : 'expense_out'))) return noCash(reply);
-    const d = createCashTx(db, b, ctx(req));
+    const d = createCashTx(db, b, { ...ctx(req), owner: !!req.me.owner });
     log(req, 'finance.cash_tx', { id: d.id, number: d.number, typeId: b.typeId, amount: b.amount });
     return cashTxDetail(db, `d${d.id}`);
   }));
