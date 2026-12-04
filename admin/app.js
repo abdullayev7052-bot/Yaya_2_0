@@ -990,6 +990,7 @@ const views = {
           <td>${esc(fmtDate(u.last_seen_at))}</td>
           <td class="row">${u.owner ? '' : `<button class="small" data-perms="${u.id}">Ruxsatlar</button>`}
             ${collects(u) ? `<button class="small ghost" data-assign="${u.id}">Xonadonlar</button>` : ''}
+            ${u.no_login ? '' : `<button class="small ghost" data-quick="${u.id}" title="Ilovadagi ⚡ tezkor panel">⚡ Tezkor panel${u.quick ? ` (${u.quick})` : ''}</button>`}
             <button class="small ghost" data-edit="${u.id}">Tahrirlash</button>
             <button class="small ghost" data-toggle="${u.id}">${u.active ? 'O\'chirish' : 'Yoqish'}</button>
             ${!u.active ? `<button class="small ghost" data-remove="${u.id}">Butunlay o'chirish</button>` : ''}</td></tr>`).join('')}
@@ -1019,6 +1020,69 @@ const views = {
         templates, staff: rows.filter((x) => x.id !== u.id && !x.owner && x.active),
         onSave: async (keys) => { await api('PATCH', `/staff/${u.id}`, { permissions: keys }); flash('Ruxsatlar saqlandi'); route(); } });
     }; });
+    // Tezkor panel: up to 6 shortcuts (emoji only) behind the app's round ⚡ button
+    $$('[data-quick]', v).forEach((b) => { b.onclick = act(async () => {
+      const u = rows.find((x) => String(x.id) === b.dataset.quick);
+      const [cat, cur] = await Promise.all([api('GET', '/quick-actions'), api('GET', `/staff/${u.id}/quick`)]);
+      const byKey = new Map(cat.actions.map((a) => [a.key, a]));
+      const groups = [...new Set(cat.actions.map((a) => a.group))];
+      const others = rows.filter((x) => x.id !== u.id && x.quick);
+      let items = cur.items.map((x) => ({ key: x.key, emoji: x.emoji }));
+      let warn = new Set(cur.warnings);
+      const box = $('#assign', v);
+      const check = async () => { warn = new Set((await api('POST', `/staff/${u.id}/quick/check`, { items })).warnings); };
+      const draw = () => {
+        const free = cat.actions.filter((a) => !items.some((x) => x.key === a.key));
+        box.innerHTML = `<div class="card">
+          <h2>⚡ ${esc(u.name || u.login)} — Tezkor panel</h2>
+          <p class="muted">Ilovada (monoblok va telefon) yumaloq ⚡ tugma chiqadi; bosilganda shu belgilar doira bo'ylab ochiladi. ${cat.max} tagacha. Faqat emoji ko'rinadi (nomi uzoq bosilganda chiqadi). Hech narsa tanlanmasa — tugma chiqmaydi.</p>
+          ${items.length ? `<div class="table-wrap"><table>
+            <tr><th>Belgi</th><th>Amal</th><th></th></tr>
+            ${items.map((x, i) => `<tr>
+              <td><input data-emoji="${i}" value="${esc(x.emoji)}" maxlength="8" style="width:64px;font-size:22px;text-align:center"></td>
+              <td>${esc(byKey.get(x.key)?.name)} <span class="muted">· ${esc(byKey.get(x.key)?.group)}</span>
+                ${warn.has(x.key) ? `<div style="color:var(--danger,#c0392b)">⚠ Bu xodimda bu amalga ruxsat yo'q — ilovada ko'rinmaydi</div>` : ''}</td>
+              <td class="row"><button class="small ghost" data-up="${i}" ${i ? '' : 'disabled'}>↑</button>
+                <button class="small ghost" data-down="${i}" ${i < items.length - 1 ? '' : 'disabled'}>↓</button>
+                <button class="small ghost" data-del="${i}">✕</button></td></tr>`).join('')}
+          </table></div>` : `<p class="muted">Hozircha bo'sh — ilovada ⚡ tugma chiqmaydi.</p>`}
+          <div class="row" style="margin-top:8px;align-items:center">
+            <select id="qAdd" ${items.length >= cat.max ? 'disabled' : ''}><option value="">— Amal tanlang —</option>
+              ${groups.map((g) => { const list = free.filter((a) => a.group === g); return list.length ? `<optgroup label="${esc(g)}">${list.map((a) => `<option value="${a.key}">${a.emoji} ${esc(a.name)}</option>`).join('')}</optgroup>` : ''; }).join('')}</select>
+            <button class="small" id="qAddBtn" ${items.length >= cat.max ? 'disabled' : ''}>+ Qo'shish</button>
+            ${items.length >= cat.max ? `<span class="muted">${cat.max} ta — eng ko'pi</span>` : ''}
+          </div>
+          ${others.length ? `<div class="row" style="margin-top:8px;align-items:center">
+            <select id="qCopy"><option value="">— Boshqa xodimdan nusxa olish —</option>${others.map((o) => `<option value="${o.id}">${esc(o.name || o.login)} (${o.quick})</option>`).join('')}</select>
+            <button class="small ghost" id="qCopyBtn">Nusxa olish</button></div>` : ''}
+          <p class="row" style="margin-top:12px"><button id="qSave">Saqlash</button><button class="ghost" id="qClose">Yopish</button></p></div>`;
+        $$('[data-emoji]', box).forEach((inp) => { inp.oninput = () => { items[Number(inp.dataset.emoji)].emoji = inp.value.trim(); }; });
+        $$('[data-up]', box).forEach((x) => { x.onclick = () => { const i = Number(x.dataset.up); [items[i - 1], items[i]] = [items[i], items[i - 1]]; draw(); }; });
+        $$('[data-down]', box).forEach((x) => { x.onclick = () => { const i = Number(x.dataset.down); [items[i + 1], items[i]] = [items[i], items[i + 1]]; draw(); }; });
+        $$('[data-del]', box).forEach((x) => { x.onclick = () => { items.splice(Number(x.dataset.del), 1); draw(); }; });
+        $('#qAddBtn', box).onclick = act(async () => {
+          const key = $('#qAdd', box).value;
+          if (!key) return flash('Amalni tanlang', 'err');
+          items.push({ key, emoji: byKey.get(key).emoji });
+          await check(); draw();
+        });
+        if ($('#qCopyBtn', box)) $('#qCopyBtn', box).onclick = act(async () => {
+          const id = $('#qCopy', box).value;
+          if (!id) return flash('Xodimni tanlang', 'err');
+          items = (await api('GET', `/staff/${id}/quick`)).items.map((x) => ({ key: x.key, emoji: x.emoji }));
+          await check(); draw();
+          flash("Nusxa olindi — tekshirib, \"Saqlash\"ni bosing");
+        });
+        $('#qClose', box).onclick = () => { box.innerHTML = ''; };
+        $('#qSave', box).onclick = act(async () => {
+          const r = await api('PUT', `/staff/${u.id}/quick`, { items });
+          flash(r.items.length ? `Tezkor panel saqlandi (${r.items.length} ta)` : "Tezkor panel o'chirildi — ⚡ tugma chiqmaydi");
+          route();
+        });
+      };
+      draw();
+      box.scrollIntoView({ behavior: 'smooth' });
+    }); });
     $$('[data-toggle]', v).forEach((b) => { b.onclick = act(async () => {
       const u = rows.find((x) => String(x.id) === b.dataset.toggle);
       if (u.active && !confirm(`${u.name || u.login} tizimga kira olmaydi. Davom etasizmi?`)) return;

@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Tezkor panel (⚡), 2026-12-04
+- Ilovada (monoblok va telefon) yumaloq **⚡** tugma: bosilganda xodimning tezkor amallari doira bo'ylab ochiladi (6 tagacha). Faqat emoji ko'rinadi; nomi uzoq bosilganda (sichqoncha bilan — ustiga olib borganda) chiqadi.
+- Tugmani barmoq bilan ekranning istalgan joyiga surish mumkin — joyi shu qurilmada har bir xodim uchun eslab qolinadi.
+- Amallar: Sotuv, Savdolar, Mijozlar; Mijozdan / Agentdan to'lov olish, Xodimga to'lov (yangi Kassa kirimi/chiqimi shu to'lov turi tanlangan holda ochiladi — kontragent, kassa, summa, usulni xodim tanlaydi), Kassaga kirim, Kassadan chiqim, Kassa; Oxliq joylash, Topshirish, Hisobdan chiqarish, Inventarizatsiya, Ombor; Ishlab chiqarish smenasi, Qayta ishlash; Sut smenalari, Kunlik hisobot.
+- Panel: **Xodimlar → ⚡ Tezkor panel** — har bir xodimga amallar tanlanadi, har biriga emoji (standart emoji bor, o'zgartirish mumkin), tartibi ↑↓. **Boshqa xodimdan nusxa olish**. Xodimda ruxsati yo'q amal tanlansa — qizil ogohlantirish (ilovada u ko'rinmaydi).
+- Hech narsa tanlanmagan xodimda ⚡ tugma chiqmaydi.
+
 ## Yaya 2.0 — Inventarizatsiya ortiqchasi: tannarx so'raladi, "Oxirgi narx" ko'rinadi, 2026-12-04
 - Sanoqda ombordagidan ko'p chiqsa, tizim har bir mahsulot uchun 1 birlik tannarxini so'raydi (maydon bo'sh turadi, oldindan to'ldirilmaydi); ortiqcha omborga aynan shu yozilgan tannarxda kiradi.
 - Maydon oldida ma'lumot: **Oxirgi narx** — mahsulot oxirgi marta xariddan yoki ishlab chiqarishdan omborga qanday tannarxda kirgani, hujjati va sanasi bilan (masalan "800 · Xarid · XK-1"). Raqamni bossangiz maydonga qo'yiladi. Xarid / ishlab chiqarish bo'lmagan bo'lsa — "Oxirgi narx: yo'q".

@@ -209,7 +209,8 @@ export function TxForm({ dir, overview, cashboxId, preset = null, onBack, onDone
   const ms = (methods ?? []).filter((m) => m.active);
   const [boxId, setBoxId] = useState(cashboxId ?? overview.boxes.find((b) => b.my === 'full')?.id ?? overview.boxes[0]?.id ?? null);
   const [typeId0, setTypeId] = useState(null);
-  // preset (Mijozlar → Pul olish): the type of that section and the counterparty are fixed
+  // preset (Mijozlar → Pul olish): the type of that section and the counterparty are fixed;
+  // from the Tezkor panel only the type is fixed (the person picks the counterparty)
   const typeId = typeId0 ?? (preset ? types.find((t) => t.role === preset.role)?.id ?? null : null);
   const [methodId, setMethodId] = useState(null);
   const [party, setParty] = useState(preset?.party ?? null);
@@ -239,7 +240,7 @@ export function TxForm({ dir, overview, cashboxId, preset = null, onBack, onDone
   };
   return (
     <View style={{ flex: 1 }}>
-      <Header title={preset ? `Pul olish — ${preset.party.name}` : dir === 'in' ? 'Yangi kirim' : 'Yangi chiqim'} onBack={onBack} />
+      <Header title={preset?.party ? `Pul olish — ${preset.party.name}` : preset?.title || (dir === 'in' ? 'Yangi kirim' : 'Yangi chiqim')} onBack={onBack} />
       <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <Text style={s.muted}>Kassa</Text>
         <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
@@ -249,14 +250,14 @@ export function TxForm({ dir, overview, cashboxId, preset = null, onBack, onDone
           <Text style={{ fontSize: 14, color: C.warn }}>Bu kassaga siz to'liq mas'ul emassiz: kirim "Kutilmoqda" bo'ladi — kassaning to'liq mas'uli qabul qilgach tushadi.</Text>
         )}
         <Text style={s.muted}>To'lov turi</Text>
-        <Pressable disabled={!!preset} onPress={() => setPick('type')} style={[s.input, { justifyContent: 'center', minHeight: 50 }, preset && { opacity: 0.7 }]}>
+        <Pressable disabled={!!(preset && typeId && !typeId0)} onPress={() => setPick('type')} style={[s.input, { justifyContent: 'center', minHeight: 50 }, preset && typeId && !typeId0 && { opacity: 0.7 }]}>
           <Text style={type ? s.text : { color: C.placeholder, fontSize: 17 }}>{type ? `${type.name}${type.role ? ` — ${type.role_label}` : ''}` : 'Tanlang'}</Text>
         </Pressable>
         {!!type?.role && (
           <>
             <Text style={s.muted}>{type.role_label}</Text>
-            <Pressable disabled={!!preset} onPress={async () => { if (!parties) { try { setParties(await api.finApi('GET', `/cash/parties?role=${type.role}&limit=300`)); } catch (e) { setErr(e.message); } } setPick('party'); }}
-              style={[s.input, { justifyContent: 'center', minHeight: 50 }, preset && { opacity: 0.7 }]}>
+            <Pressable disabled={!!preset?.party} onPress={async () => { if (!parties) { try { setParties(await api.finApi('GET', `/cash/parties?role=${type.role}&limit=300`)); } catch (e) { setErr(e.message); } } setPick('party'); }}
+              style={[s.input, { justifyContent: 'center', minHeight: 50 }, preset?.party && { opacity: 0.7 }]}>
               <Text style={party ? s.text : { color: C.placeholder, fontSize: 17 }}>{party ? party.name : 'Tanlang'}</Text>
             </Pressable>
             {!!party && (

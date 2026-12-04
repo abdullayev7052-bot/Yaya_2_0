@@ -462,7 +462,8 @@ export function openDb(file) {
   // No roles (2026-12-04): each person's own permission list and the position on their card.
   addColumn('users', 'permissions', 'TEXT');
   addColumn('users', 'position', 'TEXT');
-  addColumn('users', 'photo', 'TEXT'); // key of the photo in files (img:<key>)
+  addColumn('users', 'photo', 'TEXT');
+  addColumn('users', 'quick_panel', 'TEXT'); // Tezkor panel: [{ key, emoji }] (quick.js) // key of the photo in files (img:<key>)
   addColumn('suppliers', 'address2', 'TEXT');
   addColumn('suppliers', 'lat2', 'REAL');
   addColumn('suppliers', 'lng2', 'REAL');

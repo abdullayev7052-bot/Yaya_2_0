@@ -15,7 +15,8 @@ import { PosHistory } from './PosHistory';
 import { Customers } from './Customers';
 import { Oxliq, canOxliq, loadOxliqPlaces } from './Oxliq';
 import { Reprocess, canReprocess, loadReprocessStages } from './Reprocess';
-import { Cash, TxDetail, canCash, loadCash } from './Cash';
+import { Cash, TxDetail, TxForm, canCash, loadCash } from './Cash';
+import { QuickPanel } from '../QuickPanel';
 import { AlertBanner } from '../AlertBanner';
 import { OutboxBadge } from '../Outbox';
 import { C, s } from '../ui';
@@ -49,6 +50,33 @@ const SECTIONS = [
   { key: 'reports', no: 8, name: 'Hisobotlar', sub: 'kunlik ko\'rsatkichlar', screens: [['today', 'Kunlik', () => api.can('reports.view'), "kunlik ko'rsatkichlar"]] },
 ];
 // which section a "Bugun" task belongs to (for the counts on Bo'limlar)
+// Tezkor panel shortcuts: what each opens and whether this person may use it here
+const QUICK = {
+  pos: { sec: ['sales', 'pos'], ok: () => canPos() }, posHist: { sec: ['sales', 'posHist'], ok: () => canPos() }, customers: { sec: ['sales', 'customers'], ok: () => canPos() },
+  in_person: { cash: { dir: 'in', preset: { role: 'person', title: "Mijozdan to'lov" } }, ok: () => canCash() },
+  in_agent: { cash: { dir: 'in', preset: { role: 'agent', title: "Agentdan to'lov" } }, ok: () => canCash() },
+  out_staff: { cash: { dir: 'out', preset: { role: 'staff', title: "Xodimga to'lov" } }, ok: () => canCash() },
+  cash_in: { cash: { dir: 'in', preset: null }, ok: () => canCash() }, cash_out: { cash: { dir: 'out', preset: null }, ok: () => canCash() },
+  cash: { sec: ['cash', 'cash'], ok: () => canCash() },
+  oxliq: { sec: ['stock', 'oxliq'], ok: () => canOxliq() },
+  transfer: { form: 'transfer', ok: () => api.can('stock.transfer') || canStock() },
+  writeoff: { form: 'writeoff', ok: () => api.can('stock.writeoff') || canStock() },
+  inventory: { form: 'inventory', ok: () => api.can('stock.inventory') || canStock() },
+  stock: { sec: ['stock', 'stock'], ok: () => canStock() },
+  prod: { sec: ['prod', 'prod'], ok: () => canProduce() }, reprocess: { sec: ['prod', 'reprocess'], ok: () => canReprocess() },
+  shifts: { sec: ['milk', 'shifts'], ok: () => api.can('shifts.view_all') }, today: { sec: ['reports', 'today'], ok: () => api.can('reports.view') },
+};
+// a Kassa Kirim / Chiqim opened from the Tezkor panel (loads the cashboxes first)
+function QuickCash({ dir, preset, onBack, onDone }) {
+  const [o, setO] = useState(null);
+  const [err, setErr] = useState('');
+  useEffect(() => { api.finApi('GET', '/cash').then(setO).catch((e) => setErr(e.message)); }, []);
+  if (!o) return (
+    <View style={{ flex: 1 }}><Header title={preset?.title || (dir === 'in' ? 'Yangi kirim' : 'Yangi chiqim')} onBack={onBack} />
+      <Text style={[s.muted, { padding: 16 }]}>{err || 'Yuklanmoqda...'}</Text></View>
+  );
+  return <TxForm dir={dir} overview={o} preset={preset} onBack={onBack} onDone={onDone} />;
+}
 const TASK_SECTION = { shift: 'milk', stock: 'stock', prod: 'prod', kirim: 'cash' };
 const DAYS = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
 const MONTHS = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
@@ -265,6 +293,7 @@ export default function Home({ tick, refresh, onLogout }) {
   const [cardId, setCardId] = useState(null);
   const [payFor, setPayFor] = useState(null);
   const [stockForm, setStockForm] = useState(null); // { type, docId }
+  const [quickCash, setQuickCash] = useState(null); // { dir, preset } from the Tezkor panel
   const [prodView, setProdView] = useState(null); // { screen: 'new' | 'task' | 'close' | 'move', ... }
   const [orderShop, setOrderShop] = useState(null);
   const [visitShop, setVisitShop] = useState(null);
@@ -290,13 +319,21 @@ export default function Home({ tick, refresh, onLogout }) {
   // leaving an open form / detail (the sidebar is always there on a wide screen)
   const clearDetail = () => {
     setLoadAgent(null); setAgentWo(false); setVisitShop(null); setOrderShop(null); setProdView(null);
-    setStockForm(null); setPayFor(null); setCardId(null); setShiftId(null); setKirimKey(null);
+    setStockForm(null); setPayFor(null); setCardId(null); setShiftId(null); setKirimKey(null); setQuickCash(null);
   };
   const stockDone = (m) => { setStockForm(null); say(m); refresh(); };
   const prodDone = (m) => { setProdView(null); say(m); refresh(); };
   const openSection = (key, screen) => {
     setTab('sections'); setSection(key);
     if (screen) setScreens((x) => ({ ...x, [key]: screen }));
+  };
+  const onQuick = (k) => {
+    const q = QUICK[k];
+    if (!q) return;
+    clearDetail();
+    if (q.sec) openSection(...q.sec);
+    else if (q.form) setStockForm({ type: q.form });
+    else if (q.cash) setQuickCash(q.cash);
   };
   const onTask = (t) => {
     if (t.go === 'shift') setShiftId(t.id);
@@ -309,7 +346,8 @@ export default function Home({ tick, refresh, onLogout }) {
   const screen = sec && (sec.list.find((x) => x[0] === screens[sec.key]) ?? sec.list[0])[0];
 
   let body;
-  if (loadAgent) body = <LoadingSheet agentId={loadAgent} onBack={() => setLoadAgent(null)} onDone={(m) => { setLoadAgent(null); say(m); refresh(); }} />;
+  if (quickCash) body = <QuickCash {...quickCash} onBack={() => setQuickCash(null)} onDone={(m) => { setQuickCash(null); say(m); refresh(); }} />;
+  else if (loadAgent) body = <LoadingSheet agentId={loadAgent} onBack={() => setLoadAgent(null)} onDone={(m) => { setLoadAgent(null); say(m); refresh(); }} />;
   else if (agentWo) body = <AgentWriteoff onBack={() => setAgentWo(false)} onDone={(m) => { setAgentWo(false); say(m); refresh(); }} />;
   else if (visitShop) {
     body = <AgentShop shopId={visitShop} onBack={() => setVisitShop(null)} onOrder={(id) => { setVisitShop(null); setOrderShop(id); }}
@@ -380,10 +418,12 @@ export default function Home({ tick, refresh, onLogout }) {
     );
   }
 
-  const detail = !!(agentWo || loadAgent || visitShop || orderShop || prodView || stockForm || payFor || cardId || shiftId || kirimKey);
+  const detail = !!(agentWo || loadAgent || visitShop || orderShop || prodView || stockForm || payFor || cardId || shiftId || kirimKey || quickCash);
   const chrome = !full && !detail;
   const me = api.me();
   const NAV = [['today', 'Bugun'], ['sections', "Bo'limlar"], ['me', 'Profil']];
+  // only shortcuts this person may use here; none → no button
+  const quick = (me?.quick ?? []).filter((x) => QUICK[x.key]?.ok());
   const sidebar = desk && !full && (
     <Sidebar sections={sections} counts={counts} tab={tab} section={section} onLogout={onLogout}
       onToday={() => { clearDetail(); setTab('today'); }} onMe={() => { clearDetail(); setTab('me'); }}
@@ -434,6 +474,7 @@ export default function Home({ tick, refresh, onLogout }) {
           })}
         </View>
       )}
+      {!full && !!me?.id && quick.length > 0 && <QuickPanel userId={me.id} items={quick} onAction={onQuick} />}
     </View>
   );
 }

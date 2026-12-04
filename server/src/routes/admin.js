@@ -1,4 +1,6 @@
 import { ImageError, checkPhoto, setPhoto } from '../images.js';
+import { QUICK_MAX, cleanQuick, quickCatalog, quickWarnings, readQuick } from '../quick.js';
+import { loadUser } from '../auth.js';
 import bcrypt from 'bcryptjs';
 import ExcelJS from 'exceljs';
 import { randomInt, randomUUID } from 'node:crypto';
@@ -120,13 +122,13 @@ export default async function adminRoutes(app, { db }) {
   // Everyone with their own permission list (no roles): "owner" is the Rahbar, who
   // always has everything but the field jobs; "position" is just the title on the card.
   app.get('/staff', need('staff.manage'), async () => db.prepare(`
-    SELECT u.id, u.login, u.name, u.phone, u.photo, u.role_id, u.position, r.code = 'admin' AS owner, u.is_test, u.active, u.created_at, u.kiosk, u.pin_hash IS NOT NULL AS has_pin, COALESCE(u.no_login, 0) AS no_login, u.cp_id,
+    SELECT u.id, u.login, u.name, u.phone, u.photo, u.role_id, u.position, r.code = 'admin' AS owner, u.is_test, u.active, u.created_at, u.kiosk, u.pin_hash IS NOT NULL AS has_pin, COALESCE(u.no_login, 0) AS no_login, u.cp_id, u.quick_panel,
       (SELECT COUNT(*) FROM employee_hidden_suppliers eh WHERE eh.employee_id = u.id) AS hidden_count,
       (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id) AS device_slots,
       (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id AND d.device_id IS NOT NULL) AS devices_bound,
       (SELECT MAX(last_seen_at) FROM devices d WHERE d.user_id = u.id) AS last_seen_at
     FROM users u LEFT JOIN roles r ON r.id = u.role_id ORDER BY u.is_test, u.active DESC, u.name, u.login`).all()
-    .map((u) => ({ ...u, owner: !!u.owner, role_name: u.owner ? 'Rahbar' : (u.position || ''), permissions: [...permsOf(db, u.id)] })));
+    .map(({ quick_panel, ...u }) => ({ ...u, quick: readQuick(quick_panel).length, owner: !!u.owner, role_name: u.owner ? 'Rahbar' : (u.position || ''), permissions: [...permsOf(db, u.id)] })));
 
   // Light list for filters and pickers. Only roles that actually use the filters
   // (reports, shifts) or manage staff can read it, so logins are not exposed to
@@ -218,6 +220,33 @@ export default async function adminRoutes(app, { db }) {
 
   // Permanently remove a deactivated staff member from the system. Only possible
   // when they have no history (shifts, pickups, payments) that must be kept.
+  // Tezkor panel: the catalog, and each person's shortcuts (with the ones they may not use).
+  app.get('/quick-actions', need('staff.manage'), async () => ({ max: QUICK_MAX, actions: quickCatalog() }));
+  app.get('/staff/:id/quick', need('staff.manage'), async (req, reply) => {
+    const u = loadUser(db, Number(req.params.id));
+    if (!u) return reply.code(404).send({ error: 'Topilmadi' });
+    const items = readQuick(db.prepare('SELECT quick_panel FROM users WHERE id = ?').get(u.id).quick_panel);
+    return { items, warnings: quickWarnings(db, u, items) };
+  });
+  // check a list before saving (the panel shows the warnings while it is edited)
+  app.post('/staff/:id/quick/check', need('staff.manage'), async (req, reply) => {
+    const u = loadUser(db, Number(req.params.id));
+    if (!u) return reply.code(404).send({ error: 'Topilmadi' });
+    let items;
+    try { items = cleanQuick(req.body?.items); } catch (e) { return bad(reply, e.message); }
+    return { warnings: quickWarnings(db, u, items) };
+  });
+  app.put('/staff/:id/quick', need('staff.manage'), async (req, reply) => {
+    const u = loadUser(db, Number(req.params.id));
+    if (!u) return reply.code(404).send({ error: 'Topilmadi' });
+    let items;
+    try { items = cleanQuick(req.body?.items); } catch (e) { return bad(reply, e.message); }
+    db.prepare('UPDATE users SET quick_panel = ? WHERE id = ?').run(items.length ? JSON.stringify(items) : null, u.id);
+    log(req, 'user.quick_panel', { id: u.id, items: items.map((x) => x.key) });
+    const out = readQuick(JSON.stringify(items));
+    return { items: out, warnings: quickWarnings(db, u, out) };
+  });
+
   app.delete('/staff/:id', need('staff.manage'), async (req, reply) => {
     const id = Number(req.params.id);
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
