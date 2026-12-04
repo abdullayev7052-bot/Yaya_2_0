@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Sotuv savati: miqdor kiritish tuzatildi, 2026-12-04
+- Savatdagi miqdorni o'chirish (klaviaturadagi ⌫ yoki monoblok raqam tugmalaridagi ⌫) endi mahsulotni savatdan o'chirmaydi. Maydon bo'sh qoldirilsa — avvalgi miqdor qoladi. Mahsulotni o'chirish faqat 🗑 tugmasi bilan.
+- Miqdor bosilganda u avtomatik belgilanadi: yozilgan birinchi raqam eski miqdor o'rnini egallaydi (masalan 1 turganda 5 bosilsa — 5, 15 emas). Telefon klaviaturasida ham, monoblokning raqam tugmalarida ham.
+- Savatdan chiqilganda monoblok raqam tugmalari yopiladi (yashirin maydonga yozib qo'ymaydi).
+
 ## Yaya 2.0 — Tezkor panel: emoji o'rniga haqiqiy belgilar (icon), 2026-12-04
 - Tezkor panel amallari endi multfilm emoji emas, ERP / biznes ilovalardagi kabi chiziqli belgilar (Material Design Icons) bilan ko'rsatiladi; ⚡ tugmaning o'zi ham belgi.
 - Panel: **Xodimlar → ⚡ Tezkor panel** — emoji maydoni o'rniga belgini bosib, 47 ta belgidan birini tanlash; pastda "Ilovada:" ko'rinishi.

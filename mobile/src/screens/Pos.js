@@ -3,7 +3,7 @@ import { Modal, Pressable, ScrollView, Text, TextInput, View, useWindowDimension
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
 import { notify } from '../dialog';
-import { Btn, Err, Photo, SearchBar, fmtMoney, kioskField, textMatch, toNumber, useLoad } from '../components';
+import { Btn, Err, Photo, SearchBar, fmtMoney, kioskClear, kioskField, textMatch, toNumber, useLoad } from '../components';
 import { C, fmtQty, s } from '../ui';
 import { printHtml } from './Loading';
 
@@ -134,8 +134,12 @@ export function Pos({ onDone, preset, onPresetUsed }) {
   const [pay, setPay] = useState(false);
   const [ret, setRet] = useState(null); // null | { kind }
   const [editQty, setEditQty] = useState(null);
+  const [qtyDraft, setQtyDraft] = useState(''); // what is typed in the cart's quantity field
   const [busy, setBusy] = useState(false);
   const [cartOpen, setCartOpen] = useState(false); // phone: the cart opens over the product list
+  // leaving the cart (or Sotuv): the number keypad must not keep typing into a hidden quantity
+  useEffect(() => { if (!cartOpen) kioskClear(); }, [cartOpen]);
+  useEffect(() => () => kioskClear(), []);
   const P = useMemo(() => Object.fromEntries((products ?? []).map((p) => [p.id, p])), [products]);
   // a return started from the sales history: its goods and customer, then Toza / Muddati o'tgan
   useEffect(() => {
@@ -247,10 +251,13 @@ export function Pos({ onDone, preset, onPresetUsed }) {
             </View>
             <Pressable onPress={() => setQty(l.productId, r2(l.qty - 1))} style={[s.btnGhost, { paddingHorizontal: 14, paddingVertical: 8 }]}><Text style={s.btnGhostText}>−</Text></Pressable>
             {editQty === l.productId ? (
-              <TextInput autoFocus style={[s.input, { width: 80, textAlign: 'center', paddingVertical: 6 }]} keyboardType="decimal-pad" defaultValue={String(l.qty)}
-                {...kioskField(String(l.qty), (v) => setQty(l.productId, toNumber(v || 0)))} onBlur={() => setEditQty(null)} onSubmitEditing={() => setEditQty(null)} />
+              // the quantity opens selected: the first digit typed replaces it. Emptying the field
+              // never removes the product (that is the bin button); left empty, the old quantity stays.
+              <TextInput autoFocus selectTextOnFocus style={[s.input, { width: 80, textAlign: 'center', paddingVertical: 6 }]} keyboardType="decimal-pad" value={qtyDraft}
+                {...kioskField(qtyDraft, (v) => { setQtyDraft(v); const n = toNumber(v || 0); if (n > 0) setQty(l.productId, n); }, { fresh: true })}
+                onBlur={() => setEditQty(null)} onSubmitEditing={() => setEditQty(null)} />
             ) : (
-              <Pressable onPress={() => setEditQty(l.productId)} style={{ minWidth: 50, alignItems: 'center' }}><Text style={{ fontSize: 20, fontWeight: '700', color: C.text }}>{fmtQty(l.qty)}</Text></Pressable>
+              <Pressable onPress={() => { setQtyDraft(String(l.qty)); setEditQty(l.productId); }} style={{ minWidth: 50, alignItems: 'center' }}><Text style={{ fontSize: 20, fontWeight: '700', color: C.text }}>{fmtQty(l.qty)}</Text></Pressable>
             )}
             <Pressable onPress={() => setQty(l.productId, r2(l.qty + 1))} style={[s.btnGhost, { paddingHorizontal: 14, paddingVertical: 8 }]}><Text style={s.btnGhostText}>+</Text></Pressable>
             <Pressable onPress={() => setQty(l.productId, 0)} hitSlop={8}><Text style={{ fontSize: 18 }}>🗑</Text></Pressable>

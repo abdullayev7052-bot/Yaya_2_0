@@ -388,8 +388,10 @@ export function Btn({ title, onPress, kind = 'main', disabled, style }) {
 // On the shared monoblock (a touch screen, no keyboard) a column of big number keys
 // sits in the bottom-right corner while a number field is focused, so people can
 // type quantities (with a decimal point) without covering the rest of the screen.
-// A number field joins with kioskField(value, onChange).
-let kTarget = null; // { value, onChange }
+// A number field joins with kioskField(value, onChange). With { fresh: true } the value is
+// taken as selected when the field opens: the first key replaces it (⌫ clears it), as a
+// keyboard does with selectTextOnFocus.
+let kTarget = null; // { value, onChange, fresh }
 const kListeners = new Set();
 const kNotify = () => kListeners.forEach((fn) => fn(kTarget));
 // Settings on this monoblock (Profile → "Raqamli klaviatura" and the keypad itself):
@@ -408,10 +410,13 @@ export function setKeysCfg(patch) {
   store.setKv('kioskKeys', { ...getKeysCfg(), ...patch, ...extra });
   kNotify();
 }
-export function kioskField(value, onChange) {
+// the screen that owned the field is gone (e.g. the cart closed): the keypad lets go of it
+export function kioskClear() { if (kTarget) { kTarget = null; kNotify(); } }
+export function kioskField(value, onChange, { fresh = false } = {}) {
   return {
-    onFocus: () => { kTarget = { value: String(value ?? ''), onChange }; kNotify(); },
-    onChangeText: (v) => { if (kTarget?.onChange === onChange) kTarget.value = v; onChange(v); },
+    onFocus: () => { kTarget = { value: String(value ?? ''), onChange, fresh }; kNotify(); },
+    // typed on a real keyboard: only the focused field types, so it is the keypad's target
+    onChangeText: (v) => { if (kTarget && (kTarget.onChange === onChange || fresh)) { kTarget.value = v; kTarget.onChange = onChange; kTarget.fresh = false; } onChange(v); },
   };
 }
 // The usual 4 × 3 number pad, in rows: 1 2 3 / 4 5 6 / 7 8 9 / , 0 ⌫.
@@ -447,7 +452,8 @@ export function KioskKeys() {
   })).current;
   if (!target || !cfg.on) return null;
   const press = (k) => {
-    let v = kTarget.value;
+    let v = kTarget.fresh ? '' : kTarget.value;
+    kTarget.fresh = false;
     if (k === '⌫') v = v.slice(0, -1);
     else if (k === ',') { if (!v.includes(',') && !v.includes('.')) v = (v || '0') + ','; }
     else v = v === '0' ? k : v + k;
