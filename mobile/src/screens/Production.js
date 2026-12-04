@@ -3,7 +3,7 @@ import { Modal, Pressable, RefreshControl, ScrollView, Text, TextInput, View } f
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
 import { ask, notify } from '../dialog';
-import { Btn, Chip, Err, Header, Keypad, PickSheet, fmtDT, kioskField, textMatch, toNumber, useLoad } from '../components';
+import { Btn, Chip, Err, Header, Keypad, Pill, READABLE, PickSheet, fmtDT, kioskField, textMatch, toNumber, useLoad } from '../components';
 import * as store from '../db';
 import { C, fmtQty, s } from '../ui';
 
@@ -19,10 +19,10 @@ const prod = (method, path, body, opts) => api.erp(method, `/prod${path}`, body,
 export const canProduce = () => api.canAny('prod.work', 'prod.pour', 'prod.cap', 'prod.reprocess', 'prod.manage', 'stock.transfer');
 const PER_UNIT = new Set(['pour', 'pack', 'cap', 'reprocess']);
 
-const TASK = { open: ['Jarayonda', C.warn], approval: ['Rahbar tasdig\'ini kutmoqda', C.warn], done: ['Bajarildi', C.ok], cancelled: ['Bekor qilingan', C.err] };
+const TASK = { open: ['Jarayonda', 'warn'], approval: ['Rahbar tasdig\'ini kutmoqda', 'warn'], done: ['Bajarildi', 'ok'], cancelled: ['Bekor qilingan', 'err'] };
 function Badge({ map, status }) {
-  const [t, color] = map[status] ?? [status, C.muted];
-  return <View style={{ borderWidth: 1, borderColor: color, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2, alignSelf: 'flex-start' }}><Text style={{ color, fontSize: 13, fontWeight: '600' }}>{t}</Text></View>;
+  const [t, color] = map[status] ?? [status, null];
+  return <Pill text={t} tone={color || 'muted'} />;
 }
 const weightKg = (unit, qty) => { const u = String(unit || 'kg').toLowerCase(); return u === 'g' || u === 'gramm' ? qty / 1000 : u === 'dona' ? 0 : qty; };
 const r3 = (n) => Math.round(n * 1000) / 1000;
@@ -67,7 +67,7 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
   const [adding, setAdding] = useState(null); // the produce stage while "+ Qo'shish" is open
   const [creamOpen, setCreamOpen] = useState(false);
   return (
-    <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
+    <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
       <Err err={err} />
       {data && !stages.length && (
         <View style={[s.card, { gap: 6 }]}>
@@ -76,11 +76,11 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
         </View>
       )}
       {produce && (
-        <View style={[s.card, { gap: 6, borderColor: C.accent }]}>
+        <View style={[s.card, { gap: 8 }]}>
           {/* Umumiy = the shift's Yog'li sut + Yog'siz sut + Separator qaymog'i (entered any time) */}
           <View style={{ backgroundColor: C.accent, borderRadius: 14, padding: 14, gap: 8 }}>
             <Text style={{ color: C.accentText, opacity: 0.85, fontSize: 13, letterSpacing: 1 }}>UMUMIY{sh ? ` · ${sh.label}` : ''}</Text>
-            <Text style={{ color: C.accentText, fontSize: 40, fontWeight: '700' }}>{fmtQty(sm?.total ?? 0)} <Text style={{ fontSize: 18, fontWeight: '400' }}>kg</Text></Text>
+            <Text style={{ color: C.accentText, fontSize: 40, fontWeight: '800', letterSpacing: -0.5 }}>{fmtQty(sm?.total ?? 0)} <Text style={{ fontSize: 18, fontWeight: '400' }}>kg</Text></Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {[["Yog'li sut", sm?.milk_direct ?? 0], ["Yog'siz sut", sm?.skim_used ?? 0]].map(([t, q]) => (
                 <View key={t} style={{ borderWidth: 1, borderColor: C.accentText, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 6, opacity: 0.9 }}>
@@ -138,7 +138,7 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
         </View>
       )}
       {(data?.tasks ?? []).map((t) => (
-        <Pressable key={t.id} onPress={() => onTask(t.id)} style={({ pressed }) => [s.card, { gap: 4, borderColor: C.warn }, pressed && { opacity: 0.6 }]}>
+        <Pressable key={t.id} onPress={() => onTask(t.id)} style={({ pressed }) => [s.card, { gap: 4, backgroundColor: C.warnSoft, borderColor: C.warnSoft }, pressed && { opacity: 0.6 }]}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <Text style={[s.text, { fontWeight: '700', flex: 1 }]}>{t.label} · {t.product ?? t.recipe ?? t.stage}</Text>
             <Badge map={TASK} status={t.status} />
@@ -150,8 +150,8 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
       {stages.map((st) => (
         <View key={st.id} style={[s.card, { gap: 8 }]}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={s.h2}>{st.name}</Text>
-            <Text style={s.muted}>{st.type_label}</Text>
+            <Text style={[s.h2, { flex: 1 }]}>{st.name}</Text>
+            <Pill text={st.type_label} />
           </View>
           {st.type === 'change' && st.code === 'produce' ? (
             // Few details on the technologist's screen: only what was added for today

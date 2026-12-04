@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
 import { ask, notify } from '../dialog';
-import { Btn, Chip, Err, Header, SearchBar, fmtDT, kioskField, textMatch, toNumber, useLoad } from '../components';
+import { ActionTiles, READABLE, Btn, Chip, Err, Header, Pill, SearchBar, SectionTitle, fmtDT, kioskField, textMatch, toNumber, useLoad } from '../components';
 import { C, fmtQty, s } from '../ui';
 
 // Warehouse part of the workplace app (Yaya 2.0, stage 1): what I hold, the
@@ -12,15 +12,11 @@ import { C, fmtQty, s } from '../ui';
 // Online only for now; offline queueing of documents comes with the workplace stage.
 
 const DOC_STATUS = {
-  draft: ['Qoralama', C.warn], sent: ['Qabul kutmoqda', C.warn], posted: ['O\'tkazilgan', C.ok], rejected: ['Rad etilgan', C.err], cancelled: ['Bekor qilingan', C.err],
+  draft: ['Qoralama', 'warn'], sent: ['Qabul kutmoqda', 'warn'], posted: ['O\'tkazilgan', 'ok'], rejected: ['Rad etilgan', 'err'], cancelled: ['Bekor qilingan', 'err'],
 };
 function DocBadge({ status }) {
-  const [t, color] = DOC_STATUS[status] ?? [status, C.muted];
-  return (
-    <View style={{ borderWidth: 1, borderColor: color, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2, alignSelf: 'flex-start' }}>
-      <Text style={{ color, fontSize: 13, fontWeight: '600' }}>{t}</Text>
-    </View>
-  );
+  const [t, tone] = DOC_STATUS[status] ?? [status, 'muted'];
+  return <Pill text={t} tone={tone} />;
 }
 const hKey = (h) => (h?.warehouseId ? `w${h.warehouseId}` : h?.userId ? `u${h.userId}` : '');
 const holderQs = (h) => (h.warehouseId ? `warehouseId=${h.warehouseId}` : `userId=${h.userId}`);
@@ -45,6 +41,7 @@ function StockRows({ rows, empty }) {
 // ---------------------------------------------------------------- main screen
 export function Stock({ onForm, tick }) {
   const me = api.me();
+  const wide = useWindowDimensions().width >= 760;
   const { data, err, busy, load } = useLoad(() => Promise.all([api.cachedGet('/api/erp/stock/mine'), api.cachedGet('/api/erp/docs')]), [tick]);
   const [rejecting, setRejecting] = useState(null);
   const [reason, setReason] = useState('');
@@ -68,20 +65,25 @@ export function Stock({ onForm, tick }) {
     return () => { alive = false; };
   }, [tick]);
   return (
-    <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
+    <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
       <Err err={err} />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {/* the technologist moves Sut ombori milk only inside a started shift (the close report counts from then) */}
-        {shiftOpen && <Btn title="Sotuvga o'tkazish" kind="ghost" onPress={() => onForm('tosale')} style={{ flexGrow: 1 }} />}
-        {api.can('stock.writeoff') && (!tech || shiftOpen) && <Btn title="Hisobdan chiqarish" kind="ghost" onPress={() => onForm('writeoff')} style={{ flexGrow: 1 }} />}
-        {shiftOpen && <Btn title="Omborda qoldirish" kind="ghost" onPress={() => onForm('keep')} style={{ flexGrow: 1 }} />}
-        {api.can('stock.inventory') && keeps && <Btn title="Inventarizatsiya" kind="ghost" onPress={() => onForm('inventory')} style={{ flexGrow: 1 }} />}
-      </View>
+      {/* the technologist moves Sut ombori milk only inside a started shift (the close report counts from then) */}
+      <ActionTiles items={[
+        shiftOpen && { key: 'tosale', label: "Sotuvga o'tkazish", icon: '→', onPress: () => onForm('tosale') },
+        api.can('stock.writeoff') && (!tech || shiftOpen) && { key: 'wo', label: 'Hisobdan chiqarish', icon: '−', tone: 'err', onPress: () => onForm('writeoff') },
+        shiftOpen && { key: 'keep', label: 'Omborda qoldirish', icon: '⌂', tone: 'ok', onPress: () => onForm('keep') },
+        api.can('stock.inventory') && keeps && { key: 'inv', label: 'Inventarizatsiya', icon: '≡', tone: 'warn', onPress: () => onForm('inventory') },
+      ]} />
       {tech && !shiftOpen && <Text style={s.muted}>Sut omboridagi harakatlar (sotuvga o'tkazish, hisobdan chiqarish, omborda qoldirish) — avval ishlab chiqarishni boshlang.</Text>}
 
       {!!mine?.inbox?.length && (
-        <View style={[s.card, { gap: 10, borderColor: C.warn }]}>
-          <Text style={s.h2}>Qabul qilishingiz kerak</Text>
+        <View style={[s.card, { gap: 10, backgroundColor: C.warnSoft, borderColor: C.warnSoft }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ minWidth: 26, height: 26, borderRadius: 13, backgroundColor: C.warn, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }}>
+              <Text style={{ color: '#fff', fontWeight: '800' }}>{mine.inbox.length}</Text>
+            </View>
+            <Text style={[s.h2, { flex: 1 }]}>Qabul qilishingiz kerak</Text>
+          </View>
           {mine.inbox.map((d) => (
             <View key={d.id} style={{ gap: 6, paddingBottom: 10, borderBottomWidth: 1, borderColor: C.line }}>
               <Text style={[s.text, { fontWeight: '700' }]}>{d.label} · {d.from_name} → {d.to_name}</Text>
@@ -119,15 +121,20 @@ export function Stock({ onForm, tick }) {
           <Text style={s.muted}>Qoldiq ko'rinmaydi. Ruxsat berilgan: {(w.groups ?? []).map((g) => ({ in: 'Kirim', out: 'Chiqim', balance: 'Qoldiq' })[g]).join(', ') || "hech narsa"}</Text>
         </View>
       ))}
-      {(mine?.warehouses ?? []).map((w) => (
-        <View key={w.id} style={[s.card, { gap: 4 }]}>
-          <Text style={s.h2}>{w.name}{w.is_stage ? <Text style={s.muted}>  · bosqich</Text> : null}</Text>
-          <StockRows rows={w.rows} empty="Omborda qoldiq yo'q" />
-        </View>
-      ))}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+        {(mine?.warehouses ?? []).map((w) => (
+          <View key={w.id} style={[s.card, { gap: 4, flexBasis: wide ? '45%' : '100%', flexGrow: 1 }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 2 }}>
+              <Text style={[s.h2, { flex: 1 }]} numberOfLines={1}>{w.name}</Text>
+              {w.is_stage ? <Pill text="bosqich" /> : <Pill text="ombor" tone="accent" />}
+            </View>
+            <StockRows rows={w.rows} empty="Omborda qoldiq yo'q" />
+          </View>
+        ))}
+      </View>
 
+      <SectionTitle title="Hujjatlarim" />
       <View style={[s.card, { gap: 8 }]}>
-        <Text style={s.h2}>Hujjatlarim</Text>
         {!docs.length && <Text style={s.muted}>Hali hujjat yo'q</Text>}
         {docs.slice(0, 30).map((d) => (
           <View key={d.id} style={{ gap: 4, paddingBottom: 8, borderBottomWidth: 1, borderColor: C.line }}>

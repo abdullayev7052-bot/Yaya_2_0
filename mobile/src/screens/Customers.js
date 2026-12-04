@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Modal, Pressable, RefreshControl, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import * as api from '../api';
 import { notify } from '../dialog';
-import { Btn, Err, SearchBar, fmtDT, fmtMoney, useLoad } from '../components';
+import { Btn, Err, SearchBar, fmtDT, fmtMoney, useLoad, READABLE } from '../components';
 import { C, fmtQty, s } from '../ui';
 
 // Mijozlar on the monoblock: the till's customers — search, add, edit, and each
@@ -67,7 +67,7 @@ export function Customers({ tick }) {
     </View>
   );
   return (
-    <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
+    <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
       <View style={{ flexDirection: wide ? 'row' : 'column', gap: 12, alignItems: 'flex-start' }}>{list}{card}</View>
       <Modal visible={!!form} transparent animationType="fade" onRequestClose={() => setForm(null)}>
         <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={() => setForm(null)} />

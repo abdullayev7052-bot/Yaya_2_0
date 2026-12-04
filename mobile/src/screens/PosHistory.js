@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Modal, Pressable, RefreshControl, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import * as api from '../api';
 import { notify } from '../dialog';
-import { Btn, Err, SearchBar, fmtDT, fmtMoney, useLoad } from '../components';
+import { Btn, Err, Pill, SearchBar, fmtDT, fmtMoney, useLoad } from '../components';
 import { C, fmtQty, s } from '../ui';
 import { printHtml } from './Loading';
 
@@ -40,35 +40,54 @@ export function PosHistory({ tick, onReturn, onDone }) {
     <View style={{ flex: wide ? 1.6 : undefined, gap: 10 }}>
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
         {[['sale', 'Sotuv'], ['return', 'Qaytarish']].map(([k, t]) => (
-          <Pressable key={k} onPress={() => setType(k)} style={[s.btnGhost, { paddingHorizontal: 18, paddingVertical: 10 }, type === k && { backgroundColor: C.accent, borderColor: C.accent }]}>
-            <Text style={[s.btnGhostText, type === k && { color: C.accentText }]}>{t}</Text>
+          <Pressable key={k} onPress={() => setType(k)} style={[{ paddingHorizontal: 16, paddingVertical: 10, borderRadius: 99, borderWidth: 1, borderColor: C.line, backgroundColor: C.card }, type === k && { backgroundColor: C.accent, borderColor: C.accent }]}>
+            <Text style={{ fontSize: 15, fontWeight: '700', color: type === k ? C.accentText : C.text }}>{t}</Text>
           </Pressable>
         ))}
-        <View style={{ flex: 1 }}><SearchBar value={q} onChange={setQ} placeholder="🔍  Mijoz yoki raqam" /></View>
+        {wide && <View style={{ flex: 1 }}><SearchBar value={q} onChange={setQ} placeholder="🔍  Mijoz yoki raqam" /></View>}
       </View>
+      {!wide && <SearchBar value={q} onChange={setQ} placeholder="🔍  Mijoz yoki raqam" />}
       <Err err={err} />
-      <View style={[s.card, { padding: 0, flex: 1 }]}>
-        <View style={{ flexDirection: 'row', paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderColor: C.line }}>
-          {[['№', 0.6], ['Holati', 1.2], ['Mijoz', 1.6], ['Jami', 1.2], ['Sana', 1.5]].map(([t, f]) => <Text key={t} style={[s.muted, { flex: f, fontWeight: '600' }]}>{t}</Text>)}
+      {wide ? (
+        <View style={[s.card, { padding: 0, flex: 1 }]}>
+          <View style={{ flexDirection: 'row', paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderColor: C.line }}>
+            {[['№', 0.6], ['Holati', 1.2], ['Mijoz', 1.6], ['Jami', 1.2], ['Sana', 1.5]].map(([t, f]) => <Text key={t} style={[s.label, { flex: f }]}>{t}</Text>)}
+          </View>
+          <ScrollView refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
+            {(data ?? []).map((x) => (
+              <Pressable key={x.id} onPress={() => setSel(x.id)} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 14, borderBottomWidth: 1, borderColor: C.line, backgroundColor: sel === x.id ? C.accentSoft : 'transparent' }}>
+                <Text style={[s.text, { flex: 0.6, fontWeight: '700' }]}>{x.label}</Text>
+                <View style={{ flex: 1.2 }}><StatusPill x={x} /></View>
+                <Text style={[s.text, { flex: 1.6 }]} numberOfLines={1}>{x.person?.name ?? '—'}</Text>
+                <Text style={[s.text, { flex: 1.2, fontWeight: '700' }]}>{fmtMoney(x.total)}</Text>
+                <Text style={[s.muted, { flex: 1.5 }]}>{fmtDT(x.doc_date)}</Text>
+              </Pressable>
+            ))}
+            {data && !data.length && <Text style={[s.muted, { padding: 16 }]}>{type === 'sale' ? 'Sotuv' : 'Qaytarish'} yo'q</Text>}
+          </ScrollView>
         </View>
-        <ScrollView refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
+      ) : (
+        // phone: one card per sale (no table)
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 8, paddingBottom: 12 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
           {(data ?? []).map((x) => (
-            <Pressable key={x.id} onPress={() => setSel(x.id)} style={{ flexDirection: 'row', paddingHorizontal: 12, paddingVertical: 14, borderBottomWidth: 1, borderColor: C.line, backgroundColor: sel === x.id ? C.line : 'transparent' }}>
-              <Text style={[s.text, { flex: 0.6 }]}>{x.label}</Text>
-              <Text style={{ flex: 1.2, color: x.status === 'cancelled' ? C.err : C.ok, fontWeight: '600' }}>{x.status === 'cancelled' ? 'Bekor qilingan' : 'Yakunlangan'}</Text>
-              <Text style={[s.text, { flex: 1.6 }]} numberOfLines={1}>{x.person?.name ?? '—'}</Text>
-              <Text style={[s.text, { flex: 1.2, fontWeight: '700' }]}>{fmtMoney(x.total)}</Text>
-              <Text style={[s.muted, { flex: 1.5 }]}>{fmtDT(x.doc_date)}</Text>
+            <Pressable key={x.id} onPress={() => setSel(x.id)} style={({ pressed }) => [s.card, { gap: 4, paddingVertical: 12 }, pressed && { opacity: 0.7 }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Text style={[s.text, { fontWeight: '800' }]}>{x.label}</Text>
+                <StatusPill x={x} />
+                <Text style={[s.text, { flex: 1, textAlign: 'right', fontWeight: '800', color: C.accent }]}>{fmtMoney(x.total)} so'm</Text>
+              </View>
+              <Text style={s.muted} numberOfLines={1}>{x.person?.name ?? 'Mijozsiz'} · {fmtDT(x.doc_date)}</Text>
             </Pressable>
           ))}
           {data && !data.length && <Text style={[s.muted, { padding: 16 }]}>{type === 'sale' ? 'Sotuv' : 'Qaytarish'} yo'q</Text>}
         </ScrollView>
-      </View>
+      )}
     </View>
   );
   const pays = d ? (d.type === 'sale' ? d.payments : d.refunds) : null;
   const detail = d ? (
-    <View style={[s.card, { flex: wide ? 1 : undefined, gap: 6 }]}>
+    <View style={[s.card, { flex: 1, gap: 6 }]}>
+      {!wide && <Pressable onPress={() => setSel(null)} hitSlop={8}><Text style={{ color: C.accent, fontWeight: '700', fontSize: 16 }}>‹ Ro'yxatga qaytish</Text></Pressable>}
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 4 }}>
         <Text style={[s.h2, { textAlign: 'center' }]}>{d.type === 'sale' ? 'Sotuv cheki' : `Qaytarish (${d.kind === 'expired' ? "muddati o'tgan" : 'toza'})`} {d.label}</Text>
         {d.status === 'cancelled' && <Text style={[s.err, { textAlign: 'center' }]}>BEKOR QILINGAN — {d.cancel_reason}</Text>}
@@ -103,11 +122,11 @@ export function PosHistory({ tick, onReturn, onDone }) {
   ) : (wide ? <View style={[s.card, { flex: 1, alignItems: 'center', justifyContent: 'center' }]}><Text style={s.muted}>Chekni ko'rish uchun ro'yxatdan tanlang</Text></View> : null);
   return (
     <View style={{ flex: 1, padding: 12, gap: 12, flexDirection: wide ? 'row' : 'column' }}>
-      {list}
+      {(wide || !d) && list}
       {detail}
       <Modal visible={cancel != null} transparent animationType="fade" onRequestClose={() => setCancel(null)}>
         <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={() => setCancel(null)} />
-        <View style={{ position: 'absolute', top: '25%', left: '25%', right: '25%', backgroundColor: C.card, borderRadius: 16, padding: 18, gap: 12 }}>
+        <View style={{ position: 'absolute', top: '25%', left: wide ? '25%' : 12, right: wide ? '25%' : 12, backgroundColor: C.card, borderRadius: 16, padding: 18, gap: 12 }}>
           <Text style={s.h2}>{d?.label} — bekor qilish</Text>
           <Text style={s.muted}>{d?.type === 'sale' ? "Mahsulot omborga qaytadi, pul kassadan chiqadi (qarz bo'lsa — mijoz balansidan ayriladi)." : "Mahsulot ombordan chiqadi, pul / balans avvalgi holiga qaytadi."}</Text>
           <TextInput style={s.input} value={cancel ?? ''} onChangeText={setCancel} placeholder="Sabab" placeholderTextColor={C.placeholder} autoFocus />
@@ -119,6 +138,10 @@ export function PosHistory({ tick, onReturn, onDone }) {
       </Modal>
     </View>
   );
+}
+
+function StatusPill({ x }) {
+  return x.status === 'cancelled' ? <Pill text="Bekor qilingan" tone="err" /> : <Pill text="Yakunlangan" tone="ok" />;
 }
 
 function Row({ k, v, bold }) {

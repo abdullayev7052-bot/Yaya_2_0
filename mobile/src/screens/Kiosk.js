@@ -6,6 +6,8 @@ import { Logo } from '../components';
 import { PinPad } from './Lock';
 import { C, s } from '../ui';
 
+const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+
 // Shared monoblock (stage 7). One screen for everyone: big name tiles; a person
 // taps their name and types their 4-digit PIN. Alerts that name people (product
 // too long in the incubator, a late task) stay visible on this screen for all.
@@ -46,8 +48,8 @@ function KioskAlerts() {
   }, []);
   if (!list.length) return null;
   return (
-    <View style={{ backgroundColor: C.err, padding: 12, gap: 6 }}>
-      {list.slice(0, 4).map((a) => <Text key={a.id} style={{ color: '#fff', fontSize: 17, fontWeight: '700' }}>⚠ {a.text}</Text>)}
+    <View style={{ backgroundColor: C.errSoft, borderBottomWidth: 2, borderColor: C.err, padding: 12, gap: 6 }}>
+      {list.slice(0, 4).map((a) => <Text key={a.id} style={{ color: C.err, fontSize: 17, fontWeight: '700' }}>⚠ {a.text}</Text>)}
     </View>
   );
 }
@@ -87,15 +89,22 @@ export function KioskPicker({ onSignedIn, onLeft }) {
           <Logo size={48} />
           <View style={{ flex: 1 }}>
             <Text style={s.h1}>{brand.companyName || 'Yaya'}</Text>
-            <Text style={s.muted}>{data.kiosk?.name ?? 'Monoblok'} · ismingizni tanlang{offline ? ' · internet yo\'q' : ''}</Text>
+            <Text style={s.muted}>{data.kiosk?.name ?? 'Monoblok'}{offline ? ' · internet yo\'q' : ''}</Text>
           </View>
         </View>
+        <Text style={s.label}>Ismingizni tanlang</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
           {data.staff.map((u) => (
             <Pressable key={u.id} onPress={() => u.hasPin && setWho(u)}
-              style={({ pressed }) => [s.card, { width: 220, flexGrow: 1, minHeight: 96, justifyContent: 'center', gap: 4 }, !u.hasPin && { opacity: 0.5 }, pressed && { backgroundColor: C.line }]}>
-              <Text style={{ fontSize: 22, fontWeight: '700', color: C.text }}>{u.name}</Text>
-              <Text style={s.muted}>{u.hasPin ? u.role : "PIN o'rnatilmagan"}</Text>
+              style={({ pressed }) => [s.card, { width: 220, flexGrow: 1, minHeight: 150, alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: 18 },
+                !u.hasPin && { opacity: 0.5 }, pressed && { backgroundColor: C.accentSoft, borderColor: C.accent }]}>
+              <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: u.hasPin ? C.accent : C.line, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ color: u.hasPin ? C.accentText : C.muted, fontSize: 24, fontWeight: '800' }}>{initials(u.name)}</Text>
+              </View>
+              <View style={{ alignItems: 'center', gap: 2 }}>
+                <Text style={{ fontSize: 20, fontWeight: '800', color: C.text, textAlign: 'center' }} numberOfLines={2}>{u.name}</Text>
+                <Text style={[s.muted, { textAlign: 'center' }]} numberOfLines={1}>{u.hasPin ? u.role : "PIN o'rnatilmagan"}</Text>
+              </View>
             </Pressable>
           ))}
         </View>

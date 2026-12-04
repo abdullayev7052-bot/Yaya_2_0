@@ -3,7 +3,7 @@ import { Pressable, RefreshControl, ScrollView, Text, TextInput, View, useWindow
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
 import { ask } from '../dialog';
-import { Btn, Chip, Err, Header, PickSheet, addDays, fmtDT, fmtMoney, kioskField, toNumber, todayLocal, useLoad } from '../components';
+import { Btn, Chip, Err, Header, Pill, PickSheet, READABLE, SectionTitle, addDays, fmtDT, fmtMoney, kioskField, toNumber, todayLocal, useLoad } from '../components';
 import { C, s } from '../ui';
 
 // Kassa (the app and the monoblock): the balance of each company cashbox (Asosiy, Seh)
@@ -23,10 +23,10 @@ export const canCash = () => !!cashOk;
 
 const signed = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${fmtMoney(Math.abs(n))}`;
 const signColor = (n) => (n > 0 ? C.ok : n < 0 ? C.err : C.text);
-const DIR = { in: ['Kirim', C.ok], out: ['Chiqim', C.err], move: ["O'tkazma", C.warn] };
+const DIR = { in: ['Kirim', 'ok'], out: ['Chiqim', 'err'], move: ["O'tkazma", 'warn'] };
 function DirBadge({ dir }) {
-  const [t, color] = DIR[dir] ?? [dir, C.muted];
-  return <View style={{ borderWidth: 1, borderColor: color, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 1, alignSelf: 'flex-start' }}><Text style={{ color, fontSize: 13, fontWeight: '600' }}>{t}</Text></View>;
+  const [t, tone] = DIR[dir] ?? [dir, 'muted'];
+  return <Pill text={t} tone={tone} />;
 }
 const methodsLine = (ms) => (ms ?? []).map((m) => `${m.name}: ${fmtMoney(m.balance)}`).join(' · ');
 
@@ -48,19 +48,19 @@ export function Cash({ tick, onDone }) {
 
   const boxes = o?.boxes ?? [];
   return (
-    <ScrollView contentContainerStyle={{ padding: 12, gap: 10 }} refreshControl={<RefreshControl refreshing={busy} onRefresh={reloadAll} />}>
+    <ScrollView contentContainerStyle={{ padding: 12, gap: 10, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={reloadAll} />}>
       <Err err={err || err2} />
       {!!o && (
         <View style={{ flexDirection: wide ? 'row' : 'column', gap: 10 }}>
-          <Pressable onPress={() => setBox(null)} style={[s.card, { flex: 1, padding: 12 }, !box && { borderColor: C.accent, borderWidth: 2 }]}>
-            <Text style={s.muted}>Jami kassalarda</Text>
-            <Text style={{ fontSize: 28, fontWeight: '700', color: C.text }}>{fmtMoney(o.total)}</Text>
-            <Text style={{ fontSize: 13, color: C.muted }}>{methodsLine(o.methods)}</Text>
+          <Pressable onPress={() => setBox(null)} style={[s.card, { flex: 1, padding: 16, gap: 2, backgroundColor: C.accent, borderColor: C.accent }, box && { opacity: 0.75 }]}>
+            <Text style={{ color: C.accentText, opacity: 0.85, fontSize: 13, fontWeight: '600', letterSpacing: 0.8 }}>JAMI KASSALARDA</Text>
+            <Text style={{ fontSize: 32, fontWeight: '800', color: C.accentText, letterSpacing: -0.5 }}>{fmtMoney(o.total)} <Text style={{ fontSize: 16, fontWeight: '500' }}>so'm</Text></Text>
+            <Text style={{ fontSize: 13, color: C.accentText, opacity: 0.85 }}>{methodsLine(o.methods)}</Text>
           </Pressable>
           {boxes.map((b) => (
             <Pressable key={b.id} onPress={() => setBox(b.id)} style={[s.card, { flex: 1, padding: 12 }, box === b.id && { borderColor: C.accent, borderWidth: 2 }]}>
               <Text style={s.muted}>{b.name}</Text>
-              <Text style={{ fontSize: 24, fontWeight: '700', color: C.text }}>{fmtMoney(b.balance)}</Text>
+              <Text style={{ fontSize: 24, fontWeight: '800', color: C.text, letterSpacing: -0.3 }}>{fmtMoney(b.balance)}</Text>
               <Text style={{ fontSize: 13, color: C.muted }}>{methodsLine(b.methods)}</Text>
             </Pressable>
           ))}
@@ -68,15 +68,18 @@ export function Cash({ tick, onDone }) {
       )}
       {!!o?.canCreate && (
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Btn title="+ Kirim" onPress={() => setForm('in')} style={{ flex: 1 }} />
+          <Btn title="+ Kirim" onPress={() => setForm('in')} style={{ flex: 1, backgroundColor: C.ok }} />
           <Btn title="− Chiqim" kind="danger" onPress={() => setForm('out')} style={{ flex: 1 }} />
         </View>
       )}
-      <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+      <SectionTitle title="Harakatlar" />
+      <View style={{ flexDirection: wide ? 'row' : 'column', gap: wide ? 16 : 10 }}>
+      <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', flex: wide ? 1 : undefined }}>
         {[['', 'Hammasi'], ['in', 'Kirim'], ['out', 'Chiqim']].map(([k, t]) => <Chip key={k} label={t} on={dir === k} onPress={() => setDir(k)} />)}
       </View>
-      <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+      <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', flex: wide ? 1 : undefined }}>
         {[[1, 'Bugun'], [7, '7 kun'], [30, '30 kun']].map(([k, t]) => <Chip key={k} label={t} on={days === k} onPress={() => setDays(k)} />)}
+      </View>
       </View>
       {(feed ?? []).map((r) => (
         <Pressable key={`${r.key}-${r.cashbox_id}-${r.method}`} onPress={() => setOpen(r.key)} style={({ pressed }) => [s.card, { padding: 12, gap: 4, opacity: r.cancelled ? 0.5 : 1 }, pressed && { opacity: 0.6 }]}>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import * as api from '../api';
-import { Logo } from '../components';
+import { Header, Logo } from '../components';
 import Collector from './Collector';
 import Profile from './Profile';
 import { MyPayments, ShiftDetail, Shifts, Today } from './Office';
@@ -20,124 +20,298 @@ import { AlertBanner } from '../AlertBanner';
 import { OutboxBadge } from '../Outbox';
 import { C, s } from '../ui';
 
-// One app for all staff. The sections shown depend only on the person's permissions:
-// a collector sees the shift; a storekeeper or accountant sees shifts to accept,
-// the cash; a manager sees the day's figures as well.
+// One app for all staff (redesign 2026-12-04, variant C "Bugungi ishlar"). Three tabs at
+// the bottom: Bugun (the work waiting for me today), Bo'limlar (the sections my
+// permissions open, numbered as in the permission list) and Profil. What a person may
+// do depends only on their permissions; the screens themselves did not change.
+// A milk collector's "Bugun" is their shift screen, exactly as before.
 const AGENT_APP = process.env.EXPO_PUBLIC_APP === 'agent';
-const TABS = [
-  ['collect', 'Smena', () => api.can('collect.shift')],
-  // Agent work (shops, loads to agents, the evening) is not in Yaya 2.0 any more: it goes to
-  // the separate "Yaya Agent" build (EXPO_PUBLIC_APP=agent) and the panel's Agent section.
-  ['agent', "Do'konlar", () => AGENT_APP && canAgent()],
-  ['loading', 'Yuklama', () => AGENT_APP && canLoad()],
-  ['pos', 'Sotuv', canPos],
-  ['posHist', 'Savdolar', canPos],
-  ['customers', 'Mijozlar', canPos],
-  ['oxliq', 'Oxliq', canOxliq],
-  ['today', 'Kun', () => api.can('reports.view')],
-  ['shifts', 'Smenalar', () => api.can('shifts.view_all')],
-  ['prod', 'Ishlab chiqarish', canProduce],
-  ['reprocess', 'Qayta ishlash', canReprocess],
-  ['stock', 'Ombor', canStock],
-  ['cash', 'Kassa', canCash],
-  // Collector's own payments only — shown when they lack the broad debts.view.
-  ['mypays', 'To\'lovlarim', () => api.can('payments.view_own') && !api.can('debts.view')],
-  ['me', 'Profil', () => true],
+const SECTIONS = [
+  { key: 'milk', no: 1, name: "Sut yig'ish", sub: 'smenalar, to\'lovlar', screens: [
+    ['shifts', 'Smenalar', () => api.can('shifts.view_all'), 'smenalarni qabul qilish'],
+    // collector's own payments only — when they lack the broad balances right
+    ['mypays', "To'lovlarim", () => api.can('payments.view_own') && !api.can('debts.view'), "o'z to'lovlarim"],
+  ] },
+  { key: 'prod', no: 3, name: 'Ishlab chiqarish', sub: 'smena, qayta ishlash', screens: [
+    ['prod', 'Smena', canProduce, 'texnolog smenasi, topshiriqlar'], ['reprocess', 'Qayta ishlash', canReprocess, 'qayta ishlash'],
+  ] },
+  { key: 'stock', no: 4, name: 'Ombor', sub: 'qoldiq, topshirish, sanash', screens: [
+    ['stock', 'Ombor', canStock, 'qoldiq, topshirish, sanash'], ['oxliq', 'Oxliq', canOxliq, 'oxliq'],
+  ] },
+  { key: 'sales', no: 5, name: 'Savdo', sub: 'sotuv, savdolar, mijozlar', screens: [
+    ['pos', 'Sotuv', canPos, 'sotuv'], ['posHist', 'Savdolar', canPos, 'savdolar'], ['customers', 'Mijozlar', canPos, 'mijozlar'],
+  ] },
+  // Agent work lives in the separate "Yaya Agent" build (EXPO_PUBLIC_APP=agent)
+  { key: 'agent', no: 6, name: 'Agent', sub: "do'konlar, yuklama", screens: [
+    ['agent', "Do'konlar", () => AGENT_APP && canAgent(), "do'konlar"], ['loading', 'Yuklama', () => AGENT_APP && canLoad(), 'yuklama'],
+  ] },
+  { key: 'cash', no: 7, name: 'Moliya', sub: 'kassa: kirim, chiqim', screens: [['cash', 'Kassa', canCash, 'kassa: kirim, chiqim']] },
+  { key: 'reports', no: 8, name: 'Hisobotlar', sub: 'kunlik ko\'rsatkichlar', screens: [['today', 'Kunlik', () => api.can('reports.view'), "kunlik ko'rsatkichlar"]] },
 ];
+// which section a "Bugun" task belongs to (for the counts on Bo'limlar)
+const TASK_SECTION = { shift: 'milk', stock: 'stock', prod: 'prod' };
+const DAYS = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
+const MONTHS = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
+const dateLine = () => { const d = new Date(); return `${DAYS[d.getDay()]}, ${d.getDate()}-${MONTHS[d.getMonth()]}`; };
+
+// ---------------------------------------------------------------- small drawn icons (no icon font)
+function NavIcon({ name, color }) {
+  if (name === 'today') {
+    return (
+      <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: color, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color, fontSize: 13, fontWeight: '900', lineHeight: 15 }}>✓</Text>
+      </View>
+    );
+  }
+  if (name === 'sections') {
+    const sq = { width: 9, height: 9, borderRadius: 2.5, borderWidth: 2, borderColor: color };
+    return (
+      <View style={{ width: 22, height: 22, flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+        <View style={sq} /><View style={sq} /><View style={sq} /><View style={sq} />
+      </View>
+    );
+  }
+  return (
+    <View style={{ width: 22, height: 22, alignItems: 'center' }}>
+      <View style={{ width: 9, height: 9, borderRadius: 5, borderWidth: 2, borderColor: color }} />
+      <View style={{ width: 18, height: 9, borderTopLeftRadius: 9, borderTopRightRadius: 9, borderWidth: 2, borderBottomWidth: 0, borderColor: color, marginTop: 2 }} />
+    </View>
+  );
+}
+function NoBadge({ no, size = 40 }) {
+  return (
+    <View style={{ width: size, height: size, borderRadius: 12, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ color: C.accent, fontWeight: '800', fontSize: size * 0.4 }}>{no}</Text>
+    </View>
+  );
+}
+function Count({ n }) {
+  if (!n) return null;
+  return (
+    <View style={{ minWidth: 26, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, backgroundColor: C.warnSoft, alignItems: 'center' }}>
+      <Text style={{ color: C.warn, fontWeight: '800', fontSize: 13 }}>{n}</Text>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------- Bugun
+function TodayTasks({ tick, sections, onTask, onSection, kiosk, onLogout }) {
+  const me = api.me();
+  const [tasks, setTasks] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const load = async () => {
+    setBusy(true);
+    try { setTasks((await api.mobile('GET', '/today')).tasks ?? []); } catch { setTasks((t) => t ?? []); } finally { setBusy(false); }
+  };
+  useEffect(() => { load(); }, [tick]);
+  // monoblok / desktop: big section tiles, content kept to a readable width
+  const wide = useWindowDimensions().width >= 760;
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 28, width: '100%', maxWidth: 1100, alignSelf: 'center' }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 6 }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={s.muted} numberOfLines={1}>{dateLine()} · {me?.name || me?.login}{me?.role ? ` · ${me.role}` : ''}</Text>
+          <Text style={s.h1}>Bugungi ishlar</Text>
+        </View>
+        <OutboxBadge />
+        <Logo size={40} />
+      </View>
+      {kiosk && (
+        <Pressable onPress={onLogout} style={[s.btnGhost, { paddingVertical: 10 }]}><Text style={s.btnGhostText}>⇄ Boshqa xodim</Text></Pressable>
+      )}
+      {tasks === null && <Text style={s.muted}>Yuklanmoqda…</Text>}
+      {tasks?.length === 0 && (
+        <View style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.okSoft, borderColor: C.okSoft }]}>
+          <Text style={{ fontSize: 22, color: C.ok, fontWeight: '900' }}>✓</Text>
+          <Text style={[s.text, { flex: 1, color: C.ok, fontWeight: '600' }]}>Hozircha kutib turgan ish yo'q</Text>
+        </View>
+      )}
+      {(tasks ?? []).map((t) => (
+        <Pressable key={t.key} disabled={!t.go} onPress={() => onTask(t)}
+          style={({ pressed }) => [s.card, { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 },
+            t.warn && { backgroundColor: C.warnSoft, borderColor: C.warnSoft }, pressed && { opacity: 0.7 }]}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[s.text, { fontWeight: '700', fontSize: 16 }, t.warn && { color: C.warn }]} numberOfLines={2}>{t.title}</Text>
+            <Text style={{ fontSize: 13.5, color: t.warn ? C.warn : C.muted }}>{t.sub}</Text>
+          </View>
+          {!!t.action && (
+            <View style={{ backgroundColor: C.accent, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 10 }}>
+              <Text style={{ color: C.accentText, fontWeight: '700', fontSize: 15 }}>{t.action}</Text>
+            </View>
+          )}
+        </Pressable>
+      ))}
+      {sections.length > 0 && (
+        <>
+          <Text style={[s.label, { marginTop: 10 }]}>Bo'limlar</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+            {sections.map((sec) => (
+              <Pressable key={sec.key} onPress={() => onSection(sec.key)}
+                style={({ pressed }) => [s.card, wide
+                  ? { width: '23%', flexGrow: 1, minHeight: 150, justifyContent: 'space-between', gap: 12, padding: 18 }
+                  : { width: '47.5%', flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 }, pressed && { opacity: 0.7 }]}>
+                <NoBadge no={sec.no} size={wide ? 52 : 36} />
+                <View style={wide ? { gap: 2 } : { flex: 1 }}>
+                  <Text style={[s.text, { fontWeight: wide ? '800' : '600', fontSize: wide ? 20 : 15 }]} numberOfLines={2}>{sec.name}</Text>
+                  {wide && <Text style={{ fontSize: 13.5, color: C.muted }} numberOfLines={2}>{sec.list.map((x) => x[3]).join(', ')}</Text>}
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        </>
+      )}
+    </ScrollView>
+  );
+}
+
+// ---------------------------------------------------------------- Bo'limlar
+function SectionList({ sections, counts, onSection }) {
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 28, width: '100%', maxWidth: 900, alignSelf: 'center' }}>
+      <View style={{ gap: 2, paddingTop: 6 }}>
+        <Text style={s.muted}>Sizga ochiq bo'limlar</Text>
+        <Text style={s.h1}>Bo'limlar</Text>
+      </View>
+      <View style={[s.card, { paddingVertical: 2 }]}>
+        {sections.map((sec, i) => (
+          <Pressable key={sec.key} onPress={() => onSection(sec.key)}
+            style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 13 }, i > 0 && { borderTopWidth: 1, borderColor: C.line }, pressed && { opacity: 0.6 }]}>
+            <NoBadge no={sec.no} />
+            <View style={{ flex: 1, gap: 1 }}>
+              <Text style={[s.text, { fontWeight: '700' }]}>{sec.name}</Text>
+              <Text style={{ fontSize: 13.5, color: C.muted }} numberOfLines={1}>{sec.list.map((x) => x[3]).join(', ')}</Text>
+            </View>
+            <Count n={counts[sec.key]} />
+            <Text style={{ fontSize: 22, color: C.muted }}>›</Text>
+          </Pressable>
+        ))}
+        {!sections.length && <Text style={[s.muted, { paddingVertical: 14 }]}>Sizga hali bo'lim ochilmagan. Rahbarga murojaat qiling.</Text>}
+      </View>
+    </ScrollView>
+  );
+}
 
 export default function Home({ tick, refresh, onLogout }) {
-  // the Oxliq tab depends on the warehouses this person keeps (asked once)
-  const [, setOxReady] = useState(0);
-  useEffect(() => { loadOxliqPlaces().then(() => setOxReady((n) => n + 1)); }, []);
-  // …and the Qayta ishlash tab on the reprocessing stages they may run
-  useEffect(() => { loadReprocessStages().then(() => setOxReady((n) => n + 1)); }, []);
-  // …and the Kassa tab on finance rights or a cashbox they keep
-  useEffect(() => { loadCash().then(() => setOxReady((n) => n + 1)); }, []);
-  const tabs = TABS.filter((t) => t[2]());
-  const [tab, setTab] = useState(tabs[0][0]);
+  // some sections depend on places this person keeps (asked once)
+  const [, setReady] = useState(0);
+  useEffect(() => { loadOxliqPlaces().then(() => setReady((n) => n + 1)); }, []);
+  useEffect(() => { loadReprocessStages().then(() => setReady((n) => n + 1)); }, []);
+  useEffect(() => { loadCash().then(() => setReady((n) => n + 1)); }, []);
+  const sections = SECTIONS.map((sec) => ({ ...sec, list: sec.screens.filter((x) => x[2]()) })).filter((sec) => sec.list.length);
+  const collector = api.can('collect.shift');
+  const [tab, setTab] = useState('today'); // today | sections | me
+  const [section, setSection] = useState(null);
+  const [screens, setScreens] = useState({}); // section key -> the screen open in it
+  const [counts, setCounts] = useState({});
   const [full, setFull] = useState(false);
-  // Detail screens opened from the office tabs.
+  // detail screens
   const [shiftId, setShiftId] = useState(null);
   const [cardId, setCardId] = useState(null);
   const [payFor, setPayFor] = useState(null);
-  // Warehouse form: { type, docId } (hand over / write off / count).
-  const [stockForm, setStockForm] = useState(null);
-  // Technologist screens: { screen: 'new' | 'task' | 'close', id }.
-  const [prodView, setProdView] = useState(null);
-  // Agent: the order screen of one shop.
+  const [stockForm, setStockForm] = useState(null); // { type, docId }
+  const [prodView, setProdView] = useState(null); // { screen: 'new' | 'task' | 'close' | 'move', ... }
   const [orderShop, setOrderShop] = useState(null);
-  // Agent: the visit screen of one shop.
   const [visitShop, setVisitShop] = useState(null);
   const [agentWo, setAgentWo] = useState(false);
-  // a return started from the sales history (goes to the Sotuv screen)
   const [posPreset, setPosPreset] = useState(null);
-  // Storekeeper: the loading sheet of one agent.
   const [loadAgent, setLoadAgent] = useState(null);
   const [toast, setToast] = useState('');
-  // Long-pressing the "Smena" tab (2s) opens the collector's own shift history,
-  // even while a shift is open. Bumping this counter signals the request.
+  // Long-pressing the "Bugun" tab (2s) opens a collector's own shift history.
   const [histReq, setHistReq] = useState(0);
-  const current = tabs.some((t) => t[0] === tab) ? tab : tabs[0][0];
-  const me = api.me();
+  // the task counts shown on Bo'limlar
+  useEffect(() => {
+    let alive = true;
+    api.mobile('GET', '/today').then((r) => {
+      if (!alive) return;
+      const c = {};
+      for (const t of r.tasks ?? []) { const k = TASK_SECTION[t.go]; if (k) c[k] = (c[k] ?? 0) + 1; }
+      setCounts(c);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [tick]);
+
+  const say = (m) => { setToast(m); setTimeout(() => setToast(''), 4000); };
+  const stockDone = (m) => { setStockForm(null); say(m); refresh(); };
+  const prodDone = (m) => { setProdView(null); say(m); refresh(); };
+  const openSection = (key, screen) => {
+    setTab('sections'); setSection(key);
+    if (screen) setScreens((x) => ({ ...x, [key]: screen }));
+  };
+  const onTask = (t) => {
+    if (t.go === 'shift') setShiftId(t.id);
+    else if (t.go === 'stock') openSection('stock', 'stock');
+    else if (t.go === 'prod') openSection('prod', 'prod');
+  };
+
+  const sec = section && sections.find((x) => x.key === section);
+  const screen = sec && (sec.list.find((x) => x[0] === screens[sec.key]) ?? sec.list[0])[0];
 
   let body;
-  const stockDone = (m) => { setStockForm(null); setToast(m); setTimeout(() => setToast(''), 4000); refresh(); };
-  const prodDone = (m) => { setProdView(null); setToast(m); setTimeout(() => setToast(''), 4000); refresh(); };
-  const say = (m) => { setToast(m); setTimeout(() => setToast(''), 4000); };
-  if (loadAgent) {
-    body = <LoadingSheet agentId={loadAgent} onBack={() => setLoadAgent(null)} onDone={(m) => { setLoadAgent(null); say(m); refresh(); }} />;
-  } else if (agentWo) {
-    body = <AgentWriteoff onBack={() => setAgentWo(false)} onDone={(m) => { setAgentWo(false); say(m); refresh(); }} />;
-  } else if (visitShop) {
+  if (loadAgent) body = <LoadingSheet agentId={loadAgent} onBack={() => setLoadAgent(null)} onDone={(m) => { setLoadAgent(null); say(m); refresh(); }} />;
+  else if (agentWo) body = <AgentWriteoff onBack={() => setAgentWo(false)} onDone={(m) => { setAgentWo(false); say(m); refresh(); }} />;
+  else if (visitShop) {
     body = <AgentShop shopId={visitShop} onBack={() => setVisitShop(null)} onOrder={(id) => { setVisitShop(null); setOrderShop(id); }}
       onDone={(m, next) => { const id = visitShop; setVisitShop(null); say(m); refresh(); if (next) setOrderShop(id); }} />;
-  } else if (orderShop) {
-    body = <AgentOrder shopId={orderShop} onBack={() => setOrderShop(null)} onDone={(m) => { setOrderShop(null); setToast(m); setTimeout(() => setToast(''), 4000); refresh(); }} />;
-  } else if (prodView?.screen === 'new') {
+  } else if (orderShop) body = <AgentOrder shopId={orderShop} onBack={() => setOrderShop(null)} onDone={(m) => { setOrderShop(null); say(m); refresh(); }} />;
+  else if (prodView?.screen === 'new') {
     body = <NewTask stageId={prodView.stageId} recipeId={prodView.recipeId} productId={prodView.productId} productName={prodView.productName} planKg={prodView.planKg} planUnits={prodView.planUnits} planHint={prodView.planHint !== false} avail={prodView.avail} onBack={() => setProdView(null)} onDone={(id) => setProdView({ screen: 'task', id })} />;
-  } else if (prodView?.screen === 'move') {
-    body = <MoveScreen stage={prodView.stage} item={prodView.item} onBack={() => setProdView(null)} onDone={prodDone} />;
-  } else if (prodView?.screen === 'task') {
-    body = <TaskScreen id={prodView.id} onBack={() => { setProdView(null); refresh(); }} onDone={prodDone} />;
-  } else if (prodView?.screen === 'close') {
-    body = <CloseShift onBack={() => setProdView(null)} onDone={prodDone} />;
-  } else if (stockForm?.type === 'keep') {
-    body = <KeepForm onBack={() => setStockForm(null)} onDone={stockDone} />;
-  } else if (stockForm?.type === 'tosale') {
-    body = <ToSaleForm onBack={() => setStockForm(null)} onDone={stockDone} />;
-  } else if (stockForm?.type === 'inventory') {
-    body = <InventoryForm docId={stockForm.docId} onBack={() => setStockForm(null)} onDone={stockDone} />;
-  } else if (stockForm) {
-    body = <StockForm type={stockForm.type} onBack={() => setStockForm(null)} onDone={stockDone} />;
-  } else if (payFor) {
-    body = <PaymentForm supplier={payFor} onBack={() => setPayFor(null)}
-      onDone={(m) => { setPayFor(null); setToast(m); setTimeout(() => setToast(''), 3000); refresh(); }} />;
-  } else if (cardId) {
-    body = <SupplierCard id={cardId} onBack={() => setCardId(null)} onPay={setPayFor} />;
-  } else if (shiftId) {
-    body = <ShiftDetail id={shiftId} onBack={() => setShiftId(null)} onChanged={refresh} onCard={setCardId} />;
-  } else if (current === 'collect') body = <Collector tick={tick} refresh={refresh} setFull={setFull} histReq={histReq} />;
-  else if (current === 'agent') body = <AgentShops tick={tick} onOrder={setVisitShop} onWriteoff={() => setAgentWo(true)} onChanged={(m) => { say(m); refresh(); }} />;
-  else if (current === 'loading') body = <LoadingDay tick={tick} onAgent={setLoadAgent} />;
-  else if (current === 'pos') body = <Pos preset={posPreset} onPresetUsed={() => setPosPreset(null)} onDone={(m) => { say(m); refresh(); }} />;
-  else if (current === 'customers') body = <Customers tick={tick} />;
-  else if (current === 'posHist') body = <PosHistory tick={tick} onDone={(m) => { say(m); refresh(); }} onReturn={(p) => { setPosPreset(p); setTab('pos'); }} />;
-  else if (current === 'reprocess') body = <Reprocess tick={tick} onDone={(m) => { say(m); refresh(); }} />;
-  else if (current === 'cash') body = <Cash tick={tick} onDone={(m) => { say(m); refresh(); }} />;
-  else if (current === 'oxliq') body = <Oxliq tick={tick} onDone={(m) => { say(m); refresh(); }} />;
-  else if (current === 'today') body = <Today onShift={setShiftId} />;
-  else if (current === 'shifts') body = <Shifts onShift={setShiftId} tick={tick} />;
-  else if (current === 'prod') body = <Production tick={tick} onNew={(x) => setProdView({ screen: 'new', ...x })} onMove={(x) => setProdView({ screen: 'move', ...x })} onTask={(id) => setProdView({ screen: 'task', id })} onClose={() => setProdView({ screen: 'close' })} />;
-  else if (current === 'stock') body = <Stock tick={tick} onForm={(type, docId) => setStockForm({ type, docId })} />;
-  else if (current === 'mypays') body = <MyPayments />;
-  else body = <Profile tick={tick} onLogout={onLogout} setFull={setFull} />;
+  } else if (prodView?.screen === 'move') body = <MoveScreen stage={prodView.stage} item={prodView.item} onBack={() => setProdView(null)} onDone={prodDone} />;
+  else if (prodView?.screen === 'task') body = <TaskScreen id={prodView.id} onBack={() => { setProdView(null); refresh(); }} onDone={prodDone} />;
+  else if (prodView?.screen === 'close') body = <CloseShift onBack={() => setProdView(null)} onDone={prodDone} />;
+  else if (stockForm?.type === 'keep') body = <KeepForm onBack={() => setStockForm(null)} onDone={stockDone} />;
+  else if (stockForm?.type === 'tosale') body = <ToSaleForm onBack={() => setStockForm(null)} onDone={stockDone} />;
+  else if (stockForm?.type === 'inventory') body = <InventoryForm docId={stockForm.docId} onBack={() => setStockForm(null)} onDone={stockDone} />;
+  else if (stockForm) body = <StockForm type={stockForm.type} onBack={() => setStockForm(null)} onDone={stockDone} />;
+  else if (payFor) body = <PaymentForm supplier={payFor} onBack={() => setPayFor(null)} onDone={(m) => { setPayFor(null); say(m); refresh(); }} />;
+  else if (cardId) body = <SupplierCard id={cardId} onBack={() => setCardId(null)} onPay={setPayFor} />;
+  else if (shiftId) body = <ShiftDetail id={shiftId} onBack={() => setShiftId(null)} onChanged={refresh} onCard={setCardId} />;
+  else if (tab === 'me') body = <Profile tick={tick} onLogout={onLogout} setFull={setFull} />;
+  else if (tab === 'today' && collector) body = <Collector tick={tick} refresh={refresh} setFull={setFull} histReq={histReq} />;
+  else if (tab === 'today') body = <TodayTasks tick={tick} sections={sections} onTask={onTask} onSection={(k) => openSection(k)} kiosk={!!api.getSession()?.kiosk} onLogout={onLogout} />;
+  else if (!sec) body = <SectionList sections={sections} counts={counts} onSection={(k) => openSection(k)} />;
+  else {
+    let inner;
+    if (screen === 'agent') inner = <AgentShops tick={tick} onOrder={setVisitShop} onWriteoff={() => setAgentWo(true)} onChanged={(m) => { say(m); refresh(); }} />;
+    else if (screen === 'loading') inner = <LoadingDay tick={tick} onAgent={setLoadAgent} />;
+    else if (screen === 'pos') inner = <Pos preset={posPreset} onPresetUsed={() => setPosPreset(null)} onDone={(m) => { say(m); refresh(); }} />;
+    else if (screen === 'customers') inner = <Customers tick={tick} />;
+    else if (screen === 'posHist') inner = <PosHistory tick={tick} onDone={(m) => { say(m); refresh(); }} onReturn={(p) => { setPosPreset(p); openSection('sales', 'pos'); }} />;
+    else if (screen === 'reprocess') inner = <Reprocess tick={tick} onDone={(m) => { say(m); refresh(); }} />;
+    else if (screen === 'cash') inner = <Cash tick={tick} onDone={(m) => { say(m); refresh(); }} />;
+    else if (screen === 'oxliq') inner = <Oxliq tick={tick} onDone={(m) => { say(m); refresh(); }} />;
+    else if (screen === 'today') inner = <Today onShift={setShiftId} />;
+    else if (screen === 'shifts') inner = <Shifts onShift={setShiftId} tick={tick} />;
+    else if (screen === 'prod') inner = <Production tick={tick} onNew={(x) => setProdView({ screen: 'new', ...x })} onMove={(x) => setProdView({ screen: 'move', ...x })} onTask={(id) => setProdView({ screen: 'task', id })} onClose={() => setProdView({ screen: 'close' })} />;
+    else if (screen === 'stock') inner = <Stock tick={tick} onForm={(type, docId) => setStockForm({ type, docId })} />;
+    else if (screen === 'mypays') inner = <MyPayments />;
+    body = (
+      <View style={{ flex: 1 }}>
+        <Header title={sec.name} onBack={() => setSection(null)} />
+        {sec.list.length > 1 && (
+          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingBottom: 8 }}>
+            {sec.list.map(([k, label]) => (
+              <Pressable key={k} onPress={() => setScreens((x) => ({ ...x, [sec.key]: k }))}
+                style={{ paddingHorizontal: 16, paddingVertical: 9, borderRadius: 99, borderWidth: 1,
+                  borderColor: screen === k ? C.accent : C.line, backgroundColor: screen === k ? C.accent : C.card }}>
+                <Text style={{ fontSize: 14.5, fontWeight: screen === k ? '700' : '500', color: screen === k ? C.accentText : C.text }}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+        <View style={{ flex: 1 }}>{inner}</View>
+      </View>
+    );
+  }
 
   const detail = !!(agentWo || loadAgent || visitShop || orderShop || prodView || stockForm || payFor || cardId || shiftId);
   const chrome = !full && !detail;
+  const me = api.me();
+  const NAV = [['today', 'Bugun'], ['sections', "Bo'limlar"], ['me', 'Profil']];
   return (
-    <View style={{ flex: 1 }}>
-      {chrome && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, gap: 10, borderBottomWidth: 1, borderColor: C.line }}>
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
+      {/* a collector's shift screen keeps its top bar, exactly as before */}
+      {chrome && tab === 'today' && collector && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, gap: 10, borderBottomWidth: 1, borderColor: C.line, backgroundColor: C.card }}>
           <Logo size={28} />
           <Text style={[s.text, { flex: 1, fontWeight: '700' }]} numberOfLines={1}>{api.getBrand().companyName || 'Yaya'}</Text>
           <OutboxBadge />
@@ -152,21 +326,28 @@ export default function Home({ tick, refresh, onLogout }) {
       {(canProduce() || canStock() || api.can('alerts.view')) && <AlertBanner tick={tick} />}
       {!!toast && <View style={{ backgroundColor: C.ok, padding: 12 }}><Text style={{ color: '#fff', fontSize: 17, fontWeight: '700' }}>{toast}</Text></View>}
       <View style={{ flex: 1 }}>{body}</View>
-      {chrome && tabs.length > 1 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} bounces={false}
-          style={{ flexGrow: 0, borderTopWidth: 1, borderColor: C.line, backgroundColor: C.card }}
-          contentContainerStyle={{ flexGrow: 1 }}>
-          {tabs.map(([k, t]) => (
-            <Pressable key={k} onPress={() => setTab(k)}
-              onLongPress={k === 'collect' && api.can('collect.view_own_shifts') ? () => { setTab('collect'); setHistReq((n) => n + 1); } : undefined}
-              delayLongPress={2000}
-              style={{ flexGrow: 1, minWidth: 68, paddingVertical: 13, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center' }}>
-              <View>
-                <Text numberOfLines={1} style={{ fontSize: 13.5, fontWeight: current === k ? '700' : '500', color: current === k ? C.accent : C.muted }}>{t}</Text>
-              </View>
-            </Pressable>
-          ))}
-        </ScrollView>
+      {chrome && (
+        <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: C.line, backgroundColor: C.card, paddingTop: 8, paddingBottom: 10 }}>
+          {NAV.map(([k, label]) => {
+            const on = tab === k;
+            const color = on ? C.accent : C.muted;
+            const n = k === 'sections' ? Object.values(counts).reduce((a, b) => a + b, 0) : 0;
+            return (
+              <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: on }}
+                onPress={() => { if (k === 'sections' && tab === 'sections') setSection(null); setTab(k); }}
+                onLongPress={k === 'today' && collector && api.can('collect.view_own_shifts') ? () => { setTab('today'); setHistReq((x) => x + 1); } : undefined}
+                delayLongPress={2000}
+                style={{ flex: 1, alignItems: 'center', gap: 4, paddingVertical: 4 }}>
+                <View>
+                  <NavIcon name={k} color={color} />
+                  {n > 0 && <View style={{ position: 'absolute', top: -4, right: -10, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: C.warn, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 }}>
+                    <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>{n}</Text></View>}
+                </View>
+                <Text style={{ fontSize: 12, fontWeight: on ? '700' : '500', color }}>{label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
       )}
     </View>
   );

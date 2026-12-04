@@ -4,7 +4,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as api from '../api';
 import * as store from '../db';
 import { confirmAction, notify } from '../dialog';
-import { Btn, CalendarModal, Chip, Err, Header, METHOD, ReorderTabs, SearchBar, ShiftBadge, Tile, addDays, fmtDay, fmtDT, fmtMoney, textMatch, todayLocal, toNumber, useLoad } from '../components';
+import { Btn, CalendarModal, Chip, Err, Header, METHOD, ReorderTabs, SearchBar, ShiftBadge, Tile, addDays, fmtDay, fmtDT, fmtMoney, textMatch, todayLocal, toNumber, useLoad, READABLE } from '../components';
 import { C, fmtQty, fmtTime, s } from '../ui';
 
 // Signed difference, coloured: surplus green (+), shortfall red (−).
@@ -57,7 +57,7 @@ export function Today({ onShift }) {
   const goDay = (n) => { const x = addDays(to, n); setFrom(x); setTo(x); };
   const header = single ? (from === today ? `Bugun, ${fmtDay(from)}` : fmtDay(from)) : `${fmtDay(from)} — ${fmtDay(to)}`;
   return (
-    <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
+    <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Pressable style={[s.btnGhost, { paddingHorizontal: 16, opacity: single ? 1 : 0.3 }]} disabled={!single} onPress={() => goDay(-1)}><Text style={s.btnGhostText}>‹</Text></Pressable>
         <Pressable style={{ flex: 1 }} onPress={() => setCal(true)}><Text style={[s.h2, { textAlign: 'center' }]}>{header}</Text></Pressable>

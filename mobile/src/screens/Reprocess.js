@@ -3,7 +3,7 @@ import { Pressable, RefreshControl, ScrollView, Text, TextInput, View, useWindow
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
 import { ask, notify } from '../dialog';
-import { Btn, Chip, Err, Header, PickSheet, SearchBar, fmtDT, kioskField, textMatch, toNumber, todayLocal, useLoad } from '../components';
+import { Btn, Chip, Err, Header, PickSheet, SearchBar, fmtDT, kioskField, textMatch, toNumber, todayLocal, useLoad, READABLE } from '../components';
 import { C, fmtQty, s } from '../ui';
 
 // Yaroqli / Yaroqsiz qayta ishlash (the reprocessor; the app and the monoblock).
@@ -70,7 +70,7 @@ export function Reprocess({ tick, onDone }) {
   };
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={loading} onRefresh={reloadAll} />}>
+    <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={loading} onRefresh={reloadAll} />}>
       {list.length > 1 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>{list.map((st) => <Chip key={st.id} label={st.name} on={st.id === stageId} onPress={() => { setStageId(st.id); setCart({}); }} />)}</View>}
       {!!(open ?? []).length && (
         <View style={[s.card, { gap: 6, borderColor: C.warn }]}>
@@ -215,7 +215,7 @@ function Finish({ id, onBack, onDone }) {
   return (
     <View style={{ flex: 1 }}>
       <Header title={`${d.label} · ${d.stage}`} onBack={onBack} />
-      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }} keyboardShouldPersistTaps="handled">
         {!open && <Text style={s.muted}>Bu qayta ishlash {d.phase === 'done' ? 'yakunlangan' : 'bekor qilingan'}.</Text>}
         {d.products.map((x) => (
           <View key={x.line_id} style={[s.card, { gap: 8 }]}>

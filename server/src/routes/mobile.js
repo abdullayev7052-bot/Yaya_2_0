@@ -3,7 +3,9 @@ import { audit } from '../db/index.js';
 import { makeGuard, publicUser } from '../auth.js';
 import { getSetting } from '../settings.js';
 import { supplierBalance } from '../ledger.js';
-import { ShiftError, blockingShift, closeShift, copyShift, displayStatus, ensureShift, reopenShift, shiftDetail, shiftCopyText, shiftLabel, shiftTotals } from '../shifts.js';
+import { ShiftError, blockingShift, closeShift, copyShift, displayStatus, ensureShift, reopenShift, shiftDetail, shiftCopyText, shiftLabel, shiftTotals, listShifts } from '../shifts.js';
+import { inbox } from '../erp/stock.js';
+import { approvals } from '../erp/production.js';
 import { notifyHousehold } from '../integrations.js';
 
 // API for the field part of the mobile app (collecting milk). Everything a
@@ -71,6 +73,33 @@ export default async function mobileRoutes(app, { db }) {
   });
 
   app.get('/history', need('collect.view_own_shifts'), async (req) => myShifts(req.me.id, 60));
+
+  // "Bugun" (the app's first screen, 2026-12-04): the work waiting for THIS person,
+  // by their permissions — nothing here changes anything, it only points at screens.
+  // go: the section and screen the app opens; id: the record there.
+  app.get('/today', need(), async (req) => {
+    const p = req.me.perms;
+    const tasks = [];
+    if (p.has('shifts.accept')) {
+      for (const sh of listShifts(db, { status: 'closed', limit: 30 }).filter((x) => !x.is_test)) {
+        tasks.push({ key: `shift-${sh.id}`, title: `${sh.label} · ${sh.employee_name} — ${sh.quantity} kg`, sub: "Sut yig'ish · qabul qilish", action: 'Ochish', go: 'shift', id: sh.id });
+      }
+    }
+    const box = inbox(db, req.me.id);
+    if (box.length) {
+      tasks.push({ key: 'inbox', title: box.length === 1 ? `${box[0].from_name} → ${box[0].to_name}` : `${box.length} ta topshirish`, sub: 'Ombor · qabul qilish', action: "Ko'rish", go: 'stock' });
+    }
+    if (p.has('prod.approve')) {
+      const a = approvals(db);
+      const n = a.tasks.length + a.shifts.length;
+      if (n) tasks.push({ key: 'approve', title: `${n} ta limitdan chiqqan ish`, sub: 'Ishlab chiqarish · tasdiqlash (panelda)', action: null, go: null, warn: true });
+    }
+    if (p.has('prod.work')) {
+      const open = db.prepare("SELECT 1 FROM prod_shifts WHERE user_id = ? AND status = 'open'").get(req.me.id);
+      if (!open) tasks.push({ key: 'prod', title: 'Ishlab chiqarishni boshlang', sub: 'Ishlab chiqarish · smena ochilmagan', action: 'Boshlash', go: 'prod' });
+    }
+    return { tasks };
+  });
 
   // A collector's OWN payment history only (the ones they made). No balances and
   // no other households' debts are ever exposed here.

@@ -17,6 +17,7 @@ const r2 = (n) => Math.round(n * 100) / 100;
 const METHODS = [['cash', 'Naqd'], ['card', 'Karta'], ['bank', 'Bank'], ['debt', 'Qarzdorlik']];
 
 function CustomerPicker({ visible, onPick, onClose }) {
+  const narrow = useWindowDimensions().width < 760;
   const [q, setQ] = useState('');
   const [list, setList] = useState([]);
   const [adding, setAdding] = useState(null);
@@ -32,7 +33,7 @@ function CustomerPicker({ visible, onPick, onClose }) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={onClose} />
-      <View style={{ position: 'absolute', top: '10%', left: '15%', right: '15%', maxHeight: '80%', backgroundColor: C.card, borderRadius: 16, padding: 16, gap: 10 }}>
+      <View style={{ position: 'absolute', top: '10%', left: narrow ? 12 : '15%', right: narrow ? 12 : '15%', maxHeight: '80%', backgroundColor: C.card, borderRadius: 16, padding: 16, gap: 10 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Text style={[s.h2, { flex: 1 }]}>{adding ? 'Yangi mijoz' : 'Mijoz tanlash'}</Text>
           <Pressable onPress={onClose} hitSlop={12}><Text style={{ fontSize: 20, color: C.muted }}>✕</Text></Pressable>
@@ -68,6 +69,7 @@ function CustomerPicker({ visible, onPick, onClose }) {
 
 // Payment lines (sale) or refund lines (return without a customer).
 function PayModal({ visible, title, total, allowDebt, onClose, onFinish, busy, extra }) {
+  const narrow = useWindowDimensions().width < 760;
   const [amount, setAmount] = useState('');
   const [lines, setLines] = useState([]);
   useEffect(() => { if (visible) { setLines([]); setAmount(String(total)); } }, [visible, total]);
@@ -84,7 +86,7 @@ function PayModal({ visible, title, total, allowDebt, onClose, onFinish, busy, e
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1, flexDirection: 'row' }}>
         <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={onClose} />
-        <View style={{ width: '50%', minWidth: 360, backgroundColor: C.bg, padding: 16, gap: 12 }}>
+        <View style={{ width: narrow ? '100%' : '50%', minWidth: narrow ? undefined : 360, backgroundColor: C.bg, padding: 16, gap: 12 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <Pressable onPress={onClose} hitSlop={12}><Text style={{ fontSize: 22, color: C.text }}>←</Text></Pressable>
             <Text style={[s.h2, { flex: 1 }]}>{title}</Text>
@@ -173,14 +175,14 @@ export function Pos({ onDone, preset, onPresetUsed }) {
       <ScrollView contentContainerStyle={{ gap: 8, paddingBottom: 12 }} keyboardShouldPersistTaps="handled">
         {list.map((p) => (
           <Pressable key={p.id} onPress={() => add(p)} style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }, p.stock <= 0 && { opacity: 0.55 }]}>
-            <View style={{ width: 52, height: 52, borderRadius: 12, backgroundColor: C.line, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ fontSize: 22, fontWeight: '700', color: C.muted }}>{p.name.slice(0, 1).toUpperCase()}</Text>
+            <View style={{ width: 52, height: 52, borderRadius: 14, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ fontSize: 22, fontWeight: '800', color: C.accent }}>{p.name.slice(0, 1).toUpperCase()}</Text>
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[s.text, { fontWeight: '600' }]} numberOfLines={2}>{p.name}</Text>
               <Text style={s.muted}>{fmtQty(p.stock)} {p.unit}</Text>
             </View>
-            <Text style={{ fontSize: 18, fontWeight: '700', color: p.price == null ? C.err : C.text }}>{p.price == null ? "narx yo'q" : `${fmtMoney(p.price)} so'm`}</Text>
+            <Text style={{ fontSize: 17, fontWeight: '800', color: p.price == null ? C.err : C.accent }}>{p.price == null ? "narx yo'q" : `${fmtMoney(p.price)} so'm`}</Text>
           </Pressable>
         ))}
         {products && !list.length && <Text style={s.muted}>Mahsulot topilmadi</Text>}
@@ -197,7 +199,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
       </View>
       {!!person && <Text style={s.text}>Balans: <Text style={{ fontWeight: '700', color: person.balance > 0 ? C.err : C.text }}>{fmtMoney(person.balance)}</Text></Text>}
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <Text style={[s.text, { flex: 1 }]}>Savat ({lines.length})</Text>
+        <Text style={[s.label, { flex: 1 }]}>Savat · {lines.length}</Text>
         {!!lines.length && <Pressable onPress={() => setCart([])}><Text style={{ color: C.err, fontWeight: '600' }}>🗑 Tozalash</Text></Pressable>}
       </View>
       <ScrollView style={{ flex: 1, minHeight: 120 }} contentContainerStyle={{ gap: 8 }} keyboardShouldPersistTaps="handled">
@@ -219,11 +221,11 @@ export function Pos({ onDone, preset, onPresetUsed }) {
             <Pressable onPress={() => setQty(l.productId, 0)} hitSlop={8}><Text style={{ fontSize: 18 }}>🗑</Text></Pressable>
           </View>
         ))}
-        {!lines.length && <Text style={[s.muted, { padding: 12 }]}>Chapdan mahsulot tanlang.</Text>}
+        {!lines.length && <Text style={[s.muted, { padding: 12 }]}>{wide ? 'Chapdan' : 'Yuqoridan'} mahsulot tanlang.</Text>}
       </ScrollView>
-      <View style={[s.card, { gap: 10 }]}>
+      <View style={[s.card, { gap: 10, backgroundColor: C.accentSoft, borderColor: C.accentSoft }]}>
         <View style={{ flexDirection: 'row' }}><Text style={[s.text, { flex: 1 }]}>Umumiy miqdor</Text><Text style={[s.text, { fontWeight: '700' }]}>{fmtQty(count)}</Text></View>
-        <View style={{ flexDirection: 'row' }}><Text style={[s.h2, { flex: 1 }]}>Jami:</Text><Text style={s.h2}>{fmtMoney(total)} so'm</Text></View>
+        <View style={{ flexDirection: 'row' }}><Text style={[s.h2, { flex: 1 }]}>Jami</Text><Text style={[s.h2, { fontWeight: '800', color: C.accent }]}>{fmtMoney(total)} so'm</Text></View>
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <Btn title="Qaytarish" kind="ghost" style={{ flex: 1 }} disabled={!lines.length || busy} onPress={() => setRet({ kind: null })} />
           <Btn title="Sotish" style={{ flex: 1 }} disabled={!lines.length || busy} onPress={() => setPay(true)} />
@@ -242,7 +244,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
       {/* return: first Toza / Muddati o'tgan; with a customer off the balance, else paid back */}
       <Modal visible={!!ret && !ret.kind} transparent animationType="fade" onRequestClose={() => setRet(null)}>
         <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={() => setRet(null)} />
-        <View style={{ position: 'absolute', top: '25%', left: '25%', right: '25%', backgroundColor: C.card, borderRadius: 16, padding: 18, gap: 12 }}>
+        <View style={{ position: 'absolute', top: '25%', left: wide ? '25%' : 16, right: wide ? '25%' : 16, backgroundColor: C.card, borderRadius: 16, padding: 18, gap: 12 }}>
           <Text style={s.h2}>Qaytarish — {fmtMoney(total)} so'm</Text>
           <Text style={s.muted}>Toza — tayyor mahsulot omboriga ("Yangi"). Muddati o'tgan — Vozvrat omboriga.</Text>
           <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -253,7 +255,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
       </Modal>
       <Modal visible={!!ret?.kind && !!person} transparent animationType="fade" onRequestClose={() => setRet(null)}>
         <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={() => setRet(null)} />
-        <View style={{ position: 'absolute', top: '25%', left: '25%', right: '25%', backgroundColor: C.card, borderRadius: 16, padding: 18, gap: 12 }}>
+        <View style={{ position: 'absolute', top: '25%', left: wide ? '25%' : 16, right: wide ? '25%' : 16, backgroundColor: C.card, borderRadius: 16, padding: 18, gap: 12 }}>
           <Text style={s.h2}>Qaytarish ({ret?.kind === 'expired' ? "muddati o'tgan" : 'toza'})</Text>
           <Text style={s.text}>{person?.name}: qarzdan {fmtMoney(total)} so'm ayriladi.</Text>
           <Text style={s.muted}>Balans: {fmtMoney(person?.balance ?? 0)} → {fmtMoney(r2((person?.balance ?? 0) - total))}</Text>

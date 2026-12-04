@@ -2,6 +2,20 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Ilovaning yangi ko'rinishi "Bugungi ishlar", 2026-12-04
+- **Pastki menyu: Bugun / Bo'limlar / Profil.** Ranglar logotip ko'kida (#1B10A3), tungi rejim ham yangilandi.
+- **Bugun** — sana, ism va lavozim, "Bugungi ishlar" ro'yxati: qabul kutayotgan sut smenalari ("Ochish"), qabul qilinishi kerak bo'lgan ombor hujjatlari ("Ko'rish"),
+  rahbar tasdig'ini kutayotganlar (panelda), smena boshlanmagan bo'lsa "Ishlab chiqarishni boshlang". Ish yo'q bo'lsa — yashil "Hozircha kutib turgan ish yo'q".
+  Pastida bo'limlarga tez o'tish plitkalari (monoblok va kompyuterda katta plitkalar).
+- **Bo'limlar** — ruxsatlar bo'limlari raqami bilan (1 Sut yig'ish, 3 Ishlab chiqarish, 4 Ombor, 5 Savdo, 7 Moliya, 8 Hisobotlar); faqat xodimga ochiq bo'limlar ko'rinadi.
+  Bo'lim ichida — orqaga tugmasi va bir nechta oyna bo'lsa, tepada tablar.
+- Ombor: amallar katta belgili plitkalarda, "Qabul qilishingiz kerak" sariq blokda soni bilan, ombor/bosqich yorliqlari.
+  Savdo, Moliya (kassa jami — ko'k blokda), Ishlab chiqarish, Profil (ism bosh harflari bilan), monoblokda ism tanlash — yangi uslubda.
+- Holat yorliqlari (Qabul kutmoqda, O'tkazilgan, Kirim/Chiqim…) — rangli yumshoq fonda.
+- Savdolar telefonda — jadval o'rniga kartochkalar; chek alohida ochiladi ("‹ Ro'yxatga qaytish"). Monoblokda oynalar ekran bo'ylab cho'zilmaydi:
+  Ombor amallari bir qatorda, omborlar ikki ustunda, Moliya filtrlari bir qatorda.
+- Ish mantig'i o'zgarmadi; sut yig'uvchining smena ochish/yopish, qabul, joyida to'lov, xonadon qo'shish oynalari o'sha-o'sha.
+
 ## Yaya 2.0 — Rollar yo'q: har bir xodimga o'z ruxsatlari, 2026-12-04
 - **Rollar olib tashlandi.** Endi har bir xodimning o'z ruxsatlar ro'yxati bor: masalan sut yig'uvchiga ombor ruxsati berilsa, u ombor amallarini ham qila oladi.
   Panel → Boshqaruv → Xodimlar → **"Ruxsatlar"** tugmasi: 9 bo'lim (Sut yig'ish, Ta'minot, Ishlab chiqarish, Ombor, Savdo, Agent, Moliya, Hisobotlar, Boshqaruv) va

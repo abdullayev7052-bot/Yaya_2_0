@@ -5,9 +5,11 @@ import * as lock from '../lock';
 import * as store from '../db';
 import SyncBar from '../SyncBar';
 import { ask, notify } from '../dialog';
-import { Btn, Chip, KEY_SIZES, getKeysCfg, setKeysCfg } from '../components';
+import { Btn, Chip, KEY_SIZES, SectionTitle, getKeysCfg, setKeysCfg, READABLE } from '../components';
 import { PinSetup } from './Lock';
-import { s } from '../ui';
+import { C, s } from '../ui';
+
+const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 
 // "Profil": who is logged in, app lock (PIN / fingerprint / auto-lock), password, logout.
 export default function Profile({ tick, onLogout, setFull }) {
@@ -47,11 +49,17 @@ export default function Profile({ tick, onLogout, setFull }) {
   return (
     <View style={{ flex: 1 }}>
       <SyncBar tick={tick} />
-      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
-        <View style={[s.card, { gap: 4 }]}>
-          <Text style={s.h2}>{me?.name || me?.login}</Text>
-          <Text style={s.muted}>{me?.role ? `${me.role} · ` : ''}login: {me?.login}{me?.isTest ? ' · TEST' : ''}</Text>
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }} keyboardShouldPersistTaps="handled">
+        <View style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 14 }]}>
+          <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color: C.accentText, fontSize: 22, fontWeight: '800' }}>{initials(me?.name || me?.login)}</Text>
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[s.h2, { fontWeight: '800' }]} numberOfLines={1}>{me?.name || me?.login}</Text>
+            <Text style={s.muted} numberOfLines={2}>{me?.role ? `${me.role} · ` : ''}login: {me?.login}{me?.isTest ? ' · TEST' : ''}</Text>
+          </View>
         </View>
+        <SectionTitle title="Sozlamalar" />
 
         {api.getSession()?.kiosk && (
           <View style={[s.card, { gap: 10 }]}>
@@ -109,6 +117,7 @@ export default function Profile({ tick, onLogout, setFull }) {
           )}
         </View>
 
+        <SectionTitle title="Xavfsizlik" />
         <View style={[s.card, { gap: 10 }]}>
           {!pwOpen ? (
             <Btn title="Parolni o'zgartirish" kind="ghost" onPress={() => setPwOpen(true)} />

@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } fro
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
 import { ask, notify } from '../dialog';
-import { Btn, Chip, Err, SearchBar, fmtDT, textMatch, toNumber, todayLocal, useLoad } from '../components';
+import { Btn, Chip, Err, SearchBar, fmtDT, textMatch, toNumber, todayLocal, useLoad, READABLE } from '../components';
 import { C, fmtQty, s } from '../ui';
 
 // Oxliq (the storekeeper, like a sale): the technologist carries a few finished
@@ -93,7 +93,7 @@ export function Oxliq({ tick, onDone }) {
     </View>
   );
   return (
-    <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }} keyboardShouldPersistTaps="handled">
       <View style={{ flexDirection: wide ? 'row' : 'column', gap: 12 }}>{productList}{cartView}</View>
       <View style={[s.card, { gap: 6 }]}>
         <Text style={s.h2}>Bugun</Text>

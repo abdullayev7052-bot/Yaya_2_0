@@ -4,13 +4,16 @@ import { StyleSheet } from 'react-native';
 // default is light. The theme is applied by swapping the colours in `C` (same
 // object, so references stay valid) and rebuilding `s`; the app remounts on
 // change so every screen picks up the new styles.
+// Brand (2026-12-04 redesign): the logo's deep blue, soft blue-grey ground.
 const LIGHT = {
-  bg: '#F4F6F5', card: '#FFFFFF', text: '#14201B', muted: '#5E6B66', line: '#DCE3E0',
-  accent: '#1F7A5A', accentText: '#FFFFFF', warn: '#B54708', err: '#B42318', ok: '#1F7A5A', placeholder: '#AAB4AF',
+  bg: '#F4F5FB', card: '#FFFFFF', text: '#12123A', muted: '#5B5F7A', line: '#E3E5F0',
+  accent: '#1B10A3', accentText: '#FFFFFF', accentSoft: '#ECEBFB', warn: '#B45309', warnSoft: '#FDF1E3',
+  err: '#B42318', errSoft: '#FDECEA', ok: '#0F7B4F', okSoft: '#E7F5EE', placeholder: '#A3A7BD',
 };
 const DARK = {
-  bg: '#0F1412', card: '#1A211E', text: '#ECF1EE', muted: '#9AA8A2', line: '#2B3833',
-  accent: '#36A47B', accentText: '#FFFFFF', warn: '#E59248', err: '#F0796F', ok: '#36A47B', placeholder: '#6C7872',
+  bg: '#0E0F1F', card: '#181A2E', text: '#ECEDF7', muted: '#A0A3BD', line: '#2A2D47',
+  accent: '#8C85FF', accentText: '#FFFFFF', accentSoft: '#25234A', warn: '#E59248', warnSoft: '#3A2A17',
+  err: '#F0796F', errSoft: '#3A1D1B', ok: '#3DBB86', okSoft: '#16332A', placeholder: '#6C7090',
 };
 
 export const C = { ...LIGHT };
@@ -28,7 +31,7 @@ export const fmtTime = (iso) => {
 const make = (c) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: c.bg },
   pad: { padding: 16 },
-  h1: { fontSize: 26, fontWeight: '700', color: c.text },
+  h1: { fontSize: 26, fontWeight: '800', color: c.text, letterSpacing: -0.3 },
   h2: { fontSize: 20, fontWeight: '700', color: c.text },
   text: { fontSize: 17, color: c.text },
   muted: { fontSize: 15, color: c.muted },
@@ -39,7 +42,8 @@ const make = (c) => StyleSheet.create({
   btnGhost: { borderWidth: 1, borderColor: c.line, backgroundColor: c.card, borderRadius: 14, paddingVertical: 14,
     alignItems: 'center' },
   btnGhostText: { color: c.text, fontSize: 17, fontWeight: '600' },
-  card: { backgroundColor: c.card, borderRadius: 14, borderWidth: 1, borderColor: c.line, padding: 16 },
+  card: { backgroundColor: c.card, borderRadius: 16, borderWidth: 1, borderColor: c.line, padding: 16 },
+  label: { fontSize: 13, fontWeight: '600', color: c.muted, textTransform: 'uppercase', letterSpacing: 0.6 },
   err: { color: c.err, fontSize: 16 },
 });
 

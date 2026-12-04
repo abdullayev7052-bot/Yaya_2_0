@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Dimensions, Image, Modal, PanResponder, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Dimensions, Image, Modal, PanResponder, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { getBrand } from './api';
 import * as store from './db';
 import { useBack } from './back';
@@ -17,13 +17,14 @@ export function Header({ title, onBack, right }) {
   // The phone's own back button mirrors this arrow.
   useBack(onBack, !!onBack);
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 10 }}>
       {onBack && (
-        <Pressable onPress={onBack} hitSlop={16} style={{ paddingRight: 6 }}>
-          <Text style={{ fontSize: 28, color: C.muted }}>←</Text>
+        <Pressable onPress={onBack} hitSlop={12} accessibilityLabel="Orqaga"
+          style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ fontSize: 24, lineHeight: 26, color: C.text, marginTop: -2 }}>‹</Text>
         </Pressable>
       )}
-      <Text style={[s.h2, { flex: 1 }]} numberOfLines={2}>{title}</Text>
+      <Text style={[s.h2, { flex: 1, fontWeight: '800' }]} numberOfLines={2}>{title}</Text>
       {right}
     </View>
   );
@@ -31,30 +32,38 @@ export function Header({ title, onBack, right }) {
 
 export function Tile({ label, value, sub, wide }) {
   return (
-    <View style={[s.card, { flexBasis: wide ? '100%' : '47%', flexGrow: 1, padding: 12 }]}>
-      <Text style={s.muted}>{label}</Text>
-      <Text style={{ fontSize: 26, fontWeight: '700', color: C.text }} adjustsFontSizeToFit numberOfLines={1}>{value}</Text>
+    <View style={[s.card, { flexBasis: wide ? '100%' : '47%', flexGrow: 1, padding: 14, gap: 2 }]}>
+      <Text style={s.label} numberOfLines={1}>{label}</Text>
+      <Text style={{ fontSize: 24, fontWeight: '800', color: C.text, letterSpacing: -0.3 }} adjustsFontSizeToFit numberOfLines={1}>{value}</Text>
       {!!sub && <Text style={{ fontSize: 13, color: C.muted }}>{sub}</Text>}
     </View>
   );
 }
 
+// Status pill: soft tinted background, coloured text (colours read at render so
+// night mode applies).
 const STATUS = {
-  open: ['Ochiq', C.warn], editing: ['Tahrir', C.warn], closed: ['Qabul kutmoqda', C.warn], accepted: ['Qabul qilingan', C.ok], cancelled: ['Bekor qilingan', C.err],
+  open: ['Ochiq', 'warn'], editing: ['Tahrir', 'warn'], closed: ['Qabul kutmoqda', 'warn'], accepted: ['Qabul qilingan', 'ok'], cancelled: ['Bekor qilingan', 'err'],
 };
-export function ShiftBadge({ status }) {
-  const [t, color] = STATUS[status] ?? [status, C.muted];
+export function Pill({ text, tone = 'muted' }) {
+  const color = C[tone] ?? C.muted;
+  const bg = tone === 'muted' ? C.bg : (C[`${tone}Soft`] ?? C.bg);
   return (
-    <View style={{ borderWidth: 1, borderColor: color, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2, alignSelf: 'flex-start' }}>
-      <Text style={{ color, fontSize: 13, fontWeight: '600' }}>{t}</Text>
+    <View style={{ backgroundColor: bg, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 3, alignSelf: 'flex-start' }}>
+      <Text style={{ color, fontSize: 13, fontWeight: '700' }}>{text}</Text>
     </View>
   );
+}
+export function ShiftBadge({ status }) {
+  const [t, tone] = STATUS[status] ?? [status, 'muted'];
+  return <Pill text={t} tone={tone} />;
 }
 
 export function Chip({ label, on, onPress }) {
   return (
-    <Pressable onPress={onPress} style={[s.btnGhost, { flexGrow: 1, paddingHorizontal: 14, paddingVertical: 10 }, on && { backgroundColor: C.accent, borderColor: C.accent }]}>
-      <Text style={[s.btnGhostText, on && { color: C.accentText }]}>{label}</Text>
+    <Pressable onPress={onPress} style={[{ flexGrow: 1, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 99, borderWidth: 1,
+      borderColor: C.line, backgroundColor: C.card, alignItems: 'center' }, on && { backgroundColor: C.accent, borderColor: C.accent }]}>
+      <Text style={{ color: on ? C.accentText : C.text, fontSize: 15, fontWeight: '700' }} numberOfLines={1}>{label}</Text>
     </Pressable>
   );
 }
@@ -82,9 +91,9 @@ export function ReorderTabs({ items, order, active, onPick, onReorder }) {
       <View style={{ flexDirection: 'row', gap: 6 }}>
         {ordered.map((k) => (
           <Pressable key={k} onPress={() => onPick(k)} onLongPress={() => setEdit(true)} delayLongPress={600}
-            style={[s.btnGhost, { flex: 1, paddingHorizontal: 6, paddingVertical: 10 },
+            style={[{ flex: 1, paddingHorizontal: 4, paddingVertical: 10, borderRadius: 99, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, alignItems: 'center' },
               active === k && { backgroundColor: C.accent, borderColor: C.accent }, edit && active !== k && { borderStyle: 'dashed', borderColor: C.accent }]}>
-            <Text style={[s.btnGhostText, active === k && { color: C.accentText }]} numberOfLines={1}>{labelOf(k)}</Text>
+            <Text style={{ fontSize: 14, fontWeight: '700', color: active === k ? C.accentText : C.text }} numberOfLines={1} adjustsFontSizeToFit>{labelOf(k)}</Text>
           </Pressable>
         ))}
       </View>
@@ -448,3 +457,46 @@ export function KioskKeys() {
     </View>
   );
 }
+
+// ---------------------------------------------------------------- action tiles
+// A row of big square actions at the top of a section (icon in a soft circle,
+// label under it). items: [{ key, label, icon, onPress, tone? }] — falsy items are
+// skipped, so callers can write `cond && {...}`.
+export function ActionTiles({ items }) {
+  const list = items.filter(Boolean);
+  const wide = useWindowDimensions().width >= 760;
+  if (!list.length) return null;
+  // wide screens: all in one row; phone: 2 or 4 actions as a 2×2 grid, otherwise three to a row
+  const basis = wide ? '22%' : list.length === 2 || list.length === 4 ? '46%' : '30%';
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+      {list.map((a) => {
+        const tone = a.tone ?? 'accent';
+        return (
+          <Pressable key={a.key ?? a.label} onPress={a.onPress} accessibilityRole="button"
+            style={({ pressed }) => [s.card, { flexBasis: basis, flexGrow: 1, alignItems: 'center', gap: 8, paddingVertical: 14, paddingHorizontal: 8 },
+              pressed && { opacity: 0.7 }]}>
+            <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: C[`${tone}Soft`] ?? C.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ fontSize: 20, fontWeight: '800', color: C[tone] ?? C.accent }}>{a.icon}</Text>
+            </View>
+            <Text style={{ fontSize: 14, fontWeight: '700', color: C.text, textAlign: 'center' }} numberOfLines={2}>{a.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+// A section heading inside a screen: small uppercase label with an optional right part.
+export function SectionTitle({ title, right }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4, paddingHorizontal: 4 }}>
+      <Text style={s.label}>{title}</Text>
+      {right}
+    </View>
+  );
+}
+
+// Content width on monoblok / desktop: screens of cards stay readable instead of
+// stretching edge to edge. Spread into a ScrollView's contentContainerStyle.
+export const READABLE = { width: '100%', maxWidth: 1100, alignSelf: 'center' };
