@@ -5,6 +5,7 @@
 // (prod.manage). Sums are stripped for anyone without stock.costs.
 import bcrypt from 'bcryptjs';
 import { hideStock } from '../erp/keepers.js';
+import { agentIds } from '../erp/sales.js';
 import { audit } from '../db/index.js';
 import { saveSafety } from '../backup.js';
 import { makeGuard } from '../auth.js';
@@ -344,7 +345,8 @@ export default async function productionRoutes(app, { db }) {
   // whom a lost container may be charged to
   app.get('/reprocess/staff', need(), async (req, reply) => {
     if (!repStages(req).length) return deny(reply);
-    return db.prepare("SELECT u.id, u.name FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.active = 1 AND COALESCE(r.code, '') <> 'agent' ORDER BY u.name").all();
+    const agents = new Set(agentIds(db));
+    return db.prepare('SELECT u.id, u.name FROM users u WHERE u.active = 1 ORDER BY u.name').all().filter((u) => !agents.has(u.id));
   });
   app.get('/reprocess', need(), async (req, reply) => {
     if (!repAll(req) && !repStages(req).length) return deny(reply);

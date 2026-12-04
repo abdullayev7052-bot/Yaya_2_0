@@ -10,6 +10,7 @@
 //   stage below zero (with an alert); the real goods settle it later at real cost.
 // - There is no "in my hands": goods are always in a warehouse or a stage.
 import { STAGE_TYPES } from './schema.js';
+import { permsOf } from '../permissions.js';
 import { TEX_STAGES } from './tex.js';
 import { StockError, getDoc, holderName, moveStock, nextNumber, productBalance, r3, stockReport } from './stock.js';
 import { balanceWarehouses, keepersOf, setKeepers } from './keepers.js';
@@ -246,11 +247,12 @@ export function moveHandsToStages(db) {
   const rows = db.prepare(`SELECT holder_id, product_id, ROUND(SUM(qty), 3) AS q FROM stock_moves WHERE holder_id IS NOT NULL
     GROUP BY holder_id, product_id HAVING SUM(qty) > ${EPS}`).all();
   if (!rows.length) return 0;
-  const byRole = { technologist: 'produce', pourer: 'pour', capper: 'cap', reprocessor: 'reprocess_ok' };
+  const byPerm = { 'prod.work': 'produce', 'prod.pour': 'pour', 'prod.cap': 'cap', 'prod.reprocess': 'reprocess_ok' };
   const produce = stageByCode(db, 'produce');
   const target = (userId) => {
-    const role = db.prepare('SELECT r.code FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?').get(userId)?.code;
-    const st = byRole[role] ? stageByCode(db, byRole[role]) : null;
+    const perms = permsOf(db, userId);
+    const code = Object.entries(byPerm).find(([k]) => perms.has(k))?.[1];
+    const st = code ? stageByCode(db, code) : null;
     return st?.id ?? keptWarehouses(db, userId)[0] ?? produce?.id;
   };
   const byUser = new Map();

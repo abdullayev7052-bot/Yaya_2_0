@@ -1,6 +1,6 @@
 import { bookHouseholdPayment } from '../erp/finance.js';
 import { audit } from '../db/index.js';
-import { makeGuard } from '../auth.js';
+import { makeGuard, publicUser } from '../auth.js';
 import { getSetting } from '../settings.js';
 import { supplierBalance } from '../ledger.js';
 import { ShiftError, blockingShift, closeShift, copyShift, displayStatus, ensureShift, reopenShift, shiftDetail, shiftCopyText, shiftLabel, shiftTotals } from '../shifts.js';
@@ -41,7 +41,7 @@ export default async function mobileRoutes(app, { db }) {
     const me = req.me;
     const collects = me.perms.has('collect.shift');
     const out = {
-      user: { id: me.id, login: me.login, name: me.name, role: me.role_name, isTest: !!me.is_test, permissions: [...me.perms] },
+      user: publicUser(me),
       brand: {
         companyName: getSetting(db, 'company_name') ?? '',
         greeting: getSetting(db, 'greeting') ?? '',

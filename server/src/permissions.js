@@ -92,6 +92,83 @@ export const PERMISSIONS = [
 ];
 
 export const PERMISSION_KEYS = new Set(PERMISSIONS.map((p) => p.key));
+
+// What the admin ticks (2026-12-04 redesign: no roles). Each numbered item is one
+// tick-box under one of 9 sections and stands for one or more keys above — the
+// keys themselves (and so every server rule) did not change.
+export const SECTIONS = [
+  { no: 1, name: "Sut yig'ish" }, { no: 2, name: "Ta'minot" }, { no: 3, name: 'Ishlab chiqarish' },
+  { no: 4, name: 'Ombor' }, { no: 5, name: 'Savdo' }, { no: 6, name: 'Agent' },
+  { no: 7, name: 'Moliya' }, { no: 8, name: 'Hisobotlar' }, { no: 9, name: 'Boshqaruv' },
+];
+export const PERMISSION_ITEMS = [
+  { no: '1.1', label: "Smena ochish, xonadondan sut qabul qilish, smenani yopish", keys: ['collect.shift'] },
+  { no: '1.2', label: "Ochiq smenadagi o'z yozuvini tahrirlash va o'chirish", keys: ['collect.edit_own', 'collect.delete_own'] },
+  { no: '1.3', label: "O'z smenalari tarixi, bekor qilinganini nusxalash", keys: ['collect.view_own_shifts', 'collect.detail_own', 'collect.copy_cancelled'] },
+  { no: '1.4', label: "Yangi xonadon qo'shish", keys: ['suppliers.create'] },
+  { no: '1.5', label: "Joyida xonadonga to'lov qilish (o'z to'lovlari tarixi bilan)", keys: ['payments.create', 'payments.view_own'] },
+  { no: '1.6', label: "Biriktirilgan xonadonlar kartochkasi (kg va qarz, narxsiz)", keys: ['suppliers.card_own'] },
+  { no: '1.7', label: "Xonadon manzili va xaritadagi joyini belgilash", keys: ['suppliers.location'] },
+  { no: '1.8', label: "Barcha smenalarni ko'rish (jonli ham)", keys: ['shifts.view_all'] },
+  { no: '1.9', label: "Smenani qabul qilish, bekor qilish, nusxalash", keys: ['shifts.accept', 'shifts.cancel', 'shifts.copy'] },
+  { no: '1.10', label: "Qabul farqini ko'rish", hint: "Yopilgan va qabul qilingan real miqdor farqi", keys: ['diff.view'] },
+  { no: '1.11', label: "Barcha xonadonlar", hint: "O'chirilsa — faqat o'ziga yashirilmaganlar", keys: ['suppliers.view'] },
+  { no: '1.12', label: "Xonadon ma'lumotini tahrirlash, Excel import va eksport", keys: ['suppliers.edit', 'suppliers.import'] },
+  { no: '1.13', label: "Sut narxi va summalarni ko'rish", hint: "O'chirilsa — faqat kg", keys: ['prices.view'] },
+  { no: '1.14', label: "Sut narxlarini belgilash", keys: ['prices.manage'] },
+  { no: '1.15', label: "Xonadonga to'lovni bekor qilish", keys: ['payments.void'] },
+  { no: '2.1', label: "Xaridlar, qaytarishlar va ta'minotchilarni ko'rish", keys: ['supply.view'] },
+  { no: '2.2', label: "Xarid, ta'minotchiga qaytarish, bekor qilish; ta'minotchilarni boshqarish", keys: ['supply.manage'] },
+  { no: '2.3', label: "Yetkazib beruvchilar: kirim va ularga to'lov", keys: ['finance.vendors'] },
+  { no: '3.1', label: "Texnolog smenasi", hint: "Topshiriq, separatsiya, sotuvga o'tkazish, omborda qoldirish, yopish", keys: ['prod.work'] },
+  { no: '3.2', label: "Quyish (ishbay haq bilan)", keys: ['prod.pour'] },
+  { no: '3.3', label: "Qopqoq yopish (ishbay haq bilan)", keys: ['prod.cap'] },
+  { no: '3.4', label: "Qayta ishlash (yaroqli / yaroqsiz)", keys: ['prod.reprocess'] },
+  { no: '3.5', label: "Barcha smenalar va topshiriqlarni ko'rish", keys: ['prod.view'] },
+  { no: '3.6', label: "Limitdan chiqqan topshiriq va smenani tasdiqlash / rad etish", keys: ['prod.approve'] },
+  { no: '3.7', label: "Tex karta, tarkiblar, yo'qotish sabablari va limitlar", keys: ['prod.manage'] },
+  { no: '4.1', label: "Barcha omborlar qoldig'ini ko'rish", hint: "O'chirilsa — faqat o'zi mas'ul joylar", keys: ['stock.view_all'] },
+  { no: '4.2', label: "Topshirish va qabul qilish", keys: ['stock.transfer'] },
+  { no: '4.3', label: "Hisobdan chiqarish", keys: ['stock.writeoff'] },
+  { no: '4.4', label: "Inventarizatsiya", keys: ['stock.inventory'] },
+  { no: '4.5', label: "Boshlang'ich qoldiq va Excel import", keys: ['stock.opening'] },
+  { no: '4.6', label: "O'tkazilgan ombor hujjatini bekor qilish", keys: ['stock.cancel'] },
+  { no: '4.7', label: "Ogohlantirishlarni ko'rish", keys: ['alerts.view'] },
+  { no: '4.8', label: "Omborlar, mas'ullar va ombor sozlamalari", keys: ['stock.manage'] },
+  { no: '5.1', label: "Oddiy savdo va qaytarish", keys: ['sales.pos'] },
+  { no: '5.2', label: "Sotuv narxlarini belgilash", hint: "Do'kon turi narxi qat'iy — odatda faqat rahbar", keys: ['sales.prices'] },
+  { no: '6.1', label: "Agent: do'konlarga sotuv, qaytarish, to'lov, buyurtma", hint: "Agent ilovasi — keyinroq", keys: ['sales.agent'] },
+  { no: '6.2', label: "Agentlarga ertalabki yuklama berish", keys: ['sales.load'] },
+  { no: '6.3', label: "Agentlardan naqd pulni qabul qilish", keys: ['sales.cash'] },
+  { no: '6.4', label: "Do'konlar, agentlar, mashinalar va buyurtmalarni ko'rish", keys: ['sales.view'] },
+  { no: '6.5', label: "Do'konlar, mashinalar, agentlarni boshqarish", keys: ['sales.manage'] },
+  { no: '7.1', label: "Kassalar, foyda-zarar va moliya hujjatlarini ko'rish", keys: ['finance.view'] },
+  { no: '7.2', label: "Kassa amallari: kirim, chiqim, kassadan kassaga o'tkazma", keys: ['finance.cash'] },
+  { no: '7.3', label: "Balanslar: xonadon, ta'minotchi, mijoz, agent, xodim", keys: ['debts.view'] },
+  { no: '7.4', label: "Oylik, bonus, jarima", hint: "Ish haqi ko'rinadi — faqat rahbar / buxgalter", keys: ['finance.payroll'] },
+  { no: '8.1', label: "Hisobotlar va kunlik ko'rsatkichlar", keys: ['reports.view'] },
+  { no: '8.2', label: "Excel'ga yuklab olish", keys: ['reports.export'] },
+  { no: '8.3', label: "Tannarx va summalarni ko'rish", hint: "Oddiy xodimlarga bermang: server summalarni umuman yubormaydi", keys: ['stock.costs'] },
+  { no: '9.1', label: "Xodimlar, ruxsatlar va qurilmalar", keys: ['staff.manage'] },
+  { no: '9.2', label: "Mahsulotlar", keys: ['catalog.manage'] },
+  { no: '9.3', label: "Sozlamalar (logo, kompaniya nomi)", keys: ['settings.manage'] },
+  { no: '9.4', label: "Integratsiyalar (Telegram botlar)", keys: ['integrations.manage'] },
+  { no: '9.5', label: "Harakatlar jurnali", keys: ['audit.view'] },
+  { no: '9.6', label: "Zaxira nusxa va tozalash", keys: ['data.backup'] },
+  { no: '9.7', label: "Veb boshqaruv paneliga kirish", keys: ['panel.access'] },
+  { no: '9.8', label: "Ilovani brauzerda sinash", keys: ['tester.use'] },
+].map((it) => ({ ...it, section: Number(it.no.split('.')[0]) }));
+// Item numbers -> keys ("1.1-1.5" ranges allowed), for the built-in templates.
+export function keysOf(...nos) {
+  const out = new Set();
+  const n = (s) => s.split('.').map(Number);
+  for (const spec of nos) {
+    const [a, b = a] = spec.split('-');
+    const [as, ai] = n(a); const [, bi] = n(b);
+    for (const it of PERMISSION_ITEMS) { const [s, i] = n(it.no); if (s === as && i >= ai && i <= bi) it.keys.forEach((k) => out.add(k)); }
+  }
+  return [...out];
+}
 const ALL = PERMISSIONS.map((p) => p.key);
 
 // Collecting milk is a specific field job. Admins and office staff manage and
@@ -141,9 +218,16 @@ export const V3_TO_V4 = {
   'app.history': ['collect.copy_cancelled'], 'app.pay': ['payments.create', 'suppliers.card_own'],
 };
 
-export function permsOf(db, roleId) {
-  const r = db.prepare('SELECT code, permissions FROM roles WHERE id = ?').get(roleId);
-  if (!r) return new Set();
-  if (r.code === 'admin') return new Set(ADMIN_PERMS);
-  return new Set(JSON.parse(r.permissions || '[]').filter((k) => PERMISSION_KEYS.has(k)));
+// No roles any more (2026-12-04): each person has their own list (users.permissions).
+// The "roles" table only keeps the templates that pre-tick boxes. The owner
+// (role_id = the locked "admin" row, shown as "Rahbar") always has everything but
+// the field jobs. A person with no list of their own yet (an old backup, a record
+// written straight to the table) still takes the template they point at.
+export function permsOf(db, userId) {
+  const u = db.prepare('SELECT u.permissions, r.code, r.permissions AS role_perms FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.id = ?').get(userId);
+  if (!u) return new Set();
+  if (u.code === 'admin') return new Set(ADMIN_PERMS);
+  const list = u.permissions != null ? u.permissions : u.role_perms;
+  return new Set(JSON.parse(list || '[]').filter((k) => PERMISSION_KEYS.has(k)));
 }
+export const OWNER_PERMS = ADMIN_PERMS;

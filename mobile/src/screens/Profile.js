@@ -50,7 +50,7 @@ export default function Profile({ tick, onLogout, setFull }) {
       <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
         <View style={[s.card, { gap: 4 }]}>
           <Text style={s.h2}>{me?.name || me?.login}</Text>
-          <Text style={s.muted}>{me?.role} · login: {me?.login}{me?.isTest ? ' · TEST' : ''}</Text>
+          <Text style={s.muted}>{me?.role ? `${me.role} · ` : ''}login: {me?.login}{me?.isTest ? ' · TEST' : ''}</Text>
         </View>
 
         {api.getSession()?.kiosk && (

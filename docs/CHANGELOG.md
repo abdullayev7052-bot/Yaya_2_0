@@ -2,6 +2,17 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Rollar yo'q: har bir xodimga o'z ruxsatlari, 2026-12-04
+- **Rollar olib tashlandi.** Endi har bir xodimning o'z ruxsatlar ro'yxati bor: masalan sut yig'uvchiga ombor ruxsati berilsa, u ombor amallarini ham qila oladi.
+  Panel → Boshqaruv → Xodimlar → **"Ruxsatlar"** tugmasi: 9 bo'lim (Sut yig'ish, Ta'minot, Ishlab chiqarish, Ombor, Savdo, Agent, Moliya, Hisobotlar, Boshqaruv) va
+  raqamlangan katakchalar (1.1 … 9.8). "Shablondan belgilash" va "Boshqa xodimdan nusxa" faqat katakchalarni belgilaydi — "Saqlash" bosilmaguncha hech narsa o'zgarmaydi.
+- **Ruxsat shablonlari** (eski "Rollar va ruxsatlar" o'rnida): faqat yangi xodimni tez belgilash uchun. Shablon xodimga saqlanmaydi — keyin shablon o'zgarsa,
+  avval qo'shilgan xodimlar o'zgarmaydi.
+- **Rahbar** — xodim kartochkasidagi belgi (eski Admin roli): doim barcha ruxsatlar (sut yig'ish va agent ishidan tashqari); oxirgi faol rahbarni olib tashlab bo'lmaydi.
+- Xodim kartochkasida **Lavozimi** (masalan "Texnolog") — faqat nom, ilovada ism yonida ko'rinadi. Agent — "Agent" ruxsati bor odam.
+- Bir martalik: har bir xodim o'z rolining ruxsatlarini o'z ruxsati sifatida, rol nomini lavozim sifatida oldi — hech kimning qila oladigan ishi o'zgarmadi.
+  Ruxsat kalitlari va server qoidalari o'zgarmadi; eski zaxira nusxalar ham tiklanadi.
+
 ## Yaya 2.0 — Texnolog: Omborda qoldirish, 2026-12-04
 - **Omborda qoldirish** — texnologning Ombor tabida, "Sotuvga o'tkazish" va "Hisobdan chiqarish" yonida: qabul qilingan sutning ertaga ishlatiladigan qismi
   Sut omborida qoladi (hech narsa ko'chmaydi; 0 kiritilsa bekor bo'ladi). Keyingi ochilgan smenada bu miqdor **"Ombordan olindi"** bo'lib qabul qilingan sutga

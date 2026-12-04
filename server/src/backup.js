@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { SCHEMA_VERSION } from './db/index.js';
+import { SCHEMA_VERSION, detachRoles } from './db/index.js';
 import { seedErp } from './erp/schema.js';
 import { setupCounterparties } from './erp/counterparties.js';
 
@@ -79,6 +79,7 @@ export function restore(db, snap) {
       const broken = db.pragma('foreign_key_check');
       if (broken.length) throw new Error(`Zaxira ichidagi bog'lanishlar buzilgan (${broken.length} ta)`);
       seedErp(db);
+      detachRoles(db);
     })();
   } finally {
     db.pragma('foreign_keys = ON');

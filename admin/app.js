@@ -122,6 +122,63 @@ function openForm({ title, fields, submit = 'Saqlash', onSubmit, intro = '', dan
   $('input, select', dlg)?.focus();
 }
 
+// The numbered permission tick-boxes (no roles, 2026-12-04): 9 sections, each item one
+// box standing for one or more keys. Used for a person (Xodimlar → Ruxsatlar) and for a
+// template. "Shablondan" and "Xodimdan nusxa" only tick boxes; nothing is saved until
+// "Saqlash". Keys no box shows (the agent's own) are kept as they were.
+function permEditor(box, { title, top = '', cur = [], items, sections, templates = [], staff = [], onSave, hideKeys = ['sales.agent'] }) {
+  const have = new Set(cur);
+  const shown = items.filter((it) => !it.keys.every((k) => hideKeys.includes(k)));
+  const state = (it) => { const n = it.keys.filter((k) => have.has(k)).length; return n === it.keys.length ? 'on' : n ? 'part' : 'off'; };
+  box.innerHTML = `<form class="card perm-ed">
+    <div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(title)}</h2>
+      <span class="muted" id="permCount"></span></div>
+    ${top}
+    <div class="row" style="gap:12px;flex-wrap:wrap;margin:10px 0">
+      ${templates.length ? `<label style="min-width:220px">Shablondan belgilash<select id="fromTpl" data-plain><option value="">—</option>${templates.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></label>` : ''}
+      ${staff.length ? `<label style="min-width:220px">Boshqa xodimdan nusxa<select id="fromStaff" data-plain><option value="">—</option>${staff.map((u) => `<option value="${u.id}">${esc(u.name || u.login)}</option>`).join('')}</select></label>` : ''}
+      <button type="button" class="ghost small" id="permNone" style="align-self:flex-end">Hammasini olib tashlash</button>
+    </div>
+    <div class="perm-grid">${sections.map((s) => {
+      const list = shown.filter((it) => it.section === s.no);
+      if (!list.length) return '';
+      return `<fieldset class="perm-sec"><legend><b>${s.no}. ${esc(s.name)}</b> <button type="button" class="small ghost" data-sec="${s.no}">hammasi</button></legend>
+        ${list.map((it) => `<label class="perm-it" title="${esc(it.hint ?? '')}"><input type="checkbox" data-no="${it.no}" data-sec="${s.no}" ${state(it) === 'on' ? 'checked' : ''} ${state(it) === 'part' ? 'data-part="1"' : ''}>
+          <span class="perm-no">${it.no}</span><span>${esc(it.label)}${it.hint ? `<span class="muted perm-hint">${esc(it.hint)}</span>` : ''}</span></label>`).join('')}
+      </fieldset>`;
+    }).join('')}</div>
+    <p class="err" id="permErr"></p>
+    <div class="row"><button>Saqlash</button><button type="button" class="ghost" id="permClose">Yopish</button></div>
+  </form>`;
+  const boxes = () => $$('input[data-no]', box);
+  const byNo = new Map(items.map((it) => [it.no, it]));
+  const count = () => { $('#permCount', box).textContent = `${boxes().filter((x) => x.checked).length} / ${shown.length} belgilangan`; };
+  boxes().forEach((x) => { if (x.dataset.part) x.indeterminate = true; x.onchange = () => { delete x.dataset.part; x.indeterminate = false; count(); }; });
+  const setFrom = (keys) => { const s = new Set(keys); boxes().forEach((x) => { const it = byNo.get(x.dataset.no); x.checked = it.keys.every((k) => s.has(k)); x.indeterminate = false; delete x.dataset.part; }); count(); };
+  $('#fromTpl', box) && ($('#fromTpl', box).onchange = (e) => { const t = templates.find((r) => String(r.id) === e.target.value); if (t) setFrom(t.permissions); });
+  $('#fromStaff', box) && ($('#fromStaff', box).onchange = (e) => { const u = staff.find((r) => String(r.id) === e.target.value); if (u) setFrom(u.permissions); });
+  $('#permNone', box).onclick = () => setFrom([]);
+  $$('button[data-sec]', box).forEach((b) => { b.onclick = () => {
+    const list = boxes().filter((x) => x.dataset.sec === b.dataset.sec);
+    const on = !list.every((x) => x.checked);
+    list.forEach((x) => { x.checked = on; x.indeterminate = false; delete x.dataset.part; });
+    count();
+  }; });
+  $('#permClose', box).onclick = () => { box.innerHTML = ''; };
+  $('form', box).onsubmit = act(async (e) => {
+    e.preventDefault();
+    const out = new Set(cur.filter((k) => hideKeys.includes(k)));
+    for (const x of boxes()) {
+      const it = byNo.get(x.dataset.no);
+      if (x.checked) it.keys.forEach((k) => out.add(k));
+      else if (x.dataset.part) it.keys.filter((k) => have.has(k)).forEach((k) => out.add(k)); // untouched partial item stays as it was
+    }
+    try { await onSave([...out], e.target); } catch (err) { $('#permErr', box).textContent = err.message; return; }
+  });
+  count();
+  box.scrollIntoView({ behavior: 'smooth' });
+}
+
 // Full-screen map picker (shared map.html in an iframe). Resolves to
 // {lat, lng, address} when saved, or null when cancelled.
 // Kontragentlar: a "new household / customer / supplier / staff / agent" form either takes
@@ -264,7 +321,7 @@ const PAGES = [
   ['suppliers', 'Xonadonlar', 'suppliers.view', 'milk'],
   ['catalog', 'Sut mahsulotlari', 'catalog.manage', 'milk'],
   ['reports', "Sut yig'ish hisobotlari", 'reports.view', 'reports'],
-  ['staff', 'Xodimlar', 'staff.manage', 'admin'], ['roles', 'Rollar va ruxsatlar', 'staff.manage', 'admin'], ['devices', 'Qurilmalar', 'staff.manage', 'admin'],
+  ['staff', 'Xodimlar', 'staff.manage', 'admin'], ['roles', 'Ruxsat shablonlari', 'staff.manage', 'admin'], ['devices', 'Qurilmalar', 'staff.manage', 'admin'],
   ['integrations', 'Integratsiya', 'integrations.manage', 'admin'], ['tester', 'Ilovani sinash', 'tester.use', 'admin'], ['settings', 'Sozlamalar', null, 'admin'],
 ];
 const canPage = (p) => !p[2] || [].concat(p[2]).some(can);
@@ -288,7 +345,7 @@ async function show() {
   $('#main').hidden = !me;
   if (!me) return;
   drawNav();
-  $('#whoami').textContent = `${me.name || me.login} · ${me.role}`;
+  $('#whoami').textContent = `${me.name || me.login}${me.role ? ` · ${me.role}` : ''}`;
   route();
 }
 
@@ -844,37 +901,49 @@ const views = {
 
   // ------------------------------------------------------------------ staff
   async staff(v) {
-    const [all, allRoles, sups] = await Promise.all([api('GET', '/staff'), api('GET', '/roles'), api('GET', '/suppliers')]);
+    const [all, allRoles, sups, pi] = await Promise.all([api('GET', '/staff'), api('GET', '/roles'), api('GET', '/suppliers'), api('GET', '/permission-items')]);
     // agents are not staff any more (docs/AGENT_ILOVA.md): they are kept in Agent → Agentlar
-    const agentRole = new Set(allRoles.filter((r) => !r.locked && r.permissions.includes('sales.agent')).map((r) => r.id));
-    const rows = all.filter((u) => !agentRole.has(u.role_id));
-    const roles = allRoles.filter((r) => !agentRole.has(r.id));
-    const roleOpts = roles.map((r) => [r.id, r.name]);
-    const collectRoles = new Set(roles.filter((r) => r.permissions.includes('collect.shift')).map((r) => r.id));
+    const rows = all.filter((u) => u.owner || !u.permissions.includes('sales.agent'));
+    // no roles (2026-12-04): templates only pre-tick boxes; each person keeps their own list
+    const templates = allRoles.filter((r) => !r.locked && !r.permissions.includes('sales.agent'));
+    const collects = (u) => u.permissions.includes('collect.shift');
+    const shownItems = pi.items.filter((it) => !it.keys.includes('sales.agent'));
+    const permCount = (u) => shownItems.filter((it) => it.keys.every((k) => u.permissions.includes(k))).length;
     const form = (u = {}) => [
       { name: 'name', label: 'Ism familiya', value: u.name, required: true },
+      { name: 'position', label: 'Lavozimi (kartochkada ko\'rinadi)', value: u.position, placeholder: 'Texnolog' },
       { name: 'login', label: 'Login (telefon raqam yoki so\'z)', value: u.login, required: true, placeholder: '901234567' },
       { name: 'phone', label: 'Telefon', value: u.phone, inputmode: 'tel' },
       { name: 'password', label: u.id ? 'Yangi parol (o\'zgartirmaslik uchun bo\'sh)' : 'Parol (kamida 6 belgi)', type: 'password', required: !u.id },
-      { name: 'roleId', label: 'Rol (ruxsatlar)', type: 'select', options: roleOpts, value: u.role_id ?? roles.find((r) => r.code === 'collector')?.id },
+      ...(u.id ? [] : [{ name: 'tpl', label: 'Ruxsatlar (keyin istalganini o\'zgartirasiz)', type: 'select',
+        options: [['', "Bo'sh — o'zim belgilayman"], ...templates.map((r) => [r.id, `Shablon: ${r.name}`])], value: '' }]),
+      { name: 'owner', label: 'Rahbar — barcha ruxsatlar doim (o\'zgartirib bo\'lmaydi)', type: 'checkbox', value: !!u.owner },
       { name: 'isTest', label: 'Test xodim (hisobotlarga kirmaydi, qurilma cheklovi yo\'q)', type: 'checkbox', value: u.is_test },
       { name: 'kiosk', label: 'Monoblokdan foydalanadi (PIN bilan kiradi). Belgilanmasa — faqat telefondagi ilovada ishlaydi, PIN so\'ralmaydi', type: 'checkbox', value: !!u.kiosk },
     ];
     // an ordinary staff member: no login (only the balance, the salary later); a login can be given any time
     const newForm = () => [{ name: 'noLogin', label: "Oddiy xodim — ilovaga kirmaydi (login va parol shart emas; faqat balansi yuritiladi)", type: 'checkbox', value: false }, ...form()];
-    const toBody = (d) => ({ ...d, roleId: Number(d.roleId), password: d.password || undefined });
+    const toBody = (d, u = null) => {
+      const { tpl, owner, ...rest } = d;
+      const body = { ...rest, password: d.password || undefined };
+      if (!u) { if (owner) body.owner = true; else if (tpl) body.roleId = Number(tpl); else body.permissions = []; }
+      else if (!!owner !== !!u.owner) { body.owner = !!owner; if (!owner) body.permissions = []; }
+      return body;
+    };
     v.innerHTML = `
       <div class="card"><div class="row" style="justify-content:space-between"><h2>Xodimlar</h2><button id="add">+ Yangi xodim</button></div>
-      <p class="muted">Faqat kompaniya xodimlari. Agentlar — <a href="#agents">Agent → Agentlar</a> bo'limida.</p>
+      <p class="muted">Rollar yo'q: har bir xodimga ruxsatlar alohida belgilanadi ("Ruxsatlar" tugmasi). Agentlar — <a href="#agents">Agent → Agentlar</a> bo'limida.</p>
       <div class="table-wrap"><table>
-        <tr><th>Ism</th><th>Login</th><th>Rol</th><th class="num">Yashirilgan</th><th>Qurilmalar</th><th>Oxirgi faollik</th><th></th></tr>
+        <tr><th>Ism</th><th>Login</th><th>Lavozimi</th><th class="num">Ruxsatlar</th><th class="num">Yashirilgan</th><th>Qurilmalar</th><th>Oxirgi faollik</th><th></th></tr>
         ${rows.map((u) => `<tr ${u.active ? '' : 'class="muted"'}>
           <td>${esc(u.name)} ${u.is_test ? '<span class="badge test">test</span>' : ''}${u.kiosk ? ' <span class="badge" title="Monoblokdan foydalanadi">🖥</span>' : ''}${u.active ? '' : ' (o\'chirilgan)'}<div class="muted">${esc(u.phone)}</div></td>
           <td>${u.no_login ? '<span class="muted">kirmaydi</span>' : `<code>${esc(u.login)}</code>`}</td><td>${esc(u.role_name)}</td>
-          <td class="num">${collectRoles.has(u.role_id) ? (u.hidden_count || 0) : '—'}</td>
+          <td class="num">${u.owner ? '<b>Rahbar</b> — hammasi' : `${permCount(u)} / ${shownItems.length}`}</td>
+          <td class="num">${collects(u) ? (u.hidden_count || 0) : '—'}</td>
           <td>${u.no_login ? '<span class="muted">—</span>' : `<a href="#devices?user=${u.id}">${u.devices_bound} / ${u.device_slots}</a>`}</td>
           <td>${esc(fmtDate(u.last_seen_at))}</td>
-          <td class="row">${collectRoles.has(u.role_id) ? `<button class="small" data-assign="${u.id}">Xonadonlar</button>` : ''}
+          <td class="row">${u.owner ? '' : `<button class="small" data-perms="${u.id}">Ruxsatlar</button>`}
+            ${collects(u) ? `<button class="small ghost" data-assign="${u.id}">Xonadonlar</button>` : ''}
             <button class="small ghost" data-edit="${u.id}">Tahrirlash</button>
             <button class="small ghost" data-toggle="${u.id}">${u.active ? 'O\'chirish' : 'Yoqish'}</button>
             ${!u.active ? `<button class="small ghost" data-remove="${u.id}">Butunlay o'chirish</button>` : ''}</td></tr>`).join('')}
@@ -882,7 +951,8 @@ const views = {
       <div id="assign"></div>`;
     $('#add', v).onclick = () => {
       let cpId = () => null;
-      openForm({ title: 'Yangi xodim', fields: newForm(), onSubmit: async (d) => { await api('POST', '/staff', { ...toBody(d), cpId: cpId() }); flash(d.noLogin ? "Oddiy xodim qo'shildi." : 'Qo\'shildi. Unga 1 ta qurilma joyi ochildi.'); } });
+      openForm({ title: 'Yangi xodim', fields: newForm(), onSubmit: async (d) => { await api('POST', '/staff', { ...toBody(d), cpId: cpId() });
+        flash(d.noLogin ? "Oddiy xodim qo'shildi." : `Qo'shildi. Unga 1 ta qurilma joyi ochildi.${!d.owner ? ' Endi "Ruxsatlar" tugmasi bilan ruxsatlarini tekshiring.' : ''}`); } });
       cpId = cpPicker('staff');
       const f = $('#dlg form');
       const sync = () => { for (const n of ['login', 'password']) { f.elements[n].required = !f.elements.noLogin.checked; f.elements[n].closest('label').hidden = f.elements.noLogin.checked; } };
@@ -890,10 +960,18 @@ const views = {
     };
     $$('[data-edit]', v).forEach((b) => { b.onclick = () => {
       const u = rows.find((x) => String(x.id) === b.dataset.edit);
-      openForm({ title: `${u.name || u.login} — tahrirlash`, fields: form(u.no_login ? { ...u, login: '' } : u), onSubmit: async (d) => { await api('PATCH', `/staff/${u.id}`, toBody(d)); flash('Saqlandi'); } });
+      openForm({ title: `${u.name || u.login} — tahrirlash`, fields: form(u.no_login ? { ...u, login: '' } : u), onSubmit: async (d) => {
+        if (u.owner && !d.owner && !confirm(`${u.name || u.login} endi rahbar bo'lmaydi va ruxsatlari bo'sh qoladi — keyin "Ruxsatlar" orqali belgilaysiz. Davom etasizmi?`)) return;
+        await api('PATCH', `/staff/${u.id}`, toBody(d, u)); flash('Saqlandi'); } });
       cpLock(u.cp_id);
       if (u.no_login) { const f = $('#dlg form'); f.elements.login.required = false; f.elements.password.required = false;
         f.querySelector('h2').insertAdjacentHTML('afterend', '<p class="muted">Hozir ilovaga kirmaydi. Login va parol bersangiz — kira oladi.</p>'); }
+    }; });
+    $$('[data-perms]', v).forEach((b) => { b.onclick = () => {
+      const u = rows.find((x) => String(x.id) === b.dataset.perms);
+      permEditor($('#assign', v), { title: `${u.name || u.login} — ruxsatlar`, cur: u.permissions, items: pi.items, sections: pi.sections,
+        templates, staff: rows.filter((x) => x.id !== u.id && !x.owner && x.active),
+        onSave: async (keys) => { await api('PATCH', `/staff/${u.id}`, { permissions: keys }); flash('Ruxsatlar saqlandi'); route(); } });
     }; });
     $$('[data-toggle]', v).forEach((b) => { b.onclick = act(async () => {
       const u = rows.find((x) => String(x.id) === b.dataset.toggle);
@@ -977,57 +1055,37 @@ const views = {
 
   // ------------------------------------------------------------------ roles & permissions
   async roles(v) {
-    const [allRoles, allPerms] = await Promise.all([api('GET', '/roles'), api('GET', '/permissions')]);
-    // company staff only: the agent role and the agent's own permission stay out (Agent bo'limi)
-    const roles = allRoles.filter((r) => r.locked || !r.permissions.includes('sales.agent'));
-    const perms = allPerms.filter((p) => p.key !== 'sales.agent');
-    const groups = [];
-    for (const p of perms) {
-      let g = groups.find((x) => x.name === p.group);
-      if (!g) groups.push(g = { name: p.group, items: [] });
-      g.items.push(p);
-    }
+    const [allRoles, pi] = await Promise.all([api('GET', '/roles'), api('GET', '/permission-items')]);
+    // templates only (no roles): they pre-tick a new person's boxes; nobody "has" a template.
+    // The Rahbar is a mark on the person, not a template. The agent's own stays in Agent.
+    const roles = allRoles.filter((r) => !r.locked && !r.permissions.includes('sales.agent'));
+    const shownItems = pi.items.filter((it) => !it.keys.includes('sales.agent'));
+    const nos = (r) => shownItems.filter((it) => it.keys.every((k) => r.permissions.includes(k))).map((it) => it.no);
     v.innerHTML = `
-      <div class="card"><div class="row" style="justify-content:space-between"><h2>Rollar (ruxsatlar to'plami)</h2><button id="addRole">+ Yangi rol</button></div>
-        <p class="muted">Kompaniya ichidagi xodimlar uchun. Agentlarning ruxsatlari — <a href="#agent-perms">Agent → Agent ruxsatlari</a>.</p>
-        <div class="table-wrap"><table><tr><th>Rol</th><th class="num">Ruxsatlar</th><th class="num">Xodimlar</th><th></th></tr>
-        ${roles.map((r) => `<tr><td><b>${esc(r.name)}</b>${r.locked ? ' <span class="muted">(doim barcha ruxsatlar)</span>' : ''}</td>
-          <td class="num">${r.permissions.filter((k) => k !== 'sales.agent').length} / ${perms.length}</td><td class="num">${r.users}</td>
-          <td class="row">${r.locked ? '' : `<button class="small" data-role="${r.id}">Ruxsatlarni sozlash</button>`}
-            ${!r.code && !r.users ? `<button class="small ghost" data-delrole="${r.id}">O'chirish</button>` : ''}</td></tr>`).join('')}
+      <div class="card"><div class="row" style="justify-content:space-between"><h2>Ruxsat shablonlari</h2><button id="addRole">+ Yangi shablon</button></div>
+        <p class="muted">Rollar yo'q. Shablon faqat yangi xodimning katakchalarini tez belgilash uchun — xodimga saqlanmaydi:
+          shablonni keyin o'zgartirsangiz, avval qo'shilgan xodimlarning ruxsatlari o'zgarmaydi.</p>
+        <div class="table-wrap"><table><tr><th>Shablon</th><th>Belgilanadigan ruxsatlar</th><th></th></tr>
+        ${roles.map((r) => `<tr><td><b>${esc(r.name)}</b></td>
+          <td class="muted" style="max-width:640px">${esc(nos(r).join(', ')) || '—'}</td>
+          <td class="row"><button class="small" data-role="${r.id}">Sozlash</button>
+            ${!r.code ? `<button class="small ghost" data-delrole="${r.id}">O'chirish</button>` : ''}</td></tr>`).join('')}
         </table></div></div>
       <div id="roleEditor"></div>`;
-    const editRole = (role) => {
-      const box = $('#roleEditor', v);
-      const cur = new Set(role?.permissions ?? []);
-      box.innerHTML = `<form class="card" id="roleForm">
-        <h2>${role ? `Rol: ${esc(role.name)}` : 'Yangi rol'}</h2>
-        <label>Rol nomi <input name="name" required value="${esc(role?.name ?? '')}" placeholder="masalan: Katta omborchi"></label>
-        ${groups.map((g) => `<fieldset style="border:1px solid var(--line);border-radius:8px;margin:10px 0;padding:8px 12px">
-          <legend><b>${esc(g.name)}</b> <button type="button" class="small ghost" data-all="${esc(g.name)}">hammasi</button></legend>
-          <div class="checks" style="max-height:none">${g.items.map((p) => `<label title="${esc(p.hint ?? '')}"><input type="checkbox" name="perm" value="${p.key}" data-group="${esc(g.name)}" ${cur.has(p.key) ? 'checked' : ''}> ${esc(p.label)}</label>`).join('')}</div>
-        </fieldset>`).join('')}
-        <div class="row"><button>Saqlash</button><button type="button" class="ghost" id="cancelRole">Yopish</button></div>
-      </form>`;
-      $$('[data-all]', box).forEach((b) => { b.onclick = () => {
-        const boxes = $$(`input[data-group="${CSS.escape(b.dataset.all)}"]`, box);
-        const on = !boxes.every((x) => x.checked);
-        boxes.forEach((x) => { x.checked = on; });
-      }; });
-      $('#cancelRole', box).onclick = () => { box.innerHTML = ''; };
-      $('#roleForm', box).onsubmit = act(async (e) => {
-        e.preventDefault();
-        const body = { name: e.target.elements.name.value, permissions: $$('input[name=perm]:checked', box).map((x) => x.value) };
+    const editRole = (role) => permEditor($('#roleEditor', v), {
+      title: role ? `Shablon: ${role.name}` : 'Yangi shablon', cur: role?.permissions ?? [], items: pi.items, sections: pi.sections,
+      top: `<label style="max-width:360px">Shablon nomi <input name="tplName" required value="${esc(role?.name ?? '')}" placeholder="masalan: Katta omborchi"></label>`,
+      onSave: async (keys, form) => {
+        const body = { name: form.elements.tplName.value, permissions: keys };
         if (role) await api('PATCH', `/roles/${role.id}`, body); else await api('POST', '/roles', body);
-        flash('Rol saqlandi');
+        flash('Shablon saqlandi');
         route();
-      });
-      box.scrollIntoView({ behavior: 'smooth' });
-    };
+      },
+    });
     $('#addRole', v).onclick = () => editRole(null);
     $$('[data-role]', v).forEach((b) => { b.onclick = () => editRole(roles.find((r) => String(r.id) === b.dataset.role)); });
     $$('[data-delrole]', v).forEach((b) => { b.onclick = act(async () => {
-      if (!confirm('Rolni o\'chirasizmi?')) return;
+      if (!confirm('Shablonni o\'chirasizmi? Xodimlarning ruxsatlari o\'zgarmaydi.')) return;
       await api('DELETE', `/roles/${b.dataset.delrole}`);
       route();
     }); });
@@ -1082,7 +1140,7 @@ const views = {
         { name: 'name', label: 'Ism', value: 'Test', required: true },
         { name: 'login', label: 'Login', value: '900000000', required: true },
         { name: 'password', label: 'Parol', value: '111111', required: true },
-        { name: 'roleId', label: 'Rol', type: 'select', options: roles.map((r) => [r.id, r.name]), value: roles.find((r) => r.code === 'collector')?.id },
+        { name: 'roleId', label: 'Ruxsatlar shabloni', type: 'select', options: roles.filter((r) => !r.locked).map((r) => [r.id, r.name]), value: roles.find((r) => r.code === 'collector')?.id },
       ],
       onSubmit: async (d) => { await api('POST', '/staff', { ...d, roleId: Number(d.roleId), isTest: true }); flash('Test xodim yaratildi.'); },
     }));
@@ -1294,7 +1352,7 @@ const views = {
         e.preventDefault();
         const r = await api('PUT', '/profile', { name: e.target.elements.name.value, login: e.target.elements.login.value }, '/api/auth');
         me = r.user;
-        $('#whoami').textContent = `${me.name || me.login} · ${me.role}`;
+        $('#whoami').textContent = `${me.name || me.login}${me.role ? ` · ${me.role}` : ''}`;
         flash('Saqlandi');
       });
       $('#introFile', v).onchange = act(async (e) => {

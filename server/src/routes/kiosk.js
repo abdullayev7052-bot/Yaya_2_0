@@ -31,7 +31,7 @@ export default async function kioskRoutes(app, { db }) {
   // ones listed for this monoblock, or all when none are listed.
   const staffOf = (k) => {
     const listed = db.prepare('SELECT user_id FROM kiosk_users WHERE kiosk_id = ?').all(k.id).map((r) => r.user_id);
-    return db.prepare(`SELECT u.id, COALESCE(u.name, u.login) AS name, r.name AS role, u.pin_hash IS NOT NULL AS has_pin FROM users u LEFT JOIN roles r ON r.id = u.role_id
+    return db.prepare(`SELECT u.id, COALESCE(u.name, u.login) AS name, CASE WHEN r.code = 'admin' THEN COALESCE(u.position, 'Rahbar') ELSE COALESCE(u.position, '') END AS role, u.pin_hash IS NOT NULL AS has_pin FROM users u LEFT JOIN roles r ON r.id = u.role_id
       WHERE u.active = 1 AND u.is_test = 0 AND u.kiosk = 1 ORDER BY name`).all().filter((u) => !listed.length || listed.includes(u.id))
       .map((u) => ({ id: u.id, name: u.name, role: u.role, hasPin: !!u.has_pin }));
   };
@@ -113,7 +113,7 @@ export default async function kioskRoutes(app, { db }) {
   });
   app.get('/admin', need('staff.manage'), async () => ({
     kiosks: db.prepare('SELECT * FROM kiosks ORDER BY active DESC, name').all().map(kioskRow),
-    staff: db.prepare('SELECT u.id, COALESCE(u.name, u.login) AS name, r.name AS role, u.pin_hash IS NOT NULL AS has_pin, u.active, u.kiosk FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.is_test = 0 ORDER BY u.active DESC, u.kiosk DESC, name').all()
+    staff: db.prepare(`SELECT u.id, COALESCE(u.name, u.login) AS name, CASE WHEN r.code = 'admin' THEN COALESCE(u.position, 'Rahbar') ELSE COALESCE(u.position, '') END AS role, u.pin_hash IS NOT NULL AS has_pin, u.active, u.kiosk FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.is_test = 0 ORDER BY u.active DESC, u.kiosk DESC, name`).all()
       .map((u) => ({ ...u, has_pin: !!u.has_pin })),
   }));
   const setUsers = (id, list) => {

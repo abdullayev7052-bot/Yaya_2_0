@@ -64,7 +64,7 @@ function membersOf(db, cpId) {
   for (const v of db.prepare('SELECT id, name, phone, active FROM vendors WHERE cp_id = ?').all(cpId)) out.push({ role: 'vendor', ...v, balance: -vendorBalance(db, v.id) });
   for (const u of db.prepare('SELECT id, COALESCE(name, login) AS name, phone, active, is_test, role_id, COALESCE(no_login, 0) AS no_login FROM users WHERE cp_id = ?').all(cpId)) {
     if (isHidden(db, u)) continue;
-    const role = agents.has(u.id) || db.prepare("SELECT 1 FROM roles WHERE id = ? AND code = 'agent'").get(u.role_id) ? 'agent' : 'staff';
+    const role = agents.has(u.id) ? 'agent' : 'staff';
     // an agent's balance includes the cash they hold (their cashbox) and goods at their fault
     out.push({ role, id: u.id, name: u.name, phone: u.phone, active: u.active, no_login: !!u.no_login, balance: role === 'agent' ? agentTotal(db, u.id) : staffBalance(db, u.id) });
   }
@@ -132,11 +132,6 @@ export function counterpartyStatement(db, key) {
 }
 
 // ---------------------------------------------------------------- writing
-function plainRole(db, code, name) {
-  const r = db.prepare('SELECT id FROM roles WHERE code = ?').get(code);
-  if (r) return r.id;
-  return Number(db.prepare("INSERT INTO roles (code, name, permissions) VALUES (?, ?, '[]')").run(code, name).lastInsertRowid);
-}
 const hasRole = (db, cpId, role) => membersOf(db, cpId).some((m) => m.role === role);
 // Open one role for a counterparty (in its own section). Staff and agents get no login.
 export function addRole(db, key, role, actor) {
@@ -151,9 +146,10 @@ export function addRole(db, key, role, actor) {
       .run(cp.name, cp.phone, cp.address, cp.lat, cp.lng, actor ?? null, cp.id).lastInsertRowid);
   }
   // staff / agent without a login (an unguessable one that cannot sign in)
-  const roleId = role === 'agent' ? plainRole(db, 'agent', 'Agent') : plainRole(db, 'plain_staff', 'Oddiy xodim');
-  return Number(db.prepare('INSERT INTO users (login, name, phone, password_hash, role_id, no_login, cp_id) VALUES (?, ?, ?, ?, ?, 1, ?)')
-    .run(`cp${cp.id}-${randomUUID().slice(0, 8)}`, cp.name, cp.phone, bcrypt.hashSync(randomUUID(), 4), roleId, cp.id).lastInsertRowid);
+  // an agent is whoever has the agent permission (no roles any more)
+  const perms = role === 'agent' ? ['sales.agent'] : [];
+  return Number(db.prepare('INSERT INTO users (login, name, phone, password_hash, permissions, position, no_login, cp_id) VALUES (?, ?, ?, ?, ?, ?, 1, ?)')
+    .run(`cp${cp.id}-${randomUUID().slice(0, 8)}`, cp.name, cp.phone, bcrypt.hashSync(randomUUID(), 4), JSON.stringify(perms), role === 'agent' ? 'Agent' : null, cp.id).lastInsertRowid);
 }
 // A new counterparty from "Kontragentlar", with the roles ticked opened at once.
 export function createCounterparty(db, b, actor) {

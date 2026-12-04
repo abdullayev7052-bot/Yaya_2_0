@@ -251,8 +251,8 @@ views.vehicles = async (v) => {
 views.agents = async (v) => {
   const [agents, sets] = await Promise.all([salesApi('GET', '/agents'), salesApi('GET', '/agent-settings')]);
   const staffM = can('staff.manage');
-  const roles = staffM ? await api('GET', '/roles') : [];
-  const agentRole = roles.find((r) => r.code === 'agent') ?? roles.find((r) => !r.locked && r.permissions.includes('sales.agent'));
+  // no roles: an agent is whoever has the agent permission
+  const agentRole = staffM;
   const credit = Object.fromEntries(sets.map((x) => [x.id, x.credit_limit]));
   v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Agentlar</h2>
       ${staffM && agentRole ? '<button id="addA">+ Agent</button>' : ''}</div>
@@ -276,7 +276,7 @@ views.agents = async (v) => {
   $('#addA', v).onclick = () => {
     let cpId = () => null;
     openForm({ title: 'Yangi agent', fields: [{ name: 'noLogin', label: "Hozircha ilovaga kirmaydi (login va parolni keyin berasiz)", type: 'checkbox', value: false }, ...form()],
-      onSubmit: async (d) => { await api('POST', '/staff', { ...d, roleId: agentRole.id, cpId: cpId() }); flash("Agent qo'shildi."); } });
+      onSubmit: async (d) => { await api('POST', '/staff', { ...d, permissions: ['sales.agent'], position: 'Agent', cpId: cpId() }); flash("Agent qo'shildi."); } });
     cpId = cpPicker('agent');
     const f = $('#dlg form');
     const sync = () => { for (const n of ['login', 'password']) { f.elements[n].required = !f.elements.noLogin.checked; f.elements[n].closest('label').hidden = f.elements.noLogin.checked; } };
@@ -551,7 +551,7 @@ views['agent-perms'] = async (v) => {
   v.innerHTML = `<div class="card"><h2>Agent ruxsatlari</h2>
     <p class="muted">Har bir agent uchun kompaniya qoidalari. <b>Qaytarish limiti</b> — do'kondan limitdan oshiq qaytarish olinmaydi; o'chirilsa shu agentga limit ishlamaydi.
       <b>Qarz limiti</b> — agentning kompaniyaga qarzi shundan oshsa, adminga ogohlantirish boradi (sotuv to'xtamaydi).
-      Kompaniya xodimlarining ruxsatlari — <a href="#roles">Boshqaruv → Rollar va ruxsatlar</a>.</p></div>
+      Kompaniya xodimlarining ruxsatlari — <a href="#staff">Boshqaruv → Xodimlar</a>.</p></div>
     <div class="card table-wrap"><table><thead><tr><th>Agent</th><th style="text-align:center">Qaytarish limiti ishlaydi</th><th class="num">Qarz limiti, so'm</th><th>O'zgartirdi</th><th></th></tr></thead><tbody>
     ${rows.map((a) => `<tr data-id="${a.id}"><td><b>${esc(a.name)}</b></td>
       <td style="text-align:center"><input type="checkbox" data-f="limit" ${a.return_limit_off ? '' : 'checked'} ${edit ? '' : 'disabled'} style="width:20px;height:20px"></td>

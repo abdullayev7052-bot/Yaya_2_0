@@ -300,6 +300,25 @@ function backfillNewPermissions(db) {
   }
 }
 
+// No roles (2026-12-04): everyone but the owner gets their template's permissions as
+// their own list and its name as their position, and stops pointing at the template.
+// Nothing anyone may do changes. Runs at every start (and after a restore): only
+// people still without a list of their own are touched.
+export function detachRoles(db) {
+  const rows = db.prepare(`SELECT u.id, u.position, r.name, r.permissions FROM users u JOIN roles r ON r.id = u.role_id
+    WHERE u.permissions IS NULL AND COALESCE(r.code, '') <> 'admin'`).all();
+  const upd = db.prepare('UPDATE users SET permissions = ?, position = ?, role_id = NULL WHERE id = ?');
+  for (const u of rows) {
+    const keys = JSON.parse(u.permissions || '[]').filter((k) => PERMISSION_KEYS.has(k));
+    // people kept only for their balance (no login) carry no position
+    const pos = u.position ?? (u.name === 'Oddiy xodim' ? null : u.name);
+    upd.run(JSON.stringify(keys), pos, u.id);
+  }
+  // a person pointing at no template and with no list: nothing allowed
+  db.prepare("UPDATE users SET permissions = '[]' WHERE permissions IS NULL AND role_id IS NULL").run();
+  return rows.length;
+}
+
 // A built-in role that was taken out: its people go (or, if other records point at
 // them, are switched off), and the role goes once nobody has it.
 export function retireRole(db, code) {
@@ -440,6 +459,9 @@ export function openDb(file) {
   // Columns added to a table that already existed (a no-op when already present).
   const addColumn = (table, col, def) => { try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); } catch { /* already there */ } };
   addColumn('shifts', 'reopened_at', 'TEXT');
+  // No roles (2026-12-04): each person's own permission list and the position on their card.
+  addColumn('users', 'permissions', 'TEXT');
+  addColumn('users', 'position', 'TEXT');
   addColumn('suppliers', 'address2', 'TEXT');
   addColumn('suppliers', 'lat2', 'REAL');
   addColumn('suppliers', 'lng2', 'REAL');
@@ -461,6 +483,7 @@ export function openDb(file) {
   seedRoles(db);
   retireRole(db, 'lab');
   backfillNewPermissions(db);
+  detachRoles(db);
   db.pragma(`user_version = ${SCHEMA_VERSION}`);
   return db;
 }

@@ -28,8 +28,8 @@ export async function templateXlsx(db) {
   ws.views = [{ state: 'frozen', ySplit: 1 }];
   const products = db.prepare("SELECT name FROM products WHERE active = 1 AND kind = 'milk' ORDER BY name").all().map((p) => p.name);
   const p1 = products[0] ?? 'Yog\'li sut';
-  const collector = db.prepare(`SELECT u.login FROM users u JOIN roles r ON r.id = u.role_id
-    WHERE u.active = 1 AND u.is_test = 0 AND (r.code = 'collector' OR r.permissions LIKE '%collect.shift%') ORDER BY u.id LIMIT 1`).get()?.login ?? '901112233';
+  const collector = db.prepare(`SELECT u.login FROM users u LEFT JOIN roles r ON r.id = u.role_id
+    WHERE u.active = 1 AND u.is_test = 0 AND COALESCE(u.permissions, r.permissions, '') LIKE '%collect.shift%' ORDER BY u.id LIMIT 1`).get()?.login ?? '901112233';
   ws.addRow({ name: 'Karimova Oydin', phone: '901234567', address: 'Qo\'qon, Navbahor 12', note: '', product: p1, price: 5500, debt: 120000 });
   ws.addRow({ name: 'Karimova Oydin', phone: '901234567', product: products[1] ?? 'Yog\'siz sut', price: 3500 });
   ws.addRow({ name: 'Begmatov Sobir', phone: '+998 93 111 22 33', address: 'Dang\'ara', product: p1, price: 5400, debt: 0 });

@@ -52,10 +52,10 @@ export function saveSalesSettings(db, b) {
 // An agent is anyone whose role gives "sales.agent".
 export function isAgent(db, userId) {
   const u = db.prepare('SELECT id, role_id, active FROM users WHERE id = ?').get(userId);
-  return !!u && permsOf(db, u.role_id).has('sales.agent');
+  return !!u && permsOf(db, u.id).has('sales.agent');
 }
 export function agentIds(db) {
-  return db.prepare('SELECT id, role_id FROM users WHERE active = 1').all().filter((u) => permsOf(db, u.role_id).has('sales.agent')).map((u) => u.id);
+  return db.prepare('SELECT id, role_id FROM users WHERE active = 1').all().filter((u) => permsOf(db, u.id).has('sales.agent')).map((u) => u.id);
 }
 const cashBalance = (db, id) => r2(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ?').get(id).a);
 // Every agent has a cashbox of their own (naqd from shops lands there).

@@ -151,7 +151,10 @@ test('migrates a v3 database (separate collectors, warehouses, approved shifts) 
   const db = openDb(file);
   const ali = db.prepare("SELECT * FROM users WHERE login = '901112233'").get();
   assert.equal(ali.password_hash, 'pinhash', 'PIN becomes the password');
-  assert.equal(ali.role_id, roleIdByCode(db, 'collector'));
+  // no roles: the collector template's permissions became their own, and its name their position
+  assert.equal(ali.role_id, null);
+  assert.equal(ali.position, "Sut yig'uvchi");
+  assert.ok(JSON.parse(ali.permissions).includes('collect.shift'));
   assert.deepEqual(db.prepare('SELECT number, status FROM shifts ORDER BY number').all(), [{ number: 1, status: 'accepted' }, { number: 2, status: 'cancelled' }]);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM collections').get().n, 1, 'voided pickups dropped');
   assert.equal(db.prepare('SELECT employee_id FROM collections').get().employee_id, ali.id);

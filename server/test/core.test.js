@@ -8,7 +8,7 @@ test('smart login: one form for everyone; phone formats; panel only for admin', 
   // collector typed with country code and spaces
   const r = await call(app, 'POST', '/api/auth/login', {}, { login: '+998 90 111 22 33', password: '1234', deviceId: 'phone-0001' });
   assert.equal(r.status, 200);
-  assert.equal(r.body.user.roleCode, 'collector');
+  assert.equal(r.body.user.owner, false);
   assert.ok(r.body.user.permissions.includes('collect.shift'));
   // collector cannot use the web panel
   const p = await call(app, 'POST', '/api/auth/login', {}, { login: '901112233', password: '1234', deviceId: 'laptop-01', client: 'panel' });

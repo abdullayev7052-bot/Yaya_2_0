@@ -3,7 +3,7 @@ import ExcelJS from 'exceljs';
 import { randomInt, randomUUID } from 'node:crypto';
 import { audit, ensureDeviceSlots, resetAll, roleIdByCode } from '../db/index.js';
 import { makeGuard, normalizeLogin } from '../auth.js';
-import { PERMISSIONS, PERMISSION_KEYS } from '../permissions.js';
+import { PERMISSIONS, PERMISSION_ITEMS, PERMISSION_KEYS, SECTIONS, permsOf } from '../permissions.js';
 import { summary, exportRows, toCsv, parseRange, dailyCost, todayLocal, diffReport } from '../reports.js';
 import { balances, statement, supplierBalance } from '../ledger.js';
 import { templateXlsx, importSuppliers, exportSuppliersXlsx } from '../importer.js';
@@ -72,7 +72,10 @@ export default async function adminRoutes(app, { db }) {
 
   // ---------------------------------------------------------------- roles
   app.get('/permissions', need('staff.manage'), async () => PERMISSIONS);
+  // the numbered tick-boxes (no roles): 9 sections, each item stands for one or more keys
+  app.get('/permission-items', need('staff.manage'), async () => ({ sections: SECTIONS, items: PERMISSION_ITEMS }));
 
+  // "roles" are only templates now: they pre-tick boxes and are not kept on the person
   app.get('/roles', need('staff.manage'), async () => db.prepare(`SELECT r.*, (SELECT COUNT(*) FROM users u WHERE u.role_id = r.id) AS users
     FROM roles r ORDER BY r.locked DESC, r.id`).all()
     .map((r) => ({ ...r, permissions: r.code === 'admin' ? PERMISSIONS.map((p) => p.key) : JSON.parse(r.permissions) })));
@@ -112,15 +115,17 @@ export default async function adminRoutes(app, { db }) {
   // ---------------------------------------------------------------- staff (all users)
   const adminRole = () => roleIdByCode(db, 'admin');
   const activeAdmins = () => db.prepare('SELECT COUNT(*) n FROM users WHERE role_id = ? AND active = 1').get(adminRole()).n;
-  const roleExists = (id) => !!db.prepare('SELECT 1 FROM roles WHERE id = ?').get(id);
 
+  // Everyone with their own permission list (no roles): "owner" is the Rahbar, who
+  // always has everything but the field jobs; "position" is just the title on the card.
   app.get('/staff', need('staff.manage'), async () => db.prepare(`
-    SELECT u.id, u.login, u.name, u.phone, u.role_id, r.name AS role_name, u.is_test, u.active, u.created_at, u.kiosk, u.pin_hash IS NOT NULL AS has_pin, COALESCE(u.no_login, 0) AS no_login, u.cp_id,
+    SELECT u.id, u.login, u.name, u.phone, u.role_id, u.position, r.code = 'admin' AS owner, u.is_test, u.active, u.created_at, u.kiosk, u.pin_hash IS NOT NULL AS has_pin, COALESCE(u.no_login, 0) AS no_login, u.cp_id,
       (SELECT COUNT(*) FROM employee_hidden_suppliers eh WHERE eh.employee_id = u.id) AS hidden_count,
       (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id) AS device_slots,
       (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id AND d.device_id IS NOT NULL) AS devices_bound,
       (SELECT MAX(last_seen_at) FROM devices d WHERE d.user_id = u.id) AS last_seen_at
-    FROM users u LEFT JOIN roles r ON r.id = u.role_id ORDER BY u.is_test, u.active DESC, u.name, u.login`).all());
+    FROM users u LEFT JOIN roles r ON r.id = u.role_id ORDER BY u.is_test, u.active DESC, u.name, u.login`).all()
+    .map((u) => ({ ...u, owner: !!u.owner, role_name: u.owner ? 'Rahbar' : (u.position || ''), permissions: [...permsOf(db, u.id)] })));
 
   // Light list for filters and pickers. Only roles that actually use the filters
   // (reports, shifts) or manage staff can read it, so logins are not exposed to
@@ -131,21 +136,34 @@ export default async function adminRoutes(app, { db }) {
   app.post('/staff', need('staff.manage'), async (req, reply) => {
     const b = req.body ?? {};
     let cp = null;
-    try { cp = b.cpId ? pickCounterparty(db, b.cpId, db.prepare("SELECT 1 FROM roles WHERE id = ? AND code = 'agent'").get(num(b.roleId)) ? 'agent' : 'staff') : null; } catch (e) { return bad(reply, e.message); }
+    // what the person may do: their own list, or a template's (roleId, older clients),
+    // or everything (owner — the Rahbar)
+    const owner = !!b.owner;
+    let perms = null;
+    if (!owner) {
+      if (Array.isArray(b.permissions)) perms = cleanPerms(b.permissions);
+      else if (b.roleId != null) {
+        const t = db.prepare('SELECT code, permissions FROM roles WHERE id = ?').get(num(b.roleId));
+        if (!t) return bad(reply, 'Shablon topilmadi');
+        if (t.code === 'admin') return bad(reply, 'Rahbar uchun "Rahbar" belgisini qo\'ying');
+        perms = cleanPerms(JSON.parse(t.permissions || '[]'));
+      } else perms = [];
+    }
+    try { cp = b.cpId ? pickCounterparty(db, b.cpId, perms?.includes('sales.agent') ? 'agent' : 'staff') : null; } catch (e) { return bad(reply, e.message); }
     if (cp) { b.name = cp.name; b.phone = cp.phone; }
     // an ordinary staff member (or an agent) without a login: only their balance is kept
     if (b.noLogin) { b.login = `x${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`; b.password = randomUUID(); }
     const login = normalizeLogin(b.login);
-    const roleId = num(b.roleId);
     if (!/^[a-z0-9_.-]{3,32}$/.test(login)) return bad(reply, 'Login 3–32 belgi: kichik harf, raqam, _ . - (telefon raqam ham bo\'ladi)');
     if (!b.password || String(b.password).length < 6) return bad(reply, 'Parol kamida 6 belgi bo\'lsin');
-    if (!roleId || !roleExists(roleId)) return bad(reply, 'Rolni tanlang');
     if (db.prepare('SELECT 1 FROM users WHERE login = ?').get(login)) return bad(reply, 'Bu login band');
+    const position = str(b.position, 60) ?? (b.roleId != null && !owner ? db.prepare('SELECT name FROM roles WHERE id = ?').get(num(b.roleId))?.name : null) ?? null;
     // "Uses the monoblock": only then is a PIN asked for and the person shown there.
-    const id = Number(db.prepare('INSERT INTO users (login, name, phone, password_hash, role_id, is_test, kiosk, cp_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(login, str(b.name), str(b.phone, 30)?.replace(/[^\d+]/g, '') || null, bcrypt.hashSync(String(b.password), 10), roleId, Number(!!b.isTest), Number(!!b.kiosk), cp?.id ?? null).lastInsertRowid);
+    const id = Number(db.prepare('INSERT INTO users (login, name, phone, password_hash, role_id, permissions, position, is_test, kiosk, cp_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(login, str(b.name), str(b.phone, 30)?.replace(/[^\d+]/g, '') || null, bcrypt.hashSync(String(b.password), 10), owner ? adminRole() : null,
+        owner ? null : JSON.stringify(perms), position, Number(!!b.isTest), Number(!!b.kiosk), cp?.id ?? null).lastInsertRowid);
     if (b.noLogin) db.prepare('UPDATE users SET no_login = 1 WHERE id = ?').run(id); else ensureDeviceSlots(db, id);
-    log(req, 'user.create', { id, login, name: b.name, roleId, noLogin: !!b.noLogin });
+    log(req, 'user.create', { id, login, name: b.name, owner, position, permissions: perms, noLogin: !!b.noLogin });
     return { id };
   });
 
@@ -154,8 +172,15 @@ export default async function adminRoutes(app, { db }) {
     const b = req.body ?? {};
     const target = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
     if (!target) return reply.code(404).send({ error: 'Topilmadi' });
-    const roleId = b.roleId == null ? null : num(b.roleId);
-    if (b.roleId != null && (!roleId || !roleExists(roleId))) return bad(reply, 'Rol noto\'g\'ri');
+    // permissions: their own list (no roles). A template (roleId, older clients) is copied in.
+    let perms = Array.isArray(b.permissions) ? cleanPerms(b.permissions) : null;
+    let makeOwner = b.owner == null ? null : !!b.owner;
+    if (b.roleId != null) {
+      const t = db.prepare('SELECT code, name, permissions FROM roles WHERE id = ?').get(num(b.roleId));
+      if (!t) return bad(reply, 'Rol noto\'g\'ri');
+      if (t.code === 'admin') makeOwner = true;
+      else { perms = cleanPerms(JSON.parse(t.permissions || '[]')); makeOwner = makeOwner ?? false; if (b.position == null) b.position = t.name; }
+    }
     if (b.password && String(b.password).length < 6) return bad(reply, 'Parol kamida 6 belgi bo\'lsin');
     let login = null;
     if (b.login != null && b.login !== target.login) {
@@ -164,20 +189,26 @@ export default async function adminRoutes(app, { db }) {
       if (db.prepare('SELECT 1 FROM users WHERE login = ? AND id != ?').get(login, id)) return bad(reply, 'Bu login band');
     }
     // Never lock everyone out: the last active admin keeps the admin role.
-    const losesAdmin = target.role_id === adminRole() && target.active && ((roleId && roleId !== adminRole()) || b.active === false);
-    if (losesAdmin && activeAdmins() <= 1) return bad(reply, 'Kamida bitta faol admin qolishi kerak');
-    db.prepare(`UPDATE users SET login = COALESCE(?, login), name = COALESCE(?, name), phone = COALESCE(?, phone), role_id = COALESCE(?, role_id),
+    const wasOwner = target.role_id === adminRole();
+    const losesAdmin = wasOwner && target.active && (makeOwner === false || b.active === false);
+    if (losesAdmin && activeAdmins() <= 1) return bad(reply, 'Kamida bitta faol rahbar qolishi kerak');
+    if (perms && !makeOwner && wasOwner && makeOwner !== false) return bad(reply, 'Rahbar doim barcha ruxsatlarga ega. Avval "Rahbar" belgisini olib tashlang.');
+    db.prepare(`UPDATE users SET login = COALESCE(?, login), name = COALESCE(?, name), phone = COALESCE(?, phone),
       password_hash = COALESCE(?, password_hash), active = COALESCE(?, active), is_test = COALESCE(?, is_test) WHERE id = ?`)
-      .run(login, str(b.name), b.phone == null ? null : str(b.phone, 30)?.replace(/[^\d+]/g, '') ?? '', roleId,
+      .run(login, str(b.name), b.phone == null ? null : str(b.phone, 30)?.replace(/[^\d+]/g, '') ?? '',
         b.password ? bcrypt.hashSync(String(b.password), 10) : null, b.active == null ? null : Number(!!b.active),
         b.isTest == null ? null : Number(!!b.isTest), id);
+    if (b.position != null) db.prepare('UPDATE users SET position = ? WHERE id = ?').run(str(b.position, 60) ?? null, id);
+    if (makeOwner === true && !wasOwner) db.prepare('UPDATE users SET role_id = ?, permissions = NULL WHERE id = ?').run(adminRole(), id);
+    else if (makeOwner === false && wasOwner) db.prepare('UPDATE users SET role_id = NULL, permissions = ? WHERE id = ?').run(JSON.stringify(perms ?? []), id);
+    else if (perms && !wasOwner) db.prepare('UPDATE users SET role_id = NULL, permissions = ? WHERE id = ?').run(JSON.stringify(perms), id);
     // a staff member / agent opened without a login gets one: they can sign in from now on
     if (target.no_login && login && b.password) db.prepare('UPDATE users SET no_login = 0 WHERE id = ?').run(id);
     if (target.no_login && (!login || !b.password) && (b.login || b.password)) return bad(reply, 'Kirish uchun login va parolni birga bering');
     memberChanged(db, 'staff', id);
     // Off the monoblock: the PIN goes too.
     if (b.kiosk != null) db.prepare(`UPDATE users SET kiosk = ?${b.kiosk ? '' : ', pin_hash = NULL'} WHERE id = ?`).run(Number(!!b.kiosk), id);
-    log(req, 'user.update', { id, login: login ?? target.login, name: b.name ?? target.name, roleId, active: b.active, passwordChanged: !!b.password });
+    log(req, 'user.update', { id, login: login ?? target.login, name: b.name ?? target.name, owner: makeOwner ?? undefined, position: b.position, permissions: perms ?? undefined, active: b.active, passwordChanged: !!b.password });
     return { ok: true };
   });
 

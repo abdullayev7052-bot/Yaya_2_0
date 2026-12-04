@@ -141,7 +141,7 @@ export default function Home({ tick, refresh, onLogout }) {
           <Logo size={28} />
           <Text style={[s.text, { flex: 1, fontWeight: '700' }]} numberOfLines={1}>{api.getBrand().companyName || 'Yaya'}</Text>
           <OutboxBadge />
-          <Text style={s.muted} numberOfLines={1}>{me?.name || me?.login} · {me?.role}</Text>
+          <Text style={s.muted} numberOfLines={1}>{me?.name || me?.login}{me?.role ? ` · ${me.role}` : ''}</Text>
           {api.getSession()?.kiosk && (
             <Pressable onPress={onLogout} style={[s.btnGhost, { paddingVertical: 8, paddingHorizontal: 14 }]}>
               <Text style={s.btnGhostText}>⇄ Almashish</Text>
