@@ -127,6 +127,17 @@ export function lastPurchaseCost(db, productId) {
   return row?.unit_cost ?? db.prepare("SELECT unit_cost FROM lots WHERE product_id = ? AND COALESCE(status, 'new') <> 'washed' ORDER BY produced_at DESC, id DESC LIMIT 1").get(productId)?.unit_cost ?? 0;
 }
 
+// "Oxirgi narx" for an inventory surplus: the unit cost the product last came in at from a
+// purchase or from production (the cost is never filled in for the user — only shown).
+const IN_TYPES = { purchase: 'Xarid', production: 'Ishlab chiqarish', stage_move: 'Ishlab chiqarish', shift_close: 'Ishlab chiqarish' };
+export function lastInCost(db, productId) {
+  const row = db.prepare(`SELECT l.unit_cost, l.created_at, d.type, d.number FROM lots l JOIN docs d ON d.id = l.doc_id
+    WHERE l.product_id = ? AND d.type IN (${Object.keys(IN_TYPES).map(() => '?').join(', ')}) AND d.status = 'posted' AND COALESCE(l.status, 'new') <> 'washed'
+    ORDER BY l.produced_at DESC, l.id DESC LIMIT 1`).get(productId, ...Object.keys(IN_TYPES));
+  if (!row) return null;
+  return { cost: r2(row.unit_cost), source: IN_TYPES[row.type], doc: `${DOC_TYPES[row.type]?.prefix ?? ''}-${row.number}`, at: row.created_at };
+}
+
 export function lastUnitCost(db, productId) {
   return db.prepare('SELECT unit_cost FROM lots WHERE product_id = ? ORDER BY produced_at DESC, id DESC LIMIT 1').get(productId)?.unit_cost ?? 0;
 }
@@ -538,8 +549,9 @@ function postDocTx(db, id, actor, opts = {}) {
     for (const l of counted.values()) {
       const book = productBalance(db, wh, l.product_id);
       const diff = r3(l.qty - book);
-      const suggest = diff > EPS ? lastPurchaseCost(db, l.product_id) : null;
-      db.prepare('UPDATE doc_lines SET meta = ? WHERE id = ?').run(JSON.stringify({ book, diff, ...(suggest != null ? { suggest_cost: suggest } : {}) }), l.id);
+      const last = diff > EPS ? lastInCost(db, l.product_id) : null;
+      const suggest = diff > EPS ? (last?.cost ?? lastPurchaseCost(db, l.product_id)) : null; // the preview's estimate only
+      db.prepare('UPDATE doc_lines SET meta = ? WHERE id = ?').run(JSON.stringify({ book, diff, ...(suggest != null ? { suggest_cost: suggest } : {}), ...(last ? { last_cost: last } : {}) }), l.id);
       if (diff > EPS) {
         const g = given?.[l.product_id] ?? given?.[String(l.product_id)];
         if (actor !== 'preview' && !(g !== undefined && g !== null && g !== '' && Number(g) >= 0)) { noCost.push(productName(db, l.product_id)); continue; }
@@ -853,7 +865,7 @@ export function docDetail(db, id) {
       const m = meta(l.meta);
       const cost = db.prepare("SELECT ROUND(SUM(ABS(cost)), 2) AS c FROM stock_moves WHERE line_id = ? AND qty < 0 AND COALESCE(kind, '') NOT IN ('reversal','settle')").get(l.id)?.c
         ?? db.prepare("SELECT ROUND(SUM(cost), 2) AS c FROM stock_moves WHERE line_id = ? AND qty > 0 AND COALESCE(kind, '') NOT IN ('reversal','settle')").get(l.id)?.c;
-      return { id: l.id, product_id: l.product_id, product: l.product, unit: l.unit, qty: l.qty, unit_cost: l.unit_cost, expires_at: l.expires_at, book: m.book, diff: m.diff, suggest_cost: m.suggest_cost ?? null, cost: cost ?? null };
+      return { id: l.id, product_id: l.product_id, product: l.product, unit: l.unit, qty: l.qty, unit_cost: l.unit_cost, expires_at: l.expires_at, book: m.book, diff: m.diff, suggest_cost: m.suggest_cost ?? null, last_cost: m.last_cost ?? null, cost: cost ?? null };
     });
   return {
     ...summarize(db, d),

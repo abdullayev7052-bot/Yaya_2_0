@@ -167,14 +167,18 @@ async function inventoryPost(id) {
   const m = await loadMeta();
   const rows = pv.lines.map((l) => `<tr><td>${esc(l.product)}</td><td class="num">${fmtQty(l.book)}</td><td class="num">${fmtQty(l.qty)}</td>
     <td class="num" style="color:${l.diff < 0 ? 'var(--err)' : 'var(--ok)'}">${l.diff > 0 ? '+' : ''}${fmtQty(l.diff)}</td>
-    ${costs() ? `<td class="num">${l.diff > 0 ? `<input data-sc="${l.product_id}" type="number" min="0" step="any" required value="${l.suggest_cost ?? ''}" style="width:110px" title="Oxirgi kirim narxi tavsiya qilingan">` : fmtMoney(-l.cost)}</td>` : ''}</tr>`).join('');
+    ${costs() ? `<td class="num">${l.diff > 0 ? `<div style="display:flex;gap:8px;align-items:center;justify-content:flex-end">
+        <span class="muted" style="font-size:12px;text-align:right;line-height:1.3">${l.last_cost
+          ? `Oxirgi narx: <a href="#" data-last="${l.product_id}" data-v="${l.last_cost.cost}" title="Maydonga qo'yish"><b>${fmtNum(l.last_cost.cost, 2)}</b></a><br>${esc(l.last_cost.source)} · ${esc(l.last_cost.doc)} · ${esc(fmtDate(l.last_cost.at).slice(0, 10))}`
+          : "Oxirgi narx: yo'q<br>(xarid / ishlab chiqarish bo'lmagan)"}</span>
+        <input data-sc="${l.product_id}" type="number" min="0" step="any" required placeholder="Tannarx" style="width:110px"></div>` : fmtMoney(-l.cost)}</td>` : ''}</tr>`).join('');
   const hasSurplus = pv.lines.some((l) => l.diff > 0);
   const loss = pv.loss ?? 0;
   const needSplit = costs() && loss > 0;
   dlg.innerHTML = `<form method="dialog">
     <h2>Inventarizatsiya natijasi</h2>
     ${pv.lines.length ? `<div class="table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">Hisobda</th><th class="num">Sanalgan</th><th class="num">Farq</th>${costs() ? '<th class="num">Summa / ortiqcha: 1 birlik tannarxi</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>` : '<p>Farq yo\'q — hisob va sanoq bir xil.</p>'}
-    ${costs() ? `<p>Kamomad: <b class="err">${fmtMoney(loss)}</b>${hasSurplus ? ' · Ortiqcha chiqqan mahsulot omborga shu tannarxda kiradi (oxirgi kirim narxi tavsiya qilingan — tekshiring)' : ''}</p>` : ''}
+    ${costs() ? `<p>Kamomad: <b class="err">${fmtMoney(loss)}</b>${hasSurplus ? " · <b>Ortiqcha chiqqan mahsulot omborga siz yozgan tannarxda kiradi</b> — har biriga 1 birlik tannarxini yozing (oxirgi narxni bossangiz, maydonga qo'yiladi)" : ''}</p>` : ''}
     ${needSplit ? `<fieldset style="border:1px solid var(--line);border-radius:8px;display:grid;gap:8px"><legend>Kamomad kim hisobiga?</legend>
       <label style="display:flex;gap:8px;color:var(--text)"><input type="radio" name="who" value="company" checked> Hammasi kompaniya hisobiga</label>
       <label style="display:flex;gap:8px;color:var(--text)"><input type="radio" name="who" value="staff"> Xodim(lar) hisobiga — summalarni bo'lish</label>
@@ -188,6 +192,7 @@ async function inventoryPost(id) {
   </form>`;
   const form = $('form', dlg);
   $('button[value=cancel]', dlg).onclick = () => { dlg.close(); setHash('stock-doc', { id }); route(); };
+  $$('[data-last]', dlg).forEach((a) => { a.onclick = (e) => { e.preventDefault(); const i = $(`[data-sc="${a.dataset.last}"]`, dlg); i.value = a.dataset.v; i.focus(); }; });
   const split = [];
   const drawSplit = () => {
     const box = $('#split', dlg); if (!box) return;

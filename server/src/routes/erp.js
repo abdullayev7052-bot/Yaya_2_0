@@ -20,7 +20,7 @@ import { resyncProduct } from '../erp/tex.js';
 import { OXLIQ_PLACE, oxliqShown, cancelOxliq, createOxliq, finishedQty, listOxliq, oxliqDetail, oxliqProducts } from '../erp/oxliq.js';
 import { alertsFor } from '../erp/watch.js';
 
-const COST_KEYS = new Set(['cost', 'unit_cost', 'total_cost', 'amount', 'balance', 'loss', 'surplus', 'spread', 'spread_cost', 'suggest_cost', 'cost_base']);
+const COST_KEYS = new Set(['cost', 'unit_cost', 'total_cost', 'amount', 'balance', 'loss', 'surplus', 'spread', 'spread_cost', 'suggest_cost', 'last_cost', 'cost_base']);
 export function stripCosts(v) {
   if (Array.isArray(v)) return v.map(stripCosts);
   if (v && typeof v === 'object' && !(v instanceof Buffer)) {

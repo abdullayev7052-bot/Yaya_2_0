@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Inventarizatsiya ortiqchasi: tannarx so'raladi, "Oxirgi narx" ko'rinadi, 2026-12-04
+- Sanoqda ombordagidan ko'p chiqsa, tizim har bir mahsulot uchun 1 birlik tannarxini so'raydi (maydon bo'sh turadi, oldindan to'ldirilmaydi); ortiqcha omborga aynan shu yozilgan tannarxda kiradi.
+- Maydon oldida ma'lumot: **Oxirgi narx** — mahsulot oxirgi marta xariddan yoki ishlab chiqarishdan omborga qanday tannarxda kirgani, hujjati va sanasi bilan (masalan "800 · Xarid · XK-1"). Raqamni bossangiz maydonga qo'yiladi. Xarid / ishlab chiqarish bo'lmagan bo'lsa — "Oxirgi narx: yo'q".
+- Tannarxni ko'rmaydigan xodimga bu ma'lumot ko'rinmaydi (avvalgidek).
+
 ## Yaya 2.0 — Omborni o'chirish, 2026-12-04
 - **Ombor → Omborlar**: nofaol omborda **O'chirish** tugmasi (tasdiq so'raladi). Faqat ichida mahsulot bo'lmasa o'chadi.
 - Hech qachon ishlatilmagan ombor butunlay o'chadi; tarixi bor ombor ro'yxatdan yo'qoladi, eski hujjatlarda nomi qoladi.
