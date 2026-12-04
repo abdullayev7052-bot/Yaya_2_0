@@ -1,15 +1,22 @@
 import { useRef, useState } from 'react';
 import { PanResponder, Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import * as store from './db';
 import { C } from './ui';
 
 // Tezkor panel: a small round ⚡ button over every screen (monoblock and phone). It can be
 // dragged anywhere (the place is kept per person on this device); a tap opens the
-// person's shortcuts around it in a circle — emoji only, the name shows on a long press
+// person's shortcuts around it in a circle — an icon only (Material Design Icons, the
+// path comes from the server with each shortcut), the name shows on a long press
 // (or on hover with a mouse). The admin picks the shortcuts in the panel (Xodimlar →
 // ⚡ Tezkor panel); Home only passes the ones this person may use.
 const BTN = 56;
 const ITEM = 54;
+const BOLT = 'M11 15H6L13 1V9H18L11 23V15Z';
+const CLOSE = 'M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z';
+export const Icon = ({ d, size = 24, color }) => (
+  <View pointerEvents="none"><Svg width={size} height={size} viewBox="0 0 24 24"><Path d={d} fill={color} /></Svg></View>
+);
 
 export function QuickPanel({ userId, items, onAction }) {
   const { width, height } = useWindowDimensions();
@@ -75,7 +82,7 @@ export function QuickPanel({ userId, items, onAction }) {
           style={({ pressed }) => ({ position: 'absolute', left: x, top: y, width: ITEM, height: ITEM, borderRadius: ITEM / 2,
             backgroundColor: C.card, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center',
             shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 8, elevation: 8, transform: [{ scale: pressed ? 0.92 : 1 }] })}>
-          <Text style={{ fontSize: 26 }}>{it.emoji}</Text>
+          <Icon d={it.path} size={27} color={C.text} />
         </Pressable>
       ))}
       {open && shown && (
@@ -88,7 +95,7 @@ export function QuickPanel({ userId, items, onAction }) {
         style={{ position: 'absolute', left: pos.x, top: pos.y, width: BTN, height: BTN, borderRadius: BTN / 2,
           backgroundColor: open ? C.text : C.accent, alignItems: 'center', justifyContent: 'center',
           shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 10, elevation: 12, ...(web ? { cursor: drag ? 'grabbing' : 'pointer', userSelect: 'none' } : {}) }}>
-        <Text style={{ fontSize: 26, color: open ? C.bg : C.accentText }}>{open ? '✕' : '⚡'}</Text>
+        <Icon d={open ? CLOSE : BOLT} size={28} color={open ? C.bg : C.accentText} />
       </View>
     </View>
   );

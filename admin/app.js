@@ -1020,14 +1020,18 @@ const views = {
         templates, staff: rows.filter((x) => x.id !== u.id && !x.owner && x.active),
         onSave: async (keys) => { await api('PATCH', `/staff/${u.id}`, { permissions: keys }); flash('Ruxsatlar saqlandi'); route(); } });
     }; });
-    // Tezkor panel: up to 6 shortcuts (emoji only) behind the app's round ⚡ button
+    // Tezkor panel: up to 6 shortcuts (an icon each) behind the app's round ⚡ button
     $$('[data-quick]', v).forEach((b) => { b.onclick = act(async () => {
       const u = rows.find((x) => String(x.id) === b.dataset.quick);
       const [cat, cur] = await Promise.all([api('GET', '/quick-actions'), api('GET', `/staff/${u.id}/quick`)]);
       const byKey = new Map(cat.actions.map((a) => [a.key, a]));
       const groups = [...new Set(cat.actions.map((a) => a.group))];
       const others = rows.filter((x) => x.id !== u.id && x.quick);
-      let items = cur.items.map((x) => ({ key: x.key, emoji: x.emoji }));
+      let items = cur.items.map((x) => ({ key: x.key, icon: x.icon }));
+      let pickFor = null; // the row whose icon is being chosen
+      const BOLT = 'M11 15H6L13 1V9H18L11 23V15Z';
+      const svg = (d, size = 22) => (d ? `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="currentColor" aria-hidden="true"><path d="${d}"/></svg>` : '');
+      const tile = (name, size = 44, on = false) => `<span style="display:inline-flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border-radius:50%;border:1px solid ${on ? 'var(--accent)' : 'var(--line)'};background:${on ? 'var(--accent)' : 'var(--card)'};color:${on ? 'var(--accent-text,#fff)' : 'var(--text)'}">${svg(cat.icons[name], Math.round(size * 0.5))}</span>`;
       let warn = new Set(cur.warnings);
       const box = $('#assign', v);
       const check = async () => { warn = new Set((await api('POST', `/staff/${u.id}/quick/check`, { items })).warnings); };
@@ -1035,20 +1039,26 @@ const views = {
         const free = cat.actions.filter((a) => !items.some((x) => x.key === a.key));
         box.innerHTML = `<div class="card">
           <h2>⚡ ${esc(u.name || u.login)} — Tezkor panel</h2>
-          <p class="muted">Ilovada (monoblok va telefon) yumaloq ⚡ tugma chiqadi; bosilganda shu belgilar doira bo'ylab ochiladi. ${cat.max} tagacha. Faqat emoji ko'rinadi (nomi uzoq bosilganda chiqadi). Hech narsa tanlanmasa — tugma chiqmaydi.</p>
+          <p class="muted">Ilovada (monoblok va telefon) yumaloq ⚡ tugma chiqadi; bosilganda shu belgilar doira bo'ylab ochiladi. ${cat.max} tagacha. Faqat belgi (icon) ko'rinadi, nomi uzoq bosilganda chiqadi. Belgini almashtirish uchun uni bosing. Hech narsa tanlanmasa — tugma chiqmaydi.</p>
           ${items.length ? `<div class="table-wrap"><table>
             <tr><th>Belgi</th><th>Amal</th><th></th></tr>
             ${items.map((x, i) => `<tr>
-              <td><input data-emoji="${i}" value="${esc(x.emoji)}" maxlength="8" style="width:64px;font-size:22px;text-align:center"></td>
+              <td><button type="button" data-icon="${i}" title="Belgini almashtirish" style="padding:0;border:0;background:none;cursor:pointer">${tile(x.icon, 44, pickFor === i)}</button></td>
               <td>${esc(byKey.get(x.key)?.name)} <span class="muted">· ${esc(byKey.get(x.key)?.group)}</span>
                 ${warn.has(x.key) ? `<div style="color:var(--danger,#c0392b)">⚠ Bu xodimda bu amalga ruxsat yo'q — ilovada ko'rinmaydi</div>` : ''}</td>
               <td class="row"><button class="small ghost" data-up="${i}" ${i ? '' : 'disabled'}>↑</button>
                 <button class="small ghost" data-down="${i}" ${i < items.length - 1 ? '' : 'disabled'}>↓</button>
                 <button class="small ghost" data-del="${i}">✕</button></td></tr>`).join('')}
-          </table></div>` : `<p class="muted">Hozircha bo'sh — ilovada ⚡ tugma chiqmaydi.</p>`}
+          </table></div>
+          ${pickFor != null && items[pickFor] ? `<div class="card" style="margin-top:8px">
+            <div class="row" style="justify-content:space-between;align-items:center"><b>${esc(byKey.get(items[pickFor].key)?.name)} — belgini tanlang</b><button class="small ghost" id="qPickClose">✕</button></div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">${Object.keys(cat.icons).map((n) => `<button type="button" data-pick="${n}" title="${n}" style="padding:0;border:0;background:none;cursor:pointer">${tile(n, 46, items[pickFor].icon === n)}</button>`).join('')}</div></div>` : ''}
+          <div class="row" style="margin-top:10px;align-items:center;gap:10px"><span class="muted">Ilovada:</span>${items.map((x) => tile(x.icon, 46)).join('')}
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:52px;height:52px;border-radius:50%;background:var(--accent);color:var(--accent-text,#fff)">${svg(BOLT, 26)}</span></div>`
+          : `<p class="muted">Hozircha bo'sh — ilovada ⚡ tugma chiqmaydi.</p>`}
           <div class="row" style="margin-top:8px;align-items:center">
             <select id="qAdd" ${items.length >= cat.max ? 'disabled' : ''}><option value="">— Amal tanlang —</option>
-              ${groups.map((g) => { const list = free.filter((a) => a.group === g); return list.length ? `<optgroup label="${esc(g)}">${list.map((a) => `<option value="${a.key}">${a.emoji} ${esc(a.name)}</option>`).join('')}</optgroup>` : ''; }).join('')}</select>
+              ${groups.map((g) => { const list = free.filter((a) => a.group === g); return list.length ? `<optgroup label="${esc(g)}">${list.map((a) => `<option value="${a.key}">${esc(a.name)}</option>`).join('')}</optgroup>` : ''; }).join('')}</select>
             <button class="small" id="qAddBtn" ${items.length >= cat.max ? 'disabled' : ''}>+ Qo'shish</button>
             ${items.length >= cat.max ? `<span class="muted">${cat.max} ta — eng ko'pi</span>` : ''}
           </div>
@@ -1056,20 +1066,22 @@ const views = {
             <select id="qCopy"><option value="">— Boshqa xodimdan nusxa olish —</option>${others.map((o) => `<option value="${o.id}">${esc(o.name || o.login)} (${o.quick})</option>`).join('')}</select>
             <button class="small ghost" id="qCopyBtn">Nusxa olish</button></div>` : ''}
           <p class="row" style="margin-top:12px"><button id="qSave">Saqlash</button><button class="ghost" id="qClose">Yopish</button></p></div>`;
-        $$('[data-emoji]', box).forEach((inp) => { inp.oninput = () => { items[Number(inp.dataset.emoji)].emoji = inp.value.trim(); }; });
-        $$('[data-up]', box).forEach((x) => { x.onclick = () => { const i = Number(x.dataset.up); [items[i - 1], items[i]] = [items[i], items[i - 1]]; draw(); }; });
-        $$('[data-down]', box).forEach((x) => { x.onclick = () => { const i = Number(x.dataset.down); [items[i + 1], items[i]] = [items[i], items[i + 1]]; draw(); }; });
-        $$('[data-del]', box).forEach((x) => { x.onclick = () => { items.splice(Number(x.dataset.del), 1); draw(); }; });
+        $$('[data-icon]', box).forEach((x) => { x.onclick = () => { const i = Number(x.dataset.icon); pickFor = pickFor === i ? null : i; draw(); }; });
+        $$('[data-pick]', box).forEach((x) => { x.onclick = () => { items[pickFor].icon = x.dataset.pick; pickFor = null; draw(); }; });
+        if ($('#qPickClose', box)) $('#qPickClose', box).onclick = () => { pickFor = null; draw(); };
+        $$('[data-up]', box).forEach((x) => { x.onclick = () => { const i = Number(x.dataset.up); [items[i - 1], items[i]] = [items[i], items[i - 1]]; pickFor = null; draw(); }; });
+        $$('[data-down]', box).forEach((x) => { x.onclick = () => { const i = Number(x.dataset.down); [items[i + 1], items[i]] = [items[i], items[i + 1]]; pickFor = null; draw(); }; });
+        $$('[data-del]', box).forEach((x) => { x.onclick = () => { items.splice(Number(x.dataset.del), 1); pickFor = null; draw(); }; });
         $('#qAddBtn', box).onclick = act(async () => {
           const key = $('#qAdd', box).value;
           if (!key) return flash('Amalni tanlang', 'err');
-          items.push({ key, emoji: byKey.get(key).emoji });
+          items.push({ key, icon: byKey.get(key).icon }); pickFor = null;
           await check(); draw();
         });
         if ($('#qCopyBtn', box)) $('#qCopyBtn', box).onclick = act(async () => {
           const id = $('#qCopy', box).value;
           if (!id) return flash('Xodimni tanlang', 'err');
-          items = (await api('GET', `/staff/${id}/quick`)).items.map((x) => ({ key: x.key, emoji: x.emoji }));
+          items = (await api('GET', `/staff/${id}/quick`)).items.map((x) => ({ key: x.key, icon: x.icon })); pickFor = null;
           await check(); draw();
           flash("Nusxa olindi — tekshirib, \"Saqlash\"ni bosing");
         });

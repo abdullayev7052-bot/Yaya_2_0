@@ -2,6 +2,12 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Tezkor panel: emoji o'rniga haqiqiy belgilar (icon), 2026-12-04
+- Tezkor panel amallari endi multfilm emoji emas, ERP / biznes ilovalardagi kabi chiziqli belgilar (Material Design Icons) bilan ko'rsatiladi; ⚡ tugmaning o'zi ham belgi.
+- Panel: **Xodimlar → ⚡ Tezkor panel** — emoji maydoni o'rniga belgini bosib, 47 ta belgidan birini tanlash; pastda "Ilovada:" ko'rinishi.
+- Har amalning o'z standart belgisi bor (Sotuv — savat, Topshirish — yuk mashinasi, Inventarizatsiya — tekshiruv varag'i...). Avval emoji bilan saqlanganlar standart belgiga o'tadi.
+- Ilova: belgilar `react-native-svg` bilan chiziladi — telefon ilovasining keyingi APK yig'ilishiga ham kiradi.
+
 ## Yaya 2.0 — Tezkor panel (⚡), 2026-12-04
 - Ilovada (monoblok va telefon) yumaloq **⚡** tugma: bosilganda xodimning tezkor amallari doira bo'ylab ochiladi (6 tagacha). Faqat emoji ko'rinadi; nomi uzoq bosilganda (sichqoncha bilan — ustiga olib borganda) chiqadi.
 - Tugmani barmoq bilan ekranning istalgan joyiga surish mumkin — joyi shu qurilmada har bir xodim uchun eslab qolinadi.

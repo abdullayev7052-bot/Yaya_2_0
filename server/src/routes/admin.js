@@ -1,5 +1,6 @@
 import { ImageError, checkPhoto, setPhoto } from '../images.js';
 import { QUICK_MAX, cleanQuick, quickCatalog, quickWarnings, readQuick } from '../quick.js';
+import { QUICK_ICONS } from '../quickIcons.js';
 import { loadUser } from '../auth.js';
 import bcrypt from 'bcryptjs';
 import ExcelJS from 'exceljs';
@@ -221,7 +222,7 @@ export default async function adminRoutes(app, { db }) {
   // Permanently remove a deactivated staff member from the system. Only possible
   // when they have no history (shifts, pickups, payments) that must be kept.
   // Tezkor panel: the catalog, and each person's shortcuts (with the ones they may not use).
-  app.get('/quick-actions', need('staff.manage'), async () => ({ max: QUICK_MAX, actions: quickCatalog() }));
+  app.get('/quick-actions', need('staff.manage'), async () => ({ max: QUICK_MAX, actions: quickCatalog(), icons: QUICK_ICONS }));
   app.get('/staff/:id/quick', need('staff.manage'), async (req, reply) => {
     const u = loadUser(db, Number(req.params.id));
     if (!u) return reply.code(404).send({ error: 'Topilmadi' });
