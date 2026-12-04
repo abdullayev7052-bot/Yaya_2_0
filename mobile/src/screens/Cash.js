@@ -3,7 +3,7 @@ import { Pressable, RefreshControl, ScrollView, Text, TextInput, View, useWindow
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
 import { ask } from '../dialog';
-import { Btn, Chip, Err, Header, Pill, PickSheet, READABLE, SectionTitle, addDays, fmtDT, fmtMoney, kioskField, toNumber, todayLocal, useLoad } from '../components';
+import { Btn, Chip, Err, Header, Pill, PickSheet, READABLE, SectionTitle, addDays, fmtDT, fmtMoney, kioskField, toNumber, todayLocal, useLoad, FORM } from '../components';
 import { C, s } from '../ui';
 
 // Kassa (the app and the monoblock): the balance of each company cashbox (Asosiy, Seh)
@@ -122,7 +122,7 @@ function TxDetail({ txKey, onBack, onDone }) {
   return (
     <View style={{ flex: 1 }}>
       <Header title="Tranzaksiya ma'lumotlari" onBack={onBack} />
-      <ScrollView contentContainerStyle={{ padding: 12, gap: 10 }}>
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 10, ...FORM }}>
         <Err err={err} />
         {!!d && (
           <>
@@ -202,7 +202,7 @@ function TxForm({ dir, overview, cashboxId, onBack, onDone }) {
   return (
     <View style={{ flex: 1 }}>
       <Header title={dir === 'in' ? 'Yangi kirim' : 'Yangi chiqim'} onBack={onBack} />
-      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <Text style={s.muted}>Kassa</Text>
         <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
           {overview.boxes.map((b) => <Chip key={b.id} label={`${b.name} (${fmtMoney(b.balance)})`} on={boxId === b.id} onPress={() => setBoxId(b.id)} />)}

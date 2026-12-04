@@ -105,16 +105,18 @@ function TodayTasks({ tick, sections, onTask, onSection, kiosk, onLogout }) {
   };
   useEffect(() => { load(); }, [tick]);
   // monoblok / desktop: big section tiles, content kept to a readable width
-  const wide = useWindowDimensions().width >= 760;
+  const width = useWindowDimensions().width;
+  const wide = width >= 760;
+  const desk = width >= 900; // the sidebar shows the logo, outbox and sections
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 28, width: '100%', maxWidth: 1100, alignSelf: 'center' }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
+    <ScrollView contentContainerStyle={{ padding: desk ? 20 : 16, gap: 12, paddingBottom: 28, width: '100%', maxWidth: 1100, alignSelf: 'center' }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 6 }}>
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={s.muted} numberOfLines={1}>{dateLine()} · {me?.name || me?.login}{me?.role ? ` · ${me.role}` : ''}</Text>
           <Text style={s.h1}>Bugungi ishlar</Text>
         </View>
-        <OutboxBadge />
-        <Logo size={40} />
+        {!desk && <OutboxBadge />}
+        {!desk && <Logo size={40} />}
       </View>
       {kiosk && (
         <Pressable onPress={onLogout} style={[s.btnGhost, { paddingVertical: 10 }]}><Text style={s.btnGhostText}>⇄ Boshqa xodim</Text></Pressable>
@@ -148,7 +150,7 @@ function TodayTasks({ tick, sections, onTask, onSection, kiosk, onLogout }) {
             {sections.map((sec) => (
               <Pressable key={sec.key} onPress={() => onSection(sec.key)}
                 style={({ pressed }) => [s.card, wide
-                  ? { width: '23%', flexGrow: 1, minHeight: 150, justifyContent: 'space-between', gap: 12, padding: 18 }
+                  ? { width: '23.6%', flexGrow: 0, minHeight: 150, justifyContent: 'space-between', gap: 12, padding: 18 }
                   : { width: '47.5%', flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 }, pressed && { opacity: 0.7 }]}>
                 <NoBadge no={sec.no} size={wide ? 52 : 36} />
                 <View style={wide ? { gap: 2 } : { flex: 1 }}>
@@ -191,6 +193,56 @@ function SectionList({ sections, counts, onSection }) {
   );
 }
 
+// ---------------------------------------------------------------- desktop / monoblok sidebar
+// On a wide screen (the 15.6" monoblok, a computer) the phone's bottom tabs become a
+// left sidebar: Bugun, every open section by number (one tap from anywhere), and
+// Profil / switching person at the bottom.
+function SideItem({ label, no, icon, on, count, onPress }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected: on }}
+      style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingHorizontal: 10, borderRadius: 12 },
+        on && { backgroundColor: C.accentSoft }, pressed && !on && { backgroundColor: C.bg }]}>
+      {no != null ? (
+        <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: on ? C.accent : C.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ color: on ? C.accentText : C.accent, fontWeight: '800', fontSize: 13 }}>{no}</Text>
+        </View>
+      ) : <View style={{ width: 28, alignItems: 'center' }}><NavIcon name={icon} color={on ? C.accent : C.muted} /></View>}
+      <Text style={{ flex: 1, fontSize: 15, fontWeight: on ? '800' : '600', color: on ? C.accent : C.text }} numberOfLines={1}>{label}</Text>
+      <Count n={count} />
+    </Pressable>
+  );
+}
+function Sidebar({ sections, counts, tab, section, onToday, onSection, onMe, onLogout }) {
+  const me = api.me();
+  const kiosk = !!api.getSession()?.kiosk;
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  return (
+    <View style={{ width: 236, backgroundColor: C.card, borderRightWidth: 1, borderColor: C.line, paddingHorizontal: 10, paddingVertical: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 6, paddingBottom: 12 }}>
+        <Logo size={30} />
+        <Text style={{ flex: 1, fontSize: 19, fontWeight: '800', color: C.accent, letterSpacing: -0.3 }} numberOfLines={1}>{api.getBrand().companyName || 'Yaya'}</Text>
+        <OutboxBadge />
+      </View>
+      <ScrollView contentContainerStyle={{ gap: 2 }}>
+        <SideItem label="Bugun" icon="today" on={tab === 'today'} count={total} onPress={onToday} />
+        {sections.length > 0 && <Text style={[s.label, { paddingHorizontal: 10, paddingTop: 14, paddingBottom: 4, fontSize: 11.5 }]}>Bo'limlar</Text>}
+        {sections.map((sec) => (
+          <SideItem key={sec.key} label={sec.name} no={sec.no} on={tab === 'sections' && section === sec.key} count={counts[sec.key]} onPress={() => onSection(sec.key)} />
+        ))}
+      </ScrollView>
+      <View style={{ borderTopWidth: 1, borderColor: C.line, paddingTop: 10, gap: 4 }}>
+        <SideItem label={me?.name || me?.login || 'Profil'} icon="me" on={tab === 'me'} onPress={onMe} />
+        {!!me?.role && <Text style={[s.muted, { fontSize: 13, paddingHorizontal: 48, marginTop: -8 }]} numberOfLines={1}>{me.role}</Text>}
+        {kiosk && (
+          <Pressable onPress={onLogout} style={({ pressed }) => [s.btnGhost, { paddingVertical: 11, marginTop: 6 }, pressed && { opacity: 0.7 }]}>
+            <Text style={[s.btnGhostText, { fontSize: 15 }]}>⇄ Boshqa xodim</Text>
+          </Pressable>
+        )}
+      </View>
+    </View>
+  );
+}
+
 export default function Home({ tick, refresh, onLogout }) {
   // some sections depend on places this person keeps (asked once)
   const [, setReady] = useState(0);
@@ -199,6 +251,8 @@ export default function Home({ tick, refresh, onLogout }) {
   useEffect(() => { loadCash().then(() => setReady((n) => n + 1)); }, []);
   const sections = SECTIONS.map((sec) => ({ ...sec, list: sec.screens.filter((x) => x[2]()) })).filter((sec) => sec.list.length);
   const collector = api.can('collect.shift');
+  // monoblok (15.6") / computer: sidebar layout
+  const desk = useWindowDimensions().width >= 900;
   const [tab, setTab] = useState('today'); // today | sections | me
   const [section, setSection] = useState(null);
   const [screens, setScreens] = useState({}); // section key -> the screen open in it
@@ -231,6 +285,11 @@ export default function Home({ tick, refresh, onLogout }) {
   }, [tick]);
 
   const say = (m) => { setToast(m); setTimeout(() => setToast(''), 4000); };
+  // leaving an open form / detail (the sidebar is always there on a wide screen)
+  const clearDetail = () => {
+    setLoadAgent(null); setAgentWo(false); setVisitShop(null); setOrderShop(null); setProdView(null);
+    setStockForm(null); setPayFor(null); setCardId(null); setShiftId(null);
+  };
   const stockDone = (m) => { setStockForm(null); say(m); refresh(); };
   const prodDone = (m) => { setProdView(null); say(m); refresh(); };
   const openSection = (key, screen) => {
@@ -267,7 +326,7 @@ export default function Home({ tick, refresh, onLogout }) {
   else if (shiftId) body = <ShiftDetail id={shiftId} onBack={() => setShiftId(null)} onChanged={refresh} onCard={setCardId} />;
   else if (tab === 'me') body = <Profile tick={tick} onLogout={onLogout} setFull={setFull} />;
   else if (tab === 'today' && collector) body = <Collector tick={tick} refresh={refresh} setFull={setFull} histReq={histReq} />;
-  else if (tab === 'today') body = <TodayTasks tick={tick} sections={sections} onTask={onTask} onSection={(k) => openSection(k)} kiosk={!!api.getSession()?.kiosk} onLogout={onLogout} />;
+  else if (tab === 'today') body = <TodayTasks tick={tick} sections={sections} onTask={onTask} onSection={(k) => openSection(k)} kiosk={!desk && !!api.getSession()?.kiosk} onLogout={onLogout} />;
   else if (!sec) body = <SectionList sections={sections} counts={counts} onSection={(k) => openSection(k)} />;
   else {
     let inner;
@@ -286,8 +345,22 @@ export default function Home({ tick, refresh, onLogout }) {
     else if (screen === 'mypays') inner = <MyPayments />;
     body = (
       <View style={{ flex: 1 }}>
-        <Header title={sec.name} onBack={() => setSection(null)} />
-        {sec.list.length > 1 && (
+        {desk ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8 }}>
+            <Text style={[s.h1, { fontSize: 24 }]} numberOfLines={1}>{sec.name}</Text>
+            {sec.list.length > 1 && (
+              <View style={{ flexDirection: 'row', gap: 6, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 99, padding: 4 }}>
+                {sec.list.map(([k, label]) => (
+                  <Pressable key={k} onPress={() => setScreens((x) => ({ ...x, [sec.key]: k }))}
+                    style={{ paddingHorizontal: 18, paddingVertical: 9, borderRadius: 99, backgroundColor: screen === k ? C.accent : 'transparent' }}>
+                    <Text style={{ fontSize: 15, fontWeight: '700', color: screen === k ? C.accentText : C.muted }}>{label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+          </View>
+        ) : <Header title={sec.name} onBack={() => setSection(null)} />}
+        {!desk && sec.list.length > 1 && (
           <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingBottom: 8 }}>
             {sec.list.map(([k, label]) => (
               <Pressable key={k} onPress={() => setScreens((x) => ({ ...x, [sec.key]: k }))}
@@ -307,8 +380,15 @@ export default function Home({ tick, refresh, onLogout }) {
   const chrome = !full && !detail;
   const me = api.me();
   const NAV = [['today', 'Bugun'], ['sections', "Bo'limlar"], ['me', 'Profil']];
+  const sidebar = desk && !full && (
+    <Sidebar sections={sections} counts={counts} tab={tab} section={section} onLogout={onLogout}
+      onToday={() => { clearDetail(); setTab('today'); }} onMe={() => { clearDetail(); setTab('me'); }}
+      onSection={(k) => { clearDetail(); openSection(k); }} />
+  );
   return (
-    <View style={{ flex: 1, backgroundColor: C.bg }}>
+    <View style={{ flex: 1, backgroundColor: C.bg, flexDirection: desk ? 'row' : 'column' }}>
+      {sidebar}
+      <View style={{ flex: 1 }}>
       {/* a collector's shift screen keeps its top bar, exactly as before */}
       {chrome && tab === 'today' && collector && (
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, gap: 10, borderBottomWidth: 1, borderColor: C.line, backgroundColor: C.card }}>
@@ -326,7 +406,8 @@ export default function Home({ tick, refresh, onLogout }) {
       {(canProduce() || canStock() || api.can('alerts.view')) && <AlertBanner tick={tick} />}
       {!!toast && <View style={{ backgroundColor: C.ok, padding: 12 }}><Text style={{ color: '#fff', fontSize: 17, fontWeight: '700' }}>{toast}</Text></View>}
       <View style={{ flex: 1 }}>{body}</View>
-      {chrome && (
+      </View>
+      {chrome && !desk && (
         <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: C.line, backgroundColor: C.card, paddingTop: 8, paddingBottom: 10 }}>
           {NAV.map(([k, label]) => {
             const on = tab === k;

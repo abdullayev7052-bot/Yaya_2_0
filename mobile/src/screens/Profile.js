@@ -5,7 +5,7 @@ import * as lock from '../lock';
 import * as store from '../db';
 import SyncBar from '../SyncBar';
 import { ask, notify } from '../dialog';
-import { Btn, Chip, KEY_SIZES, SectionTitle, getKeysCfg, setKeysCfg, READABLE } from '../components';
+import { Btn, Chip, KEY_SIZES, SectionTitle, getKeysCfg, setKeysCfg, FORM } from '../components';
 import { PinSetup } from './Lock';
 import { C, s } from '../ui';
 
@@ -49,7 +49,7 @@ export default function Profile({ tick, onLogout, setFull }) {
   return (
     <View style={{ flex: 1 }}>
       <SyncBar tick={tick} />
-      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <View style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 14 }]}>
           <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' }}>
             <Text style={{ color: C.accentText, fontSize: 22, fontWeight: '800' }}>{initials(me?.name || me?.login)}</Text>

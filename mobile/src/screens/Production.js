@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, RefreshControl, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
 import { ask, notify } from '../dialog';
-import { Btn, Chip, Err, Header, Keypad, Pill, READABLE, PickSheet, fmtDT, kioskField, textMatch, toNumber, useLoad } from '../components';
+import { Btn, Chip, Err, Header, Keypad, Pill, READABLE, PickSheet, fmtDT, kioskField, textMatch, toNumber, useLoad, FORM } from '../components';
 import * as store from '../db';
 import { C, fmtQty, s } from '../ui';
 
@@ -56,6 +56,7 @@ function Workers({ staff, team, setTeam }) {
 
 // ---------------------------------------------------------------- my stages
 export function Production({ tick, onTask, onNew, onClose, onMove }) {
+  const wide = useWindowDimensions().width >= 900;
   const { data, err, busy, load } = useLoad(() => prod('GET', '/board'), [tick]);
   // today's plan for a product (pourer)
   const planOf = (w) => (data?.plan?.pour ?? []).find((x) => x.product_id === w.product_id);
@@ -147,8 +148,9 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
           {!!t.approval_note && t.status === 'open' && <Text style={{ color: C.err }}>Rad etildi: {t.approval_note}</Text>}
         </Pressable>
       ))}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'flex-start' }}>
       {stages.map((st) => (
-        <View key={st.id} style={[s.card, { gap: 8 }]}>
+        <View key={st.id} style={[s.card, { gap: 8, flexBasis: wide ? '45%' : '100%', flexGrow: 1 }]}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <Text style={[s.h2, { flex: 1 }]}>{st.name}</Text>
             <Pill text={st.type_label} />
@@ -212,6 +214,7 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
           )}
         </View>
       ))}
+      </View>
       <PickSheet visible={!!adding} title="Bugungi ishlab chiqarishga qo'shish" placeholder="🔍  Tarkib yoki mahsulot nomi"
         items={(adding?.waiting ?? []).filter((w) => w.kind === 'cook')
           .map((w) => ({ key: w.recipe_id, label: w.recipe, sub: w.product && w.product !== w.recipe ? `→ ${w.product}` : null }))}
@@ -299,7 +302,7 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
   return (
     <View style={{ flex: 1 }}>
       <Header title={productName ?? (r ? r.name : 'Topshiriq')} onBack={onBack} />
-      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <Err err={err} />
         {r && (
           <View style={[s.card, { gap: 8 }]}>
@@ -481,7 +484,7 @@ export function TaskScreen({ id, onBack, onDone }) {
   return (
     <View style={{ flex: 1 }}>
       <Header title={`${t.label} · ${t.product ?? t.recipe}`} onBack={onBack} />
-      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }} keyboardShouldPersistTaps="handled">
         <Badge map={TASK} status={t.status} />
         {!!t.approval_note && <Text style={{ color: t.status === 'open' ? C.err : C.muted }}>Rahbar: {t.approval_note}</Text>}
         <View style={[s.card, { gap: 4 }]}>
@@ -541,7 +544,7 @@ export function MoveScreen({ stage, item, onBack, onDone }) {
   return (
     <View style={{ flex: 1 }}>
       <Header title={stage.name} onBack={onBack} />
-      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <View style={[s.card, { gap: 8 }]}>
           <Text style={[s.text, { fontWeight: '700' }]}>{item.product}</Text>
           <Text style={s.muted}>{item.from_name}da: {fmtQty(item.qty)} {item.unit}</Text>
@@ -582,7 +585,7 @@ function MilkShiftPicker({ shift, onBack, onSaved }) {
         <Text style={s.muted}>Tanlangan smenalar: {chosen.size} ta</Text>
         <Text style={{ fontSize: 30, fontWeight: '700', color: C.text }}>{fmtQty(r3(total))} kg</Text>
       </View>
-      <ScrollView contentContainerStyle={{ padding: 12, gap: 8 }}>
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 8, ...READABLE }}>
         <Err err={err} />
         {(data ?? []).map((x) => (
           <Pressable key={x.id} onPress={() => toggle(x)} style={({ pressed }) => [s.card, { flexDirection: 'row', alignItems: 'center', gap: 12, opacity: x.used ? 0.45 : 1 }, pressed && !x.used && { opacity: 0.6 }]}>
@@ -675,7 +678,7 @@ export function CloseShift({ onBack, onDone }) {
   return (
     <View style={{ flex: 1 }}>
       <Header title={`${shift.label} — yopish`} onBack={onBack} />
-      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         {openTasks.length > 0 && <Text style={s.err}>Avval ochiq topshiriqlarni yakunlang: {openTasks.map((t) => t.label).join(', ')}</Text>}
         {/* separation first: the skim milk made is what the shift used */}
         {sepRecipe && !sm.separated && !(sm.cream_input > 0) && sm.skim_used > 0 && (
@@ -779,7 +782,7 @@ function ReprocessTask({ t, r, onBack, onDone, reload }) {
   return (
     <View style={{ flex: 1 }}>
       <Header title={`${t.label} · ${t.recipe}`} onBack={onBack} />
-      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <Badge map={TASK} status={t.status} />
         <View style={[s.card, { gap: 4 }]}>
           <Text style={s.text}>{t.plan[0]?.product}: <Text style={{ fontWeight: '700' }}>{fmtQty(units)} {t.plan[0]?.unit}</Text></Text>
@@ -841,7 +844,7 @@ export function KeepForm({ onBack, onDone }) {
   return (
     <View style={{ flex: 1 }}>
       <Header title="Omborda qoldirish" onBack={onBack} />
-      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <Err err={err || e} />
         {sh && sh.status !== 'open' && <Text style={s.err}>Ochiq smena yo'q — avval ishlab chiqarishni boshlang</Text>}
         <View style={[s.card, { gap: 10 }]}>
@@ -881,7 +884,7 @@ export function ToSaleForm({ onBack, onDone }) {
   return (
     <View style={{ flex: 1 }}>
       <Header title="Sotuvga o'tkazish" onBack={onBack} />
-      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <Err err={err || e} />
         <View style={[s.card, { gap: 10 }]}>
           <Text style={s.muted}>Mijozga sotish uchun: sut tayyor mahsulot omboriga o'tadi (qabul qilish shart emas) va oddiy savdoda sotiladi. Smena yopish hisobotida ko'rinadi.</Text>

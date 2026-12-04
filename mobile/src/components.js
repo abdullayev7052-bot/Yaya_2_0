@@ -31,8 +31,9 @@ export function Header({ title, onBack, right }) {
 }
 
 export function Tile({ label, value, sub, wide }) {
+  const desk = useWindowDimensions().width >= 900; // monoblok: up to four in a row
   return (
-    <View style={[s.card, { flexBasis: wide ? '100%' : '47%', flexGrow: 1, padding: 14, gap: 2 }]}>
+    <View style={[s.card, { flexBasis: wide ? '100%' : desk ? '22%' : '47%', flexGrow: 1, padding: 14, gap: 2 }]}>
       <Text style={s.label} numberOfLines={1}>{label}</Text>
       <Text style={{ fontSize: 24, fontWeight: '800', color: C.text, letterSpacing: -0.3 }} adjustsFontSizeToFit numberOfLines={1}>{value}</Text>
       {!!sub && <Text style={{ fontSize: 13, color: C.muted }}>{sub}</Text>}
@@ -87,7 +88,7 @@ export function ReorderTabs({ items, order, active, onPick, onReorder }) {
   // A single, never-wrapping row of tabs; long-press any tab to arrange, then
   // move the selected one left/right. Kept to one row so it never balloons.
   return (
-    <View style={{ gap: 6 }}>
+    <View style={{ gap: 6, width: '100%', maxWidth: 640 }}>
       <View style={{ flexDirection: 'row', gap: 6 }}>
         {ordered.map((k) => (
           <Pressable key={k} onPress={() => onPick(k)} onLongPress={() => setEdit(true)} delayLongPress={600}
@@ -500,3 +501,6 @@ export function SectionTitle({ title, right }) {
 // Content width on monoblok / desktop: screens of cards stay readable instead of
 // stretching edge to edge. Spread into a ScrollView's contentContainerStyle.
 export const READABLE = { width: '100%', maxWidth: 1100, alignSelf: 'center' };
+
+// Forms (a few fields and a button) are narrower still on a wide screen.
+export const FORM = { width: '100%', maxWidth: 760, alignSelf: 'center' };

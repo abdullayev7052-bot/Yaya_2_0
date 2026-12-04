@@ -3,7 +3,7 @@ import { Pressable, RefreshControl, ScrollView, Text, TextInput, View, useWindow
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
 import { ask, notify } from '../dialog';
-import { ActionTiles, READABLE, Btn, Chip, Err, Header, Pill, SearchBar, SectionTitle, fmtDT, kioskField, textMatch, toNumber, useLoad } from '../components';
+import { ActionTiles, READABLE, Btn, Chip, Err, Header, Pill, SearchBar, SectionTitle, fmtDT, kioskField, textMatch, toNumber, useLoad, FORM } from '../components';
 import { C, fmtQty, s } from '../ui';
 
 // Warehouse part of the workplace app (Yaya 2.0, stage 1): what I hold, the
@@ -229,7 +229,7 @@ export function StockForm({ type, onBack, onDone }) {
   return (
     <View style={{ flex: 1 }}>
       <Header title={type === 'transfer' ? 'Topshirish' : 'Hisobdan chiqarish'} onBack={onBack} />
-      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <Err err={err} />
         <View style={[s.card, { gap: 8 }]}>
           <Text style={s.muted}>Qayerdan</Text>
@@ -332,7 +332,7 @@ export function InventoryForm({ docId, onBack, onDone }) {
     return (
       <View style={{ flex: 1 }}>
         <Header title="Sanoq natijasi" onBack={() => setPreview(null)} />
-        <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }}>
+        <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }}>
           <View style={[s.card, { gap: 4 }]}>
             {!preview.lines.length && <Text style={s.text}>Farq yo'q — hisob va sanoq bir xil.</Text>}
             {preview.lines.map((l) => (
@@ -352,7 +352,7 @@ export function InventoryForm({ docId, onBack, onDone }) {
   return (
     <View style={{ flex: 1 }}>
       <Header title="Inventarizatsiya" onBack={onBack} />
-      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <Err err={err} />
         {!saved && warehouses.length > 1 && (
           <View style={[s.card, { gap: 8 }]}>

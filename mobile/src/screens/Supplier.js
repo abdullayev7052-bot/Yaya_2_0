@@ -6,7 +6,7 @@ import * as store from '../db';
 import { useBack } from '../back';
 import { getOnce, mapPickerUrl } from '../geo';
 import { confirmAction, notify } from '../dialog';
-import { Btn, Chip, Err, Header, Keypad, METHOD, Tile, fmtDT, fmtMoney, useLoad } from '../components';
+import { Btn, Chip, Err, Header, Keypad, METHOD, Tile, fmtDT, fmtMoney, useLoad, READABLE, FORM } from '../components';
 import { C, fmtQty, s } from '../ui';
 
 // react-native-webview is native-only, so it's loaded lazily (never on web).
@@ -109,7 +109,7 @@ export function SupplierCard({ id, onBack, onPay }) {
         data={c?.pickups ?? []}
         keyExtractor={(_, i) => `p${i}`}
         refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}
-        contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 16, gap: 6 }}
+        contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 16, gap: 6, ...READABLE }}
         ListHeaderComponent={c ? (
           <View style={{ gap: 10, marginBottom: 8 }}>
             {!!(c.supplier.phone || c.supplier.address) && <Text style={s.muted}>{[c.supplier.phone, c.supplier.address].filter(Boolean).join(' · ')}</Text>}
@@ -269,7 +269,7 @@ export function NewSupplier({ onBack, onCreated }) {
   return (
     <View style={{ flex: 1 }}>
       <Header title="Yangi xonadon" onBack={onBack} />
-      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <TextInput style={s.input} value={name} onChangeText={setName} placeholder="Ism familiya" />
         <TextInput style={s.input} value={phone} onChangeText={setPhone} placeholder="Telefon (ixtiyoriy)" keyboardType="phone-pad" />
         <TextInput style={s.input} value={address} onChangeText={setAddress} placeholder="Manzil (ixtiyoriy)" />

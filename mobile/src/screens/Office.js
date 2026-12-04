@@ -168,7 +168,7 @@ export function Shifts({ onShift, tick }) {
         data={data ?? []}
         keyExtractor={(x) => String(x.id)}
         refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}
-        contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}
+        contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 12, gap: 8, ...READABLE }}
         ListEmptyComponent={<Text style={[s.muted, { padding: 16 }]}>{data ? (status === 'closed' || status === 'open' ? 'Smena yo\'q' : 'Smena yo\'q (oxirgi 14 kun)') : 'Yuklanmoqda...'}</Text>}
         renderItem={({ item: x }) => <ShiftRow x={x} onOpen={onShift} />}
       />
@@ -235,7 +235,7 @@ export function ShiftDetail({ id, onBack, onChanged, onCard }) {
           data={rows}
           keyExtractor={(r) => String(r.id)}
           refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}
-          contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 16, gap: 6 }}
+          contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 16, gap: 6, ...READABLE }}
           ListHeaderComponent={(
             <View style={{ gap: 10, marginBottom: 8 }}>
               <ShiftBadge status={sh.status} />
@@ -354,7 +354,7 @@ export function Payments({ onOpen }) {
         data={data ?? []}
         keyExtractor={(p) => `${p.kind}-${p.id}`}
         refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}
-        contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}
+        contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 12, gap: 8, ...READABLE }}
         ListEmptyComponent={<Text style={[s.muted, { padding: 16 }]}>{data ? 'To\'lov yo\'q' : 'Yuklanmoqda...'}</Text>}
         renderItem={({ item: p }) => (
           <Pressable onPress={() => onOpen?.(p.supplier_id)} style={({ pressed }) => [s.card, { gap: 2 }, pressed && { opacity: 0.6 }, p.voided_at && { opacity: 0.5 }]}>
@@ -407,7 +407,7 @@ export function MyPayments() {
         data={data ?? []}
         keyExtractor={(p) => String(p.id)}
         refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}
-        contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}
+        contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 12, gap: 8, ...READABLE }}
         ListEmptyComponent={<Text style={[s.muted, { padding: 16 }]}>{data ? 'To\'lov yo\'q' : 'Yuklanmoqda...'}</Text>}
         renderItem={({ item: p }) => (
           <View style={[s.card, { gap: 2 }, p.voided_at && { opacity: 0.5 }]}>
@@ -446,7 +446,7 @@ export function Debts({ onOpen, onPay, tick }) {
         data={data?.rows ?? []}
         keyExtractor={(r) => String(r.id)}
         refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}
-        contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}
+        contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 12, gap: 8, ...READABLE }}
         renderItem={({ item: r }) => (
           <Pressable onPress={() => onOpen(r.id)} style={({ pressed }) => [s.card, { flexDirection: 'row', alignItems: 'center', gap: 8 }, pressed && { opacity: 0.6 }]}>
             <View style={{ flex: 1 }}>

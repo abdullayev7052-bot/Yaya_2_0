@@ -2,6 +2,14 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Monoblok / kompyuter ko'rinishi (15.6", 1366×768), 2026-12-04
+- Keng ekranda pastki menyu o'rniga **chap yon panel**: Bugun, ochiq bo'limlar raqami va kutayotgan ishlar soni bilan, pastda ism (Profil) va "⇄ Boshqa xodim".
+  Istalgan bo'limga bir bosishda o'tiladi; forma ochiq bo'lsa ham yon panel turadi.
+- Bo'lim nomi va uning tablari bir qatorda (ekran balandligi tejaladi).
+- Sotuv: mahsulotlar katta plitkalarda (sensorli ekran uchun), savatdagi soni plitka burchagida.
+- Ishlab chiqarish bosqichlari ikki ustunda; hisobot ko'rsatkichlari bir qatorda; formalar (hisobdan chiqarish, kirim/chiqim, smena yopish…) o'rtada, o'qishga qulay kenglikda.
+- Telefon ko'rinishi o'zgarmadi.
+
 ## Yaya 2.0 — Panelning yangi ko'rinishi, 2026-12-04
 - Panel ham ilova bilan bir xil uslubda: logotip ko'ki, yumshoq kulrang-ko'k fon, yumaloq kartochkalar va tugmalar.
 - Tepadagi menyu bir qatorda (sig'masa yon tomonga suriladi), ichki bo'limlar tagiga chiziq bilan belgilanadi.

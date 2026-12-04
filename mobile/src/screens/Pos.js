@@ -172,8 +172,28 @@ export function Pos({ onDone, preset, onPresetUsed }) {
     <View style={{ flex: wide ? 1.2 : undefined, gap: 10 }}>
       <SearchBar value={q} onChange={setQ} placeholder="🔍  Mahsulot nomi" />
       <Err err={err} />
-      <ScrollView contentContainerStyle={{ gap: 8, paddingBottom: 12 }} keyboardShouldPersistTaps="handled">
-        {list.map((p) => (
+      <ScrollView contentContainerStyle={[{ gap: 8, paddingBottom: 12 }, wide && { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }]} keyboardShouldPersistTaps="handled">
+        {wide && list.map((p) => {
+          const n = cart.find((c) => c.productId === p.id)?.qty;
+          return (
+            // monoblok: big tiles for the touch screen; the count in the cart in the corner
+            <Pressable key={p.id} onPress={() => add(p)} style={({ pressed }) => [s.card, { width: '31.5%', flexGrow: 0, minHeight: 132, padding: 12, gap: 6 },
+              p.stock <= 0 && { opacity: 0.55 }, !!n && { borderColor: C.accent, borderWidth: 2 }, pressed && { backgroundColor: C.accentSoft }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ fontSize: 18, fontWeight: '800', color: C.accent }}>{p.name.slice(0, 1).toUpperCase()}</Text>
+                </View>
+                {!!n && <View style={{ minWidth: 28, height: 28, borderRadius: 14, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }}>
+                  <Text style={{ color: C.accentText, fontWeight: '800' }}>{fmtQty(n)}</Text></View>}
+              </View>
+              <Text style={[s.text, { fontWeight: '700', fontSize: 16 }]} numberOfLines={2}>{p.name}</Text>
+              <View style={{ flex: 1 }} />
+              <Text style={{ fontSize: 13, color: C.muted }}>{fmtQty(p.stock)} {p.unit}</Text>
+              <Text style={{ fontSize: 17, fontWeight: '800', color: p.price == null ? C.err : C.accent }}>{p.price == null ? "narx yo'q" : `${fmtMoney(p.price)} so'm`}</Text>
+            </Pressable>
+          );
+        })}
+        {!wide && list.map((p) => (
           <Pressable key={p.id} onPress={() => add(p)} style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }, p.stock <= 0 && { opacity: 0.55 }]}>
             <View style={{ width: 52, height: 52, borderRadius: 14, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
               <Text style={{ fontSize: 22, fontWeight: '800', color: C.accent }}>{p.name.slice(0, 1).toUpperCase()}</Text>
