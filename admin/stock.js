@@ -582,6 +582,7 @@ const stockTabs = {
     const edit = (x = null) => openForm({
       title: x ? 'Mahsulotni tahrirlash' : 'Yangi mahsulot',
       fields: [
+        { name: 'photo', label: 'Mahsulot rasmi', type: 'photo', value: x?.photo ?? null },
         { name: 'name', label: 'Nomi', value: x?.name, required: true },
         { name: 'kind', label: 'Turi', type: 'select', options: kinds, value: x?.kind ?? 'finished' },
         { name: 'unit', label: 'O\'lchov birligi', type: 'select', options: m.units.map((u) => [u.short || u.name, u.name]), value: x?.unit ?? 'dona' },

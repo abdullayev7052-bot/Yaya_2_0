@@ -28,7 +28,7 @@ const r2 = (n) => Math.round(n * 100) / 100;
 const J = (v) => { try { return JSON.parse(v); } catch { return []; } };
 
 // Products a price can be set for (finished / semi, or marked for sale earlier).
-export const priceableProducts = (db) => db.prepare(`SELECT id, name, unit, kind FROM products
+export const priceableProducts = (db) => db.prepare(`SELECT id, name, unit, kind, photo FROM products
   WHERE active = 1 AND kind <> 'milk' AND has_variants = 0 AND (kind IN ('finished', 'semi') OR for_sale = 1) ORDER BY name`).all();
 
 const typeRow = (t) => (t ? { ...t, targets: J(t.targets) } : null);

@@ -2,6 +2,12 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Mahsulot va xodim rasmlari, 2026-12-04
+- **Ombor → Mahsulotlar** (yangi yoki tahrirlash) va **Boshqaruv → Xodimlar** (yangi yoki tahrirlash): kartaning tepasida **Rasm yuklash** — qurilma xotirasidan (galereya / fayl) tanlanadi; **Olib tashlash** ham bor.
+- Rasm brauzerning o'zida kvadrat qilib qirqiladi va 320×320 JPEG ga kichraytiriladi (odatda 20–40 KB) — serverga og'irlik tushmaydi; bazada saqlanadi (zaxira nusxaga ham kiradi).
+- Mahsulot rasmi: Savdo → Sotuv ro'yxatida (monoblokda katta plitka, telefonda qator) va savatdagi qatorda.
+- Xodim rasmi: monoblokda "Ismingizni tanlang" oynasida va ilovada Profil tepasida, ism oldida. Rasm bo'lmasa — avvalgidek bosh harflar.
+
 ## Yaya 2.0 — Mahsulot tannarxini o'zgartirish, 2026-12-04
 - **Ombor → Tannarxni o'zgartirish** (faqat panel, tannarxni ko'rish huquqi bilan; saqlash uchun ombor boshqaruvi ham kerak). Mahsulot tanlanadi: kompaniyadagi umumiy miqdor, hozirgi o'rtacha tannarx va umumiy summa, joylar bo'yicha qoldiq ko'rinadi.
   Yangi tannarx (1 birlik uchun) yoziladi — yangi umumiy summa va farq chiqadi.

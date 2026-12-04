@@ -44,7 +44,7 @@ export function normalizeLogin(v) {
 }
 
 export function loadUser(db, id) {
-  const u = db.prepare(`SELECT u.id, u.login, u.name, u.phone, u.active, u.is_test, u.role_id, u.position, r.code AS role_code
+  const u = db.prepare(`SELECT u.id, u.login, u.name, u.phone, u.photo, u.active, u.is_test, u.role_id, u.position, r.code AS role_code
     FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.id = ?`).get(id);
   if (u) { u.perms = permsOf(db, u.id); u.owner = u.role_code === 'admin'; }
   return u;
@@ -52,7 +52,7 @@ export function loadUser(db, id) {
 
 // "role" is now only the position written on the person's card ("Texnolog").
 export const publicUser = (u) => ({
-  id: u.id, login: u.login, name: u.name, role: u.owner ? (u.position || 'Rahbar') : (u.position || ''), owner: !!u.owner, isTest: !!u.is_test, permissions: [...u.perms],
+  id: u.id, login: u.login, name: u.name, role: u.owner ? (u.position || 'Rahbar') : (u.position || ''), owner: !!u.owner, isTest: !!u.is_test, photo: u.photo ?? null, permissions: [...u.perms],
 });
 
 export function makeGuard(app, db) {

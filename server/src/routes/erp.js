@@ -7,6 +7,7 @@ import { audit } from '../db/index.js';
 import { makeGuard } from '../auth.js';
 import { getSetting, setSetting } from '../settings.js';
 import { lotCostReport } from '../erp/lotcost.js';
+import { ImageError, setPhoto } from '../images.js';
 import { cancelCostSet, costInfo, createCostSet, listCostSets } from '../erp/costset.js';
 import { PRODUCT_KINDS, REASON_EFFECTS, REASON_SECTIONS, SHAPES, STAGE_TYPES, WAREHOUSE_KINDS } from '../erp/schema.js';
 import {
@@ -175,11 +176,15 @@ export default async function erpRoutes(app, { db }) {
     if (req.body?.hasVariants && !variants.length) return bad(reply, 'Variantlarni kiriting (masalan: 499, 505)');
     if (variants.length) d.has_variants = 1;
     const cols = ['name', ...Object.keys(d)];
-    const id = db.transaction(() => {
-      const pid = Number(db.prepare(`INSERT INTO products (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(name, ...Object.values(d)).lastInsertRowid);
-      if (variants.length) insertVariants({ id: pid, name }, variants);
-      return pid;
-    })();
+    let id;
+    try {
+      id = db.transaction(() => {
+        const pid = Number(db.prepare(`INSERT INTO products (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(name, ...Object.values(d)).lastInsertRowid);
+        if (variants.length) insertVariants({ id: pid, name }, variants);
+        setPhoto(db, 'products', pid, req.body?.photo);
+        return pid;
+      })();
+    } catch (e) { if (e instanceof ImageError) return bad(reply, e.message); throw e; }
     log(req, 'products.create', { id, name, variants });
     return { id };
   });
@@ -206,6 +211,9 @@ export default async function erpRoutes(app, { db }) {
     }
     if (req.body?.active !== undefined) d.active = Number(!!req.body.active);
     if (p.parent_id && (d.unit !== undefined || d.kind !== undefined)) return bad(reply, "Variantning birligi va turi asosiy mahsulotniki bilan bir xil");
+    try {
+      db.transaction(() => setPhoto(db, 'products', p.id, req.body?.photo))();
+    } catch (e) { if (e instanceof ImageError) return bad(reply, e.message); throw e; }
     db.transaction(() => {
       if (Object.keys(d).length) db.prepare(`UPDATE products SET ${Object.keys(d).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...Object.values(d), p.id);
       // A parent's name, unit and kind carry over to its variants.

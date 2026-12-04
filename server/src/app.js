@@ -46,7 +46,7 @@ export function buildApp({ db, jwtSecret, logger = false, rateLimit = true }) {
       // third-party hosts; Leaflet itself is served from our own origin.
       reply.header('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob: https://*.tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://nominatim.openstreetmap.org; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'");
     }
-    if (req.url.startsWith('/api/') && !req.url.startsWith('/api/public/logo')) reply.header('Cache-Control', 'no-store');
+    if (req.url.startsWith('/api/') && !req.url.startsWith('/api/public/logo') && !req.url.startsWith('/api/public/img/')) reply.header('Cache-Control', 'no-store');
   });
 
   app.get('/health', async () => ({ ok: true }));

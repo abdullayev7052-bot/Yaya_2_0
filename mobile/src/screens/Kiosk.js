@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import * as api from '../api';
 import { ask } from '../dialog';
-import { Logo } from '../components';
+import { Logo, Photo } from '../components';
 import { PinPad } from './Lock';
 import { C, s } from '../ui';
 
@@ -98,9 +98,9 @@ export function KioskPicker({ onSignedIn, onLeft }) {
             <Pressable key={u.id} onPress={() => u.hasPin && setWho(u)}
               style={({ pressed }) => [s.card, { width: 220, flexGrow: 1, minHeight: 150, alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: 18 },
                 !u.hasPin && { opacity: 0.5 }, pressed && { backgroundColor: C.accentSoft, borderColor: C.accent }]}>
-              <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: u.hasPin ? C.accent : C.line, alignItems: 'center', justifyContent: 'center' }}>
+              <Photo photo={u.photo} size={u.photo ? 84 : 64} round bg={u.hasPin ? C.accent : C.line}>
                 <Text style={{ color: u.hasPin ? C.accentText : C.muted, fontSize: 24, fontWeight: '800' }}>{initials(u.name)}</Text>
-              </View>
+              </Photo>
               <View style={{ alignItems: 'center', gap: 2 }}>
                 <Text style={{ fontSize: 20, fontWeight: '800', color: C.text, textAlign: 'center' }} numberOfLines={2}>{u.name}</Text>
                 <Text style={[s.muted, { textAlign: 'center' }]} numberOfLines={1}>{u.hasPin ? u.role : "PIN o'rnatilmagan"}</Text>

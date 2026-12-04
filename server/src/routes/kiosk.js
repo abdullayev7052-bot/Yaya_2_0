@@ -31,9 +31,9 @@ export default async function kioskRoutes(app, { db }) {
   // ones listed for this monoblock, or all when none are listed.
   const staffOf = (k) => {
     const listed = db.prepare('SELECT user_id FROM kiosk_users WHERE kiosk_id = ?').all(k.id).map((r) => r.user_id);
-    return db.prepare(`SELECT u.id, COALESCE(u.name, u.login) AS name, CASE WHEN r.code = 'admin' THEN COALESCE(u.position, 'Rahbar') ELSE COALESCE(u.position, '') END AS role, u.pin_hash IS NOT NULL AS has_pin FROM users u LEFT JOIN roles r ON r.id = u.role_id
+    return db.prepare(`SELECT u.id, COALESCE(u.name, u.login) AS name, CASE WHEN r.code = 'admin' THEN COALESCE(u.position, 'Rahbar') ELSE COALESCE(u.position, '') END AS role, u.pin_hash IS NOT NULL AS has_pin, u.photo FROM users u LEFT JOIN roles r ON r.id = u.role_id
       WHERE u.active = 1 AND u.is_test = 0 AND u.kiosk = 1 ORDER BY name`).all().filter((u) => !listed.length || listed.includes(u.id))
-      .map((u) => ({ id: u.id, name: u.name, role: u.role, hasPin: !!u.has_pin }));
+      .map((u) => ({ id: u.id, name: u.name, role: u.role, hasPin: !!u.has_pin, photo: u.photo ?? null }));
   };
 
   // ---------------------------------------------------------------- on the monoblock

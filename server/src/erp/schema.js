@@ -725,7 +725,7 @@ CREATE TABLE IF NOT EXISTS regions (
 `;
 
 // New columns on the existing products table (the milk products keep kind = 'milk').
-export const PRODUCT_COLUMNS = [
+export const PRODUCT_COLUMNS = [['photo', 'TEXT'], 
   ['kind', "TEXT NOT NULL DEFAULT 'milk'"],
   ['sku', 'TEXT'],
   ['barcode', 'TEXT'],

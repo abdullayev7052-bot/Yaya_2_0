@@ -83,11 +83,54 @@ function flash(msg, kind = 'ok') {
 const act = (fn) => async (...args) => { try { await fn(...args); } catch (e) { flash(e.message, 'err'); } };
 
 // Generic dialog form. fields: [{name,label,type,value,options:[[v,t]],required,hint}]
+// Photos (products, staff): picked from the device, cropped to a square and shrunk to
+// 320×320 JPEG in the browser (≈20–40 KB), so the server keeps only small files.
+const PHOTO_SIZE = 320;
+const photoUrl = (key) => (key ? `/api/public/img/${key}` : '');
+function squareJpeg(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !/^image\//.test(file.type)) { reject(new Error('Rasm faylini tanlang')); return; }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      const c = document.createElement('canvas'); c.width = PHOTO_SIZE; c.height = PHOTO_SIZE;
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, PHOTO_SIZE, PHOTO_SIZE);
+      g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, PHOTO_SIZE, PHOTO_SIZE);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Rasmni o'qib bo'lmadi")); };
+    img.src = url;
+  });
+}
+const photoFieldHtml = (f) => `<div class="photo-field" data-photo="${esc(f.name)}" style="display:flex;gap:14px;align-items:center;margin-bottom:4px">
+    <div class="ph-prev" style="width:88px;height:88px;flex:none;border-radius:14px;border:1px solid var(--line);background:var(--card2, rgba(127,127,127,.12)) center/cover no-repeat;display:flex;align-items:center;justify-content:center;font-size:30px">${f.value ? '' : '📷'}</div>
+    <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start">
+      <div class="row" style="gap:6px"><button type="button" class="ghost small" data-pick>Rasm yuklash</button><button type="button" class="ghost small" data-clear ${f.value ? '' : 'hidden'}>Olib tashlash</button></div>
+      <span class="muted" style="font-size:12px">${esc(f.label || 'Rasm')}: kvadrat, ${PHOTO_SIZE}×${PHOTO_SIZE} ga kichraytiriladi</span>
+      <input type="file" accept="image/*" hidden></div></div>`;
+function wirePhotoFields(root) {
+  $$('.photo-field', root).forEach((el) => {
+    const prev = $('.ph-prev', el); const file = $('input[type=file]', el); const clear = $('[data-clear]', el);
+    const show = (src) => { prev.style.backgroundImage = src ? `url("${src}")` : ''; prev.textContent = src ? '' : '📷'; clear.hidden = !src; };
+    if (el.dataset.key) show(photoUrl(el.dataset.key));
+    $('[data-pick]', el).onclick = () => file.click();
+    file.onchange = async () => {
+      try { const d = await squareJpeg(file.files[0]); el._photo = d; show(d); } catch (e) { flash(e.message, 'err'); }
+      file.value = '';
+    };
+    clear.onclick = () => { el._photo = null; show(''); };
+  });
+}
+
 function openForm({ title, fields, submit = 'Saqlash', onSubmit, intro = '', danger = false }) {
   const dlg = $('#dlg');
   dlg.innerHTML = `<form method="dialog">
     <h2>${esc(title)}</h2>${intro}
     ${fields.map((f) => {
+      if (f.type === 'photo') return photoFieldHtml(f).replace('class="photo-field"', `class="photo-field" data-key="${esc(f.value ?? '')}"`);
       if (f.type === 'checks') return `<div><div class="muted" style="font-size:13px;margin-bottom:4px">${esc(f.label)}</div><div class="checks">${f.options.map(([v, t]) =>
         `<label><input type="checkbox" name="${f.name}" value="${esc(v)}" ${(f.value ?? []).map(String).includes(String(v)) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div>
         ${f.hint ? `<span class="muted">${esc(f.hint)}</span>` : ''}</div>`;
@@ -107,6 +150,7 @@ function openForm({ title, fields, submit = 'Saqlash', onSubmit, intro = '', dan
     const data = {};
     for (const f of fields) {
       if (f.type === 'checks') { data[f.name] = $$(`input[name="${f.name}"]:checked`, form).map((x) => x.value); continue; }
+      if (f.type === 'photo') { const el = form.querySelector(`[data-photo="${f.name}"]`); if (el && el._photo !== undefined) data[f.name] = el._photo; continue; }
       const input = form.elements[f.name];
       data[f.name] = f.type === 'checkbox' ? input.checked : input.value;
     }
@@ -118,8 +162,9 @@ function openForm({ title, fields, submit = 'Saqlash', onSubmit, intro = '', dan
       $('#dlgErr').textContent = err.message;
     }
   };
+  wirePhotoFields(dlg);
   dlg.showModal();
-  $('input, select', dlg)?.focus();
+  $('input:not([type=file]), select', dlg)?.focus();
 }
 
 // The numbered permission tick-boxes (no roles, 2026-12-04): 9 sections, each item one
@@ -910,6 +955,7 @@ const views = {
     const shownItems = pi.items.filter((it) => !it.keys.includes('sales.agent'));
     const permCount = (u) => shownItems.filter((it) => it.keys.every((k) => u.permissions.includes(k))).length;
     const form = (u = {}) => [
+      { name: 'photo', label: 'Rasm', type: 'photo', value: u.photo ?? null },
       { name: 'name', label: 'Ism familiya', value: u.name, required: true },
       { name: 'position', label: 'Lavozimi (kartochkada ko\'rinadi)', value: u.position, placeholder: 'Texnolog' },
       { name: 'login', label: 'Login (telefon raqam yoki so\'z)', value: u.login, required: true, placeholder: '901234567' },
@@ -922,7 +968,7 @@ const views = {
       { name: 'kiosk', label: 'Monoblokdan foydalanadi (PIN bilan kiradi). Belgilanmasa — faqat telefondagi ilovada ishlaydi, PIN so\'ralmaydi', type: 'checkbox', value: !!u.kiosk },
     ];
     // an ordinary staff member: no login (only the balance, the salary later); a login can be given any time
-    const newForm = () => [{ name: 'noLogin', label: "Oddiy xodim — ilovaga kirmaydi (login va parol shart emas; faqat balansi yuritiladi)", type: 'checkbox', value: false }, ...form()];
+    const newForm = () => { const [photo, ...rest] = form(); return [photo, { name: 'noLogin', label: "Oddiy xodim — ilovaga kirmaydi (login va parol shart emas; faqat balansi yuritiladi)", type: 'checkbox', value: false }, ...rest]; };
     const toBody = (d, u = null) => {
       const { tpl, owner, ...rest } = d;
       const body = { ...rest, password: d.password || undefined };

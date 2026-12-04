@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Dimensions, Image, Modal, PanResponder, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { getBrand } from './api';
+import { getBrand, getServerUrl } from './api';
 import * as store from './db';
 import { useBack } from './back';
 import { C, fmtTime, s } from './ui';
 
 export const fmtMoney = (n) => (n == null ? '—' : String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '));
+
+// A product's or a person's photo (square, uploaded in the panel); without one, `children`
+// (the initials / first letter) shows on the usual tile.
+export function Photo({ photo, size = 48, radius = 12, round = false, bg = C.accentSoft, style, children }) {
+  const box = { width: size, height: size, borderRadius: round ? size / 2 : radius, overflow: 'hidden', backgroundColor: bg, alignItems: 'center', justifyContent: 'center' };
+  if (photo) return <View style={[box, style]}><Image source={{ uri: `${getServerUrl()}/api/public/img/${photo}` }} style={{ width: size, height: size }} resizeMode="cover" /></View>;
+  return <View style={[box, style]}>{children}</View>;
+}
 
 export function Logo({ size = 48 }) {
   const b = getBrand();

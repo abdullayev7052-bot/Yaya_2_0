@@ -1,3 +1,4 @@
+import { ImageError, checkPhoto, setPhoto } from '../images.js';
 import bcrypt from 'bcryptjs';
 import ExcelJS from 'exceljs';
 import { randomInt, randomUUID } from 'node:crypto';
@@ -119,7 +120,7 @@ export default async function adminRoutes(app, { db }) {
   // Everyone with their own permission list (no roles): "owner" is the Rahbar, who
   // always has everything but the field jobs; "position" is just the title on the card.
   app.get('/staff', need('staff.manage'), async () => db.prepare(`
-    SELECT u.id, u.login, u.name, u.phone, u.role_id, u.position, r.code = 'admin' AS owner, u.is_test, u.active, u.created_at, u.kiosk, u.pin_hash IS NOT NULL AS has_pin, COALESCE(u.no_login, 0) AS no_login, u.cp_id,
+    SELECT u.id, u.login, u.name, u.phone, u.photo, u.role_id, u.position, r.code = 'admin' AS owner, u.is_test, u.active, u.created_at, u.kiosk, u.pin_hash IS NOT NULL AS has_pin, COALESCE(u.no_login, 0) AS no_login, u.cp_id,
       (SELECT COUNT(*) FROM employee_hidden_suppliers eh WHERE eh.employee_id = u.id) AS hidden_count,
       (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id) AS device_slots,
       (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id AND d.device_id IS NOT NULL) AS devices_bound,
@@ -157,12 +158,14 @@ export default async function adminRoutes(app, { db }) {
     if (!/^[a-z0-9_.-]{3,32}$/.test(login)) return bad(reply, 'Login 3–32 belgi: kichik harf, raqam, _ . - (telefon raqam ham bo\'ladi)');
     if (!b.password || String(b.password).length < 6) return bad(reply, 'Parol kamida 6 belgi bo\'lsin');
     if (db.prepare('SELECT 1 FROM users WHERE login = ?').get(login)) return bad(reply, 'Bu login band');
+    try { checkPhoto(b.photo); } catch (e) { return bad(reply, e.message); }
     const position = str(b.position, 60) ?? (b.roleId != null && !owner ? db.prepare('SELECT name FROM roles WHERE id = ?').get(num(b.roleId))?.name : null) ?? null;
     // "Uses the monoblock": only then is a PIN asked for and the person shown there.
     const id = Number(db.prepare('INSERT INTO users (login, name, phone, password_hash, role_id, permissions, position, is_test, kiosk, cp_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(login, str(b.name), str(b.phone, 30)?.replace(/[^\d+]/g, '') || null, bcrypt.hashSync(String(b.password), 10), owner ? adminRole() : null,
         owner ? null : JSON.stringify(perms), position, Number(!!b.isTest), Number(!!b.kiosk), cp?.id ?? null).lastInsertRowid);
     if (b.noLogin) db.prepare('UPDATE users SET no_login = 1 WHERE id = ?').run(id); else ensureDeviceSlots(db, id);
+    setPhoto(db, 'users', id, b.photo);
     log(req, 'user.create', { id, login, name: b.name, owner, position, permissions: perms, noLogin: !!b.noLogin });
     return { id };
   });
@@ -193,6 +196,7 @@ export default async function adminRoutes(app, { db }) {
     const losesAdmin = wasOwner && target.active && (makeOwner === false || b.active === false);
     if (losesAdmin && activeAdmins() <= 1) return bad(reply, 'Kamida bitta faol rahbar qolishi kerak');
     if (perms && !makeOwner && wasOwner && makeOwner !== false) return bad(reply, 'Rahbar doim barcha ruxsatlarga ega. Avval "Rahbar" belgisini olib tashlang.');
+    try { setPhoto(db, 'users', id, b.photo); } catch (e) { if (e instanceof ImageError) return bad(reply, e.message); throw e; }
     db.prepare(`UPDATE users SET login = COALESCE(?, login), name = COALESCE(?, name), phone = COALESCE(?, phone),
       password_hash = COALESCE(?, password_hash), active = COALESCE(?, active), is_test = COALESCE(?, is_test) WHERE id = ?`)
       .run(login, str(b.name), b.phone == null ? null : str(b.phone, 30)?.replace(/[^\d+]/g, '') ?? '',

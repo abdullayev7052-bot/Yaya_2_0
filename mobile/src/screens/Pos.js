@@ -3,7 +3,7 @@ import { Modal, Pressable, ScrollView, Text, TextInput, View, useWindowDimension
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
 import { notify } from '../dialog';
-import { Btn, Err, SearchBar, fmtMoney, kioskField, textMatch, toNumber, useLoad } from '../components';
+import { Btn, Err, Photo, SearchBar, fmtMoney, kioskField, textMatch, toNumber, useLoad } from '../components';
 import { C, fmtQty, s } from '../ui';
 import { printHtml } from './Loading';
 
@@ -180,10 +180,10 @@ export function Pos({ onDone, preset, onPresetUsed }) {
             // monoblok: big tiles for the touch screen; the count in the cart in the corner
             <Pressable key={p.id} onPress={() => add(p)} style={({ pressed }) => [s.card, { width: '31.5%', flexGrow: 0, minHeight: 132, padding: 12, gap: 6 },
               p.stock <= 0 && { opacity: 0.55 }, !!n && { borderColor: C.accent, borderWidth: 2 }, pressed && { backgroundColor: C.accentSoft }]}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+                <Photo photo={p.photo} size={p.photo ? 72 : 40} radius={12}>
                   <Text style={{ fontSize: 18, fontWeight: '800', color: C.accent }}>{p.name.slice(0, 1).toUpperCase()}</Text>
-                </View>
+                </Photo>
                 {!!n && <View style={{ minWidth: 28, height: 28, borderRadius: 14, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }}>
                   <Text style={{ color: C.accentText, fontWeight: '800' }}>{fmtQty(n)}</Text></View>}
               </View>
@@ -199,9 +199,17 @@ export function Pos({ onDone, preset, onPresetUsed }) {
           return (
           <Pressable key={p.id} onPress={() => add(p)} style={({ pressed }) => [s.card, { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
             p.stock <= 0 && { opacity: 0.55 }, !!n && { borderColor: C.accent }, pressed && { backgroundColor: C.accentSoft }]}>
-            <View style={{ width: 52, height: 52, borderRadius: 14, backgroundColor: n ? C.accent : C.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ fontSize: n ? 18 : 22, fontWeight: '800', color: n ? C.accentText : C.accent }}>{n ? fmtQty(n) : p.name.slice(0, 1).toUpperCase()}</Text>
-            </View>
+            {p.photo ? (
+              <View>
+                <Photo photo={p.photo} size={52} radius={14} />
+                {!!n && <View style={{ position: 'absolute', top: -6, right: -6, minWidth: 24, height: 24, borderRadius: 12, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 }}>
+                  <Text style={{ color: C.accentText, fontWeight: '800', fontSize: 13 }}>{fmtQty(n)}</Text></View>}
+              </View>
+            ) : (
+              <View style={{ width: 52, height: 52, borderRadius: 14, backgroundColor: n ? C.accent : C.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ fontSize: n ? 18 : 22, fontWeight: '800', color: n ? C.accentText : C.accent }}>{n ? fmtQty(n) : p.name.slice(0, 1).toUpperCase()}</Text>
+              </View>
+            )}
             <View style={{ flex: 1 }}>
               <Text style={[s.text, { fontWeight: '600' }]} numberOfLines={2}>{p.name}</Text>
               <Text style={s.muted}>{fmtQty(p.stock)} {p.unit}</Text>
@@ -231,6 +239,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
       <ScrollView style={{ flex: 1, minHeight: 120 }} contentContainerStyle={{ gap: 8 }} keyboardShouldPersistTaps="handled">
         {lines.map((l) => (
           <View key={l.productId} style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }]}>
+            <Photo photo={l.p.photo} size={44} radius={10}><Text style={{ fontSize: 17, fontWeight: '800', color: C.accent }}>{l.p.name.slice(0, 1).toUpperCase()}</Text></Photo>
             <View style={{ flex: 1 }}>
               <Text style={[s.text, { fontWeight: '600' }]} numberOfLines={1}>{l.p.name}</Text>
               <Text style={s.muted}>{fmtMoney(l.p.price)} so'm</Text>

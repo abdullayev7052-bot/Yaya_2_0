@@ -1,4 +1,5 @@
 import { confirmFlags, getSetting } from '../settings.js';
+import { getImage } from '../images.js';
 
 // Unauthenticated branding, so the login screens can show the company logo.
 export default async function publicRoutes(app, { db }) {
@@ -54,6 +55,14 @@ export default async function publicRoutes(app, { db }) {
     return buf;
   });
 
+  // Product and staff photos (each upload has its own key, so the URL is cached for good).
+  app.get('/img/:key', async (req, reply) => {
+    const f = getImage(db, String(req.params.key).replace(/\.jpg$/, ''));
+    if (!f) return reply.code(404).send({ error: "Rasm yo'q" });
+    reply.header('Content-Type', f.mime);
+    reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+    return f.data;
+  });
   app.get('/logo.png', async (req, reply) => {
     const f = db.prepare("SELECT mime, data FROM files WHERE key = 'logo'").get();
     if (!f) return reply.code(404).send({ error: 'Logo yo\'q' });
