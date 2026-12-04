@@ -7,7 +7,7 @@ import { supplierBalance } from '../src/ledger.js';
 
 const F = '/api/erp/finance';
 const bal = (db, id) => db.prepare('SELECT COALESCE(ROUND(SUM(amount), 2), 0) a FROM cash_entries WHERE cashbox_id = ?').get(id).a;
-const catSum = (db, id) => db.prepare('SELECT COALESCE(ROUND(SUM(amount), 2), 0) a FROM pnl_entries WHERE category_id = ?').get(id).a;
+const catSum = (db, name) => db.prepare('SELECT COALESCE(ROUND(SUM(amount), 2), 0) a FROM pnl_entries WHERE line = ?').get(name).a;
 
 test('Kassa: Kirim / Chiqim by transaction type — a section changes that counterparty, "Boshqa" is its own P&L line; cancel reverses', async () => {
   const { app, db } = setup();
@@ -23,13 +23,12 @@ test('Kassa: Kirim / Chiqim by transaction type — a section changes that count
 
   // a new "Boshqa" Chiqim type gets its own P&L line named after it
   const rent = (await call(app, 'POST', `${F}/cash-types`, b, { name: 'Ijara', direction: 'out' })).body.id;
-  const rentType = db.prepare('SELECT * FROM cash_types WHERE id = ?').get(rent);
-  assert.equal(db.prepare('SELECT name, kind FROM pnl_categories WHERE id = ?').get(rentType.category_id).name, 'Ijara');
+  assert.ok(!db.prepare('PRAGMA table_info(cash_types)').all().some((c) => c.name === 'category_id'), 'no category on a type');
   assert.equal((await call(app, 'POST', `${F}/cash-types`, b, { name: 'Xato', direction: 'in', role: 'household' })).status, 400, 'household is Chiqim only');
   const r1 = (await call(app, 'POST', `${F}/cash/tx`, b, { typeId: rent, cashboxId: main, methodId: methods.Naqd, amount: 200000, note: 'Dekabr' })).body;
   assert.equal(r1.dir, 'out');
   assert.equal(bal(db, main), 800000);
-  assert.equal(catSum(db, rentType.category_id), 200000);
+  assert.equal(catSum(db, 'Ijara'), 200000);
   // not more than the cashbox holds
   assert.equal((await call(app, 'POST', `${F}/cash/tx`, b, { typeId: rent, cashboxId: seh, methodId: methods.Naqd, amount: 1 })).status, 400);
 
@@ -68,7 +67,7 @@ test('Kassa: Kirim / Chiqim by transaction type — a section changes that count
   const c1 = (await call(app, 'POST', `${F}/cash/feed/${r1.key}/cancel`, b, { reason: 'xato' })).body;
   assert.equal(c1.cancelled, true);
   assert.equal(bal(db, main), 1000000);
-  assert.equal(catSum(db, rentType.category_id), 0);
+  assert.equal(catSum(db, 'Ijara'), 0);
   // a used type is only switched off; an unused one goes
   assert.deepEqual((await call(app, 'DELETE', `${F}/cash-types/${rent}`, b)).body, { archived: true });
   const tmp = (await call(app, 'POST', `${F}/cash-types`, b, { name: 'Vaqtincha', direction: 'in' })).body.id;

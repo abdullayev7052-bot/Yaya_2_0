@@ -359,7 +359,7 @@ test('evening: the agent sends the vehicle back and the cash; storekeeper / cash
   assert.match(ch.body.error, /yuklama berilgan/);
   await ok(call(app, 'POST', `/api/erp/sales/loads/${l.id}/accept`, TA, {}), 'accept');
   await ok(call(app, 'POST', '/api/erp/sales/visits', TA, { customerId: sA, sale: [{ productId: p1, qty: 10 }], returns: [{ productId: p1, qty: 3 }], payment: { cash: 60000 } }), 'visit');
-  const pl = (code) => db.prepare('SELECT COALESCE(SUM(e.amount), 0) a FROM pnl_entries e JOIN pnl_categories c ON c.id = e.category_id WHERE c.code = ?').get(code).a;
+  const pl = (code) => db.prepare('SELECT COALESCE(SUM(e.amount), 0) a FROM pnl_entries e WHERE e.code = ?').get(code).a;
   assert.equal(pl('sales_revenue'), 100000 - 30000);
   assert.equal(pl('cogs'), 50000 - 15000);
   // statuses: the returned goods are "Muddati o'tgan"

@@ -105,8 +105,9 @@ test('whole chain: every step works together and the books balance', async () =>
   await post(b, `/api/erp/docs/${inv.id}/post`, { charges: [{ userId: u.keep, amount: 1000 }] }, 'post count');
 
   // ---- 9. payroll and an expense
-  const otherExp = db.prepare("SELECT id FROM pnl_categories WHERE code = 'other_expense'").get().id;
-  await post(b, '/api/erp/finance/expenses', { cashboxId: main, categoryId: otherExp, amount: 300000, note: 'Elektr' });
+  const otherExp = db.prepare("SELECT id FROM cash_types WHERE name = 'Boshqa xarajatlar'").get().id;
+  const naqd = db.prepare("SELECT id FROM payment_methods WHERE name = 'Naqd'").get().id;
+  await post(b, '/api/erp/finance/cash/tx', { typeId: otherExp, cashboxId: main, methodId: naqd, amount: 300000, note: 'Elektr' });
   await post(b, '/api/erp/finance/staff-payments', { userId: u.pour, cashboxId: main, amount: 20400 });
 
   // ================================================================ the books balance
@@ -115,7 +116,7 @@ test('whole chain: every step works together and the books balance', async () =>
   const came = one(`SELECT ROUND(SUM(m.cost), 2) v FROM stock_moves m JOIN docs d ON d.id = m.doc_id
     WHERE d.type IN ('opening','milk_in','purchase') AND d.status = 'posted' AND m.qty > 0`);
   const wages = -one("SELECT ROUND(SUM(amount), 2) v FROM party_entries WHERE party_type = 'staff' AND kind = 'piece'");
-  const pnl = (code) => one('SELECT ROUND(SUM(e.amount), 2) v FROM pnl_entries e JOIN pnl_categories c ON c.id = e.category_id WHERE c.code = ?', code);
+  const pnl = (code) => one('SELECT ROUND(SUM(e.amount), 2) v FROM pnl_entries e WHERE e.code = ?', code);
   const losses = ['stock_loss', 'writeoff', 'production_loss', 'reprocess_loss', 'container_loss'].reduce((s0, c) => s0 + pnl(c), 0);
   const staffGoods = one("SELECT ROUND(SUM(amount), 2) v FROM party_entries WHERE party_type = 'staff' AND kind IN ('writeoff','inventory','production','reprocess')");
   const expected = came + wages + pnl('stock_surplus') - losses - staffGoods - pnl('cost_variance');

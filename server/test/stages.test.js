@@ -79,7 +79,7 @@ async function texRecipe(app, b, productId, stageId) {
   return (await call(app, 'GET', `/api/erp/prod/recipes/${row.recipe_id}`, b)).body;
 }
 const bal = (db, whId, productId) => db.prepare('SELECT COALESCE(ROUND(SUM(qty), 3), 0) q, COALESCE(ROUND(SUM(cost), 2), 0) c FROM stock_moves WHERE warehouse_id = ? AND product_id = ?').get(whId, productId);
-const pnl = (db, code) => db.prepare('SELECT COALESCE(ROUND(SUM(e.amount), 2), 0) a FROM pnl_entries e JOIN pnl_categories c ON c.id = e.category_id WHERE c.code = ?').get(code).a;
+const pnl = (db, code) => db.prepare('SELECT COALESCE(ROUND(SUM(e.amount), 2), 0) a FROM pnl_entries e WHERE e.code = ?').get(code).a;
 const near = (a, b, what, eps = 0.05) => assert.ok(Math.abs(a - b) < eps, `${what}: ${a} vs ${b}`);
 
 test('stages: the stages in order, stages are warehouses, maps decide the previous stage, a new stage can be placed between two', async () => {

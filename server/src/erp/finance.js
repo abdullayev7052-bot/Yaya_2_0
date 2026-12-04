@@ -60,11 +60,6 @@ const cashbox = (db, id) => {
   if (!c) throw new StockError('Kassani tanlang');
   return c;
 };
-const category = (db, id, kind) => {
-  const c = db.prepare('SELECT * FROM pnl_categories WHERE id = ? AND kind = ? AND COALESCE(active, 1) = 1').get(Number(id), kind);
-  if (!c) throw new StockError(kind === 'expense' ? 'Xarajat moddasini tanlang' : 'Daromad moddasini tanlang');
-  return c;
-};
 const staffUser = (db, id) => {
   const u = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(id));
   if (!u) throw new StockError('Xodim topilmadi');
@@ -77,28 +72,6 @@ function run(db, type, b, opts, fn) {
   return db.transaction(() => fn(uuid))();
 }
 
-// Money out of a cashbox for an expense category (or in, for other income).
-export function createExpense(db, b, { actor, userId }) {
-  return run(db, 'expense', b, null, (uuid) => {
-    const box = cashbox(db, b.cashboxId); const cat = category(db, b.categoryId, 'expense'); const amount = money(b.amount);
-    if (cashboxBalance(db, box.id) < amount - 0.005 && !b.allowNegative) throw new StockError(`"${box.name}" da yetarli pul yo'q (${cashboxBalance(db, box.id)})`);
-    const { doc, ctx } = newDoc(db, 'expense', { uuid, actor, userId, note: b.note });
-    cash(db, ctx, box.id, -amount, b.methodId, 'expense');
-    pnl(db, ctx, cat.id, amount, b.note ?? cat.name);
-    post(db, ctx, actor, { amount, cashboxId: box.id, cashbox: box.name, categoryId: cat.id, category: cat.name });
-    return getDoc(db, doc.id);
-  });
-}
-export function createIncome(db, b, { actor, userId }) {
-  return run(db, 'income', b, null, (uuid) => {
-    const box = cashbox(db, b.cashboxId); const cat = category(db, b.categoryId, 'income'); const amount = money(b.amount);
-    const { doc, ctx } = newDoc(db, 'income', { uuid, actor, userId, note: b.note });
-    cash(db, ctx, box.id, amount, b.methodId, 'income');
-    pnl(db, ctx, cat.id, amount, b.note ?? cat.name);
-    post(db, ctx, actor, { amount, cashboxId: box.id, cashbox: box.name, categoryId: cat.id, category: cat.name });
-    return getDoc(db, doc.id);
-  });
-}
 // From one cashbox to another (e.g. a keeper's cashbox to the main one).
 export function createCashMove(db, b, { actor, userId }) {
   return run(db, 'cash_move', b, null, (uuid) => {
@@ -309,10 +282,10 @@ export function cashboxStatement(db, id, { from, to } = {}) {
 
 export const cashboxBalance = (db, id) => r2(db.prepare('SELECT COALESCE(SUM(amount), 0) AS a FROM cash_entries WHERE cashbox_id = ?').get(id).a);
 
-// Profit and loss for a period, by category.
+// Profit and loss for a period, by line (each entry names its own line).
 export function profitLoss(db, { from, to }) {
-  const rows = db.prepare(`SELECT c.id, c.code, c.name, c.kind, ROUND(SUM(e.amount), 2) AS amount FROM pnl_entries e JOIN pnl_categories c ON c.id = e.category_id
-    WHERE date(e.at, '+5 hours') BETWEEN ? AND ? GROUP BY c.id HAVING ABS(SUM(e.amount)) >= 0.005 ORDER BY c.kind DESC, ABS(SUM(e.amount)) DESC`).all(from, to);
+  const rows = db.prepare(`SELECT MAX(e.code) AS code, e.line AS name, e.kind, ROUND(SUM(e.amount), 2) AS amount FROM pnl_entries e
+    WHERE date(e.at, '+5 hours') BETWEEN ? AND ? GROUP BY e.kind, e.line HAVING ABS(SUM(e.amount)) >= 0.005 ORDER BY e.kind DESC, ABS(SUM(e.amount)) DESC`).all(from, to);
   const income = r2(rows.filter((r) => r.kind === 'income').reduce((a, r) => a + r.amount, 0));
   const expense = r2(rows.filter((r) => r.kind === 'expense').reduce((a, r) => a + r.amount, 0));
   return { from, to, rows, income, expense, net: r2(income - expense) };

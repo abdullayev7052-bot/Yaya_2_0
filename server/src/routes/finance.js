@@ -8,7 +8,7 @@ import { audit } from '../db/index.js';
 import { makeGuard } from '../auth.js';
 import { StockError, cancelDoc } from '../erp/stock.js';
 import {
-  balancesDetail, balancesSummary, cashboxBalance, cashboxStatement, createCashMove, createCashOpening, createExpense, createIncome, createPurchase, createStaffEntry,
+  balancesDetail, balancesSummary, cashboxBalance, cashboxStatement, createCashMove, createCashOpening, createPurchase, createStaffEntry,
   createVendorPayment, finDoc, listFinDocs, listVendors, profitLoss, saveVendor, setSalary, staffBalance, statementOf,
 } from '../erp/finance.js';
 
@@ -84,8 +84,6 @@ export default async function financeRoutes(app, { db }) {
     db.prepare('UPDATE payment_methods SET name = COALESCE(?, name), active = COALESCE(?, active) WHERE id = ?').run(str(req.body?.name, 40), flag(req.body?.active), Number(req.params.id));
     return { ok: true };
   });
-  cashOp('/expenses', createExpense, 'finance.cash', 'finance.expense');
-  cashOp('/incomes', createIncome, 'finance.cash', 'finance.income');
   cashOp('/cash-openings', createCashOpening, 'finance.cash', 'finance.cash_open');
   // Moving money: finance.cash from any cashbox; a keeper from their own cashbox to the main one.
   app.post('/cash-moves', need(), async (req, reply) => {

@@ -4,7 +4,7 @@ import { setup, call, login, ali, boss, now } from './helpers.js';
 
 const F = '/api/erp/finance';
 const bal = (db, id) => db.prepare('SELECT COALESCE(ROUND(SUM(amount), 2), 0) a FROM cash_entries WHERE cashbox_id = ?').get(id).a;
-const pnl = (db, code) => db.prepare('SELECT COALESCE(ROUND(SUM(e.amount), 2), 0) a FROM pnl_entries e JOIN pnl_categories c ON c.id = e.category_id WHERE c.code = ?').get(code).a;
+const pnl = (db, code) => db.prepare('SELECT COALESCE(ROUND(SUM(e.amount), 2), 0) a FROM pnl_entries e WHERE e.code = ?').get(code).a;
 
 test('household payments leave a cashbox: office → chosen or main, field → the collector\'s own; voiding puts it back; test users touch none', async () => {
   const { app, db, ids } = setup();

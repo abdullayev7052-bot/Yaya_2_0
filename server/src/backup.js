@@ -50,6 +50,15 @@ export function restore(db, snap) {
   try {
     db.transaction(() => {
       for (const t of present) db.exec(`DELETE FROM ${t}`);
+      // a backup from before 2026-12-04 has "Daromad va xarajat moddalari": its entries take the line names
+      if (Array.isArray(snap.tables.pnl_categories) && Array.isArray(snap.tables.pnl_entries)) {
+        const cats = new Map(snap.tables.pnl_categories.map((c) => [c.id, c]));
+        for (const e of snap.tables.pnl_entries) {
+          if (e.line != null) continue;
+          const c = cats.get(e.category_id);
+          Object.assign(e, { kind: c?.kind ?? 'expense', code: c?.code ?? null, line: c?.name ?? 'Boshqa' });
+        }
+      }
       for (const t of present) {
         const rows = snap.tables[t];
         if (!Array.isArray(rows) || !rows.length) continue;
@@ -146,7 +155,7 @@ export const HISTORY_TABLES = [
 export const KEEP_TABLES = [
   'roles', 'users', 'devices', 'settings', 'files', 'audit_log', 'backups',
   'suppliers', 'supplier_products', 'employee_suppliers', 'employee_hidden_suppliers', 'tg_households',
-  'products', 'units', 'warehouses', 'warehouse_keepers', 'warehouse_types', 'product_stages', 'stock_reasons', 'pnl_categories', 'wage_types',
+  'products', 'units', 'warehouses', 'warehouse_keepers', 'warehouse_types', 'product_stages', 'stock_reasons', 'wage_types',
   'recipes', 'recipe_lines', 'recipe_alts', 'recipe_outputs', 'recipe_rates', 'recipe_limits',
   'customer_types', 'customers', 'product_prices', 'return_types', 'payment_methods', 'cashboxes', 'cashbox_keepers', 'vendors',
   'kiosks', 'kiosk_users', 'vehicles', 'vehicle_agents', 'persons', 'price_types', 'price_type_items', 'regions', 'counterparties', 'agent_prices', 'agent_settings', 'cash_types',

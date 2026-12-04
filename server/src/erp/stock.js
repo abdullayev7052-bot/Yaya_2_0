@@ -145,10 +145,35 @@ export function newLot(db, ctx, { productId, qty, unitCost, expiresAt, producedA
     .run(productId, `${docLabel(ctx.doc)}/${seq}`, unitCost, produced, expires, ctx.doc.id, qty ?? null, provisional ? 1 : 0, shiftId).lastInsertRowid);
 }
 
-export function pnl(db, ctx, code, amount, note = null) {
+// Profit-and-loss lines the system writes by itself (Foyda-zarar shows them by name).
+export const PNL_LINES = {
+  sales_revenue: ['income', 'Savdo tushumi'],
+  cogs: ['expense', 'Sotilgan mahsulot tannarxi'],
+  stock_loss: ['expense', 'Inventarizatsiya kamomadi'],
+  stock_surplus: ['income', 'Inventarizatsiya ortiqchasi'],
+  writeoff: ['expense', 'Hisobdan chiqarish'],
+  cost_variance: ['expense', 'Tannarx farqi (manfiy qoldiq yopilganda)'],
+  reprocess_loss: ['expense', "Qayta ishlashda yo'qotilgan tannarx"],
+  container_loss: ['expense', "Idish yo'qotilishi"],
+  production_loss: ['expense', "Ishlab chiqarishdagi yo'qotish"],
+  salary: ['expense', 'Ish haqi (oklad)'],
+  bonus: ['expense', 'Bonuslar'],
+  fines: ['income', 'Xodimlardan jarimalar'],
+  cash_shortage: ['expense', 'Kassa kamomadi'],
+  cash_surplus: ['income', 'Kassa ortiqchasi'],
+};
+// A loss by a reason: its own line, "<family> — <reason>" (e.g. "Hisobdan chiqarish — Singan").
+const REASON_FAMILY = { warehouse: 'writeoff', tech: 'production_loss', reprocess: 'container_loss' };
+export const reasonLine = (reason, section = reason?.section ?? 'warehouse') => {
+  const code = REASON_FAMILY[section] ?? 'writeoff';
+  return { code, kind: 'expense', name: reason?.name ? `${PNL_LINES[code][1]} — ${reason.name}` : PNL_LINES[code][1] };
+};
+// line: a code of PNL_LINES, or { kind, name, code? } (a reason, a Kassa transaction type...).
+export function pnl(db, ctx, line, amount, note = null) {
   if (Math.abs(amount) < 0.005) return;
-  const cat = typeof code === 'number' ? code : db.prepare('SELECT id FROM pnl_categories WHERE code = ?').get(code)?.id;
-  db.prepare('INSERT INTO pnl_entries (category_id, amount, doc_id, note, at) VALUES (?, ?, ?, ?, ?)').run(cat, r2(amount), ctx.doc.id, note, ctx.at);
+  const l = typeof line === 'string' ? { code: line, kind: PNL_LINES[line]?.[0], name: PNL_LINES[line]?.[1] } : line;
+  if (!l?.name || !l.kind) throw new Error(`Foyda-zarar qatori noma'lum: ${typeof line === 'string' ? line : JSON.stringify(line)}`);
+  db.prepare('INSERT INTO pnl_entries (kind, code, line, amount, doc_id, note, at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(l.kind, l.code ?? null, l.name, r2(amount), ctx.doc.id, note, ctx.at);
 }
 
 export function chargeStaff(db, ctx, userId, amount, kind, note = null) {
@@ -480,7 +505,7 @@ function postDocTx(db, id, actor, opts = {}) {
     let total = 0;
     for (const l of lines) total += takeOut(db, ctx, { productId: l.product_id, h: from, qty: l.qty, lineId: l.id }).reduce((a, t) => a + t.cost, 0);
     if (d.charge_user) chargeStaff(db, ctx, d.charge_user, total, 'writeoff', reason?.name);
-    else pnl(db, ctx, reason?.category_id ?? 'writeoff', total, reason?.name);
+    else pnl(db, ctx, reasonLine(reason, 'warehouse'), total, reason?.name);
   } else if (d.type === 'inventory') {
     const wh = toOf(d);
     const counted = new Map(lines.map((l) => [l.product_id, l]));
@@ -593,8 +618,8 @@ export function cancelDocTx(db, d, actor, reason) {
       }
       db.prepare(`INSERT INTO party_entries (party_type, party_id, amount, kind, doc_id, note, at)
         SELECT party_type, party_id, -amount, 'reversal', doc_id, 'Bekor qilindi', ? FROM party_entries WHERE doc_id = ? AND kind <> 'reversal'`).run(ctx.at, id);
-      db.prepare(`INSERT INTO pnl_entries (category_id, amount, doc_id, note, at)
-        SELECT category_id, -amount, doc_id, 'Bekor qilindi', ? FROM pnl_entries WHERE doc_id = ?`).run(ctx.at, id);
+      db.prepare(`INSERT INTO pnl_entries (kind, code, line, amount, doc_id, note, at)
+        SELECT kind, code, line, -amount, doc_id, 'Bekor qilindi', ? FROM pnl_entries WHERE doc_id = ?`).run(ctx.at, id);
       db.prepare(`INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at)
         SELECT cashbox_id, -amount, method_id, doc_id, 'reversal', 'Bekor qilindi', ? FROM cash_entries WHERE doc_id = ? AND COALESCE(kind, '') <> 'reversal'`).run(ctx.at, id);
       negativeAlerts(db, ctx);

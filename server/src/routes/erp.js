@@ -398,10 +398,11 @@ export default async function erpRoutes(app, { db }) {
     return { ok: true, warehouseId: milkWarehouse(db) };
   });
 
-  // ---------------------------------------------------------------- reasons and categories
+  // ---------------------------------------------------------------- reasons
   // Loss reasons, per section (each section sees only its own): name, effect
-  // (cost / company / staff), expense category, and a proportional limit.
-  app.get('/reasons', need(), async (req) => db.prepare(`SELECT r.*, c.name AS category FROM stock_reasons r LEFT JOIN pnl_categories c ON c.id = r.category_id
+  // (cost / company / staff) and a proportional limit. A company loss is its own line of
+  // profit and loss, named by the reason ("Hisobdan chiqarish — Singan").
+  app.get('/reasons', need(), async (req) => db.prepare(`SELECT r.* FROM stock_reasons r
     ${req.query.section ? 'WHERE r.section = ?' : ''} ORDER BY r.section, r.active DESC, r.sort, r.id`).all(...(req.query.section ? [String(req.query.section)] : []))
     .map((r) => ({ ...r, effect: r.effect ?? (r.charge === 'staff' ? 'staff' : 'company'), section_label: REASON_SECTIONS[r.section] ?? r.section })));
   const reasonPerm = (req, section) => has(req, section === 'warehouse' ? 'stock.manage' : 'prod.manage') || has(req, 'stock.manage');
@@ -422,7 +423,6 @@ export default async function erpRoutes(app, { db }) {
       if (Number.isNaN(n)) return bad(reply, 'Limit musbat son bo\'lsin');
       d[k === 'limitQty' ? 'limit_qty' : 'limit_base'] = n;
     }
-    if (b.categoryId !== undefined && Number(b.categoryId)) d.category_id = Number(b.categoryId);
     if (b.active !== undefined) d.active = Number(!!b.active);
     if (b.sort !== undefined) d.sort = Number(b.sort) || 0;
     return d;
@@ -435,7 +435,6 @@ export default async function erpRoutes(app, { db }) {
     const d = reasonData({ section, ...req.body }, reply);
     if (d === reply || reply.sent) return reply; // a refusal was already sent (send is async with the cost hook)
     d.name = name;
-    if (!d.category_id) d.category_id = db.prepare('SELECT id FROM pnl_categories WHERE code = ?').get(section === 'warehouse' ? 'writeoff' : 'production_loss').id;
     const id = db.prepare(`INSERT INTO stock_reasons (${Object.keys(d).join(', ')}) VALUES (${Object.keys(d).map(() => '?').join(', ')})`).run(...Object.values(d)).lastInsertRowid;
     log(req, 'reason.create', { id, name, section });
     return { id };
@@ -449,21 +448,6 @@ export default async function erpRoutes(app, { db }) {
     if (req.body?.name !== undefined) { const n = str(req.body.name, 60); if (!n) return bad(reply, 'Nomi shart'); d.name = n; }
     if (Object.keys(d).length) db.prepare(`UPDATE stock_reasons SET ${Object.keys(d).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...Object.values(d), r.id);
     log(req, 'reason.update', { id: r.id, name: d.name ?? r.name });
-    return { ok: true };
-  });
-  app.get('/pnl-categories', need('stock.costs'), async () => db.prepare('SELECT * FROM pnl_categories ORDER BY kind, system DESC, name').all());
-  app.post('/pnl-categories', need('stock.manage'), async (req, reply) => {
-    const name = str(req.body?.name, 80);
-    if (!name) return bad(reply, 'Nomi shart');
-    const id = db.prepare('INSERT INTO pnl_categories (name, kind) VALUES (?, ?)').run(name, req.body?.kind === 'income' ? 'income' : 'expense').lastInsertRowid;
-    return { id };
-  });
-  // System categories can be renamed (e.g. "Qayta ishlashda yo'qotilgan tannarx"), never deleted.
-  app.patch('/pnl-categories/:id', need('stock.manage'), async (req, reply) => {
-    const c = db.prepare('SELECT * FROM pnl_categories WHERE id = ?').get(req.params.id);
-    if (!c) return reply.code(404).send({ error: 'Topilmadi' });
-    db.prepare('UPDATE pnl_categories SET name = COALESCE(?, name), active = COALESCE(?, active) WHERE id = ?')
-      .run(str(req.body?.name, 80), c.system || req.body?.active == null ? null : Number(!!req.body.active), c.id);
     return { ok: true };
   });
 

@@ -123,7 +123,7 @@ test('negative stock: refused unless the warehouse allows it; then an alert, and
   const after = await qtyAt(app, b, { warehouseId: fin });
   assert.equal(after[0].qty, 7);
   assert.equal(after[0].cost, 7 * 8000);
-  const variance = db.prepare("SELECT SUM(e.amount) a FROM pnl_entries e JOIN pnl_categories c ON c.id = e.category_id WHERE c.code = 'cost_variance'").get().a;
+  const variance = db.prepare("SELECT SUM(e.amount) a FROM pnl_entries e WHERE e.code = 'cost_variance'").get().a;
   assert.equal(variance, 3 * (8000 - 7000));
   const lots = (await call(app, 'GET', `/api/erp/stock/lots?warehouseId=${fin}&productId=${smetana}`, b)).body;
   assert.equal(lots.length, 1, 'no "no-lot" remainder is left');
@@ -180,7 +180,7 @@ test('inventory: partial counts only listed items, full zeroes the rest; surplus
   rows = await qtyAt(app, b, { warehouseId: fin });
   assert.equal(rows.length, 1);
   assert.equal(rows[0].qty, 95);
-  const sum = (code) => db.prepare('SELECT COALESCE(SUM(e.amount), 0) a FROM pnl_entries e JOIN pnl_categories c ON c.id = e.category_id WHERE c.code = ?').get(code).a;
+  const sum = (code) => db.prepare('SELECT COALESCE(SUM(e.amount), 0) a FROM pnl_entries e WHERE e.code = ?').get(code).a;
   assert.equal(sum('stock_surplus'), 2 * 7000);
   assert.equal(sum('stock_loss'), 12 * 7000 + 5 * 800, 'charges: [] = all to the company');
 });
@@ -224,7 +224,7 @@ test('inventory shortage: asked every time; company, one person, or split by sum
   assert.equal(openAlerts(), 0, 'the alert closes once the count is posted');
   assert.equal((await call(app, 'GET', `/api/erp/staff-balance/${ids.ali}`, b)).body.balance, 15000);
   assert.equal((await call(app, 'GET', `/api/erp/staff-balance/${ids.store}`, b)).body.balance, 4000);
-  const loss = db.prepare("SELECT SUM(e.amount) a FROM pnl_entries e JOIN pnl_categories c ON c.id = e.category_id WHERE c.code = 'stock_loss'").get().a;
+  const loss = db.prepare("SELECT SUM(e.amount) a FROM pnl_entries e WHERE e.code = 'stock_loss'").get().a;
   assert.equal(loss, 2000);
   // cancelling reverses all of it
   assert.equal((await call(app, 'POST', `/api/erp/docs/${draft.id}/cancel`, b, { reason: 'Qayta sanaladi' })).status, 200);

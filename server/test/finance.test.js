@@ -8,36 +8,39 @@ async function office() {
   const { app, db, ids } = setup();
   const b = await boss(app);
   const main = db.prepare('SELECT id FROM cashboxes WHERE is_main = 1').get().id;
-  const cats = (await call(app, 'GET', '/api/erp/pnl-categories', b)).body;
-  const cat = (code) => cats.find((c) => c.code === code).id;
-  return { app, db, ids, b, main, cat };
+  const { types } = (await call(app, 'GET', `${F}/cash-types`, b)).body;
+  const cat = (name) => types.find((t) => t.name === name).id;
+  const naqd = db.prepare("SELECT id FROM payment_methods WHERE name = 'Naqd'").get().id;
+  return { app, db, ids, b, main, cat, naqd };
 }
 const bal = (db, id) => db.prepare('SELECT COALESCE(ROUND(SUM(amount), 2), 0) a FROM cash_entries WHERE cashbox_id = ?').get(id).a;
-const pnl = (db, code) => db.prepare('SELECT COALESCE(ROUND(SUM(e.amount), 2), 0) a FROM pnl_entries e JOIN pnl_categories c ON c.id = e.category_id WHERE c.code = ?').get(code).a;
+const line = (db, name) => db.prepare('SELECT COALESCE(ROUND(SUM(amount), 2), 0) a FROM pnl_entries WHERE line = ?').get(name).a;
+const pnl = (db, code) => db.prepare('SELECT COALESCE(ROUND(SUM(e.amount), 2), 0) a FROM pnl_entries e WHERE e.code = ?').get(code).a;
 
 test('cashboxes: opening, expense (not beyond the balance), other income, hand-over to the main cashbox', async () => {
-  const { app, db, ids, b, main, cat } = await office();
+  const { app, db, ids, b, main, cat, naqd } = await office();
   await call(app, 'POST', `${F}/cash-openings`, b, { cashboxId: main, amount: 1000000 });
-  assert.equal((await call(app, 'POST', `${F}/expenses`, b, { cashboxId: main, categoryId: cat('other_expense'), amount: 2000000, note: 'Ijara' })).status, 400, 'not more than is in the cashbox');
-  const ex = (await call(app, 'POST', `${F}/expenses`, b, { cashboxId: main, categoryId: cat('other_expense'), amount: 200000, note: 'Ijara' })).body;
-  assert.equal(ex.label, 'XR-1');
-  await call(app, 'POST', `${F}/incomes`, b, { cashboxId: main, categoryId: cat('other_income'), amount: 50000, note: 'Eski tara sotildi' });
+  const out = cat('Boshqa xarajatlar');
+  assert.equal((await call(app, 'POST', `${F}/cash/tx`, b, { typeId: out, cashboxId: main, methodId: naqd, amount: 2000000, note: 'Ijara' })).status, 400, 'not more than is in the cashbox');
+  const ex = (await call(app, 'POST', `${F}/cash/tx`, b, { typeId: out, cashboxId: main, methodId: naqd, amount: 200000, note: 'Ijara' })).body;
+  assert.equal(ex.dir, 'out');
+  await call(app, 'POST', `${F}/cash/tx`, b, { typeId: cat('Boshqa daromadlar'), cashboxId: main, methodId: naqd, amount: 50000, note: 'Eski tara sotildi' });
   assert.equal(bal(db, main), 850000);
-  assert.equal(pnl(db, 'other_expense'), 200000);
-  // the storekeeper's own cashbox: they may hand it over to the main cashbox, nothing else
+  assert.equal(line(db, 'Boshqa xarajatlar'), 200000, 'the transaction type is the P&L line');
+  assert.equal(line(db, 'Boshqa daromadlar'), 50000);
+  // the storekeeper's own cashbox: they may hand it over to the main cashbox only
   const own = (await call(app, 'POST', '/api/erp/finance/cashboxes', b, { name: 'Omborchi kassasi', keepers: [ids.store] })).body.id;
   await call(app, 'POST', `${F}/cash-openings`, b, { cashboxId: own, amount: 30000 });
   const s = await login(app, 'store', 'store123');
-  assert.equal((await call(app, 'POST', `${F}/expenses`, s, { cashboxId: own, categoryId: cat('other_expense'), amount: 1000, note: 'x' })).status, 403);
   const other = (await call(app, 'POST', '/api/erp/finance/cashboxes', b, { name: 'Boshqa kassa' })).body.id;
   assert.equal((await call(app, 'POST', `${F}/cash-moves`, s, { fromId: own, toId: other, amount: 10000 })).status, 403);
   assert.equal((await call(app, 'POST', `${F}/cash-moves`, s, { fromId: own, toId: main, amount: 30000 })).status, 200);
   assert.equal(bal(db, own), 0);
   assert.equal(bal(db, main), 880000);
   // cancelling the expense puts the money back
-  assert.equal((await call(app, 'POST', `${F}/docs/${ex.id}/cancel`, b, { reason: 'Xato' })).status, 200);
+  assert.equal((await call(app, 'POST', `${F}/cash/feed/${ex.key}/cancel`, b, { reason: 'Xato' })).status, 200);
   assert.equal(bal(db, main), 1080000);
-  assert.equal(pnl(db, 'other_expense'), 0);
+  assert.equal(line(db, 'Boshqa xarajatlar'), 0);
 });
 
 test('vendors: a purchase brings stock in at the price paid; we owe the rest; paying clears it', async () => {

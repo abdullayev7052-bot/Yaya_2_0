@@ -207,7 +207,7 @@ views['cash-types'] = async (v) => {
   const table = (dir) => `<div class="card"><h2>${dir === 'in' ? 'Kirim turlari' : 'Chiqim turlari'}</h2><div class="table-wrap"><table><thead><tr><th>Nomi</th><th>Kim</th><th>Ta'siri</th><th></th></tr></thead><tbody>
     ${types.filter((t) => t.direction === dir).map((t) => `<tr class="${t.active ? '' : 'voided'}"><td><b>${esc(t.name)}</b>${t.active ? '' : ' <span class="muted">(o\'chirilgan)</span>'}</td>
       <td>${t.role ? `Kontragent: ${esc(t.role_label)}` : 'Boshqa'}</td>
-      <td class="muted">${t.role ? `${esc(t.role_label)} balansi o'zgaradi` : `Foyda-zarar: ${dir === 'in' ? 'daromad' : 'xarajat'} "${esc(t.category ?? t.name)}"`}</td>
+      <td class="muted">${t.role ? `${esc(t.role_label)} balansi o'zgaradi` : `Foyda-zarar: ${dir === 'in' ? 'daromad' : 'xarajat'} "${esc(t.name)}"`}</td>
       <td class="row">${manage ? `<button class="ghost small" data-ed="${t.id}">Tahrirlash</button>${t.active ? `<button class="ghost small" data-del="${t.id}">🗑</button>` : ''}` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Yo\'q</td></tr>'}
     </tbody></table></div></div>`;
   v.innerHTML = `<p><a href="#finance">← Kassa</a></p><div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Tranzaksiya turlari</h2>${manage ? '<button id="add">+ Tur</button>' : ''}</div>
@@ -261,7 +261,7 @@ views['fin-docs'] = async (v) => {
   const q = hashParams();
   const f = { type: q.get('type') || '', from: q.get('from') || addDays(todayLocal(), -30), to: q.get('to') || todayLocal() };
   const list = await finApi('GET', `/docs?${new URLSearchParams(Object.entries(f).filter(([, x]) => x))}`);
-  const TYPES = [['', 'Hammasi'], ['cash_tx', 'Kirim / Chiqim'], ['expense', 'Xarajat (eski)'], ['income', 'Kirim'], ['cash_move', "O'tkazma"], ['purchase', 'Xarid'], ['vendor_pay', "Yetk. to'lov"], ['salary', 'Oylik'], ['bonus', 'Bonus'], ['fine', 'Jarima'], ['staff_pay', "Xodimga to'lov"]];
+  const TYPES = [['', 'Hammasi'], ['cash_tx', 'Kirim / Chiqim'], ['expense', 'Xarajat (eski)'], ['income', 'Kirim (eski)'], ['cash_move', "O'tkazma"], ['purchase', 'Xarid'], ['vendor_pay', "Yetk. to'lov"], ['salary', 'Oylik'], ['bonus', 'Bonus'], ['fine', 'Jarima'], ['staff_pay', "Xodimga to'lov"]];
   v.innerHTML = `<div class="card"><div class="presets">${TYPES.map(([k, t]) => `<button class="ghost small ${k === f.type ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>
     <div class="row" style="margin-top:8px"><label>Dan<input type="date" id="from" value="${f.from}"></label><label>Gacha<input type="date" id="to" value="${f.to}"></label></div></div>
     <div class="card table-wrap"><table><thead><tr><th>Hujjat</th><th>Turi</th><th>Vaqt</th><th>Kim / nima</th><th>Kassa</th><th class="num">Summa</th><th>Izoh</th><th></th></tr></thead><tbody>
@@ -416,7 +416,7 @@ views.pnl = async (v) => {
       <div class="tile"><div class="k">Sof foyda</div><div class="v">${signed(r.net)}</div></div></div>
     <div class="grid2"><div class="card"><h2>Daromadlar</h2><table><tbody>${rows('income')}</tbody></table></div><div class="card"><h2>Xarajatlar</h2><table><tbody>${rows('expense')}</tbody></table></div></div>
     <p class="muted">Sotilgan mahsulot tannarxi (sut, xomashyo, idish, ishbay haq) "Sotilgan mahsulot tannarxi" qatorida. Xonadonlarga to'lovlar sut kirimida tannarxga kiradi.
-      Kassadagi "Boshqa" daromad / xarajat turlari (Moliya → Tranzaksiya turlari) shu yerda har biri alohida qator. Tizim moddalari nomi — Ombor → Sozlamalar.</p>`;
+      Kassadagi "Boshqa" daromad / xarajat turlari (Moliya → Tranzaksiya turlari) shu yerda har biri alohida qator.</p>`;
   $('#from', v).onchange = (e) => setHash('pnl', { ...f, from: e.target.value });
   $('#to', v).onchange = (e) => setHash('pnl', { ...f, to: e.target.value });
 };

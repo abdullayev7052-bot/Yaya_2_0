@@ -608,31 +608,25 @@ const stockTabs = {
   },
 
   async sozlama(box) {
-    const [reasons, units, cats] = await Promise.all([erp('GET', '/reasons?section=warehouse'), erp('GET', '/units'), costs() ? erp('GET', '/pnl-categories') : Promise.resolve([])]);
+    const [reasons, units] = await Promise.all([erp('GET', '/reasons?section=warehouse'), erp('GET', '/units')]);
     const manage = can('stock.manage');
     box.innerHTML = `<div class="grid2">
       <div class="card"><h2>Hisobdan chiqarish sabablari</h2>
-        <p class="muted">"Xodim hisobiga" sabab tanlansa, mahsulot tannarxi xodim qarziga yoziladi (oylikdan ushlanadi). Aks holda — tanlangan xarajat moddasiga.</p>
-        <table><tbody>${reasons.map((r) => `<tr class="${r.active ? '' : 'voided'}"><td>${esc(r.name)}</td><td class="muted">${r.charge === 'staff' ? 'Xodim hisobiga' : esc(r.category ?? 'Kompaniya')}</td>
+        <p class="muted">"Xodim hisobiga" sabab tanlansa, mahsulot tannarxi xodim qarziga yoziladi (oylikdan ushlanadi). Aks holda — kompaniya zarari: Foyda-zarar hisobotida "Hisobdan chiqarish — sabab nomi" qatorida ko'rinadi.</p>
+        <table><tbody>${reasons.map((r) => `<tr class="${r.active ? '' : 'voided'}"><td>${esc(r.name)}</td><td class="muted">${r.charge === 'staff' ? 'Xodim hisobiga' : 'Kompaniya (zarar)'}</td>
           <td>${manage ? `<button class="ghost small" data-reason="${r.id}">Tahrirlash</button>` : ''}</td></tr>`).join('')}</tbody></table>
         ${manage ? '<button class="small" id="newReason" style="margin-top:8px">+ Sabab</button>' : ''}</div>
       <div class="card"><h2>O'lchov birliklari</h2>
         <table><tbody>${units.map((u) => `<tr class="${u.active ? '' : 'voided'}"><td>${esc(u.name)}</td><td class="muted">${esc(u.short ?? '')}</td><td class="muted">${u.decimals} xona</td>
           <td>${can('catalog.manage') ? `<button class="ghost small" data-unit="${u.id}">Tahrirlash</button>` : ''}</td></tr>`).join('')}</tbody></table>
         ${can('catalog.manage') ? '<button class="small" id="newUnit" style="margin-top:8px">+ Birlik</button>' : ''}</div>
-      ${costs() ? `<div class="card"><h2>Daromad va xarajat moddalari</h2>
-        <p class="muted">Tizim moddalari o'chirilmaydi, faqat nomi o'zgartiriladi (masalan "Qayta ishlashda yo'qotilgan tannarx").</p>
-        <table><tbody>${cats.map((c) => `<tr class="${c.active === 0 ? 'voided' : ''}"><td>${esc(c.name)}</td><td class="muted">${c.kind === 'income' ? 'Daromad' : 'Xarajat'}${c.system ? ' · tizim' : ''}</td>
-          <td>${manage ? `<button class="ghost small" data-cat="${c.id}">Tahrirlash</button>` : ''}</td></tr>`).join('')}</tbody></table>
-        ${manage ? '<button class="small" id="newCat" style="margin-top:8px">+ Modda</button>' : ''}</div>` : ''}
     </div>`;
-    const catOpts = cats.filter((c) => c.kind === 'expense').map((c) => [c.id, c.name]);
+    // no "Daromad va xarajat moddalari" (2026-12-04): the reason's name is the Foyda-zarar line
     const reasonForm2 = (r = null) => openForm({
       title: r ? 'Sababni tahrirlash' : 'Yangi sabab',
       fields: [
         { name: 'name', label: 'Nomi', value: r?.name, required: true },
-        { name: 'charge', label: 'Kim hisobiga', type: 'select', options: [['company', 'Kompaniya (xarajat)'], ['staff', 'Xodim hisobiga']], value: r?.charge ?? 'company' },
-        ...(catOpts.length ? [{ name: 'categoryId', label: 'Xarajat moddasi', type: 'select', options: catOpts, value: r?.category_id }] : []),
+        { name: 'charge', label: 'Kim hisobiga', type: 'select', options: [['company', 'Kompaniya (zarar)'], ['staff', 'Xodim hisobiga']], value: r?.charge ?? 'company' },
         ...(r ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: !!r.active }] : []),
       ],
       onSubmit: (d) => (r ? erp('PATCH', `/reasons/${r.id}`, d) : erp('POST', '/reasons', d)),
@@ -648,14 +642,6 @@ const stockTabs = {
     });
     $('#newUnit', box)?.addEventListener('click', () => unitForm());
     $$('[data-unit]', box).forEach((b) => { b.onclick = () => unitForm(units.find((x) => x.id === Number(b.dataset.unit))); });
-    const catForm = (c = null) => openForm({
-      title: c ? 'Moddani tahrirlash' : 'Yangi modda',
-      fields: [{ name: 'name', label: 'Nomi', value: c?.name, required: true },
-        ...(c ? [] : [{ name: 'kind', label: 'Turi', type: 'select', options: [['expense', 'Xarajat'], ['income', 'Daromad']] }])],
-      onSubmit: (d) => (c ? erp('PATCH', `/pnl-categories/${c.id}`, d) : erp('POST', '/pnl-categories', d)),
-    });
-    $('#newCat', box)?.addEventListener('click', () => catForm());
-    $$('[data-cat]', box).forEach((b) => { b.onclick = () => catForm(cats.find((x) => x.id === Number(b.dataset.cat))); });
   },
 
   async import(box) {

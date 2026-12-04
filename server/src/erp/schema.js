@@ -143,48 +143,39 @@ CREATE TABLE IF NOT EXISTS party_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_party_entries ON party_entries(party_type, party_id, at);
 
--- Expense and income categories (names editable; system ones cannot be deleted).
-CREATE TABLE IF NOT EXISTS pnl_categories (
-  id INTEGER PRIMARY KEY,
-  code TEXT UNIQUE,
-  name TEXT NOT NULL,
-  kind TEXT NOT NULL DEFAULT 'expense' CHECK (kind IN ('expense','income')),
-  system INTEGER NOT NULL DEFAULT 0,
-  active INTEGER NOT NULL DEFAULT 1
-);
-
 -- Kassa transaction types (Tranzaksiya turlari): Kirim / Chiqim, a counterparty section
--- (role) or none ("Boshqa": its own profit-and-loss line, category_id). See cash.js.
+-- (role) or none ("Boshqa": its own profit-and-loss line, named after the type). See cash.js.
 CREATE TABLE IF NOT EXISTS cash_types (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
   direction TEXT NOT NULL CHECK (direction IN ('in','out')),
   role TEXT,
-  category_id INTEGER REFERENCES pnl_categories(id),
   sort INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- Profit and loss entries not tied to a sale (losses, write-offs, surpluses...).
--- The category says expense or income; a negative amount reduces it (reversals, gains).
+-- Profit and loss entries: each names its own line (where it came from: "Savdo tushumi",
+-- "Hisobdan chiqarish — Singan", a Kassa transaction type...). code: the family of the line
+-- (sales_revenue, cogs, writeoff, ...) or none; a negative amount reduces it (reversals, gains).
 CREATE TABLE IF NOT EXISTS pnl_entries (
   id INTEGER PRIMARY KEY,
-  category_id INTEGER NOT NULL REFERENCES pnl_categories(id),
+  kind TEXT NOT NULL DEFAULT 'expense' CHECK (kind IN ('expense','income')),
+  code TEXT,
+  line TEXT NOT NULL,
   amount REAL NOT NULL,
   doc_id INTEGER REFERENCES docs(id),
   note TEXT,
   at TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
-CREATE INDEX IF NOT EXISTS idx_pnl_entries ON pnl_entries(category_id, at);
+CREATE INDEX IF NOT EXISTS idx_pnl_lines ON pnl_entries(at, code);
 
 -- Write-off reasons (singan, yo'qolgan, to'kilgan...). charge: who pays by default.
 CREATE TABLE IF NOT EXISTS stock_reasons (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
   charge TEXT NOT NULL DEFAULT 'company' CHECK (charge IN ('company','staff')),
-  category_id INTEGER REFERENCES pnl_categories(id),
   sort INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1
 );
@@ -809,27 +800,10 @@ export const STAGE_SEED = [
 export const SHAPES = { round: 'Dumaloq', rect: 'To\'rtburchak', other: 'Boshqa' };
 
 const SEED_UNITS = [['kg', 'kg', 3], ['gramm', 'g', 0], ['litr', 'l', 3], ['dona', 'dona', 0]];
-const SEED_CATEGORIES = [
-  ['stock_loss', 'Inventarizatsiya kamomadi', 'expense'],
-  ['stock_surplus', 'Inventarizatsiya ortiqchasi', 'income'],
-  ['writeoff', 'Hisobdan chiqarilgan mahsulot', 'expense'],
-  ['cost_variance', 'Tannarx farqi (manfiy qoldiq yopilganda)', 'expense'],
-  ['reprocess_loss', 'Qayta ishlashda yo\'qotilgan tannarx', 'expense'],
-  ['container_loss', 'Idish yo\'qotilishi', 'expense'],
-  ['production_loss', "Ishlab chiqarishdagi yo'qotish", 'expense'],
-  ['sales_revenue', 'Savdo tushumi', 'income'],
-  ['cogs', 'Sotilgan mahsulot tannarxi', 'expense'],
-  ['salary', 'Ish haqi (oklad)', 'expense'],
-  ['bonus', 'Bonuslar', 'expense'],
-  ['fines', 'Xodimlardan jarimalar', 'income'],
-  ['other_expense', 'Boshqa xarajatlar', 'expense'],
-  ['other_income', 'Boshqa daromadlar', 'income'],
-  ['cash_shortage', 'Kassa kamomadi', 'expense'],
-  ['cash_surplus', 'Kassa ortiqchasi', 'income'],
-];
 const SEED_REASONS = [['Singan', 'company'], ['Yo\'qolgan', 'company'], ['To\'kilgan (xodim aybi)', 'staff'], ['Muddati o\'tgan', 'company'], ['Boshqa', 'company']];
 
 export function setupErp(db, addColumn) {
+  migratePnlLines(db);
   db.exec(ERP_SCHEMA);
   for (const [c, def] of PRODUCT_COLUMNS) addColumn('products', c, def);
   for (const [c, def] of LOT_COLUMNS) addColumn('lots', c, def);
@@ -1057,12 +1031,9 @@ export function seedErp(db) {
     const ins = db.prepare('INSERT INTO units (name, short, decimals) VALUES (?, ?, ?)');
     for (const u of SEED_UNITS) ins.run(...u);
   }
-  const insCat = db.prepare('INSERT OR IGNORE INTO pnl_categories (code, name, kind, system) VALUES (?, ?, ?, 1)');
-  for (const c of SEED_CATEGORIES) insCat.run(...c);
   if (!db.prepare('SELECT 1 FROM stock_reasons LIMIT 1').get()) {
-    const wo = db.prepare("SELECT id FROM pnl_categories WHERE code = 'writeoff'").get().id;
-    const ins = db.prepare('INSERT INTO stock_reasons (name, charge, category_id, sort) VALUES (?, ?, ?, ?)');
-    SEED_REASONS.forEach(([n, ch], i) => ins.run(n, ch, wo, i));
+    const ins = db.prepare('INSERT INTO stock_reasons (name, charge, sort) VALUES (?, ?, ?)');
+    SEED_REASONS.forEach(([n, ch], i) => ins.run(n, ch, i));
   }
   if (!db.prepare('SELECT 1 FROM payment_methods LIMIT 1').get()) {
     const ins = db.prepare('INSERT INTO payment_methods (name, sort) VALUES (?, ?)');
@@ -1079,18 +1050,16 @@ export function seedErp(db) {
   setupCash(db);
   // Reprocessing: what happened to containers that did not come out.
   if (!db.prepare("SELECT 1 FROM stock_reasons WHERE section = 'reprocess'").get()) {
-    const cat = db.prepare("SELECT id FROM pnl_categories WHERE code = 'container_loss'").get().id;
-    const ins = db.prepare("INSERT INTO stock_reasons (name, charge, category_id, sort, section, effect) VALUES (?, 'company', ?, ?, 'reprocess', 'company')");
-    ins.run('Singan', cat, 0);
-    ins.run("Yo'qolgan", cat, 1);
+    const ins = db.prepare("INSERT INTO stock_reasons (name, charge, sort, section, effect) VALUES (?, 'company', ?, 'reprocess', 'company')");
+    ins.run('Singan', 0);
+    ins.run("Yo'qolgan", 1);
   }
   // The technologist's reasons for milk that is not accounted for at the end of a shift.
   if (!db.prepare("SELECT 1 FROM stock_reasons WHERE section = 'tech'").get()) {
-    const wo = db.prepare("SELECT id FROM pnl_categories WHERE code = 'production_loss'").get().id;
-    const ins = db.prepare("INSERT INTO stock_reasons (name, charge, category_id, sort, section, effect, limit_qty, limit_base) VALUES (?, ?, ?, ?, 'tech', ?, ?, ?)");
-    ins.run('Qaynatishda', 'company', wo, 0, 'cost', 100, 1000);
-    ins.run('Oxladitelda', 'company', wo, 1, 'cost', null, null);
-    ins.run("To'kildi", 'company', wo, 2, 'company', null, null);
+    const ins = db.prepare("INSERT INTO stock_reasons (name, charge, sort, section, effect, limit_qty, limit_base) VALUES (?, ?, ?, 'tech', ?, ?, ?)");
+    ins.run('Qaynatishda', 'company', 0, 'cost', 100, 1000);
+    ins.run('Oxladitelda', 'company', 1, 'cost', null, null);
+    ins.run("To'kildi", 'company', 2, 'company', null, null);
   }
 }
 
@@ -1136,3 +1105,61 @@ export const ERP_SCHEMA_TABLES = [...ERP_SCHEMA.matchAll(/CREATE TABLE IF NOT EX
 
 // Tables cleared by "clear all history" (children first).
 export const ERP_HISTORY_TABLES = ['prod_shift_milk', 'neg_links', 'alerts', 'cash_entries', 'lot_sources', 'stock_moves', 'pnl_entries', 'party_entries', 'prod_tasks', 'prod_shifts', 'doc_lines', 'lots', 'docs'];
+
+// Once (2026-12-04): "Daromad va xarajat moddalari" (pnl_categories) are gone. Each profit-and-
+// loss entry names its own line; write-offs are named by their reason. Reasons and Kassa
+// transaction types lose their category; the table is dropped.
+const tableSql = (db, t) => db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(t)?.sql;
+function dropColumnByRebuild(db, t, col) {
+  const sql = tableSql(db, t);
+  if (!sql) return;
+  const cols = db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+  if (!cols.includes(col)) return;
+  const keep = cols.filter((c) => c !== col);
+  const idx = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL").all(t).map((r) => r.sql).filter((x) => !x.includes(col));
+  const next = sql.replace(new RegExp(`,\\s*${col}\\s+INTEGER[^,)]*?REFERENCES\\s+pnl_categories\\s*\\(id\\)`, 'i'), '')
+    .replace(new RegExp(`CREATE TABLE\\s+("?)${t}\\1`), `CREATE TABLE ${t}__new`);
+  if (next.includes(col)) throw new Error(`${t}: ${col} could not be removed`);
+  db.exec(next);
+  db.exec(`INSERT INTO ${t}__new (${keep.join(', ')}) SELECT ${keep.join(', ')} FROM ${t}`);
+  db.exec(`DROP TABLE ${t}`);
+  db.exec(`ALTER TABLE ${t}__new RENAME TO ${t}`);
+  for (const x of idx) db.exec(x);
+}
+export function migratePnlLines(db) {
+  if (!tableSql(db, 'pnl_categories')) return;
+  const fk = db.pragma('foreign_keys', { simple: true });
+  db.pragma('foreign_keys = OFF');
+  try {
+    db.transaction(() => {
+      if (tableSql(db, 'pnl_entries') && db.prepare('PRAGMA table_info(pnl_entries)').all().some((c) => c.name === 'category_id')) {
+        db.exec(`CREATE TABLE pnl_entries__new (
+          id INTEGER PRIMARY KEY,
+          kind TEXT NOT NULL DEFAULT 'expense' CHECK (kind IN ('expense','income')),
+          code TEXT,
+          line TEXT NOT NULL,
+          amount REAL NOT NULL,
+          doc_id INTEGER REFERENCES docs(id),
+          note TEXT,
+          at TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )`);
+        db.exec(`INSERT INTO pnl_entries__new (id, kind, code, line, amount, doc_id, note, at, created_at)
+          SELECT e.id, COALESCE(c.kind, 'expense'), c.code, COALESCE(c.name, 'Boshqa'), e.amount, e.doc_id, e.note, e.at, e.created_at
+          FROM pnl_entries e LEFT JOIN pnl_categories c ON c.id = e.category_id`);
+        // warehouse write-offs: named by their reason (the reversal of a cancelled one too)
+        if (tableSql(db, 'docs') && tableSql(db, 'stock_reasons')) {
+          db.exec(`UPDATE pnl_entries__new SET line = 'Hisobdan chiqarish — ' || (SELECT r.name FROM docs d JOIN stock_reasons r ON r.id = d.reason_id WHERE d.id = pnl_entries__new.doc_id)
+            WHERE code = 'writeoff' AND doc_id IN (SELECT id FROM docs WHERE type = 'writeoff' AND reason_id IS NOT NULL)`);
+        }
+        db.exec('DROP TABLE pnl_entries');
+        db.exec('ALTER TABLE pnl_entries__new RENAME TO pnl_entries');
+      }
+      dropColumnByRebuild(db, 'cash_types', 'category_id');
+      dropColumnByRebuild(db, 'stock_reasons', 'category_id');
+      db.exec('DROP TABLE pnl_categories');
+    })();
+  } finally {
+    db.pragma(`foreign_keys = ${fk ? 'ON' : 'OFF'}`);
+  }
+}

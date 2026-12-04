@@ -65,8 +65,8 @@ export function overview(db, perms, day = todayLocal()) {
   if (can('stock.costs')) {
     // This month's warehouse and production losses / gains by category.
     const month = day.slice(0, 7);
-    out.pnl = db.prepare(`SELECT c.name, c.kind, ROUND(SUM(e.amount), 2) AS amount FROM pnl_entries e JOIN pnl_categories c ON c.id = e.category_id
-      WHERE strftime('%Y-%m', e.at, '+5 hours') = ? GROUP BY c.id HAVING ABS(SUM(e.amount)) >= 0.01 ORDER BY ABS(SUM(e.amount)) DESC`).all(month);
+    out.pnl = db.prepare(`SELECT e.line AS name, e.kind, ROUND(SUM(e.amount), 2) AS amount FROM pnl_entries e
+      WHERE strftime('%Y-%m', e.at, '+5 hours') = ? GROUP BY e.kind, e.line HAVING ABS(SUM(e.amount)) >= 0.01 ORDER BY ABS(SUM(e.amount)) DESC`).all(month);
   }
   return out;
 }

@@ -92,8 +92,8 @@ const REPORTS = {
     title: "Yo'qotishlar va kamomadlar",
     run(db, { from, to }) {
       const LOSS = ['stock_loss', 'writeoff', 'production_loss', 'reprocess_loss', 'container_loss', 'cost_variance'];
-      const company = db.prepare(`SELECT e.at, e.amount, e.note, c.name AS category, d.type, d.number FROM pnl_entries e JOIN pnl_categories c ON c.id = e.category_id LEFT JOIN docs d ON d.id = e.doc_id
-        WHERE (c.code IN (${LOSS.map(() => '?').join(',')}) OR (c.code IS NULL AND c.kind = 'expense' AND e.doc_id IN (SELECT id FROM docs WHERE type IN ('writeoff','shift_close','production'))))
+      const company = db.prepare(`SELECT e.at, e.amount, e.note, e.line AS category, d.type, d.number FROM pnl_entries e LEFT JOIN docs d ON d.id = e.doc_id
+        WHERE (e.code IN (${LOSS.map(() => '?').join(',')}) OR (e.code IS NULL AND e.kind = 'expense' AND e.doc_id IN (SELECT id FROM docs WHERE type IN ('writeoff','shift_close','production'))))
           AND ${day('e.at')} BETWEEN ? AND ?`).all(...LOSS, from, to)
         .map((x) => ({ at: x.at, category: x.category, note: x.note ?? '', who: 'Kompaniya', amount: r2(x.amount) }));
       const staff = db.prepare(`SELECT e.at, e.amount, e.note, e.kind, e.party_id FROM party_entries e

@@ -77,7 +77,7 @@ test('return to the supplier: from its own warehouse, at the last price (editabl
   // at another price: the difference is a gain / loss
   const r2 = await ok(call(app, 'POST', '/api/erp/supply/returns', b, { vendorId: v, reason: 'sifatsiz', lines: [{ productId: p.jar, qty: 10, price: 700 }] }), 'return 2');
   assert.equal(r2.total, 7000);
-  const pl = db.prepare("SELECT COALESCE(SUM(e.amount), 0) a FROM pnl_entries e JOIN pnl_categories c ON c.id = e.category_id WHERE c.code = 'cost_variance'").get().a;
+  const pl = db.prepare("SELECT COALESCE(SUM(e.amount), 0) a FROM pnl_entries e WHERE e.code = 'cost_variance'").get().a;
   assert.equal(pl, 1000);
   await ok(call(app, 'POST', `/api/erp/supply/docs/${r.id}/cancel`, b, { reason: 'xato' }), 'cancel return');
   assert.equal(qty(wh.pack, p.jar), 90);

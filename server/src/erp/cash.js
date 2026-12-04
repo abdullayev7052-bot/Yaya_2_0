@@ -39,15 +39,10 @@ export function setupCash(db) {
   if (cols.size && !cols.has('doc_id')) db.exec('ALTER TABLE payments ADD COLUMN doc_id INTEGER');
   if (!getSetting(db, 'cash_types_seeded')) {
     db.transaction(() => {
-      const ins = db.prepare('INSERT INTO cash_types (name, direction, role, category_id, sort) VALUES (?, ?, ?, ?, ?)');
+      const ins = db.prepare('INSERT INTO cash_types (name, direction, role, sort) VALUES (?, ?, ?, ?)');
       let i = 0;
-      for (const [n, d, r] of SEED_TYPES) ins.run(n, d, r, null, i++);
-      // The old expense / income lines (Xarajat moddalari) become "Boshqa" types.
-      const cat = (code) => db.prepare('SELECT id, name FROM pnl_categories WHERE code = ?').get(code);
-      for (const [code, d] of [['other_expense', 'out'], ['other_income', 'in']]) { const c = cat(code); if (c) ins.run(c.name, d, null, c.id, i++); }
-      for (const c of db.prepare("SELECT id, name, kind FROM pnl_categories WHERE system = 0 AND COALESCE(active, 1) = 1 ORDER BY kind, name").all()) {
-        ins.run(c.name, c.kind === 'income' ? 'in' : 'out', null, c.id, i++);
-      }
+      for (const [n, d, r] of SEED_TYPES) ins.run(n, d, r, i++);
+      for (const [n, d] of [['Boshqa xarajatlar', 'out'], ['Boshqa daromadlar', 'in']]) ins.run(n, d, null, i++);
       setSetting(db, 'cash_types_seeded', '1');
     })();
   }
@@ -81,10 +76,10 @@ function consolidateCashboxes(db) {
 }
 
 // ---------------------------------------------------------------- types
-const typeRow = (db, id) => db.prepare('SELECT t.*, c.name AS category FROM cash_types t LEFT JOIN pnl_categories c ON c.id = t.category_id WHERE t.id = ?').get(Number(id));
+const typeRow = (db, id) => db.prepare('SELECT t.* FROM cash_types t WHERE t.id = ?').get(Number(id));
 const typeOut = (db, t) => ({ ...t, active: !!t.active, role_label: t.role ? CASH_ROLES[t.role] : 'Boshqa', direction_label: DIRS[t.direction],
   used: !!db.prepare("SELECT 1 FROM docs WHERE type = 'cash_tx' AND json_extract(meta, '$.typeId') = ? LIMIT 1").get(t.id) });
-export const listCashTypes = (db, { all = false } = {}) => db.prepare(`SELECT t.*, c.name AS category FROM cash_types t LEFT JOIN pnl_categories c ON c.id = t.category_id
+export const listCashTypes = (db, { all = false } = {}) => db.prepare(`SELECT t.* FROM cash_types t
   ${all ? '' : 'WHERE t.active = 1'} ORDER BY t.active DESC, t.direction, t.sort, t.name`).all().map((t) => typeOut(db, t));
 export function saveCashType(db, id, b) {
   const name = String(b?.name ?? '').trim().slice(0, 80);
@@ -102,22 +97,19 @@ export function saveCashType(db, id, b) {
   if (used && (role ?? null) !== (cur.role ?? null)) fail("Ishlatilgan turning bo'limini o'zgartirib bo'lmaydi — yangisini oching");
   if (used) role = cur.role;
   return db.transaction(() => {
-    // A "Boshqa" type is its own line of profit and loss (named after it).
-    let cat = role ? null : cur?.category_id ?? null;
-    const kind = direction === 'in' ? 'income' : 'expense';
-    if (!role && cat) {
-      const c = db.prepare('SELECT * FROM pnl_categories WHERE id = ?').get(cat);
-      if (c && c.kind !== kind) cat = null;
-      else if (c && !c.system) db.prepare('UPDATE pnl_categories SET name = ?, active = 1 WHERE id = ?').run(name, cat);
-    }
-    if (!role && !cat) cat = Number(db.prepare('INSERT INTO pnl_categories (name, kind) VALUES (?, ?)').run(name, kind).lastInsertRowid);
+    // A "Boshqa" type is its own line of profit and loss, named after it: a renamed type
+    // renames its past lines too.
     const active = b.active == null ? cur?.active ?? 1 : Number(!!b.active);
     if (id) {
-      db.prepare('UPDATE cash_types SET name = ?, direction = ?, role = ?, category_id = ?, active = ? WHERE id = ?').run(name, direction, role, cat, active, id);
+      db.prepare('UPDATE cash_types SET name = ?, direction = ?, role = ?, active = ? WHERE id = ?').run(name, direction, role, active, id);
+      if (!role && cur.name !== name) {
+        db.prepare(`UPDATE pnl_entries SET line = ? WHERE line = ? AND code IS NULL
+          AND doc_id IN (SELECT id FROM docs WHERE type = 'cash_tx' AND json_extract(meta, '$.typeId') = ?)`).run(name, cur.name, id);
+      }
       return id;
     }
     const sort = (db.prepare('SELECT MAX(sort) s FROM cash_types').get().s ?? 0) + 1;
-    return Number(db.prepare('INSERT INTO cash_types (name, direction, role, category_id, sort) VALUES (?, ?, ?, ?, ?)').run(name, direction, role, cat, sort).lastInsertRowid);
+    return Number(db.prepare('INSERT INTO cash_types (name, direction, role, sort) VALUES (?, ?, ?, ?)').run(name, direction, role, sort).lastInsertRowid);
   })();
 }
 // A used type is only switched off (old transactions keep their name); an unused one goes.
@@ -125,13 +117,7 @@ export function deleteCashType(db, id) {
   const t = typeRow(db, id);
   if (!t) fail('Tur topilmadi');
   if (typeOut(db, t).used) { db.prepare('UPDATE cash_types SET active = 0 WHERE id = ?').run(t.id); return { archived: true }; }
-  db.transaction(() => {
-    db.prepare('DELETE FROM cash_types WHERE id = ?').run(t.id);
-    const c = t.category_id && db.prepare('SELECT * FROM pnl_categories WHERE id = ?').get(t.category_id);
-    const usedCat = c && (db.prepare('SELECT 1 FROM pnl_entries WHERE category_id = ? LIMIT 1').get(c.id) || db.prepare('SELECT 1 FROM stock_reasons WHERE category_id = ? LIMIT 1').get(c.id)
-      || db.prepare('SELECT 1 FROM cash_types WHERE category_id = ? LIMIT 1').get(c.id));
-    if (c && !c.system && !usedCat) db.prepare('DELETE FROM pnl_categories WHERE id = ?').run(c.id);
-  })();
+  db.prepare('DELETE FROM cash_types WHERE id = ?').run(t.id);
   return { deleted: true };
 }
 
@@ -215,7 +201,7 @@ export function createCashTx(db, b, { actor, userId }) {
     if (t.role === 'vendor') party('vendor', sign * amount);
     // The agent hands over the cash they hold (their cashbox goes down), or gets some.
     if (t.role === 'agent') cashIns.run(ensureAgentCashbox(db, p.id), -sign * amount, method.id, id, 'cash_tx', `${t.name}: ${box.name}`, at, null);
-    if (!t.role) pnl(db, ctx, t.category_id, amount, note ?? t.name);
+    if (!t.role) pnl(db, ctx, { kind: t.direction === 'in' ? 'income' : 'expense', name: t.name }, amount, note ?? t.name);
     const meta = { direction: t.direction, typeId: t.id, type: t.name, role: t.role, partyId: p?.id ?? null, party: p?.name ?? null, cashboxId: box.id, cashbox: box.name,
       methodId: method.id, method: method.name, amount, paymentId, balance_before: before, balance_after: p ? roleBalance(db, t.role, p.id) : null };
     db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ?, meta = ? WHERE id = ?").run(actor, at, JSON.stringify(meta), id);

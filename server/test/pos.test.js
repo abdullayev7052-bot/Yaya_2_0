@@ -45,7 +45,7 @@ test('POS sale: retail price, several payment methods, credit only with a custom
   assert.deepEqual([cash(seh), cash(main)], [9000, 30000]);
   assert.deepEqual([qty(fin, p1), qty(fin, p2)], [48, 49]);
   assert.equal((await ok(call(app, 'POST', '/api/erp/sales/pos/sale', T, { uuid: 'pos-1', lines, payments: [] }), 'resend')).id, s.id, 'a re-send is the same sale');
-  const pl = (code) => db.prepare('SELECT COALESCE(SUM(e.amount), 0) a FROM pnl_entries e JOIN pnl_categories c ON c.id = e.category_id WHERE c.code = ?').get(code).a;
+  const pl = (code) => db.prepare('SELECT COALESCE(SUM(e.amount), 0) a FROM pnl_entries e WHERE e.code = ?').get(code).a;
   assert.equal(pl('sales_revenue'), 39000);
   assert.equal(pl('cogs'), 2 * 6000 + 8000);
   // on credit to a new customer, part paid

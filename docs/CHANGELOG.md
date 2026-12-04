@@ -14,6 +14,12 @@ Eng yangisi tepada. Qavs ichida Android `versionCode`.
   separator qaymog'i + sotuvga o'tkazilgan).
 - **Ogohlantirish "Ko'rdim"**: bir marta bosilgandan keyin o'sha odamga boshqa chiqmaydi (serverda eslab qolinadi, har qanday qurilmada). Rahbarlar ro'yxatida
   sababi yo'qolguncha turadi.
+- **"Daromad va xarajat moddalari" loyihadan butunlay olib tashlandi.** Foyda-zarar qatorlari manbaning o'z nomi bilan yoziladi: kompaniya daromad /
+  xarajatlari — Moliya → Tranzaksiya turlari ("Boshqa" turining nomi qator bo'ladi, nomi o'zgarsa o'tgan yozuvlar ham o'zgaradi); hisobdan chiqarish —
+  faqat sabab tanlanadi, tannarxi "Hisobdan chiqarish — sabab nomi" qatorida zarar sifatida ko'rinadi (texnolog / qayta ishlash sabablari ham shunday);
+  inventarizatsiya kamomadi / ortiqchasi, savdo tushumi, tannarx va boshqa tizim qatorlari avtomatik. Sabablardan "Xarajat moddasi" maydoni,
+  eski "Xarajat" / "Boshqa kirim" kiritish yo'llari olib tashlandi. Eski bazadagi yozuvlar o'z modda nomi bilan qoladi, eski hisobdan chiqarishlar
+  sabab nomini oladi; eski zaxira fayllari ham tiklanadi.
 
 ## Yaya 2.0 — Balanslar bo'limi va Balanslarni o'rnatish, 2026-12-03
 - **Balanslar** — yangi bo'lim (Moliya yonida): Xonadonlar, Ta'minotchilar, Mijozlar, Agentlar, Xodimlar, Kontragent, Balanslarni o'rnatish. Har bir sahifa tepasida
