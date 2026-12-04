@@ -672,7 +672,12 @@ export default async function erpRoutes(app, { db }) {
 
   // ---------------------------------------------------------------- alerts
   // The app's alert banner: alerts naming me or my warehouses (managers: all).
-  app.get('/alerts/mine', need(), async (req) => alertsFor(db, req.me, req.me.perms));
+  app.get('/alerts/mine', need(), async (req) => alertsFor(db, req.me, req.me.perms, { seen: false }));
+  // "Ko'rdim": hidden for this person for good (it stays open for the managers' list)
+  app.post('/alerts/:id/seen', need(), async (req) => {
+    db.prepare('INSERT OR IGNORE INTO alert_seen (alert_id, user_id) VALUES (?, ?)').run(Number(req.params.id), req.me.id);
+    return { ok: true };
+  });
   app.get('/alerts', need('alerts.view'), async (req) => db.prepare(`SELECT * FROM alerts ${req.query.all ? '' : 'WHERE resolved_at IS NULL'} ORDER BY created_at DESC, id DESC LIMIT 300`).all()
     .map((a) => ({ ...a, payload: a.payload ? JSON.parse(a.payload) : null })));
   app.post('/alerts/:id/resolve', need('alerts.view'), async (req) => {

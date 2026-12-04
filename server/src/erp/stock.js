@@ -45,6 +45,7 @@ export const DOC_TYPES = {
   payment: { label: "Mijozdan to'lov", prefix: 'TL' },
   cash_tx: { label: 'Kassa tranzaksiyasi', prefix: 'TR' },
   balance_set: { label: "Balanslarni o'rnatish", prefix: 'BO' },
+  to_sale: { label: "Sotuvga o'tkazish", prefix: 'SG' },
   purchase: { label: 'Xarid (kirim)', prefix: 'XK' },
   vendor_pay: { label: "Ta'minotchiga to'lov", prefix: 'YT' },
   vendor_return: { label: "Ta'minotchiga qaytarish", prefix: 'VQ' },
@@ -721,6 +722,36 @@ export function mergeFinishedWarehouse(db) {
     })();
   }
   setSetting(db, 'finished_merged', '1');
+}
+
+// Kept in warehouses, never at stages: only semi-finished and finished goods follow the Tex karta
+export const STORE_KINDS = new Set(['main_raw', 'raw', 'pack', 'label', 'recycled', 'other']);
+
+// Once (2026-12-04): stages hold no milk, raw materials, containers or labels. What is left at a
+// production stage goes to its own warehouse; a minus there is filled from that warehouse
+// (those were really used from it). A line that cannot move (not enough there) stays.
+export function clearStageStock(db) {
+  if (getSetting(db, 'stage_stock_cleared')) return;
+  const kinds = [...STORE_KINDS];
+  const rows = db.prepare(`SELECT m.warehouse_id, m.product_id, ROUND(SUM(m.qty), 6) AS q FROM stock_moves m
+    JOIN warehouses w ON w.id = m.warehouse_id JOIN products p ON p.id = m.product_id
+    WHERE w.is_stage = 1 AND COALESCE(w.stage_code, '') <> 'finished' AND p.kind IN (${kinds.map(() => '?').join(',')})
+    GROUP BY m.warehouse_id, m.product_id HAVING ABS(SUM(m.qty)) > ${EPS}`).all(...kinds);
+  for (const r of rows) {
+    const home = homeWarehouse(db, r.product_id);
+    if (!home || home === r.warehouse_id || db.prepare('SELECT is_stage FROM warehouses WHERE id = ?').get(home)?.is_stage) continue;
+    const [from, to] = r.q > 0 ? [r.warehouse_id, home] : [home, r.warehouse_id];
+    try {
+      db.transaction(() => {
+        const d = createDoc(db, { type: 'transfer', from: { warehouseId: from }, to: { warehouseId: to }, lines: [{ productId: r.product_id, qty: Math.abs(r.q) }],
+          note: r.q > 0 ? "Bosqichda xomashyo / idish / etiketka saqlanmaydi — o'z omboriga" : "Bosqichdagi minus o'z omboridan yopildi (bosqichda saqlanmaydi)" }, { actor: 'system' });
+        if (getDoc(db, d.id).status !== 'posted') postDoc(db, d.id, 'system'); // a hand-over: posted at once
+      })();
+    } catch (e) {
+      if (!(e instanceof StockError)) throw e;
+    }
+  }
+  setSetting(db, 'stage_stock_cleared', '1');
 }
 
 export function moveToHome(db, productId, actor) {

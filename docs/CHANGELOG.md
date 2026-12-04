@@ -2,6 +2,19 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Bosqichlarda xomashyo saqlanmaydi, Texnolog: Sotuvga o'tkazish, "Ko'rdim", 2026-12-04
+- **Umumiy qoida**: Ishlab chiqarish, Quyish, Qadoqlash, Qayta ishlash bosqichlarida sut, xomashyo, idish, etiketka, toza qaymoq saqlanmaydi — ular doim o'z omboridan
+  sarflanadi (o'z omboriga qaytadi). Ilgari oldingi bosqichda ozgina etiketka bo'lsa, hammasi o'sha bosqichdan olinib, u yer manfiyga tushardi ("Etiketka ... manfiy
+  qoldiqqa tushdi"). Bosqichlarda faqat ular yasagan narsa (quyma va h.k.) turadi.
+- Bir martalik: bosqichlarda qolib ketgan xomashyo / idish / etiketka o'z omboriga ko'chirildi, bosqichdagi minus o'z omboridan yopildi (Topshirish hujjatlari,
+  izohi "... bosqichda saqlanmaydi"). O'z omborida yetmagan qator o'z joyida qoldi.
+- **Texnolog — Sotuvga o'tkazish** (ilova → Ombor, "Hisobdan chiqarish" yonida, faqat smena ochiq bo'lsa): yog'li yoki yog'siz sut va miqdor → "O'tkazish". Sut
+  darhol Tayyor mahsulot omboriga o'tadi (omborchi qabul qilishi shart emas) va Oddiy savdoda sotiladi (narxi Narx turlarida qo'yiladi). Yog'siz sut ishlatilgandek
+  hisoblanadi — smenada separator qaymog'i kiritiladi. Smena yopish hisobotida yangi qator: "Sotuvga o'tkazildi" (yog'li / yog'siz); yo'qotish = qabul − (sarflangan +
+  separator qaymog'i + sotuvga o'tkazilgan).
+- **Ogohlantirish "Ko'rdim"**: bir marta bosilgandan keyin o'sha odamga boshqa chiqmaydi (serverda eslab qolinadi, har qanday qurilmada). Rahbarlar ro'yxatida
+  sababi yo'qolguncha turadi.
+
 ## Yaya 2.0 — Balanslar bo'limi va Balanslarni o'rnatish, 2026-12-03
 - **Balanslar** — yangi bo'lim (Moliya yonida): Xonadonlar, Ta'minotchilar, Mijozlar, Agentlar, Xodimlar, Kontragent, Balanslarni o'rnatish. Har bir sahifa tepasida
   jami "Bizga qarz", "Biz qarzmiz" va umumiy balans (+ bizga qarz, − biz qarzmiz); qidiruv va Hammasi / Bizga qarzlar / Biz qarzmiz / Nol filtri. Bu yerda yangi

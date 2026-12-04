@@ -12,12 +12,13 @@
 //   the Vozvrat ombori (status Muddati o'tgan). With a customer the money comes off
 //   their balance; without one it is paid back from the cashboxes.
 import { randomUUID } from 'node:crypto';
-import { StockError, addIn, cancelDocTx, getDoc, homeWarehouse, lastUnitCost, nextNumber, pnl, productBalance, r2, r3, takeOut } from './stock.js';
+import { StockError, addIn, cancelDocTx, getDoc, lastUnitCost, nextNumber, pnl, productBalance, r2, r3, takeOut } from './stock.js';
 import { returnsWarehouse } from './evening.js';
 import { posReceiptHtml } from './loads.js';
 import { priceFor, priceableProducts, pricesFor } from './prices.js';
 import { memberChanged, pickCounterparty } from './counterparties.js';
 import { getSetting } from '../settings.js';
+import { saleWarehouse } from './production.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const nowIso = () => new Date().toISOString();
@@ -77,7 +78,7 @@ export function posProducts(db, { personId = null } = {}) {
   const prices = pricesFor(db, personId ? { personId: Number(personId) } : {});
   return priceableProducts(db).filter((p) => prices.has(p.id))
     .map((p) => {
-      const wh = homeWarehouse(db, p.id);
+      const wh = saleWarehouse(db, p.id);
       return { ...p, price: prices.get(p.id), stock: wh ? r3(productBalance(db, { warehouseId: wh }, p.id)) : 0, has_warehouse: !!wh };
     }).filter((p) => p.has_warehouse);
 }
@@ -141,7 +142,7 @@ export function posSale(db, b, { actor, userId }) {
   const lines = cleanLines(db, b.lines).map((l) => {
     const price = posPrice(db, l.p.id, person?.id);
     if (price == null) fail(`"${l.p.name}": bu mijozga sotuvda yo'q yoki narx belgilanmagan (Savdo → Narxlar)`);
-    const wh = homeWarehouse(db, l.p.id);
+    const wh = saleWarehouse(db, l.p.id);
     if (!wh) fail(`"${l.p.name}": ombori yo'q`);
     return { ...l, price, wh };
   });
@@ -185,7 +186,7 @@ export function posReturn(db, b, { actor, userId }) {
   const lines = cleanLines(db, b.lines).map((l) => {
     const price = posPrice(db, l.p.id, person?.id);
     if (price == null) fail(`"${l.p.name}": narx belgilanmagan`);
-    const wh = kind === 'clean' ? homeWarehouse(db, l.p.id) : ret;
+    const wh = kind === 'clean' ? saleWarehouse(db, l.p.id) : ret;
     if (!wh) fail(`"${l.p.name}": qaytadigan ombor topilmadi`);
     return { ...l, price, wh };
   });

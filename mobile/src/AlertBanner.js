@@ -6,8 +6,8 @@ import { C } from './ui';
 // Red banner at the top of the app for alerts that concern this person: product
 // kept too long in the incubator (keepers), a task past its time limit (the worker),
 // and for managers everything. A new alert beeps (browser / monoblock) or vibrates
-// (phone). "Ko'rdim" hides it on this device; it closes for good on the server
-// when the cause is gone. Push notifications come with the app builds.
+// (phone). "Ko'rdim" hides it for this person for good (remembered on the server);
+// it closes for everyone when the cause is gone. Push notifications come with the app builds.
 
 function beep() {
   if (Platform.OS !== 'web') { Vibration.vibrate([0, 400, 200, 400]); return; }
@@ -47,7 +47,7 @@ export function AlertBanner({ tick }) {
   return (
     <View style={{ backgroundColor: C.err, paddingHorizontal: 12, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
       <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700', flex: 1 }}>{shown.length > 1 ? `(${shown.length}) ` : ''}{a.text}</Text>
-      <Pressable onPress={() => setHidden((h) => new Set([...h, a.id]))} hitSlop={10}
+      <Pressable onPress={() => { setHidden((h) => new Set([...h, a.id])); api.erp('POST', `/alerts/${a.id}/seen`).catch(() => {}); }} hitSlop={10}
         style={{ borderWidth: 1, borderColor: '#fff', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>
         <Text style={{ color: '#fff', fontWeight: '700' }}>Ko'rdim</Text>
       </Pressable>

@@ -12,7 +12,7 @@ import { ensureReprocessStages } from './reprocess.js';
 import { setupCash } from './cash.js';
 import { migratePrice2, migratePriceTypes } from './prices.js';
 import { setupCounterparties } from './counterparties.js';
-import { mergeFinishedWarehouse } from './stock.js';
+import { mergeFinishedWarehouse, clearStageStock } from './stock.js';
 
 export const ERP_SCHEMA = `
 CREATE TABLE IF NOT EXISTS units (
@@ -201,6 +201,13 @@ CREATE TABLE IF NOT EXISTS alerts (
   resolved_by TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_alerts_open ON alerts(resolved_at, created_at);
+-- "Ko'rdim" in the app: the alert is not shown to that person again
+CREATE TABLE IF NOT EXISTS alert_seen (
+  alert_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (alert_id, user_id)
+);
 
 -- ---------------------------------------------------------------- production (stage 2)
 -- A recipe (tarkib): what goes into one base batch. kind 'cook' makes one product
@@ -909,7 +916,7 @@ export function setupErp(db, addColumn) {
   migrateTexV2(db);
   ensureReprocessStages(db);
   migrateStageRates(db);
-  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").get()) mergeFinishedWarehouse(db);
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").get()) { mergeFinishedWarehouse(db); clearStageStock(db); }
   // a person's layer for prices (Xodim / Ta'minotchi / Xonadon); old prices → price types
   addColumn('persons', 'layer', 'TEXT');
   for (const t of ['persons', 'users', 'vendors', 'suppliers']) addColumn(t, 'cp_id', 'INTEGER REFERENCES counterparties(id)');

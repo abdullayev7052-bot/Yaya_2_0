@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
@@ -58,10 +58,18 @@ export function Stock({ onForm, tick }) {
     } catch (e) { notify('Xatolik', e.message); }
   };
   const keeps = (mine?.warehouses ?? []).length > 0;
+  // the technologist's open shift: "Sotuvga o'tkazish" (milk straight to the finished-goods warehouse)
+  const [shiftOpen, setShiftOpen] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    if (api.can('prod.work')) api.erp('GET', '/prod/shift').then((r) => { if (alive) setShiftOpen(r?.shift?.status === 'open'); }).catch(() => {});
+    return () => { alive = false; };
+  }, [tick]);
   return (
     <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
       <Err err={err} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {shiftOpen && <Btn title="Sotuvga o'tkazish" kind="ghost" onPress={() => onForm('tosale')} style={{ flexGrow: 1 }} />}
         {api.can('stock.writeoff') && <Btn title="Hisobdan chiqarish" kind="ghost" onPress={() => onForm('writeoff')} style={{ flexGrow: 1 }} />}
         {api.can('stock.inventory') && keeps && <Btn title="Inventarizatsiya" kind="ghost" onPress={() => onForm('inventory')} style={{ flexGrow: 1 }} />}
       </View>

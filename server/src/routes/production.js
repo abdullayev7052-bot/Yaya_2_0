@@ -12,7 +12,7 @@ import { StockError } from '../erp/stock.js';
 import { TEX_STAGES, syncTexRecipes } from '../erp/tex.js';
 import {
   approvals, approveShift, approveTask, cancelTask, closeShift, completeTask, createTask, deleteActiveWork, keepTask, listRecipes, listShifts, milkShifts, myShift, openShift,
-  recipeDetail, setShiftCream, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, setPourLimit,
+  recipeDetail, setShiftCream, shiftToSale, toSaleProducts, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, setPourLimit,
 } from '../erp/production.js';
 import { getStage, isKeeper, keptWarehouses, productMap, saveStage, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
 import { stripCosts } from './erp.js';
@@ -187,6 +187,13 @@ export default async function productionRoutes(app, { db }) {
     const d = setShiftMilk(db, Number(req.params.id), req.body?.shiftIds, req.me.id);
     log(req, 'prod.shift.milk', { id: d.id, shifts: req.body?.shiftIds });
     return { shift: d };
+  }));
+  // "Sotuvga o'tkazish": whole / skim milk from the open shift straight to the finished-goods warehouse
+  app.get('/to-sale/products', need(), async () => toSaleProducts(db));
+  app.post('/to-sale', need(), async (req, reply) => run(reply, () => {
+    const r = shiftToSale(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+    log(req, 'prod.shift.to_sale', { doc: r.doc.id, productId: req.body?.productId, qty: req.body?.qty });
+    return r;
   }));
   // The separator cream, any time during the shift (posted at closing).
   app.put('/shifts/:id/cream', need(), async (req, reply) => run(reply, () => {

@@ -579,3 +579,33 @@ test('Ombor turlari: a type lists product kinds and has one warehouse; moving "E
   // a type with kinds cannot be deleted; an empty one can
   assert.equal((await call(app, 'DELETE', `/api/erp/warehouse-types/${r.id}`, b)).status, 400);
 });
+
+test("Sotuvga o'tkazish: the technologist sends whole / skim milk straight to the finished-goods warehouse; the close report counts it; skim needs the cream", async () => {
+  const { app, db, b, T, ok, post, wh, S, p, r } = await plant();
+  // no open shift yet: refused
+  assert.equal((await call(app, 'POST', '/api/erp/prod/to-sale', T.tech, { productId: p.milk, qty: 10 })).status, 400);
+  const prods = await ok(call(app, 'GET', '/api/erp/prod/to-sale/products', T.tech), 'products');
+  assert.deepEqual(prods.map((x) => [x.id, x.skim]), [[p.milk, false], [p.skim, true]]);
+  const t1 = await post(T.tech, '/api/erp/prod/tasks', { recipeId: r.r5.id, milkQty: 320 });
+  await post(T.tech, `/api/erp/prod/tasks/${t1.id}/complete`, { outputQty: 326 });
+  const milkBefore = bal(db, wh.raw, p.milk).q;
+  const a = await post(T.tech, '/api/erp/prod/to-sale', { uuid: 'ts-1', productId: p.milk, qty: 50 });
+  assert.equal(a.doc.status, 'posted');
+  await post(T.tech, '/api/erp/prod/to-sale', { uuid: 'ts-1', productId: p.milk, qty: 50 }); // a re-send is the same document
+  assert.equal(bal(db, wh.raw, p.milk).q, milkBefore - 50);
+  assert.equal(bal(db, S.finished, p.milk).q, 50, 'in the finished-goods warehouse, nobody accepts it');
+  assert.ok(bal(db, S.finished, p.milk).c > 0, 'at its cost');
+  let sh = (await post(T.tech, '/api/erp/prod/to-sale', { productId: p.skim, qty: 20 })).shift;
+  assert.equal(bal(db, S.finished, p.skim).q, 20);
+  assert.deepEqual([sh.summary.to_sale_milk, sh.summary.to_sale_skim, sh.summary.to_sale, sh.summary.milk_direct], [50, 20, 70, 320]);
+  assert.equal(sh.summary.need_separation, true, 'skim milk sent to sale is like skim used');
+  sh = (await ok(call(app, 'PUT', `/api/erp/prod/shifts/${sh.id}/cream`, T.tech, { outputs: [{ productId: p.sepCream, qty: 2 }] }), 'cream')).shift;
+  assert.equal(sh.summary.total, 320 + 50 + 20 + 2, 'whole + sent whole + sent skim + cream');
+  assert.equal(sh.summary.separation_recipe.outputs.find((o) => o.product_id === p.skim).qty, 20, 'the separation makes the skim milk that was sent');
+  // Oddiy savdo sells it from the finished-goods warehouse (it is on sale now; the price from the price types)
+  await post(b, '/api/erp/sales/price-types', { name: 'Chakana', target: 'default', items: [{ productId: p.milk, price: 9000, onSale: true }] });
+  const pos = await ok(call(app, 'GET', '/api/erp/sales/pos/products', b), 'pos');
+  assert.equal(pos.find((x) => x.id === p.milk).stock, 50);
+  await post(b, '/api/erp/sales/pos/sale', { lines: [{ productId: p.milk, qty: 5 }], payments: [{ method: 'cash', amount: 45000 }] });
+  assert.equal(bal(db, S.finished, p.milk).q, 45);
+});

@@ -702,6 +702,9 @@ export function CloseShift({ onBack, onDone }) {
           <Row label="Yog'li sut" value={`${fmtQty(sm.milk_direct)} kg`} sub />
           <Row label="Yog'siz sut" value={`${fmtQty(sm.skim_used)} kg`} sub />
           <Row label="Separator qaymog'i" value={sm.cream != null ? `${fmtQty(sm.cream)} kg` : sm.cream_input > 0 ? `${fmtQty(sm.cream_input)} kg` : 'kiritilmagan'} />
+          <Row label="Sotuvga o'tkazildi" value={`${fmtQty(sm.to_sale ?? 0)} kg`} bold={sm.to_sale > 0} />
+          {sm.to_sale > 0 && <Row label="Yog'li sut" value={`${fmtQty(sm.to_sale_milk)} kg`} sub />}
+          {sm.to_sale > 0 && <Row label="Yog'siz sut" value={`${fmtQty(sm.to_sale_skim)} kg`} sub />}
           <Row label="Jami" value={`${fmtQty(sm.total)} kg`} bold />
           <Row label="Yo'qotish" value={`${fmtQty(sm.loss_qty)} kg`} bold color={sm.loss_qty < -0.0005 ? C.err : C.warn} />
           {sm.loss_qty < -0.0005 && <Text style={s.err}>Qabul qilingan sut sarflangandan kam — yana smena tanlang (⬇)</Text>}
@@ -806,6 +809,47 @@ function ReprocessTask({ t, r, onBack, onDone, reload }) {
         )}
         {editable && <Btn title={busy ? '...' : 'Yakunlash'} onPress={finish} disabled={busy || (missing > 0 && Math.abs(told - missing) > 0.0005)} />}
         {t.status === 'approval' && <Text style={{ color: C.warn }}>Rahbar tasdig'ini kuting.</Text>}
+      </ScrollView>
+    </View>
+  );
+}
+
+// "Sotuvga o'tkazish" (technologist, open shift): whole or skim milk straight to the
+// finished-goods warehouse — nobody accepts it; it is sold there through Oddiy savdo.
+// It shows in the shift's close report.
+export function ToSaleForm({ onBack, onDone }) {
+  const { data, err } = useLoad(() => prod('GET', '/to-sale/products'), []);
+  const [pid, setPid] = useState(null);
+  const [qty, setQty] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [e, setE] = useState(null);
+  const list = data ?? [];
+  const cur = list.find((x) => x.id === pid) ?? null;
+  const save = async () => {
+    const q = toNumber(qty);
+    if (!cur) { setE(new Error("Yog'li yoki yog'siz sutni tanlang")); return; }
+    if (!(q > 0)) { setE(new Error('Miqdorni kiriting')); return; }
+    setBusy(true); setE(null);
+    try {
+      await prod('POST', '/to-sale', { uuid: randomUUID(), productId: cur.id, qty: q }, { idempotent: true });
+      onDone(`${cur.name} ${fmtQty(q)} ${cur.unit} sotuvga o'tkazildi`);
+    } catch (x) { setE(x); setBusy(false); }
+  };
+  return (
+    <View style={{ flex: 1 }}>
+      <Header title="Sotuvga o'tkazish" onBack={onBack} />
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }} keyboardShouldPersistTaps="handled">
+        <Err err={err || e} />
+        <View style={[s.card, { gap: 10 }]}>
+          <Text style={s.muted}>Mijozga sotish uchun: sut tayyor mahsulot omboriga o'tadi (qabul qilish shart emas) va oddiy savdoda sotiladi. Smena yopish hisobotida ko'rinadi.</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {list.map((x) => <Chip key={x.id} label={x.name} on={x.id === pid} onPress={() => setPid(x.id)} />)}
+          </View>
+          {cur?.skim && <Text style={{ color: C.warn }}>Yog'siz sut — smenada separator qaymog'ini kiritish kerak bo'ladi</Text>}
+          <Text style={s.muted}>Miqdor ({cur?.unit ?? 'kg'})</Text>
+          <TextInput style={s.input} value={qty} onChangeText={setQty} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={C.placeholder} />
+        </View>
+        <Btn title={busy ? '…' : "O'tkazish"} onPress={save} disabled={busy || !cur || !(toNumber(qty) > 0)} />
       </ScrollView>
     </View>
   );

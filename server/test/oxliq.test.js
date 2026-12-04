@@ -330,3 +330,39 @@ test('materials come from their own warehouses, never the stage; more quyma than
   assert.equal(bal(S.produce, p.siyro).q, -1, '4 kg poured, 3 kg there: below zero at the stage before');
   assert.equal(bal(S.pour, p.qatiq).q, 10);
 });
+
+test('stages hold no labels / containers: a few left at the stage before are not touched, all come from their own warehouse', async () => {
+  const { app, db, b, ok, post, p, S, bal } = await base();
+  const { homeWarehouse } = await import('../src/erp/stock.js');
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { stages: [{ stageId: S.produce }, { stageId: S.pour, fillId: p.siyro }], packId: p.jar, labelId: p.label }), 'map');
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.produce }, lines: [{ productId: p.siyro, qty: 5, unitCost: 10000 }, { productId: p.label, qty: 3, unitCost: 260 }] });
+  const home = homeWarehouse(db, p.label);
+  const before = bal(home, p.label).q;
+  const t = await post(b, '/api/erp/prod/tasks', { stageId: S.pour, productId: p.qatiq, units: 10 });
+  await post(b, `/api/erp/prod/tasks/${t.id}/complete`, { outputQty: 10 });
+  assert.equal(bal(S.produce, p.label).q, 3, 'the stage before is not used (it used to go to −7 there)');
+  assert.equal(bal(home, p.label).q, before - 10, 'all 10 labels from the label warehouse');
+});
+
+test('once: labels left at a stage go to their own warehouse, a minus there is filled from it', async () => {
+  const { app, db, b, post, p, S, bal } = await base();
+  const { homeWarehouse, clearStageStock } = await import('../src/erp/stock.js');
+  const home = homeWarehouse(db, p.label);
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.produce }, lines: [{ productId: p.label, qty: 4, unitCost: 260 }, { productId: p.siyro, qty: 2, unitCost: 9000 }] });
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.pour }, lines: [{ productId: p.jar, qty: 1, unitCost: 800 }] });
+  db.prepare("UPDATE warehouses SET allow_negative = 1 WHERE id = ?").run(S.pour);
+  const { createDoc, postDoc } = await import('../src/erp/stock.js');
+  const wo = createDoc(db, { type: 'writeoff', from: { warehouseId: S.pour }, lines: [{ productId: p.jar, qty: 3 }], reasonId: db.prepare("SELECT id FROM stock_reasons WHERE section = 'warehouse' LIMIT 1").get().id }, { actor: 't' });
+  if (wo.status === 'draft') postDoc(db, wo.id, 't');
+  assert.equal(bal(S.pour, p.jar).q, -2);
+  const [lb, jb] = [bal(home, p.label).q, bal(homeWarehouse(db, p.jar), p.jar).q];
+  db.prepare("DELETE FROM settings WHERE key = 'stage_stock_cleared'").run();
+  clearStageStock(db);
+  assert.equal(bal(S.produce, p.label).q, 0);
+  assert.equal(bal(home, p.label).q, lb + 4);
+  assert.equal(bal(S.pour, p.jar).q, 0, 'the minus is filled');
+  assert.equal(bal(homeWarehouse(db, p.jar), p.jar).q, jb - 2);
+  assert.equal(bal(S.produce, p.siyro).q, 2, 'quyma (made by the stage) stays');
+  clearStageStock(db); // runs once
+  assert.ok(app);
+});

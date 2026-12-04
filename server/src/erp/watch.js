@@ -34,8 +34,10 @@ export function runChecks(db) {
 
 // Alerts for one person in the app: those naming them, those of warehouses they
 // keep, and everything for managers.
-export function alertsFor(db, user, perms) {
-  const rows = db.prepare('SELECT id, type, text, payload, doc_id, created_at FROM alerts WHERE resolved_at IS NULL ORDER BY id DESC LIMIT 100').all()
+// seen: false leaves out the ones this person pressed "Ko'rdim" on (the app's banner).
+export function alertsFor(db, user, perms, { seen = true } = {}) {
+  const rows = db.prepare(`SELECT id, type, text, payload, doc_id, created_at FROM alerts WHERE resolved_at IS NULL
+    ${seen ? '' : 'AND id NOT IN (SELECT alert_id FROM alert_seen WHERE user_id = @u)'} ORDER BY id DESC LIMIT 100`).all(...(seen ? [] : [{ u: user.id }]))
     .map((a) => ({ ...a, payload: a.payload ? JSON.parse(a.payload) : null }));
   if (perms.has('alerts.view')) return rows;
   const keeps = new Set(db.prepare('SELECT warehouse_id FROM warehouse_keepers WHERE user_id = ?').all(user.id).map((r) => r.warehouse_id));

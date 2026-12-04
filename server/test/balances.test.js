@@ -54,3 +54,16 @@ test("Balanslar: per-role lists with totals; Balanslarni o'rnatish sets many rol
   const cps = (await call(app, 'GET', `${F}/balances/counterparties`, b)).body;
   assert.equal(cps.rows.find((c) => c.name === 'Ali aka').balance, 20000);
 });
+
+test("Ko'rdim: an alert hidden once is not shown to that person again (others still see it)", async () => {
+  const { app, db } = setup();
+  const b = await boss(app);
+  const { addAlert } = await import('../src/erp/stock.js');
+  addAlert(db, 'stock.negative', 'Sinov ogohlantirish', {}, null);
+  const mine = (await call(app, 'GET', '/api/erp/alerts/mine', b)).body;
+  const a = mine.find((x) => x.text === 'Sinov ogohlantirish');
+  assert.ok(a);
+  assert.equal((await call(app, 'POST', `/api/erp/alerts/${a.id}/seen`, b, {})).status, 200);
+  assert.ok(!(await call(app, 'GET', '/api/erp/alerts/mine', b)).body.some((x) => x.id === a.id), 'gone after Ko\'rdim');
+  assert.ok((await call(app, 'GET', '/api/erp/alerts', b)).body.some((x) => x.id === a.id), 'still open in the managers\' list');
+});
