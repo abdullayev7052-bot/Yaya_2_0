@@ -559,7 +559,10 @@ async function balSetNew(v) {
     box.hidden = false;
     $$('[data-h]', box).forEach((el) => {
       el.onmouseenter = () => { el.style.background = 'var(--line)'; }; el.onmouseleave = () => { el.style.background = ''; };
-      el.onclick = () => {
+      // picked on mousedown (preventDefault keeps the focus in the search): with onclick the
+      // blur hid the list first when the mouse was held a moment, and nothing was added
+      el.onmousedown = (e) => {
+        e.preventDefault();
         const h = hits[Number(el.dataset.h)];
         if (lines.some((l) => l.role === h.role && l.id === h.id)) { flash(`${h.name} (${h.role_label}) allaqachon qo'shilgan`, 'err'); return; }
         lines.push({ ...h, target: '' }); draw(); find.value = ''; box.hidden = true; find.focus();
