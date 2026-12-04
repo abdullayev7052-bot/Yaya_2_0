@@ -135,6 +135,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
   const [ret, setRet] = useState(null); // null | { kind }
   const [editQty, setEditQty] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [cartOpen, setCartOpen] = useState(false); // phone: the cart opens over the product list
   const P = useMemo(() => Object.fromEntries((products ?? []).map((p) => [p.id, p])), [products]);
   // a return started from the sales history: its goods and customer, then Toza / Muddati o'tgan
   useEffect(() => {
@@ -160,7 +161,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
     setBusy(true);
     try {
       const d = await api.send('POST', `/api/erp/sales/pos/${path}`, { uuid: randomUUID(), personId: person?.id ?? null, lines: lines.map((l) => ({ productId: l.productId, qty: l.qty })), ...body }, msg);
-      setPay(false); setRet(null); setCart([]); setPerson(null);
+      setPay(false); setRet(null); setCart([]); setPerson(null); setCartOpen(false);
       if (d.queued) { onDone("Internet yo'q — navbatga qo'yildi, internet chiqqanda yuboriladi (chek keyin)"); return; }
       try { printHtml((await api.erp('GET', `/sales/pos/receipt/${d.id}`)).html); } catch { /* the sale is saved; printing is optional */ }
       onDone(`${msg} ${d.label}: ${fmtMoney(d.total)}`);
@@ -169,7 +170,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
   };
 
   const left = (
-    <View style={{ flex: wide ? 1.2 : undefined, gap: 10 }}>
+    <View style={{ flex: wide ? 1.2 : 1, gap: 10 }}>
       <SearchBar value={q} onChange={setQ} placeholder="🔍  Mahsulot nomi" />
       <Err err={err} />
       <ScrollView contentContainerStyle={[{ gap: 8, paddingBottom: 12 }, wide && { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }]} keyboardShouldPersistTaps="handled">
@@ -193,10 +194,13 @@ export function Pos({ onDone, preset, onPresetUsed }) {
             </Pressable>
           );
         })}
-        {!wide && list.map((p) => (
-          <Pressable key={p.id} onPress={() => add(p)} style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }, p.stock <= 0 && { opacity: 0.55 }]}>
-            <View style={{ width: 52, height: 52, borderRadius: 14, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ fontSize: 22, fontWeight: '800', color: C.accent }}>{p.name.slice(0, 1).toUpperCase()}</Text>
+        {!wide && list.map((p) => {
+          const n = cart.find((c) => c.productId === p.id)?.qty;
+          return (
+          <Pressable key={p.id} onPress={() => add(p)} style={({ pressed }) => [s.card, { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
+            p.stock <= 0 && { opacity: 0.55 }, !!n && { borderColor: C.accent }, pressed && { backgroundColor: C.accentSoft }]}>
+            <View style={{ width: 52, height: 52, borderRadius: 14, backgroundColor: n ? C.accent : C.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ fontSize: n ? 18 : 22, fontWeight: '800', color: n ? C.accentText : C.accent }}>{n ? fmtQty(n) : p.name.slice(0, 1).toUpperCase()}</Text>
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[s.text, { fontWeight: '600' }]} numberOfLines={2}>{p.name}</Text>
@@ -204,13 +208,15 @@ export function Pos({ onDone, preset, onPresetUsed }) {
             </View>
             <Text style={{ fontSize: 17, fontWeight: '800', color: p.price == null ? C.err : C.accent }}>{p.price == null ? "narx yo'q" : `${fmtMoney(p.price)} so'm`}</Text>
           </Pressable>
-        ))}
+          );
+        })}
         {products && !list.length && <Text style={s.muted}>Mahsulot topilmadi</Text>}
       </ScrollView>
     </View>
   );
   const right = (
-    <View style={{ flex: wide ? 1 : undefined, gap: 10 }}>
+    <View style={{ flex: 1, gap: 10 }}>
+      {!wide && <Pressable onPress={() => setCartOpen(false)} hitSlop={8}><Text style={{ color: C.accent, fontSize: 17, fontWeight: '600' }}>‹ Mahsulotlar</Text></Pressable>}
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
         <Pressable onPress={() => setPicker(true)} style={[s.input, { flex: 1, justifyContent: 'center' }]}>
           <Text style={{ fontSize: 17, color: person ? C.text : C.muted }}>{person ? `👤 ${person.name}` : '🔍  Mijoz (ixtiyoriy)'}</Text>
@@ -241,7 +247,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
             <Pressable onPress={() => setQty(l.productId, 0)} hitSlop={8}><Text style={{ fontSize: 18 }}>🗑</Text></Pressable>
           </View>
         ))}
-        {!lines.length && <Text style={[s.muted, { padding: 12 }]}>{wide ? 'Chapdan' : 'Yuqoridan'} mahsulot tanlang.</Text>}
+        {!lines.length && <Text style={[s.muted, { padding: 12 }]}>{wide ? 'Chapdan mahsulot tanlang.' : "Savat bo'sh — «‹ Mahsulotlar» dan tanlang."}</Text>}
       </ScrollView>
       <View style={[s.card, { gap: 10, backgroundColor: C.accentSoft, borderColor: C.accentSoft }]}>
         <View style={{ flexDirection: 'row' }}><Text style={[s.text, { flex: 1 }]}>Umumiy miqdor</Text><Text style={[s.text, { fontWeight: '700' }]}>{fmtQty(count)}</Text></View>
@@ -255,9 +261,23 @@ export function Pos({ onDone, preset, onPresetUsed }) {
   );
   return (
     <View style={{ flex: 1, padding: 12, gap: 12, flexDirection: wide ? 'row' : 'column' }}>
-      {left}
+      {(wide || !cartOpen) && left}
       {wide && <View style={{ width: 1, backgroundColor: C.line }} />}
-      {right}
+      {(wide || cartOpen) && right}
+      {/* phone: a cart bar under the product list; tapping it opens the cart */}
+      {!wide && !cartOpen && (
+        <Pressable onPress={() => setCartOpen(true)} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 16, paddingVertical: 14, paddingHorizontal: 16,
+          backgroundColor: lines.length ? C.accent : C.card, borderWidth: 1, borderColor: lines.length ? C.accent : C.line }, pressed && { opacity: 0.85 }]}>
+          <View style={{ minWidth: 30, height: 30, borderRadius: 15, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: lines.length ? C.accentText : C.accentSoft }}>
+            <Text style={{ fontWeight: '800', color: C.accent }}>{lines.length}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: lines.length ? C.accentText : C.muted, opacity: 0.85 }}>{person ? `👤 ${person.name}` : 'SAVAT'}</Text>
+            <Text style={{ fontSize: 19, fontWeight: '800', color: lines.length ? C.accentText : C.text }}>{fmtMoney(total)} so'm</Text>
+          </View>
+          <Text style={{ fontSize: 16, fontWeight: '700', color: lines.length ? C.accentText : C.accent }}>Savatni ochish ›</Text>
+        </Pressable>
+      )}
       <CustomerPicker visible={picker} onClose={() => setPicker(false)} onPick={(p) => { setPerson(p); setPicker(false); }} />
       <PayModal visible={pay} title="Yakunlash — sotuv" total={total} allowDebt={!!person} busy={busy} onClose={() => setPay(false)}
         onFinish={(ls) => finish('sale', { payments: ls }, 'Sotuv')} />

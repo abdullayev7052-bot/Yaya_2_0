@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Telefonda Sotuv: pastki savat paneli, 2026-12-04
+- Telefonda mahsulotlar ro'yxati butun ekranni egallaydi; pastda **savat paneli** (nechta mahsulot, jami summa, mijoz) turadi.
+  Panel bosilsa savat ochiladi (miqdor, mijoz, Qaytarish / Sotish); "‹ Mahsulotlar" bilan ro'yxatga qaytiladi. Sotuvdan keyin ro'yxat yana ochiladi.
+- Savatdagi mahsulot ro'yxatda ko'k chiziq va soni bilan belgilanadi. Kompyuter / monoblok ko'rinishi o'zgarmagan; sotuv mantig'i o'zgarmagan.
+
 ## Yaya 2.0 — Monoblok / kompyuter ko'rinishi (15.6", 1366×768), 2026-12-04
 - Keng ekranda pastki menyu o'rniga **chap yon panel**: Bugun, ochiq bo'limlar raqami va kutayotgan ishlar soni bilan, pastda ism (Profil) va "⇄ Boshqa xodim".
   Istalgan bo'limga bir bosishda o'tiladi; forma ochiq bo'lsa ham yon panel turadi.
