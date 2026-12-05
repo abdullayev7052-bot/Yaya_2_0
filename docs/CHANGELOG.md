@@ -2,6 +2,19 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Windows ilovasi 1.0.0, 2026-12-05
+- **Kompyuter / monoblok uchun Yaya.exe** (~1.1 MB). Windows 10/11 dagi Edge (WebView2) dvigatelida ishlaydi, alohida brauzer o'rnatmaydi, xotirani kam oladi (~45 MB).
+  Yuklab olish: admin panel → Ilovani sinash → "Windows ilovani yuklab olish" (`/desktop/Yaya.exe`).
+- **O'rnatish:** birinchi ochilganda o'zini `%LOCALAPPDATA%\Yaya2` ga ko'chiradi. Ish stoli va Pusk menyusiga "Yaya" yorlig'i qo'yiladi.
+- **Kirish saqlanadi:** login, monoblok sozlamalari va boshqalar `%LOCALAPPDATA%\Yaya2\Data` da turadi; yangilanish ularga tegmaydi.
+- **Yangilash:**
+  - ilova ochilganda va har 30 daqiqada serverdan yangi versiyani tekshiradi;
+  - yangisi bo'lsa pastki chap burchakda "Yangilash" tugmasi chiqadi;
+  - bosilsa yangi exe yuklanadi, tekshiriladi (SHA-256), eskisi o'chiriladi, yangisi o'rniga qo'yilib ilova qayta ochiladi.
+  Sahifalarning o'zi har deployda avtomatik yangilanadi (ular serverdan yuklanadi).
+- **Internet yo'q bo'lsa** "Internet yo'q" sahifasi chiqadi, 10 soniyada o'zi qayta urinadi.
+- **Yangi versiya chiqarish:** `desktop/version.txt` ni oshiring, `desktop/build.ps1` ni ishga tushiring, push qiling.
+
 ## Yaya 2.0 ilova — yig'iladigan menyu, ikonlar, klaviatura, 2026-12-05
 - **Kompyuter / monoblok yon menyusi** nom yonidagi ‹‹ tugmasi bilan yig'iladi: faqat ikonlar qoladi, asosiy oyna kengayadi. ›› tugmasi qayta ochadi. Holat shu qurilmada saqlanadi.
   Kutayotgan ishlar soni yig'ilganda ikon ustida nuqta bo'lib ko'rinadi.

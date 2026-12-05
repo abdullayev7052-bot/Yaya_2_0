@@ -1274,11 +1274,16 @@ const views = {
           ${can('staff.manage') ? '<button id="mk">+ Test xodim yaratish</button><button class="ghost" id="clr">Test ma\'lumotlarini tozalash</button>' : ''}
           <a href="/app/" target="_blank" rel="noopener"><button class="ghost" type="button">Alohida oynada ochish ↗</button></a>
         </div>
+        <h2 style="margin-top:22px">Windows ilova (kompyuter / monoblok)</h2>
+        <p>Yaya.exe ni yuklab olib bir marta oching — o'zi o'rnatiladi, ish stoli va Pusk menyusida "Yaya" paydo bo'ladi. Yangi versiya chiqsa ilovaning pastki chap burchagida "Yangilash" tugmasi chiqadi; kirish (login) saqlanib qoladi.</p>
+        <div class="row"><a href="/desktop/Yaya.exe" download><button type="button">⬇ Windows ilovani yuklab olish</button></a> <span class="muted" id="deskVer"></span></div>
       </div>
       <div class="card"><div class="phone"><iframe src="/app/" title="Yaya ilovasi"></iframe></div></div>
     </div>`;
+    fetch('/desktop/version.json', { cache: 'no-store' }).then((r) => r.json())
+      .then((d) => { $('#deskVer', v).textContent = `versiya ${d.version} · ${Math.round(d.size / 1024 / 1024 * 10) / 10} MB`; }).catch(() => {});
     const roles = can('staff.manage') ? await api('GET', '/roles') : [];
-    $('#mk', v) && ($('#mk', v).onclick = () => openForm({
+    $('#mk', v) &&($('#mk', v).onclick = () => openForm({
       title: 'Test xodim',
       fields: [
         { name: 'name', label: 'Ism', value: 'Test', required: true },

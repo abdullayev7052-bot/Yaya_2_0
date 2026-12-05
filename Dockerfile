@@ -14,7 +14,8 @@ COPY server/package.json server/package-lock.json ./server/
 RUN cd server && npm ci --omit=dev --no-audit --no-fund
 COPY server ./server
 COPY admin ./admin
+COPY desktop/release ./desktop/release
 COPY --from=webapp /webapp ./webapp
-ENV NODE_ENV=production DB_FILE=/data/yaya.db WEBAPP_DIR=/app/webapp
+ENV NODE_ENV=production DB_FILE=/data/yaya.db WEBAPP_DIR=/app/webapp DESKTOP_DIR=/app/desktop/release
 WORKDIR /app/server
 CMD ["node", "src/index.js"]

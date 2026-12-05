@@ -5,3 +5,4 @@ server/data/
 .env
 *.keystore
 *.jks
+desktop/obj/

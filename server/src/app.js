@@ -19,6 +19,9 @@ import { createRateLimiter } from './ratelimit.js';
 const ADMIN_DIR = fileURLToPath(new URL('../../admin', import.meta.url));
 // Web build of the mobile app (same code as the APK), used to test from a laptop.
 const WEBAPP_DIR = process.env.WEBAPP_DIR ?? fileURLToPath(new URL('../../mobile/dist', import.meta.url));
+// Windows desktop app (desktop/build.ps1): Yaya.exe and version.json, which the installed
+// apps ask for to show "Yangilash".
+const DESKTOP_DIR = process.env.DESKTOP_DIR ?? fileURLToPath(new URL('../../desktop/release', import.meta.url));
 
 export function buildApp({ db, jwtSecret, logger = false, rateLimit = true }) {
   // Behind Railway's proxy: trust it so rate limiting sees real client IPs.
@@ -65,6 +68,13 @@ export function buildApp({ db, jwtSecret, logger = false, rateLimit = true }) {
   app.register(fastifyStatic, { root: ADMIN_DIR, prefix: '/admin/' });
   if (existsSync(WEBAPP_DIR)) {
     app.register(fastifyStatic, { root: WEBAPP_DIR, prefix: '/app/', decorateReply: false });
+  }
+  if (existsSync(DESKTOP_DIR)) {
+    app.register(fastifyStatic, { root: DESKTOP_DIR, prefix: '/desktop/', decorateReply: false, cacheControl: false,
+      setHeaders: (res, path) => {
+        res.setHeader('Cache-Control', 'no-cache');
+        if (path.endsWith('.exe')) res.setHeader('Content-Disposition', 'attachment; filename="Yaya.exe"');
+      } });
   }
   app.get('/', (_req, reply) => reply.redirect('/admin/'));
   return app;
