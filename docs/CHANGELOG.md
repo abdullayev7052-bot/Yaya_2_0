@@ -2,6 +2,30 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Dashboard (rahbar) va telefonda monoblok yo'q, 2026-12-05
+- **Telefonda "Monoblok rejimi" va "Almashish" yo'q:** shaxsiy telefonda boshqa xodimlar profillari ko'rinmaydi.
+  Telefon = ekranning qisqa tomoni 600 px dan kichik. Monoblok, kompyuter va planshetda hammasi avvalgidek.
+  Oldin monoblok qilib ulangan telefon bo'lsa, ulanishi o'chadi va oddiy login so'raladi.
+- **Ilovada yangi "Dashboard" bo'limi** (8.4-ruxsat; Rahbarda bor, boshqalarga Ruxsatlarda beriladi). Tepada sana yoki davr tanlanadi (standart — bugun).
+  Har bir raqam bosilganda ichma-ich ochiladi: mahsulot, xodim, bosqich, mijoz bo'yicha, eng oxirida alohida yozuvlar (vaqti, hujjati, kim).
+  1. **Ishlab chiqarish:**
+     - sarflangan sut (kg va so'm, nima uchun va kim ishlatgani bilan);
+     - tayyorlangan mahsulot tannarxda (idishga quyilganlar va Tayyor mahsulot omboriga yetib kelgan donalik mahsulotlar, ikki marta sanalmaydi);
+     - yo'qotish (qaysi, kim qilgan, qaysi bosqichda, kim hisobiga, yo'qotish turi);
+     - quyma uchun sarflangan xomashyo;
+     - sarflangan idish va etiketka (qaysi mahsulot uchun).
+  2. **Omborlar** — hozirgi holat, ketma-ket: omborlar, bosqichlar, tayyor mahsulot, mashinalar, muddati o'tganlar.
+     Har biri ichida: tannarxdagi qoldiq, jarayonda nima ketyapti, bugun nima qilindi.
+  3. **Savdo:**
+     - savdo (summa, tannarx, foyda);
+     - qaytarish (Toza / Muddati o'tgan, foydadan qancha ayrildi);
+     - sof savdo (10 sotilib 3 qaytsa — 7);
+     - yalpi foyda. Har biri kimga sotilgan / kimdan qaytgan bo'yicha.
+  4. **Foyda va zarar:** yalpi foyda, harajatlar, yo'qotishlar, hisobdan chiqarishlar, tannarx yo'qotilishi, boshqa daromadlar (bo'lsa), sof foyda.
+     Sof foyda Foyda-zarar hisoboti bilan bir xil.
+  5. **Balans:** mahsulotlar qoldig'i + debitorka + kassa (agentlarnikisiz) − kreditorka = umumiy balans.
+     Debitorka va kreditorka kontragentlar va do'konlar bo'yicha.
+
 ## Yaya Windows ilovasi 1.0.0, 2026-12-05
 - **Kompyuter / monoblok uchun Yaya.exe** (~1.1 MB). Windows 10/11 dagi Edge (WebView2) dvigatelida ishlaydi, alohida brauzer o'rnatmaydi, xotirani kam oladi (~45 MB).
   Yuklab olish: admin panel → Ilovani sinash → "Windows ilovani yuklab olish" (`/desktop/Yaya.exe`).

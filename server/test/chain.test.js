@@ -143,6 +143,27 @@ test('whole chain: every step works together and the books balance', async () =>
   assert.equal(workers.find((w) => w.worker === 'Malika').wages, 20400);
   assert.equal(workers.find((w) => w.worker === 'Bobur').wages, 20400 + 21600);
 
+  // ================================================================ the owner's Dashboard agrees too
+  const dash = (k) => ok(call(app, 'GET', `/api/erp/dash/${k}?from=2026-01-01&to=${today}`, b), `dash ${k}`);
+  const dp = await dash('production');
+  assert.equal(dp.milk.qty, 118, 'milk used by the production tasks');
+  assert.equal(dp.made.qty, 240, 'jars poured (counted once, not again in the finished warehouse)');
+  assert.equal(dp.packs.rows.filter((x) => x.type === 'Idish').reduce((a, x) => a + x.qty, 0), 240, 'jars used');
+  const spilt = dp.losses.rows.find((x) => x.payer === 'Dilnoza');
+  assert.ok(spilt && spilt.stage === "Ishlab chiqarish" && /5% siyro/.test(spilt.what), `the spill at the production stage: ${JSON.stringify(dp.losses.rows)}`);
+  const ds = await dash('stock');
+  assert.ok(Math.abs(ds.total - stockValue) < 1, 'warehouses at cost = ledger');
+  assert.ok(ds.warehouses.findIndex((w) => w.name === 'Xom sut ombori') < ds.warehouses.findIndex((w) => w.id === S.finished), 'raw warehouses first, finished goods later');
+  const dpl = await dash('pnl');
+  assert.ok(Math.abs(dpl.net - pl.net) < 0.01, `Dashboard net ${dpl.net} = Foyda-zarar ${pl.net}`);
+  assert.equal(dpl.buckets.expenses >= 300000, true, 'the electricity is an expense');
+  const db5 = await dash('balance');
+  assert.ok(Math.abs(db5.stock - stockValue) < 1);
+  assert.equal(db5.cash, 1000000 - 135000 - 300000 - 20400);
+  assert.equal(db5.total, Math.round((db5.stock + db5.receivable + db5.cash - db5.payable) * 100) / 100);
+  assert.ok(db5.creditors.some((x) => x.name === 'Plastik' && x.balance === 135000), 'we owe the vendor the unpaid half');
+  assert.equal((await call(app, 'GET', '/api/erp/dash/pnl', T.keep)).status, 403, 'only with the Dashboard permission');
+
   // ================================================================ no costs reach ordinary staff
   // Every screen a worker can open, after a full day of real data: none may carry a
   // cost, value or profit field.

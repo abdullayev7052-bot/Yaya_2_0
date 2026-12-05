@@ -9,7 +9,7 @@ import Home from './src/screens/Home';
 import Splash from './src/screens/Splash';
 import { LockScreen } from './src/screens/Lock';
 import { KioskPair, KioskPicker } from './src/screens/Kiosk';
-import { KioskKeys, useKioskInset } from './src/components';
+import { KioskKeys, isPhone, useKioskInset } from './src/components';
 import { isDark, onThemeChange, s, setTheme } from './src/ui';
 
 // Catches any render error anywhere in the app and shows a recover screen
@@ -56,14 +56,22 @@ function Root() {
   // Starting the app with a PIN set always asks for it.
   const [locked, setLocked] = useState(() => !!api.getSession() && lock.lockEnabled());
   const [splash, setSplash] = useState(false);
-  // Shared monoblock: paired once; then the name list replaces the login screen.
-  const [kiosk, setKiosk] = useState(() => !!api.getKiosk());
+  // Shared monoblock: paired once; then the name list replaces the login screen. Never on a
+  // phone: a personal phone shows no other people's profiles (no monoblock mode, no switching).
+  const phone = isPhone();
+  const [kiosk, setKiosk] = useState(() => !phone && !!api.getKiosk());
   const [pairing, setPairing] = useState(false);
   const [tick, setTick] = useState(0);
   const inset = useKioskInset(); // the number keypad in its corner shortens the screen
   const refresh = useCallback(() => setTick((t) => t + 1), []);
 
   useEffect(() => api.onSession((sx) => { setSession(sx); if (!sx) setTheme('light'); }), []);
+  // a phone paired as a monoblock before this rule: the pairing and its PIN sign-in go
+  useEffect(() => {
+    if (!phone) return;
+    if (api.getKiosk()) api.leaveKiosk();
+    if (api.getSession()?.kiosk) api.logout();
+  }, [phone]);
 
   useEffect(() => {
     if (!session) return undefined;
@@ -99,7 +107,7 @@ function Root() {
   }
   if (!session && pairing) return <KioskPair onDone={() => { setPairing(false); setKiosk(true); }} onBack={() => setPairing(false)} />;
   if (!session) {
-    return <Login onKiosk={() => setPairing(true)} onDone={() => { lock.touch(); api.applySavedTheme(); setSession(api.getSession()); setLocked(false); setSplash(true); }} />;
+    return <Login onKiosk={phone ? null : () => setPairing(true)} onDone={() => { lock.touch(); api.applySavedTheme(); setSession(api.getSession()); setLocked(false); setSplash(true); }} />;
   }
   // The entry animation plays once, right after signing in.
   if (splash) return <Splash onDone={() => setSplash(false)} />;

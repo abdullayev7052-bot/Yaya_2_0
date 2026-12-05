@@ -16,6 +16,7 @@ import {
 } from '../erp/stock.js';
 import { erpImport, erpTemplate, importKinds, templateFile } from '../erp/importer.js';
 import { overview } from '../erp/overview.js';
+import { dashBalance, dashPnl, dashProduction, dashSales, dashStock } from '../erp/dashboard.js';
 import { resyncProduct } from '../erp/tex.js';
 import { OXLIQ_PLACE, oxliqShown, cancelOxliq, createOxliq, finishedQty, listOxliq, oxliqDetail, oxliqProducts } from '../erp/oxliq.js';
 import { alertsFor } from '../erp/watch.js';
@@ -90,6 +91,17 @@ export default async function erpRoutes(app, { db }) {
   app.get('/overview', need(), async (req, reply) => {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(req.query.day ?? '') ? req.query.day : undefined;
     return overview(db, req.me.perms, day);
+  });
+
+  // The owner's Dashboard in the app (costs and profit): one block at a time.
+  app.get('/dash/:block', need('reports.dashboard'), async (req, reply) => {
+    const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
+    const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
+    const from = isDay(req.query.from) ? req.query.from : today;
+    const to = isDay(req.query.to) && req.query.to >= from ? req.query.to : (from > today ? from : today);
+    const fn = { production: dashProduction, stock: dashStock, sales: dashSales, pnl: dashPnl, balance: dashBalance }[req.params.block];
+    if (!fn) return reply.code(404).send({ error: 'Topilmadi' });
+    return fn(db, { from, to });
   });
 
   // ---------------------------------------------------------------- units

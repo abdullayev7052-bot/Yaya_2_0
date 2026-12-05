@@ -101,6 +101,7 @@ export const PERMISSIONS = [
   // --- reports
   { key: 'reports.view', group: 'Hisobotlar', label: 'Hisobotlar, o\'rtacha tannarx, kunlik ko\'rsatkichlar' },
   { key: 'reports.export', group: 'Hisobotlar', label: 'Hisobotni Excel\'ga yuklab olish' },
+  { key: 'reports.dashboard', group: 'Hisobotlar', label: "Dashboard (rahbar): ishlab chiqarish, omborlar, savdo, foyda-zarar, balans — tannarx va foyda bilan" },
 
   // --- administration
   { key: 'panel.access', group: 'Boshqaruv', label: 'Veb boshqaruv paneliga kirish' },
@@ -193,6 +194,7 @@ export const PERMISSION_ITEMS = [
   { no: '8.1', label: "Hisobotlar va kunlik ko'rsatkichlar", keys: ['reports.view'] },
   { no: '8.2', label: "Excel'ga yuklab olish", keys: ['reports.export'] },
   { no: '8.3', label: "Tannarx va summalarni ko'rish", hint: "Oddiy xodimlarga bermang: server summalarni umuman yubormaydi", keys: ['stock.costs'] },
+  { no: '8.4', label: "Dashboard (ilovada)", hint: "Ishlab chiqarish, omborlar, savdo, foyda-zarar va balans — tannarx va foyda bilan; odatda faqat rahbar", keys: ['reports.dashboard'] },
   { no: '9.1', label: "Xodimlar, ruxsatlar va qurilmalar", keys: ['staff.manage'] },
   { no: '9.2', label: "Mahsulotlar", keys: ['catalog.manage'] },
   { no: '9.3', label: "Sozlamalar (logo, kompaniya nomi)", keys: ['settings.manage'] },
@@ -234,7 +236,7 @@ export const BUILTIN_ROLES = [
   { code: 'admin', name: 'Admin', locked: 1, perms: ADMIN_PERMS },
   { code: 'manager', name: 'Menejer', locked: 0,
     perms: ALL.filter((k) => !['panel.access', 'staff.manage', 'settings.manage', 'integrations.manage', 'audit.view', 'data.backup', 'tester.use',
-      ...COLLECT_PERMS, ...AGENT_PERMS, 'sales.prices'].includes(k)) },
+      ...COLLECT_PERMS, ...AGENT_PERMS, 'sales.prices', 'reports.dashboard'].includes(k)) },
   { code: 'storekeeper', name: 'Omborchi', locked: 0,
     perms: ['shifts.view_all', 'shifts.accept', 'shifts.cancel', 'shifts.copy', 'diff.view', 'suppliers.view', 'debts.view', 'payments.create', 'reports.view',
       ...STOCK_WORKER_PERMS, 'stock.received', 'stock.docs_own', 'stock.cancel_own', 'sales.load', 'sales.pos', 'sales.pos_return', 'sales.pos_own', 'sales.pos_cancel_own',

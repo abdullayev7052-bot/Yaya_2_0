@@ -5,6 +5,7 @@ import { Header, Logo, useInnerHeaderOpen } from '../components';
 import Collector from './Collector';
 import Profile from './Profile';
 import { MyPayments, ShiftDetail, Shifts, Today } from './Office';
+import Dashboard from './Dashboard';
 import { PaymentForm, SupplierCard } from './Supplier';
 import { InventoryForm, Stock, StockForm, canStock } from './Stock';
 import { CloseShift, MoveScreen, NewTask, Production, TaskScreen, ToSaleForm, KeepForm, canProduce } from './Production';
@@ -31,6 +32,8 @@ import { C, s } from '../ui';
 // A milk collector's "Bugun" is their shift screen, exactly as before.
 const AGENT_APP = process.env.EXPO_PUBLIC_APP === 'agent';
 const SECTIONS = [
+  // the owner's overview: production, warehouses, sales, profit and loss, balance (8.4)
+  { key: 'dash', no: 0, name: 'Dashboard', sub: 'ishlab chiqarish, savdo, foyda, balans', screens: [['dashboard', 'Dashboard', () => api.can('reports.dashboard'), 'rahbar uchun umumiy holat']] },
   { key: 'milk', no: 1, name: "Sut yig'ish", sub: 'smenalar, to\'lovlar', screens: [
     ['shifts', 'Smenalar', () => api.can('shifts.view_all'), 'smenalarni qabul qilish'],
     // collector's own payments only — when they lack the broad balances right
@@ -385,6 +388,7 @@ export default function Home({ tick, refresh, onLogout }) {
     else if (screen === 'cash') inner = <Cash tick={tick} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'oxliq') inner = <Oxliq tick={tick} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'today') inner = <Today onShift={setShiftId} />;
+    else if (screen === 'dashboard') inner = <Dashboard />;
     else if (screen === 'shifts') inner = <Shifts onShift={setShiftId} tick={tick} />;
     else if (screen === 'prod') inner = <Production tick={tick} onNew={(x) => setProdView({ screen: 'new', ...x })} onMove={(x) => setProdView({ screen: 'move', ...x })} onTask={(id) => setProdView({ screen: 'task', id })} onClose={() => setProdView({ screen: 'close' })} />;
     else if (screen === 'stock') inner = <Stock tick={tick} onForm={(type, docId) => setStockForm({ type, docId })} />;

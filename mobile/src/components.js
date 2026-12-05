@@ -5,6 +5,9 @@ import * as store from './db';
 import { useBack } from './back';
 import { C, fmtTime, s } from './ui';
 
+// A personal phone (the short side of the screen under 600 px), not a monoblock / computer /
+// tablet: no monoblock mode and no switching between people there.
+export const isPhone = () => { const { width, height } = Dimensions.get('screen'); return Math.min(width, height) < 600; };
 export const fmtMoney = (n) => (n == null ? '—' : String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '));
 
 // A product's or a person's photo (square, uploaded in the panel); without one, `children`
