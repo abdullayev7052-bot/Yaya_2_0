@@ -1,12 +1,13 @@
 name: Android APK
 
 # Runs by hand (Actions → Android APK → Run workflow) and by itself when the app's version
-# changes: raising "versionCode" in mobile/app.json and pushing builds a new APK.
+# changes: raising "versionCode" in mobile/app.json and pushing builds a new APK (also
+# when this workflow file itself changes).
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['mobile/app.json']
+    paths: ['mobile/app.json', '.github/workflows/android.yml']
 
 concurrency:
   group: android-${{ github.ref }}
@@ -42,10 +43,25 @@ jobs:
       # crop the edges, so the foreground keeps a safe-zone margin.
       - name: Use company logo as app icon
         env:
-          API_URL: ${{ vars.YAYA_API_URL || 'https://yaya2-production.up.railway.app' }}
+          VAR_URL: ${{ vars.YAYA_API_URL }}
+          PROD_URL: https://yaya2-production.up.railway.app
         run: |
           command -v convert >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
-          if curl -fsSL "$API_URL/api/public/logo.png" -o logo.png && file logo.png | grep -q 'PNG image'; then
+          # The same push redeploys the server on Railway, so it can be down for a minute or
+          # two: keep retrying for ~4 minutes, and fall back to the production address when a
+          # custom YAYA_API_URL does not answer. Each try is logged (URL, HTTP code, size).
+          got=
+          for base in "$VAR_URL" "$PROD_URL"; do
+            [ -n "$base" ] || continue
+            url="${base%/}/api/public/logo.png"
+            rm -f logo.png
+            code=$(curl -sSL --retry 16 --retry-delay 15 --retry-all-errors --max-time 30 -o logo.png -w '%{http_code}' "$url" || true)
+            size=$(stat -c %s logo.png 2>/dev/null || echo 0)
+            magic=$(head -c 8 logo.png 2>/dev/null | od -An -tx1 | tr -d ' \n')
+            echo "$url -> HTTP $code, $size bytes, header $magic"
+            if [ "$code" = 200 ] && [ "$magic" = 89504e470d0a1a0a ]; then got=1; break; fi
+          done
+          if [ -n "$got" ]; then
             convert logo.png -resize 896x896 -gravity center -background white -extent 1024x1024 -flatten assets/brand-icon.png
             convert logo.png -resize 620x620 -gravity center -background none -extent 1024x1024 assets/brand-foreground.png
             echo "Company logo from the panel applied as the app icon"

@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## APK yig'ish: paneldagi logo ishonchli olinadi, 2026-12-05
+- 2.10.1 yig'ilganda paneldan logo olinmadi (push bilan bir vaqtda server Railway'da qayta ishga tushayotgan edi), ikonka loyihadagi nusxadan qo'yildi.
+- Endi logo ~4 daqiqagacha qayta-qayta so'raladi; boshqa manzil sozlangan bo'lsa va javob bermasa, asosiy server manzili sinab ko'riladi. Har urinish logga yoziladi (manzil, HTTP kodi, hajm).
+- Workflow faylining o'zi o'zgarsa ham APK yig'ish o'zi boshlanadi. Ilova kodi o'zgarmadi.
+
 ## Android ilova 2.10.1 (22), 2026-12-05
 - Ilova ikonkasi — admin paneldagi kompaniya logosi: oddiy ikonka (oq fonda) va Android adaptiv ikonkasi (chetlari kesilmaydigan joy bilan).
 - Logoning nusxasi loyihada ham saqlanadi (`mobile/assets/brand-icon.png`, `brand-foreground.png`).

@@ -40,4 +40,4 @@ yarn-error.*
 /ios
 /android
 
-# fetched at build time from the server
+# brand-icon.png / brand-foreground.png are committed; the APK build refreshes them from the panel logo
