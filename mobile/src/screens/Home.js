@@ -17,7 +17,9 @@ import { Customers } from './Customers';
 import { Oxliq, canOxliq, loadOxliqPlaces } from './Oxliq';
 import { Reprocess, canReprocess, loadReprocessStages } from './Reprocess';
 import { Cash, TxDetail, TxForm, canCash, loadCash } from './Cash';
-import { QuickPanel } from '../QuickPanel';
+import { Icon, QuickPanel } from '../QuickPanel';
+import { ICONS } from '../icons';
+import * as store from '../db';
 import { AlertBanner } from '../AlertBanner';
 import { OutboxBadge } from '../Outbox';
 import { C, s } from '../ui';
@@ -87,32 +89,13 @@ const dateLine = () => { const d = new Date(); return `${DAYS[d.getDay()]}, ${d.
 
 // ---------------------------------------------------------------- small drawn icons (no icon font)
 function NavIcon({ name, color }) {
-  if (name === 'today') {
-    return (
-      <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: color, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ color, fontSize: 13, fontWeight: '900', lineHeight: 15 }}>✓</Text>
-      </View>
-    );
-  }
-  if (name === 'sections') {
-    const sq = { width: 9, height: 9, borderRadius: 2.5, borderWidth: 2, borderColor: color };
-    return (
-      <View style={{ width: 22, height: 22, flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
-        <View style={sq} /><View style={sq} /><View style={sq} /><View style={sq} />
-      </View>
-    );
-  }
-  return (
-    <View style={{ width: 22, height: 22, alignItems: 'center' }}>
-      <View style={{ width: 9, height: 9, borderRadius: 5, borderWidth: 2, borderColor: color }} />
-      <View style={{ width: 18, height: 9, borderTopLeftRadius: 9, borderTopRightRadius: 9, borderWidth: 2, borderBottomWidth: 0, borderColor: color, marginTop: 2 }} />
-    </View>
-  );
+  return <Icon d={ICONS[name === 'sections' ? 'sections' : name]} size={24} color={color} />;
 }
-function NoBadge({ no, size = 40 }) {
+// a section's icon in a soft square (ERP-style line icons instead of the permission numbers)
+function SecIcon({ k, size = 40, on = false }) {
   return (
-    <View style={{ width: size, height: size, borderRadius: 12, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: C.accent, fontWeight: '800', fontSize: size * 0.4 }}>{no}</Text>
+    <View style={{ width: size, height: size, borderRadius: Math.round(size * 0.3), backgroundColor: on ? C.accent : C.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+      <Icon d={ICONS[k] ?? ICONS.sections} size={Math.round(size * 0.58)} color={on ? C.accentText : C.accent} />
     </View>
   );
 }
@@ -183,7 +166,7 @@ function TodayTasks({ tick, sections, onTask, onSection, kiosk, onLogout }) {
                 style={({ pressed }) => [s.card, wide
                   ? { width: '23.6%', flexGrow: 0, minHeight: 150, justifyContent: 'space-between', gap: 12, padding: 18 }
                   : { width: '47.5%', flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 }, pressed && { opacity: 0.7 }]}>
-                <NoBadge no={sec.no} size={wide ? 52 : 36} />
+                <SecIcon k={sec.key} size={wide ? 52 : 36} />
                 <View style={wide ? { gap: 2 } : { flex: 1 }}>
                   <Text style={[s.text, { fontWeight: wide ? '800' : '600', fontSize: wide ? 20 : 15 }]} numberOfLines={2}>{sec.name}</Text>
                   {wide && <Text style={{ fontSize: 13.5, color: C.muted }} numberOfLines={2}>{sec.list.map((x) => x[3]).join(', ')}</Text>}
@@ -209,7 +192,7 @@ function SectionList({ sections, counts, onSection }) {
         {sections.map((sec, i) => (
           <Pressable key={sec.key} onPress={() => onSection(sec.key)}
             style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 13 }, i > 0 && { borderTopWidth: 1, borderColor: C.line }, pressed && { opacity: 0.6 }]}>
-            <NoBadge no={sec.no} />
+            <SecIcon k={sec.key} />
             <View style={{ flex: 1, gap: 1 }}>
               <Text style={[s.text, { fontWeight: '700' }]}>{sec.name}</Text>
               <Text style={{ fontSize: 13.5, color: C.muted }} numberOfLines={1}>{sec.list.map((x) => x[3]).join(', ')}</Text>
@@ -228,45 +211,63 @@ function SectionList({ sections, counts, onSection }) {
 // On a wide screen (the 15.6" monoblok, a computer) the phone's bottom tabs become a
 // left sidebar: Bugun, every open section by number (one tap from anywhere), and
 // Profil / switching person at the bottom.
-function SideItem({ label, no, icon, on, count, onPress }) {
+function SideItem({ label, sec, icon, on, count, onPress, mini }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected: on }}
-      style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingHorizontal: 10, borderRadius: 12 },
-        on && { backgroundColor: C.accentSoft }, pressed && !on && { backgroundColor: C.bg }]}>
-      {no != null ? (
-        <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: on ? C.accent : C.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: on ? C.accentText : C.accent, fontWeight: '800', fontSize: 13 }}>{no}</Text>
-        </View>
-      ) : <View style={{ width: 28, alignItems: 'center' }}><NavIcon name={icon} color={on ? C.accent : C.muted} /></View>}
-      <Text style={{ flex: 1, fontSize: 15, fontWeight: on ? '800' : '600', color: on ? C.accent : C.text }} numberOfLines={1}>{label}</Text>
-      <Count n={count} />
+    <Pressable onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={label}
+      style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingHorizontal: mini ? 0 : 10, borderRadius: 12 },
+        mini && { justifyContent: 'center' }, on && { backgroundColor: C.accentSoft }, pressed && !on && { backgroundColor: C.bg }]}>
+      {sec ? <SecIcon k={sec} size={30} on={on} />
+        : <View style={{ width: 30, alignItems: 'center' }}><NavIcon name={icon} color={on ? C.accent : C.muted} /></View>}
+      {!mini && <Text style={{ flex: 1, fontSize: 15, fontWeight: on ? '800' : '600', color: on ? C.accent : C.text }} numberOfLines={1}>{label}</Text>}
+      {!mini && <Count n={count} />}
+      {/* narrow: the count becomes a dot on the icon */}
+      {mini && !!count && <View style={{ position: 'absolute', top: 6, right: 8, width: 10, height: 10, borderRadius: 5, backgroundColor: C.warn }} />}
     </Pressable>
   );
 }
+// The ‹‹ button by the name narrows the sidebar to icons only (the work area grows); ›› opens
+// it again. Kept on this device.
 function Sidebar({ sections, counts, tab, section, onToday, onSection, onMe, onLogout }) {
   const me = api.me();
   const kiosk = !!api.getSession()?.kiosk;
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const [mini, setMini] = useState(() => !!store.getKv('sideMini'));
+  const toggle = () => setMini((m) => { store.setKv('sideMini', !m); return !m; });
+  const toggleBtn = (
+    <Pressable onPress={toggle} accessibilityRole="button" accessibilityLabel={mini ? 'Menyuni ochish' : "Menyuni yig'ish"}
+      style={({ pressed }) => [{ width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' }, pressed && { backgroundColor: C.bg }]}>
+      <Icon d={mini ? ICONS.expand : ICONS.collapse} size={22} color={C.muted} />
+    </Pressable>
+  );
   return (
-    <View style={{ width: 236, backgroundColor: C.card, borderRightWidth: 1, borderColor: C.line, paddingHorizontal: 10, paddingVertical: 12 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 6, paddingBottom: 12 }}>
-        <Logo size={30} />
-        <Text style={{ flex: 1, fontSize: 19, fontWeight: '800', color: C.accent, letterSpacing: -0.3 }} numberOfLines={1}>{api.getBrand().companyName || 'Yaya'}</Text>
-        <OutboxBadge />
-      </View>
+    <View style={{ width: mini ? 68 : 236, backgroundColor: C.card, borderRightWidth: 1, borderColor: C.line, paddingHorizontal: mini ? 8 : 10, paddingVertical: 12 }}>
+      {mini ? (
+        <View style={{ alignItems: 'center', gap: 6, paddingBottom: 10 }}>
+          {toggleBtn}
+          <OutboxBadge />
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 6, paddingBottom: 12 }}>
+          <Logo size={30} />
+          <Text style={{ flex: 1, fontSize: 19, fontWeight: '800', color: C.accent, letterSpacing: -0.3 }} numberOfLines={1}>{api.getBrand().companyName || 'Yaya'}</Text>
+          <OutboxBadge />
+          {toggleBtn}
+        </View>
+      )}
       <ScrollView contentContainerStyle={{ gap: 2 }}>
-        <SideItem label="Bugun" icon="today" on={tab === 'today'} count={total} onPress={onToday} />
-        {sections.length > 0 && <Text style={[s.label, { paddingHorizontal: 10, paddingTop: 14, paddingBottom: 4, fontSize: 11.5 }]}>Bo'limlar</Text>}
+        <SideItem label="Bugun" icon="today" on={tab === 'today'} count={total} onPress={onToday} mini={mini} />
+        {sections.length > 0 && !mini && <Text style={[s.label, { paddingHorizontal: 10, paddingTop: 14, paddingBottom: 4, fontSize: 11.5 }]}>Bo'limlar</Text>}
+        {sections.length > 0 && mini && <View style={{ height: 1, backgroundColor: C.line, marginVertical: 8 }} />}
         {sections.map((sec) => (
-          <SideItem key={sec.key} label={sec.name} no={sec.no} on={tab === 'sections' && section === sec.key} count={counts[sec.key]} onPress={() => onSection(sec.key)} />
+          <SideItem key={sec.key} label={sec.name} sec={sec.key} on={tab === 'sections' && section === sec.key} count={counts[sec.key]} onPress={() => onSection(sec.key)} mini={mini} />
         ))}
       </ScrollView>
       <View style={{ borderTopWidth: 1, borderColor: C.line, paddingTop: 10, gap: 4 }}>
-        <SideItem label={me?.name || me?.login || 'Profil'} icon="me" on={tab === 'me'} onPress={onMe} />
-        {!!me?.role && <Text style={[s.muted, { fontSize: 13, paddingHorizontal: 48, marginTop: -8 }]} numberOfLines={1}>{me.role}</Text>}
+        <SideItem label={me?.name || me?.login || 'Profil'} icon="me" on={tab === 'me'} onPress={onMe} mini={mini} />
+        {!!me?.role && !mini && <Text style={[s.muted, { fontSize: 13, paddingHorizontal: 50, marginTop: -8 }]} numberOfLines={1}>{me.role}</Text>}
         {kiosk && (
-          <Pressable onPress={onLogout} style={({ pressed }) => [s.btnGhost, { paddingVertical: 11, marginTop: 6 }, pressed && { opacity: 0.7 }]}>
-            <Text style={[s.btnGhostText, { fontSize: 15 }]}>⇄ Boshqa xodim</Text>
+          <Pressable onPress={onLogout} accessibilityLabel="Boshqa xodim" style={({ pressed }) => [s.btnGhost, { paddingVertical: 11, marginTop: 6, paddingHorizontal: mini ? 0 : undefined }, pressed && { opacity: 0.7 }]}>
+            <Text style={[s.btnGhostText, { fontSize: 15 }]}>{mini ? '⇄' : '⇄ Boshqa xodim'}</Text>
           </Pressable>
         )}
       </View>

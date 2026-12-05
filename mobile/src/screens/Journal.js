@@ -24,7 +24,6 @@ export function ProdJournal({ tick, onTask }) {
   return (
     <ScrollView contentContainerStyle={{ padding: 12, gap: 8, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
       <Err err={err} />
-      <Text style={s.muted}>O'zingiz bajargan oxirgi ishlar. Birini oching — nima ishlatilgani va nima chiqqani; keyingi bosqich hali olmagan bo'lsa, bekor qilish mumkin.</Text>
       {(data ?? []).map((t) => {
         const [label, tone] = TASK[t.status] ?? [t.status, 'muted'];
         const out = (t.outputs ?? []).map((o) => `${o.product}: ${fmtQty(o.qty)} ${o.unit}`).join(' · ');
@@ -58,9 +57,6 @@ export function StockDocs({ tick, kind, onDone }) {
   return (
     <ScrollView contentContainerStyle={{ padding: 12, gap: 8, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
       <Err err={err} />
-      <Text style={s.muted}>{kind === 'received'
-        ? "Siz mas'ul omborga oxirgi kirgan tayyor mahsulotlar — ishlab chiqarishdan, mijoz yoki agent qaytarishidan, topshirishdan."
-        : "Siz mas'ul ombor va o'zingiz qilgan hujjatlar."}</Text>
       {(data ?? []).map((d) => {
         const [st, stTone] = STATUS[d.status] ?? [d.status, 'muted'];
         return (

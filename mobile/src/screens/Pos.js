@@ -3,6 +3,8 @@ import { Modal, Pressable, ScrollView, Text, TextInput, View, useWindowDimension
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
 import { notify } from '../dialog';
+import { Icon } from '../QuickPanel';
+import { ICONS } from '../icons';
 import { BoxQty, Btn, Err, Photo, SearchBar, fmtMoney, kioskClear, kioskField, textMatch, toNumber, useLoad } from '../components';
 import { C, fmtQty, s } from '../ui';
 import { printHtml } from './Loading';
@@ -233,9 +235,12 @@ export function Pos({ onDone, preset, onPresetUsed }) {
       {!wide && <Pressable onPress={() => setCartOpen(false)} hitSlop={8}><Text style={{ color: C.accent, fontSize: 17, fontWeight: '600' }}>‹ Mahsulotlar</Text></Pressable>}
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
         <Pressable onPress={() => setPicker(true)} style={[s.input, { flex: 1, justifyContent: 'center' }]}>
-          <Text style={{ fontSize: 17, color: person ? C.text : C.muted }}>{person ? `👤 ${person.name}` : '🔍  Mijoz (ixtiyoriy)'}</Text>
+          <Text style={{ fontSize: 17, color: person ? C.text : C.muted }}>{person ? person.name : '🔍  Mijoz (ixtiyoriy)'}</Text>
         </Pressable>
-        {person ? <Btn title="✕" kind="ghost" onPress={() => setPerson(null)} /> : <Btn title="👤+" kind="ghost" onPress={() => setPicker(true)} />}
+        {person ? <Btn title="✕" kind="ghost" onPress={() => setPerson(null)} /> : <Pressable onPress={() => setPicker(true)} accessibilityLabel="Mijoz tanlash"
+          style={({ pressed }) => [s.btnGhost, { paddingVertical: 10, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' }, pressed && { opacity: 0.7 }]}>
+          <Icon d={ICONS.accountPlus} size={26} color={C.accent} />
+        </Pressable>}
       </View>
       {!!person && <Text style={s.text}>Balans: <Text style={{ fontWeight: '700', color: person.balance > 0 ? C.err : C.text }}>{fmtMoney(person.balance)}</Text></Text>}
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -299,7 +304,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
             <Text style={{ fontWeight: '800', color: C.accent }}>{lines.length}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 13, fontWeight: '600', color: lines.length ? C.accentText : C.muted, opacity: 0.85 }}>{person ? `👤 ${person.name}` : 'SAVAT'}</Text>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: lines.length ? C.accentText : C.muted, opacity: 0.85 }}>{person ? person.name : 'SAVAT'}</Text>
             <Text style={{ fontSize: 19, fontWeight: '800', color: lines.length ? C.accentText : C.text }}>{fmtMoney(total)} so'm</Text>
           </View>
           <Text style={{ fontSize: 16, fontWeight: '700', color: lines.length ? C.accentText : C.accent }}>Savatni ochish ›</Text>
@@ -313,7 +318,6 @@ export function Pos({ onDone, preset, onPresetUsed }) {
         <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={() => setRet(null)} />
         <View style={{ position: 'absolute', top: '25%', left: wide ? '25%' : 16, right: wide ? '25%' : 16, backgroundColor: C.card, borderRadius: 16, padding: 18, gap: 12 }}>
           <Text style={s.h2}>Qaytarish — {fmtMoney(total)} so'm</Text>
-          <Text style={s.muted}>Toza — tayyor mahsulot omboriga ("Yangi"). Muddati o'tgan — Vozvrat omboriga.</Text>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Btn title="Toza" kind="ghost" style={{ flex: 1 }} onPress={() => setRet({ kind: 'clean' })} />
             <Btn title="Muddati o'tgan" kind="ghost" style={{ flex: 1 }} onPress={() => setRet({ kind: 'expired' })} />
@@ -324,7 +328,6 @@ export function Pos({ onDone, preset, onPresetUsed }) {
         <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={() => setRet(null)} />
         <View style={{ position: 'absolute', top: '25%', left: wide ? '25%' : 16, right: wide ? '25%' : 16, backgroundColor: C.card, borderRadius: 16, padding: 18, gap: 12 }}>
           <Text style={s.h2}>Qaytarish ({ret?.kind === 'expired' ? "muddati o'tgan" : 'toza'})</Text>
-          <Text style={s.text}>{person?.name}: qarzdan {fmtMoney(total)} so'm ayriladi.</Text>
           <Text style={s.muted}>Balans: {fmtMoney(person?.balance ?? 0)} → {fmtMoney(r2((person?.balance ?? 0) - total))}</Text>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Btn title="Orqaga" kind="ghost" style={{ flex: 1 }} onPress={() => setRet(null)} />

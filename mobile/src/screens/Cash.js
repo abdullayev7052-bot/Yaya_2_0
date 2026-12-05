@@ -21,7 +21,9 @@ export async function loadCash() {
 }
 export const canCash = () => !!cashOk;
 
-const signed = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${fmtMoney(Math.abs(n))}`;
+// a balance is just its number, minus when below zero; a change keeps its +
+const signed = (n) => `${n < 0 ? '−' : ''}${fmtMoney(Math.abs(n))}`;
+const delta = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${fmtMoney(Math.abs(n))}`;
 const signColor = (n) => (n > 0 ? C.ok : n < 0 ? C.err : C.text);
 const DIR = { in: ['Kirim', 'ok'], out: ['Chiqim', 'err'], move: ["O'tkazma", 'warn'] };
 function DirBadge({ dir }) {
@@ -52,7 +54,6 @@ export function Cash({ tick, onDone }) {
     <ScrollView contentContainerStyle={{ padding: 12, gap: 10, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={reloadAll} />}>
       <Err err={err || err2} />
       {/* no cashbox of their own (Ruxsatlar 7.1 / 7.2): no balances — only what they did */}
-      {!!o?.own && <Text style={s.muted}>Siz kassaga mas'ul emassiz: quyida faqat o'zingiz qilgan kirim va chiqimlar.</Text>}
       {!!o && !o.own && (
         <View style={{ flexDirection: wide ? 'row' : 'column', gap: 10 }}>
           <Pressable onPress={() => setBox(null)} style={[s.card, { flex: 1, padding: 16, gap: 2, backgroundColor: C.accent, borderColor: C.accent }, box && { opacity: 0.75 }]}>
@@ -172,10 +173,10 @@ export function TxDetail({ txKey, onBack, onDone }) {
             </View>
             {d.balance_before != null && (
               <View style={[s.card, { gap: 8 }]}>
-                <Text style={s.muted}>{d.party} balansi (+ bizga qarz, − biz qarzmiz)</Text>
+                <Text style={s.muted}>{d.party} balansi</Text>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                   {[['Oldin', d.balance_before], ["O'zgarish", d.change], ['Keyin', d.balance_after]].map(([k, v]) => (
-                    <View key={k} style={{ alignItems: 'center', flex: 1 }}><Text style={s.muted}>{k}</Text><Text style={{ fontSize: 18, fontWeight: '700', color: signColor(v) }}>{signed(v)}</Text></View>
+                    <View key={k} style={{ alignItems: 'center', flex: 1 }}><Text style={s.muted}>{k}</Text><Text style={{ fontSize: 18, fontWeight: '700', color: signColor(v) }}>{k === "O'zgarish" ? delta(v) : signed(v)}</Text></View>
                   ))}
                 </View>
               </View>
@@ -267,7 +268,7 @@ export function TxForm({ dir, overview, cashboxId, preset = null, onBack, onDone
             {!!party && (
               <Text style={s.muted}>Balans: <Text style={{ color: signColor(party.balance), fontWeight: '700' }}>{signed(party.balance)}</Text>
                 {a > 0 ? <Text> → <Text style={{ color: signColor(party.balance + (dir === 'in' ? -a : a)), fontWeight: '700' }}>{signed(party.balance + (dir === 'in' ? -a : a))}</Text></Text> : null}
-                {'  '}(+ bizga qarz)</Text>
+</Text>
             )}
           </>
         )}

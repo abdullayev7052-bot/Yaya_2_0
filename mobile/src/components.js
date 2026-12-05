@@ -410,6 +410,38 @@ export function setKeysCfg(patch) {
   store.setKv('kioskKeys', { ...getKeysCfg(), ...patch, ...extra });
   kNotify();
 }
+// While the keypad sits in its corner the screen above it gets shorter by the keypad's
+// height (as a phone does for its keyboard), so it never covers a field or a button: the
+// app pads its bottom with useKioskInset() and the focused field scrolls into view.
+let kInset = 0;
+const insetListeners = new Set();
+function setInset(h) {
+  if (h === kInset) return;
+  kInset = h;
+  insetListeners.forEach((fn) => fn(h));
+  // web: the field being typed into stays in sight
+  if (h && Platform.OS === 'web') setTimeout(() => globalThis.document?.activeElement?.scrollIntoView?.({ block: 'nearest' }), 60);
+}
+export function useKioskInset() {
+  const [h, setH] = useState(kInset);
+  useEffect(() => { insetListeners.add(setH); return () => insetListeners.delete(setH); }, []);
+  return h;
+}
+// a keypad moved by hand stays where it was put, unless it would cover the field being
+// typed into: then it steps aside for that field (to the other side, or up / down)
+function avoidField(pos, size, win) {
+  if (Platform.OS !== 'web' || !pos) return pos;
+  const r = globalThis.document?.activeElement?.getBoundingClientRect?.();
+  if (!r || !r.width) return pos;
+  const hit = (p) => p.x < r.right + 8 && p.x + size.w > r.left - 8 && p.y < r.bottom + 8 && p.y + size.h > r.top - 8;
+  if (!hit(pos)) return pos;
+  const tries = [
+    { x: r.left > win.width / 2 ? 10 : win.width - size.w - 10, y: pos.y },
+    { x: pos.x, y: r.top > win.height / 2 ? 10 : win.height - size.h - 10 },
+    { x: r.left > win.width / 2 ? 10 : win.width - size.w - 10, y: r.top > win.height / 2 ? 10 : win.height - size.h - 10 },
+  ];
+  return tries.find((p) => !hit(p)) ?? pos;
+}
 // the screen that owned the field is gone (e.g. the cart closed): the keypad lets go of it
 export function kioskClear() { if (kTarget) { kTarget = null; kNotify(); } }
 export function kioskField(value, onChange, { fresh = false } = {}) {
@@ -437,7 +469,13 @@ export function KioskKeys() {
     x: Math.min(Math.max(0, x), Math.max(0, win.width - (box.current.w || width))),
     y: Math.min(Math.max(0, y), Math.max(0, win.height - (box.current.h || 300))),
   });
-  const pos = drag ?? (cfg.x == null || cfg.y == null ? null : clamp(cfg.x, cfg.y));
+  const placed = cfg.x == null || cfg.y == null ? null : clamp(cfg.x, cfg.y);
+  const pos = drag ?? (placed && avoidField(placed, { w: box.current.w || width, h: box.current.h || 300 }, win));
+  const [laid, setLaid] = useState(0);
+  // in its corner: the screen above gets shorter by the keypad (see useKioskInset)
+  const docked = !!target && cfg.on && !placed && !drag;
+  useEffect(() => { setInset(docked ? (box.current.h || 300) + 20 : 0); }, [docked, laid, cfg.w]);
+  useEffect(() => () => setInset(0), []);
   // Moving: hold the top bar and drag. The place is kept for this monoblock.
   const pan = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
@@ -463,7 +501,7 @@ export function KioskKeys() {
   const resize = (d) => setKeysCfg({ w: Math.min(KEY_MAX, Math.max(KEY_MIN, cfg.w + d)), size: null });
   const small = { minWidth: 40, height: 34, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: C.bg, borderWidth: 1, borderColor: C.line };
   return (
-    <View onLayout={(e) => { box.current = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height }; }}
+    <View onLayout={(e) => { box.current = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height }; setLaid((n) => n + 1); }}
       style={[{ position: 'absolute', width, padding: 7, gap, borderRadius: 16, backgroundColor: C.card, borderWidth: 1, borderColor: C.line,
         shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 12, elevation: 10 }, pos ? { left: pos.x, top: pos.y } : { right: 10, bottom: 10 }]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>

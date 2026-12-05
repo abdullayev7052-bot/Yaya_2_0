@@ -152,7 +152,6 @@ export function AgentShops({ tick, onOrder, onChanged, onWriteoff }) {
       {route.map((x) => <ShopRow key={x.id} x={x} b={data} loc={loc} onOpen={onOrder} />)}
       {!!rest.length && <Text style={[s.h2, { marginTop: 6 }]}>Boshqa do'konlar</Text>}
       {rest.map((x) => <ShopRow key={x.id} x={x} b={data} loc={loc} onOpen={onOrder} />)}
-      {data && <Text style={s.muted}>Do'konni chapga suring — xaritada yo'l ochiladi. Buyurtma odatda {data.settings.next_order_days} kundan keyingi tashrif uchun.</Text>}
     </ScrollView>
   );
 }
@@ -512,7 +511,6 @@ export function AgentShop({ shopId, onBack, onDone, onOrder }) {
             </View>
             <View style={[s.card, { gap: 2 }]}>
               <Text style={s.h2}>2. Sotuv</Text>
-              <Text style={s.muted}>Buyurtmadan ortig'i faqat zaxiradan — boshqa do'konlarning buyurtmasini berib bo'lmaydi.</Text>
               {!saleList.length && <Text style={s.muted}>Mashinada bu do'konga beriladigan mahsulot yo'q.</Text>}
               {saleList.map((pid) => {
                 const al = allowedFor(b, sh, pid);

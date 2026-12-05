@@ -128,7 +128,6 @@ export function PosHistory({ tick, onReturn, onDone }) {
         <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={() => setCancel(null)} />
         <View style={{ position: 'absolute', top: '25%', left: wide ? '25%' : 12, right: wide ? '25%' : 12, backgroundColor: C.card, borderRadius: 16, padding: 18, gap: 12 }}>
           <Text style={s.h2}>{d?.label} — bekor qilish</Text>
-          <Text style={s.muted}>{d?.type === 'sale' ? "Mahsulot omborga qaytadi, pul kassadan chiqadi (qarz bo'lsa — mijoz balansidan ayriladi)." : "Mahsulot ombordan chiqadi, pul / balans avvalgi holiga qaytadi."}</Text>
           <TextInput style={s.input} value={cancel ?? ''} onChangeText={setCancel} placeholder="Sabab" placeholderTextColor={C.placeholder} autoFocus />
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Btn title="Orqaga" kind="ghost" style={{ flex: 1 }} onPress={() => setCancel(null)} />

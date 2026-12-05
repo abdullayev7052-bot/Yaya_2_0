@@ -42,7 +42,7 @@ function Workers({ staff, team, setTeam }) {
   const me = api.me();
   return (
     <View style={[s.card, { gap: 8 }]}>
-      <Text style={s.muted}>Bu ishni kim bilan qildingiz? (ishbay haq teng bo'linadi)</Text>
+      <Text style={s.muted}>Kim bilan qildingiz?</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {(staff ?? []).map((u) => (
           <Chip key={u.id} label={u.id === me?.id ? `${u.name} (men)` : u.name} on={team.includes(u.id)}
@@ -105,7 +105,7 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
               {sh.status === 'approval' && <Text style={{ color: C.warn }}>Smena yakuni rahbar tasdig'ini kutmoqda</Text>}
               {!!sh.approval_note && <Text style={{ color: C.err }}>Rahbar: {sh.approval_note}</Text>}
             </>
-          ) : <Text style={s.muted}>Birinchi topshiriq boshlanganda smena o'zi ochiladi.</Text>}
+          ) : null}
           {sh?.status === 'open' && <Btn title="Smenani yopish" kind="ghost" onPress={onClose} />}
           {creamOpen && sh && <CreamSheet shift={sh} onClose={() => setCreamOpen(false)} onSaved={() => { setCreamOpen(false); load(); }} />}
         </View>
@@ -632,7 +632,6 @@ function CreamSheet({ shift, onClose, onSaved }) {
       <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' }} onPress={onClose} />
       <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 16, gap: 12 }}>
         <Text style={[s.h2, { fontSize: 20 }]}>Separatordan chiqqan qaymoq</Text>
-        <Text style={s.muted}>Umumiy miqdorga qo'shiladi · smena yopilganda qayta so'ralmaydi</Text>
         <View style={[s.card, { alignItems: 'center', paddingVertical: 14 }]}>
           <Text style={{ fontSize: 40, fontWeight: '600', color: C.text }}>{v || '0'} <Text style={{ fontSize: 18, color: C.muted }}>kg</Text></Text>
         </View>
@@ -702,7 +701,6 @@ export function CloseShift({ onBack, onDone }) {
                 <Num value={sepVals[o.product_id] ?? ''} onChange={(x) => setSepVals((m) => ({ ...m, [o.product_id]: x }))} unit={o.unit} />
               </View>
             )))}
-            <Text style={s.muted}>Separatsiyada yo'qotish bo'lmaydi: sut = yog'siz sut + toza qaymoq.</Text>
             <Btn title={busy ? '...' : 'Saqlash'} onPress={separate} disabled={busy} />
           </View>
         )}
@@ -858,7 +856,6 @@ export function KeepForm({ onBack, onDone }) {
         <Err err={err || e} />
         {sh && sh.status !== 'open' && <Text style={s.err}>Ochiq smena yo'q — avval ishlab chiqarishni boshlang</Text>}
         <View style={[s.card, { gap: 10 }]}>
-          <Text style={s.muted}>Qabul qilingan sutning ertaga ishlatiladigan qismi Sut omborida qoladi. Ertangi smenada u "Ombordan olindi" bo'lib qabul qilingan sutga avtomatik qo'shiladi. Smena yopish hisobotida ko'rinadi.</Text>
           {sh?.milk && <Text style={s.text}>{sh.milk.warehouse}da hozir: <Text style={{ fontWeight: '700' }}>{fmtQty(sh.milk.book)} kg</Text></Text>}
           <Text style={s.muted}>Omborda qoladigan miqdor (kg)</Text>
           <TextInput style={s.input} value={val} onChangeText={setQty} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={C.placeholder} />
@@ -897,7 +894,6 @@ export function ToSaleForm({ onBack, onDone }) {
       <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <Err err={err || e} />
         <View style={[s.card, { gap: 10 }]}>
-          <Text style={s.muted}>Mijozga sotish uchun: sut tayyor mahsulot omboriga o'tadi (qabul qilish shart emas) va oddiy savdoda sotiladi. Smena yopish hisobotida ko'rinadi.</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {list.map((x) => <Chip key={x.id} label={x.name} on={x.id === pid} onPress={() => setPid(x.id)} />)}
           </View>

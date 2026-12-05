@@ -2,6 +2,27 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 ilova — yig'iladigan menyu, ikonlar, klaviatura, 2026-12-05
+- **Kompyuter / monoblok yon menyusi** nom yonidagi ‹‹ tugmasi bilan yig'iladi: faqat ikonlar qoladi, asosiy oyna kengayadi. ›› tugmasi qayta ochadi. Holat shu qurilmada saqlanadi.
+  Kutayotgan ishlar soni yig'ilganda ikon ustida nuqta bo'lib ko'rinadi.
+- **Bo'limlar raqam o'rniga ERP ikonlari bilan** (yon menyu, Bugun sahifasidagi kartalar, Bo'limlar ro'yxati):
+  - Sut yig'ish, Ishlab chiqarish (zavod), Ombor, Savdo (savat);
+  - Agent (yuk mashinasi), Moliya (kassa apparati), Hisobotlar (diagramma).
+  Bugun va Profil ham chiziqli ikonda.
+- **Monoblok raqam klaviaturasi endi maydonni yopmaydi:**
+  - o'z burchagida turganda ekran klaviatura balandligiga qisqaradi (telefon klaviaturasi kabi), yozilayotgan maydon ko'rinishga suriladi;
+  - qo'lda boshqa joyga surilgan klaviatura maydon ustiga tushsa, shu maydon uchun o'zi chetga (boshqa tomonga yoki tepaga / pastga) o'tadi.
+- **Sotuv:**
+  - mijoz tanlash tugmasi emoji o'rniga chiziqli "mijoz qo'shish" ikoni;
+  - mijoz ismi oldidagi 👤 olib tashlandi.
+- **Balanslar faqat son bilan:** manfiy bo'lsa minus bilan. "(+ bizga qarz, − biz qarzmiz)" kabi izohlar olib tashlandi; o'zgarish ustunida + qoladi.
+- **Xodimlarni chalg'itadigan tushuntirish yozuvlari olib tashlandi:**
+  - Agent, Kassa, Oxirgi ishlarim, Qabul qilinganlar, Hujjatlar, Yuklama, Oxliq;
+  - Sotuvdagi qaytarish, savdoni bekor qilish;
+  - Ishlab chiqarish: qaymoq, separatsiya, omborda qoldirish, sotuvga o'tkazish;
+  - Inventarizatsiya.
+  Sut yig'uvchi ekranlariga tegilmadi.
+
 ## Yaya 2.0 — Yaya 1.0 dan sut ma'lumotlarini yuklash, 2026-12-05
 - Sozlamalar → Zaxira → **"🥛 Yaya 1.0 dan sut ma'lumotlarini yuklash"**. Yaya 1.0 ishlashda davom etadi; uning zaxirasini istalgan payt 2.0 ga yuklash mumkin.
 - **Faqat sut qismi o'tadi:**

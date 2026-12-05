@@ -114,7 +114,6 @@ export function LoadingSheet({ agentId, onBack, onDone }) {
           ))}
         </View>
         {api.can('sales.load') && <View style={[s.card, { gap: 4 }]}>
-          <Text style={s.muted}>Yuklash: buyurtma uchun + zaxira (sotuv emas, mashinaga o'tkazma)</Text>
           {sh.totals.map((t) => (
             <View key={t.product_id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, borderBottomWidth: 1, borderColor: C.line }}>
               <View style={{ flex: 1 }}>

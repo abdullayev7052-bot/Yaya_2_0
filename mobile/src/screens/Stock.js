@@ -74,7 +74,7 @@ export function Stock({ onForm, tick }) {
         shiftOpen && { key: 'keep', label: 'Omborda qoldirish', icon: '⌂', tone: 'ok', onPress: () => onForm('keep') },
         api.can('stock.inventory') && keeps && { key: 'inv', label: 'Inventarizatsiya', icon: '≡', tone: 'warn', onPress: () => onForm('inventory') },
       ]} />
-      {tech && !shiftOpen && <Text style={s.muted}>Sut omboridagi harakatlar (sotuvga o'tkazish, hisobdan chiqarish, omborda qoldirish) — avval ishlab chiqarishni boshlang.</Text>}
+      {tech && !shiftOpen && <Text style={s.muted}>Avval ishlab chiqarishni boshlang.</Text>}
 
       {!!mine?.inbox?.length && (
         <View style={[s.card, { gap: 10, backgroundColor: C.warnSoft, borderColor: C.warnSoft }]}>
@@ -362,7 +362,6 @@ export function InventoryForm({ docId, onBack, onDone }) {
             </View>
           </View>
         )}
-        <Text style={s.muted}>Har bir mahsulotdan nechta borligini sanab yozing. Yozilmaganlari o'zgarmaydi.</Text>
         <View style={[s.card, { gap: 2 }]}>
           {!listed.length && <Text style={s.muted}>Omborda hisobda mahsulot yo'q. Pastdan qo'shing.</Text>}
           {listed.map((p) => (

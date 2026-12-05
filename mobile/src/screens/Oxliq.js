@@ -88,7 +88,6 @@ export function Oxliq({ tick, onDone }) {
       ))}
       {!lines.length && <Text style={s.muted}>Texnolog olgan mahsulotlarni bosing</Text>}
       <Text style={[s.text, { fontSize: 18 }]}>Oxliq: <Text style={{ fontWeight: '700' }}>{fmtQty(Math.round(kg * 1000) / 1000)} kg</Text></Text>
-      <Text style={s.muted}>Idish va etiketkalari "Yuvilgan" bo'lib Idish omboriga qaytadi.</Text>
       <Btn title={busy ? '...' : 'Saqlash'} onPress={save} disabled={busy || !lines.some((l) => l.qty > 0)} />
     </View>
   );
