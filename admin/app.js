@@ -1432,6 +1432,21 @@ const views = {
       </form>
       ${can('data.backup') ? `
       <div class="card" style="max-width:760px">
+        <h2>🥛 Yaya 1.0 dan sut ma'lumotlarini yuklash</h2>
+        <p class="muted">Yaya 1.0 zaxirasidan <b>faqat sut qismi</b> o'tadi: xonadonlar va ularning kartochkasi, sut mahsulotlari narxlari,
+          kim kimdan yig'ishi, smenalar va yig'imlar, to'lovlar, tuzatishlar, qarzlar. 2.0 dagi sut qismi har safar to'liq 1.0 dagidek bo'ladi.</p>
+        <p class="muted"><b>O'zgarmaydi:</b> mahsulotlar, tex kartalar, ombor va qoldiqlar, savdo, kassalar, xodimlar, ruxsatlar, parollar, sozlamalar.
+          Sut mahsulotlari nomi bo'yicha moslanadi; sut yig'uvchilar login bo'yicha (2.0 da yo'q bo'lsa, 1.0 dagi paroli bilan qo'shiladi).
+          Oldin avtomatik nusxa olinadi (3 kun).</p>
+        <form id="milkForm" class="row" style="align-items:end">
+          <label>Yaya 1.0 zaxirasi (.yaya) <input name="file" type="file" accept=".yaya" required></label>
+          <label>Zaxira paroli <input name="backupPassword" type="password" required autocomplete="off"></label>
+          <label>Admin parolingiz <input name="password" type="password" required autocomplete="current-password"></label>
+          <button>Tekshirish</button>
+        </form>
+        <div id="milkPreview"></div>
+      </div>
+      <div class="card" style="max-width:760px">
         <h2>🔐 Zaxira nusxa (barcha ma'lumotlar)</h2>
         <p class="muted">Butun tizim — xodimlar, rollar, xonadonlar, narxlar, smenalar, to'lovlar, jurnal, logo — bitta <b>.yaya</b> faylga yoziladi
           va siz tanlagan parol bilan <b>AES-256</b> shifrlanadi. Parolsiz faylni hech kim ocha olmaydi. Yangi serverga ko'chishda shu faylni import qilasiz.</p>
@@ -1444,7 +1459,8 @@ const views = {
         <p class="warn">Zaxira parolini unutmang — u tiklanmaydi.</p>
         <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
         <h2>⬆ Zaxiradan tiklash (import)</h2>
-        <p class="muted">Hozirgi BARCHA ma'lumotlar fayldagilar bilan almashtiriladi. Oldin avtomatik nusxa olinadi (3 kun saqlanadi).</p>
+        <p class="muted">Hozirgi BARCHA ma'lumotlar fayldagilar bilan almashtiriladi — xodimlar, parollar va mahsulotlar ham. Oldin avtomatik nusxa olinadi (3 kun saqlanadi).</p>
+        <p class="warn">Yaya 1.0 zaxirasi uchun bu emas — yuqoridagi "Yaya 1.0 dan sut ma'lumotlarini yuklash" dan foydalaning.</p>
         <form id="impForm" class="row" style="align-items:end">
           <label>Zaxira fayli (.yaya) <input name="file" type="file" accept=".yaya" required></label>
           <label>Zaxira paroli <input name="backupPassword" type="password" required autocomplete="off"></label>
@@ -1535,6 +1551,34 @@ const views = {
         const r = await api('POST', '/data/import', { file: await fileToBase64(f.file.files[0]), backupPassword: f.backupPassword.value, password: f.password.value, confirm: f.confirm.value });
         flash(`Tiklandi (zaxira sanasi: ${fmtDate(r.exportedAt)}). Avvalgi holat #${r.safety} sifatida 3 kun saqlanadi.`);
         setTimeout(() => location.reload(), 1500);
+      });
+      $('#milkForm', v).onsubmit = act(async (e) => {
+        e.preventDefault();
+        const f = e.target.elements;
+        const body = { file: await fileToBase64(f.file.files[0]), backupPassword: f.backupPassword.value, password: f.password.value };
+        const box = $('#milkPreview', v);
+        const { preview: p } = await api('POST', '/data/milk-import', { ...body, preview: true });
+        const c = p.counts;
+        box.innerHTML = `<hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+          <h3>Faylda (zaxira sanasi: ${esc(fmtDate(p.exportedAt))})</h3>
+          <p>${c.households} ta xonadon · ${c.shifts} ta smena · ${c.collections} ta yig'im · ${c.payments} ta to'lov · ${c.adjustments} ta tuzatish</p>
+          <table><tr><th>Yaya 1.0 mahsuloti</th><th>Yaya 2.0 dagi</th></tr>
+            ${p.products.map((x) => `<tr><td>${esc(x.from)}</td><td>${esc(x.to)}</td></tr>`).join('')}
+            ${p.missingProducts.map((n) => `<tr><td>${esc(n)}</td><td class="err">2.0 da yo'q</td></tr>`).join('')}</table>
+          <p>Sut yig'uvchilar: ${p.matchedCollectors} tasi 2.0 da bor${p.newCollectors.length ? `; yangi qo'shiladi: <b>${p.newCollectors.map((u) => esc(u.name ? `${u.name} (${u.login})` : u.login)).join(', ')}</b>` : ''}.</p>
+          ${p.missingProducts.length
+            ? `<p class="err">Yuklab bo'lmaydi: avval 2.0 da ${p.missingProducts.map(esc).join(', ')} mahsulotini xuddi shu nom bilan oching.</p>`
+            : `<p class="warn">2.0 dagi hozirgi xonadonlar, smenalar, to'lovlar va qarzlar fayldagilar bilan almashtiriladi.</p><button id="milkGo">Yuklash</button>`}`;
+        const go = $('#milkGo', box);
+        if (go) go.onclick = act(async () => {
+          if (!confirm("2.0 dagi sut qismi (xonadonlar, smenalar, to'lovlar, qarzlar) fayldagilar bilan almashtiriladi. Davom etamizmi?")) return;
+          const r = await api('POST', '/data/milk-import', body);
+          const x = r.result;
+          box.innerHTML = `<p style="color:var(--ok)">Yuklandi: ${x.households} ta xonadon, ${x.shifts} ta smena, ${x.collections} ta yig'im, ${x.payments} ta to'lov.
+            ${x.newCollectors.length ? `Yangi sut yig'uvchilar: ${x.newCollectors.map(esc).join(', ')}.` : ''} Avvalgi holat #${r.safety} sifatida 3 kun saqlanadi.</p>`;
+          e.target.reset();
+          flash("Sut ma'lumotlari yuklandi");
+        });
       });
       wipeWizard($('#wipeHist', v), 'history');
       wipeWizard($('#wipe', v));

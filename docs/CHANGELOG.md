@@ -2,6 +2,25 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Yaya 1.0 dan sut ma'lumotlarini yuklash, 2026-12-05
+- Sozlamalar → Zaxira → **"🥛 Yaya 1.0 dan sut ma'lumotlarini yuklash"**. Yaya 1.0 ishlashda davom etadi; uning zaxirasini istalgan payt 2.0 ga yuklash mumkin.
+- **Faqat sut qismi o'tadi:**
+  - xonadonlar va ularning kartochkasi (telefon, manzil, boshlang'ich qarz);
+  - xonadonlarga biriktirilgan sut mahsulotlari va narxlari;
+  - kim kimdan yig'ishi;
+  - smenalar, yig'imlar va qabul qilingan miqdorlar;
+  - to'lovlar, tuzatishlar, o'chirilgan smenalar, Telegram bog'lanishlari.
+- **2.0 da o'zgarmaydi:** mahsulotlar, tex kartalar, ombor va qoldiqlar, savdo, kassalar, xodimlar, ruxsatlar, parollar, sozlamalar.
+  1.0 tarixi omborga sut qo'shmaydi.
+- Har yuklashda 2.0 dagi sut qismi to'liq 1.0 dagidek bo'ladi. Shu faylni qayta yuklasa, hech narsa ikki marta qo'shilmaydi.
+- **Moslash:**
+  - sut mahsulotlari nomi bo'yicha. 2.0 da shu nomli sut mahsuloti bo'lmasa, hech narsa yuklanmaydi va qaysi mahsulot yetishmayotgani aytiladi. Mahsulot o'zidan o'zi yaratilmaydi;
+  - sut yig'uvchilar login bo'yicha. 2.0 da shu login bo'lmasa, 1.0 dagi paroli bilan "Sut yig'uvchi" sifatida qo'shiladi. Mavjud xodimlarga tegilmaydi.
+- **Ikki bosqich:**
+  - avval "Tekshirish": fayldagi xonadon, smena va to'lovlar soni, mahsulotlar moslashuvi va yangi yig'uvchilar ko'rsatiladi. Bu bosqichda hech narsa saqlanmaydi;
+  - keyin "Yuklash". Oldin "Sut yuklashdan oldin" avtomatik nusxasi olinadi va 3 kun saqlanadi.
+- To'liq Import (barcha ma'lumotlarni almashtirish) kartasiga ogohlantirish qo'shildi: u Yaya 1.0 zaxirasi uchun emas.
+
 ## Yaya 2.0 — Ruxsatlar kengaytirildi, 2026-12-05
 - Hozirgi xodimlarga yangi qismlar ularning eski ruxsatiga teng holda avtomatik berildi, hech kim hozirgi ishidan mahrum bo'lmaydi. Ikki istisno — xato tuzatildi:
   - **barcha kassalarni ko'rish** endi faqat 7.4 bilan. Avval "Kassa amallari" bo'lgan kassa mas'uli (masalan Seh kassa) Asosiy kassani ham ko'rardi;

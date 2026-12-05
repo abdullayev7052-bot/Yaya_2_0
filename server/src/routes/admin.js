@@ -16,6 +16,7 @@ import { ShiftError, acceptShift, cancelShift, copyShift, deleteActiveShifts, li
 import { purchaseList, purchaseBreakdown, purchaseRows } from '../purchases.js';
 import { intg, setIntg, reloadBots, sendBackup, checkToken, notifyHousehold } from '../integrations.js';
 import { decrypt, encrypt, listSafety, loadSafety, restore, saveSafety, snapshot, wipeHistory } from '../backup.js';
+import { importMilk, previewMilk } from '../milkImport.js';
 import { bookHouseholdPayment, voidHouseholdPayment } from '../erp/finance.js';
 import { cancelCashTx } from '../erp/cash.js';
 import { actorName, describe } from '../auditText.js';
@@ -934,6 +935,24 @@ export default async function adminRoutes(app, { db }) {
     } catch (e) { return bad(reply, e.message); }
     audit(db, req.actor, 'data.import', { safety, exportedAt: snap.exportedAt });
     return { ok: true, safety, exportedAt: snap.exportedAt };
+  });
+
+  // Yaya 1.0 dan sut ma'lumotlari: only the milk part of a 1.0 backup comes over
+  // (milkImport.js); preview = Tekshirish, nothing written.
+  app.post('/data/milk-import', { ...need('data.backup'), bodyLimit: 150 * 1024 * 1024 }, async (req, reply) => {
+    const b = req.body ?? {};
+    if (!checkPassword(req, b.password)) return bad(reply, "Admin paroli noto'g'ri");
+    let snap;
+    try {
+      snap = decrypt(Buffer.from(String(b.file ?? '').replace(/^data:.*?;base64,/, ''), 'base64'), String(b.backupPassword ?? ''));
+    } catch (e) { return bad(reply, e.message); }
+    try {
+      if (b.preview) return { ok: true, preview: previewMilk(db, snap) };
+      const safety = saveSafety(db, 'Sut yuklashdan oldin', req.actor);
+      const r = importMilk(db, snap);
+      audit(db, req.actor, 'data.milk_import', { safety, exportedAt: snap.exportedAt, ...r });
+      return { ok: true, safety, exportedAt: snap.exportedAt, result: r };
+    } catch (e) { return bad(reply, e.message); }
   });
 
   // Reports and movements only: what happened goes, what the system is made of stays.
