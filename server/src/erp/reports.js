@@ -21,7 +21,7 @@ const REPORTS = {
         LEFT JOIN lots l ON l.doc_id = t.doc_id AND l.product_id = dl.product_id
         WHERE t.status = 'done' AND json_extract(dl.meta, '$.role') = 'out' AND ${day('t.done_at')} BETWEEN ? AND ?
         GROUP BY p.id, r.kind ORDER BY qty DESC`).all(from, to)
-        .map((x) => ({ ...x, kind: { cook: 'Quyma', separation: 'Separatsiya', pour: 'Quyish', cap: 'Qopqoq', reprocess: 'Qayta ishlash' }[x.kind] ?? x.kind, unit_cost: x.qty ? r2(x.cost / x.qty) : null }));
+        .map((x) => ({ ...x, kind: { cook: 'Quyma', separation: 'Separatsiya', split: 'Ajratish', pour: 'Quyish', cap: 'Qopqoq', reprocess: 'Qayta ishlash' }[x.kind] ?? x.kind, unit_cost: x.qty ? r2(x.cost / x.qty) : null }));
       const milk = r3(db.prepare(`SELECT COALESCE(SUM(milk_qty), 0) AS q FROM prod_tasks WHERE status = 'done' AND ${day('done_at')} BETWEEN ? AND ?`).get(from, to).q);
       return {
         columns: [C('product', 'Mahsulot'), C('kind', 'Jarayon'), C('tasks', 'Topshiriq', 'qty'), C('qty', 'Chiqdi', 'qty'), C('unit', 'Birlik'),

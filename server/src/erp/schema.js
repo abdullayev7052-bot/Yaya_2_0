@@ -202,7 +202,10 @@ CREATE TABLE IF NOT EXISTS alert_seen (
 
 -- ---------------------------------------------------------------- production (stage 2)
 -- A recipe (tarkib): what goes into one base batch. kind 'cook' makes one product
--- (quyma) from milk and raw materials; 'separation' splits milk into several outputs;
+-- (quyma) from milk and raw materials; 'separation' (the main one, one per system) splits the
+-- technologist's milk into cream and skim milk at the end of the shift; it
+-- has no lines and its cream_min_pct / cream_max_pct bound the cream share; 'split' (Ajratish) is a task that makes several
+-- products from its inputs (100 kg cream → butter + buttermilk), each output with its own range;
 -- 'pour' fills containers (per 1 unit: 0.4 kg quyma + container + label); 'cap'
 -- closes them (per 1 unit: the unit itself + a lid); 'reprocess' takes an expired
 -- product apart (per 1 unit: container at a fixed cost + content by netto weight at
@@ -213,7 +216,7 @@ CREATE TABLE IF NOT EXISTS alert_seen (
 CREATE TABLE IF NOT EXISTS recipes (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
-  kind TEXT NOT NULL DEFAULT 'cook' CHECK (kind IN ('cook','separation','pour','pack','cap','reprocess')),
+  kind TEXT NOT NULL DEFAULT 'cook' CHECK (kind IN ('cook','separation','pour','pack','cap','reprocess','split')),
   product_id INTEGER REFERENCES products(id),
   out_min REAL,
   out_max REAL,
@@ -829,6 +832,10 @@ export function setupErp(db, addColumn) {
   // Reprocessing outputs (stage 5): quantity per input unit (NULL = the input's netto
   // weight in kg), allowed range per unit, and which output is the container.
   for (const [c, def] of [['per_unit', 'REAL'], ['min_per_unit', 'REAL'], ['max_per_unit', 'REAL'], ['is_container', 'INTEGER NOT NULL DEFAULT 0']]) addColumn('recipe_outputs', c, def);
+  // Ajratish (2026-12-05): each output's allowed range in kg for the base batch (optional).
+  for (const c of ['out_min', 'out_max']) addColumn('recipe_outputs', c, 'REAL');
+  // the main separation's allowed cream share of the separated milk, percent (optional)
+  for (const c of ['cream_min_pct', 'cream_max_pct']) addColumn('recipes', c, 'REAL');
   // Sales (stage 4): the customer of a sale / return / payment, and the price of a line.
   addColumn('docs', 'customer_id', 'INTEGER REFERENCES customers(id)');
   addColumn('doc_lines', 'price', 'REAL');
@@ -914,13 +921,18 @@ export function setupErp(db, addColumn) {
   db.prepare("INSERT OR IGNORE INTO regions (name, sort) SELECT DISTINCT TRIM(region), 0 FROM customers WHERE region IS NOT NULL AND TRIM(region) <> ''").run();
 }
 
-// Stages 3 and 5 added recipe kinds ('pour', 'cap', 'reprocess'). A database created in stage 2 has
+// Stages 3 and 5 added recipe kinds ('pour', 'cap', 'reprocess'), 2026-12-05 'split' (Ajratish). A database created in stage 2 has
 // the old CHECK on recipes.kind; SQLite cannot change a CHECK in place, so the table
 // is rebuilt once (same rows, same ids; the tables pointing to it keep working).
-function migrateRecipeKinds(db) {
+export function migrateRecipeKinds(db) {
   const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'recipes'").get()?.sql ?? '';
-  if (!sql || sql.includes("'pack'")) return;
-  const def = ERP_SCHEMA.slice(ERP_SCHEMA.indexOf('CREATE TABLE IF NOT EXISTS recipes ('), ERP_SCHEMA.indexOf('CREATE TABLE IF NOT EXISTS recipe_lines'));
+  if (!sql || sql.includes("'split'")) return;
+  // The table as it is now (with every column added since: stage_id, auto, suggest...), only
+  // the CHECK on kind replaced by today's list, so no column and no value is lost.
+  const kinds = ERP_SCHEMA.match(/CHECK \(kind IN \('cook'[^)]*\)\)/)[0];
+  const def = sql.replace(/CHECK\s*\(\s*kind\s+IN\s*\([^)]*\)\s*\)/, kinds)
+    .replace(/^CREATE TABLE\s+(IF NOT EXISTS\s+)?["'`]?recipes["'`]?\s*\(/, 'CREATE TABLE IF NOT EXISTS recipes (');
+  if (!def.startsWith('CREATE TABLE IF NOT EXISTS recipes (') || !def.includes("'split'")) throw new Error('recipes: the kind CHECK could not be migrated');
   const fk = db.pragma('foreign_keys', { simple: true });
   db.pragma('foreign_keys = OFF');
   try {

@@ -47,7 +47,7 @@ export function dashProduction(db, { from, to }) {
     doc: x.task_no ? `TQ-${x.task_no}` : docLabel(x.type, x.number),
   }));
   const milk = used.filter((x) => x.pkind === 'main_raw');
-  const raw = used.filter((x) => x.rkind === 'cook' && !['main_raw', 'milk', 'pack', 'label'].includes(x.pkind));
+  const raw = used.filter((x) => (x.rkind === 'cook' || x.rkind === 'split') && !['main_raw', 'milk', 'pack', 'label'].includes(x.pkind));
   const packs = used.filter((x) => ['pack', 'label'].includes(x.pkind)).map((x) => ({ ...x, type: x.pkind === 'label' ? 'Etiketka' : 'Idish' }));
 
   // made: poured into containers, and piece products that reached the finished-goods warehouse

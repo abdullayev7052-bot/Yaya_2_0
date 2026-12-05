@@ -37,7 +37,7 @@ import {
 import { getStage, keptWarehouses, prevStage, stageByCode, texRecipe } from './stages.js';
 
 export { revalueLot };
-export const RECIPE_KINDS = { cook: 'Tayyorlash (quyma)', separation: 'Separatsiya', pour: 'Quyish (idishga)', pack: 'Qadoqlash', cap: 'Qopqoq yopish (eski)', reprocess: 'Qayta ishlash' };
+export const RECIPE_KINDS = { cook: 'Tayyorlash (quyma)', separation: 'Separatsiya (asosiy)', split: 'Ajratish', pour: 'Quyish (idishga)', pack: 'Qadoqlash', cap: 'Qopqoq yopish (eski)', reprocess: 'Qayta ishlash' };
 export const PER_UNIT = new Set(['pour', 'pack', 'cap', 'reprocess']);
 
 // Reprocessing: expected quantity of an output for `units` input units — a set
@@ -149,32 +149,40 @@ export function listRecipes(db, { all = false, kinds = null, stageIds = null } =
 }
 
 const num = (v) => (v == null || v === '' ? null : Number(v));
-const DEFAULT_STAGE = { cook: 'produce', separation: 'produce', pour: 'pour', pack: 'pack', reprocess: 'reprocess_bad' };
+const DEFAULT_STAGE = { cook: 'produce', separation: 'produce', split: 'produce', pour: 'pour', pack: 'pack', reprocess: 'reprocess_bad' };
 export function saveRecipe(db, id, b) {
   const name = String(b?.name ?? '').trim().slice(0, 120);
   if (!name) throw new StockError('Tarkib nomini yozing');
   // Pouring and packing are set on the Tex karta; only quyma and separation recipes are made here.
-  if (b?.kind && !['cook', 'separation'].includes(b.kind)) throw new StockError("Quyish va qadoqlash tarkibi yo'q — idish, etiketka va ish bay haq mahsulotning Tex kartasida belgilanadi");
+  if (b?.kind && !['cook', 'separation', 'split'].includes(b.kind)) throw new StockError("Quyish va qadoqlash tarkibi yo'q — idish, etiketka va ish bay haq mahsulotning Tex kartasida belgilanadi");
   if (id && db.prepare('SELECT auto FROM recipes WHERE id = ?').get(id)?.auto) throw new StockError('Bu tarkib Tex kartadan yasalgan — Tex kartani o\'zgartiring');
-  const kind = b?.kind === 'separation' ? 'separation' : 'cook';
-  const productId = num(b.productId);
+  const kind = ['separation', 'split'].includes(b?.kind) ? b.kind : 'cook';
+  // several outputs, no single "chiqadigan mahsulot"
+  const multi = kind === 'separation' || kind === 'split';
+  // The main separation closes the technologist's shift: one per system.
+  if (kind === 'separation' && (b.active === undefined || b.active)
+    && db.prepare("SELECT 1 FROM recipes WHERE kind = 'separation' AND active = 1 AND id <> ?").get(id ?? 0)) {
+    throw new StockError("Asosiy separatsiya bitta bo'ladi: boshqa faol separatsiya tarkibi bor. Boshqa mahsulotlar chiqadigan ish uchun \"Ajratish\" turini tanlang");
+  }
+  const productId = multi ? null : num(b.productId);
   // Pouring / packing recipes may be for any product: the finished product's Tex karta binds them.
   const generic = ['pour', 'pack'].includes(kind) && productId == null;
-  if (kind !== 'separation' && !generic && !product(db, productId)) throw new StockError('Chiqadigan mahsulotni tanlang');
-  if (kind !== 'separation' && !generic && product(db, productId).has_variants) throw new StockError('Chiqadigan mahsulot sifatida variantni tanlang');
+  if (!multi && !generic && !product(db, productId)) throw new StockError('Chiqadigan mahsulotni tanlang');
+  if (!multi && !generic && product(db, productId).has_variants) throw new StockError('Chiqadigan mahsulot sifatida variantni tanlang');
   let stageId = num(b.stageId);
   if (stageId && !getStage(db, stageId)) throw new StockError('Bosqich topilmadi');
   if (!stageId) stageId = stageByCode(db, DEFAULT_STAGE[kind])?.id ?? null;
   const st = stageId ? getStage(db, stageId) : null;
   if (st && st.stage_type !== 'change') throw new StockError(`"${st.name}" — o'zgarmas bosqich; unda tarkib bo'lmaydi`);
+  if (kind === 'split' && st?.stage_code !== 'produce') throw new StockError("Ajratish Ishlab chiqarish bosqichida bajariladi");
   // One product, one recipe per stage: the worker never has to choose.
-  if (kind !== 'separation' && !generic && stageId && (b.active === undefined || b.active)
+  if (!multi && !generic && stageId && (b.active === undefined || b.active)
     && db.prepare('SELECT 1 FROM recipes WHERE stage_id = ? AND product_id = ? AND active = 1 AND id <> ?').get(stageId, productId, id ?? 0)) {
     throw new StockError(`"${product(db, productId).name}" uchun "${st.name}" bosqichida tarkib allaqachon bor (bitta mahsulotga bitta tarkib)`);
   }
   const maxMinutes = num(b.maxMinutes);
   // Conditional limits: "when these products are used, the output must be X–Y".
-  const limits = (Array.isArray(b.limits) ? b.limits : []).map((x, i) => {
+  const limits = (multi ? [] : Array.isArray(b.limits) ? b.limits : []).map((x, i) => {
     const ids = [...new Set((Array.isArray(x?.productIds) ? x.productIds : []).map(Number))].filter((pid) => product(db, pid));
     if (!ids.length) throw new StockError(`${i + 1}-shartli limit: qaysi xomashyo ishlatilganda — tanlang`);
     const mn = num(x.outMin); const mx = num(x.outMax);
@@ -200,13 +208,20 @@ export function saveRecipe(db, id, b) {
     return { name: wt.name, amount: wt.amount, wageTypeId: wt.id };
   });
   // Piece wages only for pouring, packing (and capping, a stage rate) — never in production.
-  if (rates.some((x) => x.amount > 0) && ['cook', 'separation'].includes(kind)) throw new StockError("Ishlab chiqarish (quyma) tarkibida ishbay haq bo'lmaydi");
-  const outMin = num(b.outMin); const outMax = num(b.outMax);
+  if (rates.some((x) => x.amount > 0) && ['cook', 'separation', 'split'].includes(kind)) throw new StockError("Ishlab chiqarish (quyma) tarkibida ishbay haq bo'lmaydi");
+  // the whole output range: quyma only (Ajratish has one per output, the main separation a cream share)
+  const outMin = multi ? null : num(b.outMin); const outMax = multi ? null : num(b.outMax);
   if ((outMin != null && !(outMin >= 0)) || (outMax != null && !(outMax >= 0)) || (outMin != null && outMax != null && outMin > outMax)) {
     throw new StockError('Chiqish chegarasi noto\'g\'ri (eng kami ≤ eng ko\'pi)');
   }
+  // Main separation: the cream share of the separated milk, in percent (optional).
+  const creamMin = kind === 'separation' ? num(b.creamMinPct) : null; const creamMax = kind === 'separation' ? num(b.creamMaxPct) : null;
+  if ((creamMin != null && !(creamMin >= 0 && creamMin <= 100)) || (creamMax != null && !(creamMax >= 0 && creamMax <= 100)) || (creamMin != null && creamMax != null && creamMin > creamMax)) {
+    throw new StockError("Qaymoq ulushi chegarasi noto'g'ri (0–100%, eng kami ≤ eng ko'pi)");
+  }
   // Reprocessing takes the expired product itself: one unit per unit.
-  const rawLines = kind === 'reprocess' ? [{ productId, qty: 1 }] : (Array.isArray(b.lines) ? b.lines : []);
+  // The main separation takes the shift's milk (as much as came out): it has no lines.
+  const rawLines = kind === 'reprocess' ? [{ productId, qty: 1 }] : kind === 'separation' ? [] : (Array.isArray(b.lines) ? b.lines : []);
   const lines = rawLines.map((l, i) => {
     const p = usable(db, num(l.productId));
     if (!p) throw new StockError(`${i + 1}-qator: mahsulot topilmadi`);
@@ -221,7 +236,7 @@ export function saveRecipe(db, id, b) {
     });
     return { productId: p.id, qty, alts };
   });
-  if (!lines.length) throw new StockError('Kamida bitta xomashyo kiriting');
+  if (!lines.length && kind !== 'separation') throw new StockError('Kamida bitta xomashyo kiriting');
   if (kind === 'cook' && !lines.some((l) => product(db, l.productId)?.kind === 'main_raw')) {
     throw new StockError("Tayyorlash tarkibida kamida bitta asosiy xomashyo (Yog'li sut yoki Yog'siz sut) bo'lishi shart");
   }
@@ -235,15 +250,27 @@ export function saveRecipe(db, id, b) {
       throw new StockError(`${p.name}: miqdor yoki chegara noto'g'ri`);
     }
     return { productId: p.id, mode: 'fixed', value, perUnit: per, minPerUnit: mn, maxPerUnit: mx, container: !!o.isContainer };
-  }) : kind === 'separation' ? (Array.isArray(b.outputs) ? b.outputs : []).map((o) => {
+  }) : multi ? (Array.isArray(b.outputs) ? b.outputs : []).map((o) => {
     const p = usable(db, num(o.productId));
     if (!p) throw new StockError('Chiqadigan mahsulot topilmadi');
+    if (p.has_variants) throw new StockError(`${p.name}: variantini tanlang`);
     const mode = ['fixed', 'percent', 'rest'].includes(o.costMode) ? o.costMode : 'rest';
     const value = num(o.costValue);
     if (mode !== 'rest' && !(value >= 0)) throw new StockError(`${p.name}: tannarx qiymatini kiriting`);
     if (mode === 'percent' && value > 100) throw new StockError(`${p.name}: foiz 100 dan oshmasin`);
-    return { productId: p.id, mode, value: mode === 'rest' ? null : value };
+    // Ajratish: each output's own range, kg for the base batch (optional)
+    const mn = kind === 'split' ? num(o.outMin) : null; const mx = kind === 'split' ? num(o.outMax) : null;
+    if ((mn != null && !(mn >= 0)) || (mx != null && !(mx >= 0)) || (mn != null && mx != null && mn > mx)) throw new StockError(`${p.name}: chiqish chegarasi noto'g'ri (eng kami ≤ eng ko'pi)`);
+    return { productId: p.id, mode, value: mode === 'rest' ? null : value, outMin: mn, outMax: mx };
   }) : [];
+  if (multi && new Set(outputs.map((o) => o.productId)).size !== outputs.length) throw new StockError("Chiqadigan mahsulotlar takrorlanmasin");
+  if (kind === 'split') {
+    if (outputs.length < 2) throw new StockError("Ajratishda kamida ikkita chiqadigan mahsulot bo'ladi");
+    if (!outputs.some((o) => o.mode === 'rest')) throw new StockError('Bitta mahsulot "qolgan tannarx" bo\'lishi kerak (qolgan xarajat unga tushadi)');
+    const inIds = new Set(lines.flatMap((l) => [l.productId, ...l.alts.map((a) => a.productId)]));
+    const same = outputs.find((o) => inIds.has(o.productId));
+    if (same) throw new StockError(`${product(db, same.productId).name} ham ketadi, ham chiqadi — bunday bo'lmaydi`);
+  }
   if (kind === 'reprocess') {
     if (!outputs.length) throw new StockError('Nima chiqishini kiriting');
     if (outputs.filter((o) => o.container).length > 1) throw new StockError('Faqat bitta mahsulot "idish" bo\'lishi mumkin');
@@ -257,7 +284,7 @@ export function saveRecipe(db, id, b) {
     if (rid) {
       if (!db.prepare('SELECT 1 FROM recipes WHERE id = ?').get(rid)) throw new StockError('Tarkib topilmadi');
       db.prepare('UPDATE recipes SET name = ?, kind = ?, product_id = ?, stage_id = ?, out_min = ?, out_max = ?, max_minutes = ?, note = ?, active = COALESCE(?, active), sort = COALESCE(?, sort) WHERE id = ?')
-        .run(name, kind, kind !== 'separation' && !generic ? productId : null, stageId, outMin, outMax, maxMinutes, b.note ?? null, b.active == null ? null : Number(!!b.active), num(b.sort), rid);
+        .run(name, kind, !multi && !generic ? productId : null, stageId, outMin, outMax, maxMinutes, b.note ?? null, b.active == null ? null : Number(!!b.active), num(b.sort), rid);
       if (b.suggest !== undefined) db.prepare('UPDATE recipes SET suggest = ? WHERE id = ?').run(Number(!!b.suggest), rid);
       db.prepare('DELETE FROM recipe_lines WHERE recipe_id = ?').run(rid);
       db.prepare('DELETE FROM recipe_outputs WHERE recipe_id = ?').run(rid);
@@ -265,9 +292,10 @@ export function saveRecipe(db, id, b) {
       db.prepare('DELETE FROM recipe_limits WHERE recipe_id = ?').run(rid);
     } else {
       rid = Number(db.prepare('INSERT INTO recipes (name, kind, product_id, stage_id, out_min, out_max, max_minutes, note, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(name, kind, kind !== 'separation' && !generic ? productId : null, stageId, outMin, outMax, maxMinutes, b.note ?? null, num(b.sort) ?? 0).lastInsertRowid);
+        .run(name, kind, !multi && !generic ? productId : null, stageId, outMin, outMax, maxMinutes, b.note ?? null, num(b.sort) ?? 0).lastInsertRowid);
       if (b.suggest !== undefined) db.prepare('UPDATE recipes SET suggest = ? WHERE id = ?').run(Number(!!b.suggest), rid);
     }
+    db.prepare('UPDATE recipes SET cream_min_pct = ?, cream_max_pct = ? WHERE id = ?').run(creamMin, creamMax, rid);
     const insR = db.prepare('INSERT INTO recipe_rates (recipe_id, name, amount, sort, wage_type_id) VALUES (?, ?, ?, ?, ?)');
     rates.forEach((x, i) => insR.run(rid, x.name, x.amount, i, x.wageTypeId));
     const insLim = db.prepare('INSERT INTO recipe_limits (recipe_id, name, product_ids, out_min, out_max, sort) VALUES (?, ?, ?, ?, ?, ?)');
@@ -278,8 +306,8 @@ export function saveRecipe(db, id, b) {
       const lid = Number(insL.run(rid, l.productId, l.qty, i).lastInsertRowid);
       for (const a of l.alts) insA.run(lid, a.productId, a.qty);
     });
-    const insO = db.prepare('INSERT INTO recipe_outputs (recipe_id, product_id, cost_mode, cost_value, sort, per_unit, min_per_unit, max_per_unit, is_container) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
-    outputs.forEach((o, i) => insO.run(rid, o.productId, o.mode, o.value, i, o.perUnit ?? null, o.minPerUnit ?? null, o.maxPerUnit ?? null, o.container ? 1 : 0));
+    const insO = db.prepare('INSERT INTO recipe_outputs (recipe_id, product_id, cost_mode, cost_value, sort, per_unit, min_per_unit, max_per_unit, is_container, out_min, out_max) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    outputs.forEach((o, i) => insO.run(rid, o.productId, o.mode, o.value, i, o.perUnit ?? null, o.minPerUnit ?? null, o.maxPerUnit ?? null, o.container ? 1 : 0, o.outMin ?? null, o.outMax ?? null));
     return rid;
   })();
 }
@@ -407,10 +435,17 @@ export function shiftSummary(db, s) {
   const carryIn = r3(carry?.keep_qty ?? 0);
   const total = r3(milkDirect + soldMilk + writtenOff + kept + (sepTask ? sepMilk : skimUsed + soldSkim + creamInput));
   const available = r3(received + carryIn);
+  // the cream share of the separated milk against the main separation's limit (percent)
+  const creamQty = sepTask ? cream : creamInput;
+  const sepTotal = sepTask ? sepMilk : r3(skimUsed + soldSkim + creamInput);
+  const creamShare = creamQty > EPS && sepTotal > EPS ? Math.round((creamQty / sepTotal) * 10000) / 100 : null;
+  const creamLimit = sep && (sep.cream_min_pct != null || sep.cream_max_pct != null) ? { min: sep.cream_min_pct, max: sep.cream_max_pct } : null;
+  const creamOutside = creamShare != null && !!creamLimit && ((creamLimit.min != null && creamShare < creamLimit.min - 1e-9) || (creamLimit.max != null && creamShare > creamLimit.max + 1e-9));
   return {
     milk_shifts: ids, received, carry_in: carryIn, carry_from: carry ? `TS-${carry.number}` : null, available, written_off: writtenOff, writeoffs: written, kept,
     milk_direct: milkDirect, skim_used: skimUsed, cream: sepTask ? cream : null, sep_milk: sepMilk, total,
     cream_input: sepTask ? null : creamInput, sep_input: input, to_sale_milk: soldMilk, to_sale_skim: soldSkim, to_sale: r3(soldMilk + soldSkim),
+    cream_share: creamShare, cream_limit: creamLimit, cream_outside: creamOutside,
     loss_qty: r3(available - total), separated: !!sepTask, need_separation: skimUsed + soldSkim > EPS && !sepTask && !(creamInput > EPS), separation_recipe: sep
       ? { id: sep.id, name: sep.name, outputs: sep.outputs.map((o) => ({ product_id: o.product_id, product: o.product, unit: o.unit, mode: o.cost_mode,
         qty: o.cost_mode === 'rest' ? r3((used.get(o.product_id) ?? 0) + (sold.get(o.product_id) ?? 0)) : null })) } : null,
@@ -653,7 +688,9 @@ export function createTask(db, { uuid, stageId, recipeId, productId, factor, mil
   const st = getStage(db, stageId ?? r.stage_id);
   if (!st || st.stage_type !== 'change') throw new StockError('Bosqich topilmadi');
   if (r.stage_id !== st.id) throw new StockError(`"${r.name}" — "${st.name}" bosqichining tarkibi emas`);
-  if (!r.product_id && r.kind !== 'separation' && !outProduct) throw new StockError(`"${r.name}" umumiy tarkib — qaysi tayyor mahsulot chiqishini tanlang`);
+  // the main separation is entered in the technologist's shift, never as a task
+  if (r.kind === 'separation') throw new StockError("Asosiy separatsiya topshiriq emas: qaymoq smenada kiritiladi. Boshqa mahsulotlar uchun \"Ajratish\" tarkibini tanlang");
+  if (!r.product_id && r.kind !== 'split' && !outProduct) throw new StockError(`"${r.name}" umumiy tarkib — qaysi tayyor mahsulot chiqishini tanlang`);
   if (r.kind === 'reprocess') outProduct = null;
   const shift = st.stage_code === 'produce' ? ensureShift(db, userId) : null;
   let f = Number(factor) || 1;
@@ -840,14 +877,29 @@ export function completeTask(db, taskId, body, { actor, approve = false }) {
       if (Math.abs(told - missing) > EPS) {
         throw new StockError(`${box ? box.expected : 0} ta chiqishi kerak edi, ${box ? box.qty : 0} ta kiritdingiz — qolgan ${missing} tasi nima bo'ldi?`, { missing, told });
       }
-    } else if (r.kind !== 'separation') {
+    } else if (r.kind !== 'separation' && r.kind !== 'split') {
       const q = r3(b?.outputQty ?? b?.outputs?.[0]?.qty ?? (PER_UNIT.has(r.kind) ? plan.factor : null));
       if (!(q > 0)) throw new StockError(PER_UNIT.has(r.kind) ? 'Nechta chiqqanini kiriting' : 'Chiqqan mahsulot og\'irligini kiriting');
       outputs = [{ productId: plan.productId ?? r.product_id, qty: q, mode: 'rest' }];
     } else {
-      const given = new Map((b?.outputs ?? []).map((o) => [Number(o.productId), r3(o.qty)]));
+      const given = new Map((b?.outputs ?? []).map((o) => [Number(o.productId), o.qty == null || o.qty === '' ? null : r3(o.qty)]));
       outputs = r.outputs.map((o) => ({ productId: o.product_id, qty: given.get(o.product_id) ?? 0, mode: o.cost_mode, value: o.cost_value }));
+      for (const o of outputs) if (!(o.qty >= 0)) throw new StockError(`${product(db, o.productId)?.name}: miqdor noto'g'ri`);
       if (!outputs.some((o) => o.qty > 0)) throw new StockError('Chiqqan mahsulotlar miqdorini kiriting');
+      if (r.kind === 'split') {
+        // Ajratish: each output against its own range, scaled by what really went in
+        const inWeight = inputs.reduce((a, l) => a + weightKg(product(db, l.productId), l.qty), 0);
+        if (!(inWeight > EPS)) throw new StockError('Ketgan xomashyo miqdorini kiriting');
+        const scale = r.base_weight > 0 ? inWeight / r.base_weight : 1;
+        for (const o of r.outputs) {
+          if (o.out_min == null && o.out_max == null) continue;
+          const q = outputs.find((x) => x.productId === o.product_id).qty;
+          const mn = o.out_min == null ? null : r3(o.out_min * scale); const mx = o.out_max == null ? null : r3(o.out_max * scale);
+          if ((mn != null && q < mn - EPS) || (mx != null && q > mx + EPS)) { outsideOut ??= { product: o.product, qty: q, min: mn, max: mx, unit: o.unit }; break; }
+        }
+        // the fixed / percent costs may not exceed what went in: write off the surplus first
+        splitCostCheck(db, t, r, inputs, outputs);
+      }
     }
     // Pouring / packing: containers and labels are always as many as came out (the
     // worker only splits them into new / washed).
@@ -878,7 +930,7 @@ export function completeTask(db, taskId, body, { actor, approve = false }) {
     const outside = (r.kind !== 'reprocess' && range && ((range.min != null && outWeight < range.min - EPS) || (range.max != null && outWeight > range.max + EPS))) || !!outsideOut;
     // "Who did it with you" only where a piece wage is paid (never in production).
     const workers = r.rates.some((x) => x.amount > 0) ? cleanWorkers(db, b?.workers, t.user_id) : [t.user_id];
-    const stored = { lines: inputs, outputs: outputs.map((o) => ({ productId: o.productId, qty: o.qty })), outputQty: !['separation', 'reprocess'].includes(r.kind) ? outputs[0].qty : undefined,
+    const stored = { lines: inputs, outputs: outputs.map((o) => ({ productId: o.productId, qty: o.qty })), outputQty: !['separation', 'split', 'reprocess'].includes(r.kind) ? outputs[0].qty : undefined,
       shortfall: shortfall.map((x) => ({ reasonId: x.reason.id, reason: x.reason.name, qty: x.qty })), workers, note: b?.note ?? null };
     if (outside && !approve) {
       db.prepare("UPDATE prod_tasks SET status = 'approval', result = ? WHERE id = ?").run(JSON.stringify({ ...stored, range: outsideOut ?? range, outWeight }), t.id);
@@ -898,6 +950,33 @@ export function completeTask(db, taskId, body, { actor, approve = false }) {
 // Where the output goes: the stage's own warehouse; separation outputs to the
 // raw-material warehouse (they are raw materials for the next batches); a
 // reprocessed container back to the container warehouse.
+// Ajratish: the fixed / percent costs never exceed the cost of what went in, and the
+// "qolgan" output takes the rest — so it must come out. Costs are read from the stock
+// the task would take (FIFO), without writing anything.
+function splitCostCheck(db, t, r, inputs, outputs) {
+  const sp = db.prepare('SAVEPOINT split_check'); sp.run();
+  let total = 0;
+  try {
+    const id = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, from_wh, to_wh, source, created_by, created_by_id)
+      VALUES (?, 'production', 0, 'draft', ?, ?, ?, 'production', 'check', ?)`).run(`check-${t.uuid}-${Date.now()}`, nowIso(), t.stage_id, t.stage_id, t.user_id).lastInsertRowid);
+    const ctx = { doc: getDoc(db, id), at: nowIso(), touched: new Set() };
+    for (const l of inputs) {
+      const src = inputSource(db, { t, r, productId: l.productId, qty: l.qty });
+      for (const y of takeOut(db, ctx, { productId: l.productId, h: src.h, qty: l.qty, kind: 'consume', allowNeg: !!src.allowNeg })) total += y.cost;
+    }
+  } finally { db.prepare('ROLLBACK TO split_check').run(); db.prepare('RELEASE split_check').run(); }
+  total = r2(total);
+  const fixed = r2(outputs.filter((o) => o.mode === 'fixed').reduce((a, o) => a + o.qty * (o.value ?? 0), 0) + outputs.filter((o) => o.mode === 'percent').reduce((a, o) => a + (total * (o.value ?? 0)) / 100, 0));
+  if (fixed > total + 0.005) {
+    const names = outputs.filter((o) => o.mode !== 'rest' && o.qty > 0).map((o) => product(db, o.productId)?.name).join(', ');
+    throw new StockError(`${names}: qat'iy tannarx (${fmtSum(fixed)}) ketgan xomashyo tannarxidan (${fmtSum(total)}) oshib ketdi. Avval ortiqcha xomashyoni hisobdan chiqaring`, { fixed, total });
+  }
+  if (!outputs.some((o) => o.mode === 'rest' && o.qty > EPS)) {
+    throw new StockError(`${outputs.filter((o) => o.mode === 'rest').map((o) => product(db, o.productId)?.name).join(', ')} chiqmadi — qolgan tannarx shu mahsulotga tushadi, miqdorini kiriting`);
+  }
+}
+const fmtSum = (n) => Math.round(n).toLocaleString('ru-RU').replace(/ /g, ' ');
+
 function outputPlace(db, t, r, o) {
   if (r.kind === 'separation') return { warehouseId: sepWarehouse(db, t.user_id) };
   if (r.kind === 'reprocess' && o.container) {
@@ -966,6 +1045,9 @@ function postProduction(db, t, s, r, inputs, outputs, actor, note, workers, shor
     }
     const left2 = r2(rest - lost);
     pnl(db, ctx, left2 >= 0 ? 'reprocess_loss' : 'cost_variance', left2, `TQ-${t.number}: ${r.name}`);
+  } else if (r.kind === 'split' && (rest < -0.005 || !restOuts.length)) {
+    // never written as a variance: the task is refused (splitCostCheck says why first)
+    throw new StockError("Qat'iy tannarx ketgan xomashyo tannarxidan oshib ketdi. Avval ortiqcha xomashyoni hisobdan chiqaring");
   } else if (rest < 0 || !restOuts.length) {
     // Fixed outputs worth more than the whole batch: the gap is a cost variance.
     pnl(db, ctx, 'cost_variance', rest, `${r.name}: tannarx taqsimoti farqi`);
@@ -1246,12 +1328,16 @@ export function closeShift(db, shiftId, body, { actor, approve = false }) {
       const book = productBalance(db, { warehouseId: milkWarehouse(db) }, rawMilkProduct(db));
       if (sum.kept > r3(book - lossSum) + EPS) throw new StockError(`Omborda qoldi ${sum.kept} kg — Sut omborida yo'qotishdan keyin ${r3(book - lossSum)} kg qoladi`);
     }
-    const data = { body: b, ...sum, losses: losses.map((l) => ({ reasonId: l.reason.id, reason: l.reason.name, qty: l.qty })), over };
-    if (over.length && !approve) {
+    // the main separation's cream share outside its limit: the leader approves the shift
+    const creamOff = sum.cream_outside ? { share: sum.cream_share, min: sum.cream_limit.min, max: sum.cream_limit.max } : null;
+    const data = { body: b, ...sum, losses: losses.map((l) => ({ reasonId: l.reason.id, reason: l.reason.name, qty: l.qty })), over, cream_off: creamOff };
+    if ((over.length || creamOff) && !approve) {
       db.prepare("UPDATE prod_shifts SET status = 'approval', close_data = ? WHERE id = ?").run(JSON.stringify(data), s.id);
-      addAlert(db, 'prod.limit', `TS-${s.number} (${holderName(db, { userId: s.user_id })}): ${over.map((o) => `${o.reason} ${o.qty} kg (ruxsat ${o.allowed} kg)`).join(', ')}. Tasdiqlang yoki rad eting.`,
+      const parts = [...over.map((o) => `${o.reason} ${o.qty} kg (ruxsat ${o.allowed} kg)`),
+        ...(creamOff ? [`separatsiyada qaymoq ${creamOff.share}% (ruxsat ${creamOff.min ?? '—'}–${creamOff.max ?? '—'}%)`] : [])];
+      addAlert(db, 'prod.limit', `TS-${s.number} (${holderName(db, { userId: s.user_id })}): ${parts.join(', ')}. Tasdiqlang yoki rad eting.`,
         { shiftId: s.id });
-      return { needApproval: true, over, shift: shiftDetail(db, s.id) };
+      return { needApproval: true, over, creamOff, shift: shiftDetail(db, s.id) };
     }
 
     const milkId = rawMilkProduct(db);

@@ -2,6 +2,17 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Ajratish va asosiy separatsiya, 2026-12-05
+- Yangi tarkib turi **Ajratish**: bir xomashyodan bir nechta mahsulot chiqadi (masalan 100 kg qaymoq → sariyog' + do'lta).
+  - Tarkibda: nima ketadi (asosiy partiya) va chiqadigan mahsulotlar. Har biriga tannarx (qat'iy 1 kg uchun / foiz / qolgan) va o'z limiti (eng kami–eng ko'pi, kg, majburiy emas) beriladi.
+  - Ishlab chiqarish bosqichida texnolog yoki admin topshiriq qilib boshlaydi. Yakunlashda ketgan xomashyo va har chiqqan mahsulot qo'lda kiritiladi.
+  - Limitlar haqiqatda ketgan xomashyoga qarab moslashadi; biror mahsulot chegaradan chiqsa, topshiriq rahbar tasdig'iga ketadi.
+  - Qat'iy tannarx ketgan xomashyo tannarxidan oshsa yoki "qolgan" mahsulot chiqmasa, topshiriq yakunlanmaydi ("avval ortiqcha xomashyoni hisobdan chiqaring"); P&L'ga farq yozilmaydi.
+  - Chiqqan mahsulotlar bosqichda qoladi, keyingi qadamni Tex karta belgilaydi.
+- **Asosiy separatsiya** (smenani yopadigan) faqat bitta bo'ladi va topshiriq sifatida boshlanmaydi. Tarkib formasida endi "Nima ketadi", kg chegaralari, shartli limitlar, tavsiya va muddat yo'q.
+- Asosiy separatsiyaga **qaymoq ulushi limiti** (%): ulush = qaymoq ÷ separatsiyaga ketgan sut. Chegaradan chiqsa, texnolog ekranida ogohlantirish chiqadi va smena yopilishi rahbar tasdig'iga ketadi.
+- Hisobotlarda "Ajratish" o'z nomi bilan; Dashboard xomashyo sarfiga Ajratishda ketgan xomashyo ham kiradi.
+
 ## APK yig'ish: paneldagi logo ishonchli olinadi, 2026-12-05
 - 2.10.1 yig'ilganda paneldan logo olinmadi (push bilan bir vaqtda server Railway'da qayta ishga tushayotgan edi), ikonka loyihadagi nusxadan qo'yildi.
 - Endi logo ~4 daqiqagacha qayta-qayta so'raladi; boshqa manzil sozlangan bo'lsa va javob bermasa, asosiy server manzili sinab ko'riladi. Har urinish logga yoziladi (manzil, HTTP kodi, hajm).

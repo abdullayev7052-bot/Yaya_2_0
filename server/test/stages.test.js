@@ -719,3 +719,101 @@ test('Issiqxona: counting what came from Quyish with a shortfall writes it off t
   assert.equal(bal(db, S.incubator, p.qatiq).q, 0);
   assert.equal(bal(db, S.pour, p.qatiq).q, 50);
 });
+
+test("Ajratish: cream → butter (qat'iy) + buttermilk (qolgan), each output with its own range scaled by what went in; a fixed cost above the input is refused; the main separation is one and never a task", async () => {
+  const { app, db, b, T, ok, post, S, p, r } = await plant();
+  const P = async (body) => (await post(b, '/api/erp/products', body)).id;
+  const butter = await P({ name: "Sariyog'", kind: 'semi', unit: 'kg' });
+  const dolta = await P({ name: "Do'lta", kind: 'semi', unit: 'kg' });
+  const R = (body) => call(app, 'POST', '/api/erp/prod/recipes', b, body);
+  const base = { name: "Sariyog'", kind: 'split', stageId: S.produce, lines: [{ productId: p.cream, qty: 10 }],
+    outputs: [{ productId: butter, costMode: 'fixed', costValue: 85000, outMin: 2.8, outMax: 3.2 }, { productId: dolta, costMode: 'rest', outMin: 2.2, outMax: 2.7 }] };
+  // two outputs at least, one takes the rest, only at the production stage
+  assert.equal((await R({ ...base, outputs: base.outputs.slice(0, 1) })).status, 400);
+  assert.equal((await R({ ...base, outputs: base.outputs.map((o) => ({ ...o, costMode: 'fixed', costValue: 1 })) })).status, 400);
+  assert.equal((await R({ ...base, stageId: S.pour })).status, 400);
+  const sp = await ok(R(base), 'split recipe');
+  const rd = (await call(app, 'GET', `/api/erp/prod/recipes/${sp.id}`, b)).body;
+  assert.deepEqual([rd.kind_label, rd.outputs[0].out_min, rd.outputs[1].out_max], ['Ajratish', 2.8, 2.7]);
+  // the main separation: one only, and it is entered in the shift, never started as a task
+  assert.equal((await R({ name: 'Ikkinchi separatsiya', kind: 'separation', outputs: [{ productId: p.sepCream, costMode: 'fixed', costValue: 1 }, { productId: p.skim, costMode: 'rest' }] })).status, 400);
+  const sepTask = await call(app, 'POST', '/api/erp/prod/tasks', T.tech, { recipeId: r.sep.id });
+  assert.equal(sepTask.status, 400);
+  assert.match(sepTask.body.error, /Ajratish/);
+
+  // 1) 8.7 kg cream (40 000/kg = 348 000): butter 2.6 at 85 000 = 221 000, buttermilk the rest 127 000; both inside the scaled ranges
+  const t1 = await post(T.tech, '/api/erp/prod/tasks', { recipeId: sp.id });
+  const d1 = await post(T.tech, `/api/erp/prod/tasks/${t1.id}/complete`, { lines: [{ productId: p.cream, qty: 8.7 }], outputs: [{ productId: butter, qty: 2.6 }, { productId: dolta, qty: 2.3 }] });
+  assert.equal(d1.task.status, 'done');
+  // what came out stays at the stage (the Tex karta's next stage takes it from there)
+  near(bal(db, S.produce, butter).c, 221000, 'butter at its fixed cost');
+  near(bal(db, S.produce, dolta).c, 127000, 'buttermilk takes the rest');
+  assert.deepEqual([bal(db, S.produce, butter).q, bal(db, S.produce, dolta).q], [2.6, 2.3]);
+  assert.ok(Math.abs(pnl(db, 'cost_variance')) < 0.005, 'no variance');
+  // 2) butter 3.5 from 8.7 kg (allowed 2.436–2.784) → the leader approves
+  const t2 = await post(T.tech, '/api/erp/prod/tasks', { recipeId: sp.id });
+  const over = await post(T.tech, `/api/erp/prod/tasks/${t2.id}/complete`, { lines: [{ productId: p.cream, qty: 8.7 }], outputs: [{ productId: butter, qty: 3.5 }, { productId: dolta, qty: 1 }] });
+  assert.equal(over.needApproval, true);
+  assert.deepEqual([over.range.min, over.range.max], [2.436, 2.784]);
+  await post(b, `/api/erp/prod/tasks/${t2.id}/approve`, {});
+  near(bal(db, S.produce, dolta).c, 127000 + (348000 - 3.5 * 85000), 'approved: buttermilk the rest again');
+  // 3) the fixed cost above what went in (2 kg cream = 80 000 < 1 × 85 000): refused, nothing written
+  const t3 = await post(T.tech, '/api/erp/prod/tasks', { recipeId: sp.id });
+  const high = await call(app, 'POST', `/api/erp/prod/tasks/${t3.id}/complete`, T.tech, { lines: [{ productId: p.cream, qty: 2 }], outputs: [{ productId: butter, qty: 1 }, { productId: dolta, qty: 0.5 }] });
+  assert.equal(high.status, 400);
+  assert.match(high.body.error, /hisobdan chiqaring/);
+  // the output that takes the rest must come out
+  const noRest = await call(app, 'POST', `/api/erp/prod/tasks/${t3.id}/complete`, T.tech, { lines: [{ productId: p.cream, qty: 2 }], outputs: [{ productId: butter, qty: 0.5 }, { productId: dolta, qty: 0 }] });
+  assert.equal(noRest.status, 400);
+  assert.equal(db.prepare('SELECT status FROM prod_tasks WHERE id = ?').get(t3.id).status, 'open');
+  near(bal(db, S.produce, butter).q, 6.1, 'nothing written by the refused tries', 0.0005);
+  assert.ok(Math.abs(pnl(db, 'cost_variance')) < 0.005, 'never a variance');
+});
+
+test("Asosiy separatsiya: the cream share of the separated milk against its % limit; outside → the shift close waits for the leader", async () => {
+  const { app, db, b, T, ok, post, p, r, reasons } = await plant();
+  await ok(call(app, 'PUT', `/api/erp/prod/recipes/${r.sep.id}`, b, { name: 'Separatsiya', kind: 'separation', creamMinPct: 8, creamMaxPct: 12,
+    outputs: [{ productId: p.sepCream, costMode: 'fixed', costValue: 42000 }, { productId: p.skim, costMode: 'rest' }] }), 'sep limit');
+  const sep = (await call(app, 'GET', `/api/erp/prod/recipes/${r.sep.id}`, b)).body;
+  assert.deepEqual([sep.cream_min_pct, sep.cream_max_pct, sep.lines.length], [8, 12, 0], 'no lines: it takes the shift milk');
+  const a = await ali(app);
+  await runShift(app, a, 'cs-1', [{ supplierId: 1, quantity: 600 }], { close: true });
+  await post(b, `/api/admin/shifts/${db.prepare("SELECT id FROM shifts WHERE client_uuid = 'cs-1'").get().id}/accept`, {});
+  const t = await post(T.tech, '/api/erp/prod/tasks', { recipeId: r.tv.id, factor: 7 });
+  await post(T.tech, `/api/erp/prod/tasks/${t.id}/complete`, { outputQty: 80 });
+  let sh = (await call(app, 'GET', '/api/erp/prod/shift', T.tech)).body.shift;
+  // 40 kg cream from 350 + 40 = 390 kg → 10.26 % (inside)
+  sh = (await ok(call(app, 'PUT', `/api/erp/prod/shifts/${sh.id}/cream`, T.tech, { outputs: [{ productId: p.sepCream, qty: 40 }] }), 'cream')).shift;
+  assert.deepEqual([sh.summary.cream_share, sh.summary.cream_outside], [10.26, false]);
+  // 10 kg cream from 360 kg → 2.78 % (outside)
+  sh = (await ok(call(app, 'PUT', `/api/erp/prod/shifts/${sh.id}/cream`, T.tech, { outputs: [{ productId: p.sepCream, qty: 10 }] }), 'cream')).shift;
+  assert.deepEqual([sh.summary.cream_share, sh.summary.cream_outside], [2.78, true]);
+  await ok(call(app, 'PUT', `/api/erp/prod/shifts/${sh.id}/milk`, T.tech, { shiftIds: (await call(app, 'GET', '/api/erp/prod/milk-shifts', T.tech)).body.map((x) => x.id) }), 'milk');
+  const spilt = reasons.find((x) => x.name === "To'kildi").id;
+  const res = await post(T.tech, `/api/erp/prod/shifts/${sh.id}/close`, { losses: [{ reasonId: spilt, qty: 240 }] });
+  assert.equal(res.needApproval, true);
+  assert.deepEqual([res.creamOff.share, res.creamOff.min, res.creamOff.max], [2.78, 8, 12]);
+  assert.ok(db.prepare("SELECT 1 FROM alerts WHERE text LIKE '%qaymoq 2.78%'").get(), 'the leader is told');
+  await post(b, `/api/erp/prod/shifts/${sh.id}/approve`, {});
+  assert.equal(db.prepare('SELECT status FROM prod_shifts WHERE id = ?').get(sh.id).status, 'closed');
+});
+
+test('the recipes table rebuilt for "Ajratish" keeps every column and value (stage, Tex karta flag, suggestions)', async () => {
+  const { db, S, r } = await plant();
+  const { migrateRecipeKinds } = await import('../src/erp/schema.js');
+  db.prepare('UPDATE recipes SET suggest = 0, auto = 1, max_minutes = 45 WHERE id = ?').run(r.r5.id);
+  const before = db.prepare('SELECT * FROM recipes ORDER BY id').all();
+  // a database from before today: the same table with the old kind list
+  const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'recipes'").get().sql;
+  db.pragma('foreign_keys = OFF');
+  db.exec(`CREATE TABLE recipes_old AS SELECT * FROM recipes; DROP TABLE recipes;`);
+  db.exec(sql.replace(",'split'", ''));
+  db.exec('INSERT INTO recipes SELECT * FROM recipes_old; DROP TABLE recipes_old;');
+  db.pragma('foreign_keys = ON');
+  assert.ok(!db.prepare("SELECT sql FROM sqlite_master WHERE name = 'recipes'").get().sql.includes("'split'"));
+  migrateRecipeKinds(db);
+  assert.ok(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'recipes'").get().sql.includes("'split'"), 'Ajratish allowed now');
+  assert.deepEqual(db.prepare('SELECT * FROM recipes ORDER BY id').all(), before, 'every column and value kept');
+  assert.equal(db.prepare('SELECT stage_id FROM recipes WHERE id = ?').get(r.r5.id).stage_id, S.produce);
+  assert.deepEqual(db.pragma('foreign_key_check'), []);
+});

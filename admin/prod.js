@@ -219,14 +219,15 @@ views['prod-recipes'] = async (v) => {
       Quyish va qadoqlashda tarkib yo'q — idish, etiketka va ish bay haq mahsulotning Tex kartasida belgilanadi.</p>
       ${can('prod.manage') ? '<a class="btnlike" href="#prod-recipe">+ Tarkib</a>' : ''}</div>
     ${list.map((r) => `<div class="card ${r.active ? '' : 'muted'}"><div class="row" style="justify-content:space-between;align-items:center">
-      <h2 style="margin:0">${esc(r.name)} <span class="muted" style="font-size:14px">${esc(r.kind_label)}${r.kind === 'separation' ? '' : ` → ${esc(r.product ?? '')}`}${r.active ? '' : ' · nofaol'}</span></h2>
+      <h2 style="margin:0">${esc(r.name)} <span class="muted" style="font-size:14px">${esc(r.kind_label)}${['separation', 'split'].includes(r.kind) ? '' : ` → ${esc(r.product ?? '')}`}${r.active ? '' : ' · nofaol'}</span></h2>
       ${can('prod.manage') ? `<a href="#prod-recipe?id=${r.id}">Tahrirlash</a>` : ''}</div>
-      <table style="margin-top:8px"><tbody>${r.lines.map((l) => `<tr><td>${esc(l.product)}</td><td class="num">${fmtNum(l.qty, 4)} ${esc(l.unit)}</td>
+      <table style="margin-top:8px"><tbody>${(r.kind === 'separation' ? [] : r.lines).map((l) => `<tr><td>${esc(l.product)}</td><td class="num">${fmtNum(l.qty, 4)} ${esc(l.unit)}</td>
         <td class="muted">${l.alts.length ? `alternativ: ${l.alts.map((a) => esc(a.product)).join(', ')}` : ''}</td></tr>`).join('')}</tbody></table>
-      <p class="muted" style="margin:8px 0 0">${r.stage ? `Bosqich: <b>${esc(r.stage)}</b> · ` : ''}${['pour', 'pack', 'cap'].includes(r.kind) ? '1 dona uchun' : `Jami ${fmtNum(r.base_weight, 4)} kg`}${r.rates.length ? ` · ishbay: ${r.rates.map((x) => `${esc(x.name)} ${fmtNum(x.amount)}`).join(', ')} so'm/birlik` : ''}${r.max_minutes ? ` · muddat ${fmtNum(r.max_minutes)} daqiqa` : ''}${r.out_min != null || r.out_max != null ? ` · chiqishi ${fmtNum(r.out_min, 3)}–${fmtNum(r.out_max, 3)} kg (partiyaga nisbatan o'zgaradi)` : ''}
+      <p class="muted" style="margin:8px 0 0">${r.stage ? `Bosqich: <b>${esc(r.stage)}</b> · ` : ''}${['pour', 'pack', 'cap'].includes(r.kind) ? '1 dona uchun' : r.kind === 'separation' ? 'smenada separatsiya qilingan sut' : `Jami ${fmtNum(r.base_weight, 4)} kg`}${r.rates.length ? ` · ishbay: ${r.rates.map((x) => `${esc(x.name)} ${fmtNum(x.amount)}`).join(', ')} so'm/birlik` : ''}${r.max_minutes ? ` · muddat ${fmtNum(r.max_minutes)} daqiqa` : ''}${r.out_min != null || r.out_max != null ? ` · chiqishi ${fmtNum(r.out_min, 3)}–${fmtNum(r.out_max, 3)} kg (partiyaga nisbatan o'zgaradi)` : ''}
         ${r.limits?.length ? `<br>Shartli limit: ${r.limits.map((x) => `${esc(x.name || x.products.join(' + '))} → ${fmtNum(x.out_min, 3)}–${fmtNum(x.out_max, 3)} kg`).join('; ')}` : ''}
         ${r.kind === 'reprocess' ? `<br>Chiqadi: ${r.outputs.map((o) => `${esc(o.product)} — ${o.per_unit != null ? fmtNum(o.per_unit, 4) : 'netto'}${o.min_per_unit != null || o.max_per_unit != null ? ` (${fmtNum(o.min_per_unit, 4)}–${fmtNum(o.max_per_unit, 4)})` : ''}, ${fmtMoney(o.cost_value)} so'm${o.is_container ? ', idish' : ''}`).join('; ')}` : ''}
-        ${r.kind === 'separation' ? `<br>Chiqadi: ${r.outputs.map((o) => `${esc(o.product)} — ${MODE[o.cost_mode]}${o.cost_value != null ? ` ${fmtNum(o.cost_value)}${o.cost_mode === 'percent' ? '%' : ''}` : ''}`).join('; ')}` : ''}</p></div>`).join('')
+        ${['separation', 'split'].includes(r.kind) ? `<br>Chiqadi: ${r.outputs.map((o) => `${esc(o.product)} — ${MODE[o.cost_mode]}${o.cost_value != null ? ` ${fmtNum(o.cost_value)}${o.cost_mode === 'percent' ? '%' : ''}` : ''}${o.out_min != null || o.out_max != null ? `, ${fmtNum(o.out_min, 3)}–${fmtNum(o.out_max, 3)} kg` : ''}`).join('; ')}` : ''}
+        ${r.kind === 'separation' ? `<br>Smenadagi separatsiya: qaymoq texnolog smenasida kiritiladi${r.cream_min_pct != null || r.cream_max_pct != null ? ` · qaymoq ulushi ${fmtNum(r.cream_min_pct, 2)}–${fmtNum(r.cream_max_pct, 2)}%` : ''}` : ''}</p></div>`).join('')
       || '<p class="muted">Tarkib yo\'q.</p>'}`;
 };
 
@@ -236,7 +237,7 @@ views['prod-recipe'] = async (v) => {
   const changeStages = stages.filter((s) => s.type === 'change' && !['pour', 'pack'].includes(s.code));
   const lines = (r?.lines ?? []).map((l) => ({ productId: l.product_id, qty: l.qty, alts: l.alts.map((a) => ({ productId: a.product_id, qty: a.qty ?? '' })) }));
   if (!lines.length) lines.push({ productId: '', qty: '', alts: [] });
-  const outputs = (r?.outputs ?? []).map((o) => ({ productId: o.product_id, costMode: o.cost_mode, costValue: o.cost_value ?? '' }));
+  const outputs = (r?.outputs ?? []).map((o) => ({ productId: o.product_id, costMode: o.cost_mode, costValue: o.cost_value ?? '', outMin: o.out_min ?? '', outMax: o.out_max ?? '' }));
   const rates = (r?.rates ?? []).map((x) => ({ wageTypeId: x.wage_type_id ?? '', name: x.name, amount: x.amount }));
   // Conditional limits: when these products are used, the output must be min–max (for the base batch).
   const limits = (r?.limits ?? []).map((x) => ({ name: x.name ?? '', productIds: x.product_ids, outMin: x.out_min ?? '', outMax: x.out_max ?? '' }));
@@ -247,7 +248,7 @@ views['prod-recipe'] = async (v) => {
     <form class="card" id="rf" style="display:grid;gap:12px">
       <h2>${r ? 'Tarkibni tahrirlash' : 'Yangi tarkib'}</h2>
       <div class="row"><label>Nomi<input name="name" required value="${esc(r?.name ?? '')}"></label>
-        <label>Turi<select name="kind">${[['cook', 'Tayyorlash — quyma (kg)'], ['separation', 'Separatsiya']]
+        <label>Turi<select name="kind">${[['cook', 'Tayyorlash — quyma (kg)'], ['separation', 'Separatsiya (asosiy — smenani yopadi)'], ['split', 'Ajratish — bir nechta mahsulot chiqadi']]
           .map(([k, t]) => `<option value="${k}" ${(r?.kind ?? 'cook') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label>Bosqich<select name="stageId"><option value="">— turiga qarab —</option>${changeStages.map((s) => `<option value="${s.id}" ${r?.stage_id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
         <label id="prodWrap"><span id="prodLabel">Chiqadigan mahsulot</span><select name="productId">${popts(r?.product_id, (p) => p.kind !== 'milk' && !p.has_variants).replace('— mahsulot —', '— umumiy (Tex kartada bog\'lanadi) —')}</select></label></div>
@@ -268,13 +269,19 @@ views['prod-recipe'] = async (v) => {
       <div class="card" style="margin:0" id="rateWrap"><h2>Ishbay haq (1 birlik uchun)</h2>
         <p class="muted">Masalan "Quyish" 170 so'm. Bir nechta xodim birga bajarsa, teng bo'linadi (2 kishi — 85 dan). Tannarxga qo'shiladi; topshiriq bekor qilinsa haq ham bekor bo'ladi.</p>
         <table><tbody id="rates"></tbody></table><button type="button" class="ghost small" id="addRate">+ Amal</button></div>
-      <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" name="suggest" ${r?.suggest === 0 ? '' : 'checked'}> Ishlab chiqarishda tavsiya ko'rsatilsin — xodim ekranida xira raqamlar (miqdorlar tarkibga ko'ra taklif qilinadi)</label>
-      <label style="max-width:320px">Topshiriq muddati, daqiqa<input name="maxMinutes" type="number" step="1" min="0" value="${r?.max_minutes ?? ''}"></label>
-      <p class="muted" style="margin:0">Topshiriq shu vaqtdan uzoq davom etsa, xodim ismi bilan ogohlantirish chiqadi. Bo'sh — muddat yo'q.</p>
+      <div class="card" style="margin:0" id="creamRow"><h2>Asosiy separatsiya</h2>
+        <p class="muted">Texnolog smenasida ishlaydi: qaymoqni texnolog kiritadi, yog'siz sut — smenada ishlatilgani; separatsiyaga ketgan sut = qaymoq + yog'siz sut (tizim o'zi hisoblaydi), shuning uchun "Nima ketadi" yo'q.
+          Asosiy separatsiya bitta bo'ladi. Boshqa ishlar (masalan qaymoqdan sariyog' va do'lta) uchun <b>Ajratish</b> turini tanlang.</p>
+        <div class="row"><label>Qaymoq ulushi eng kami, %<input name="creamMinPct" type="number" step="0.01" min="0" max="100" value="${r?.cream_min_pct ?? ''}"></label>
+          <label>Qaymoq ulushi eng ko'pi, %<input name="creamMaxPct" type="number" step="0.01" min="0" max="100" value="${r?.cream_max_pct ?? ''}"></label></div>
+        <p class="muted" style="margin:0">Ulush = qaymoq ÷ separatsiyaga ketgan sut. Masalan 8–12%: 1000 kg sutdan 80–120 kg qaymoq. Chiqsa — texnolog ekranida ogohlantirish, smena yopilishi rahbar tasdig'iga ketadi. Bo'sh — limit yo'q.</p></div>
+      <label id="suggestWrap" style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" name="suggest" ${r?.suggest === 0 ? '' : 'checked'}> Ishlab chiqarishda tavsiya ko'rsatilsin — xodim ekranida xira raqamlar (miqdorlar tarkibga ko'ra taklif qilinadi)</label>
+      <label id="minutesWrap" style="max-width:320px">Topshiriq muddati, daqiqa<input name="maxMinutes" type="number" step="1" min="0" value="${r?.max_minutes ?? ''}"></label>
+      <p class="muted" style="margin:0" id="minutesHint">Topshiriq shu vaqtdan uzoq davom etsa, xodim ismi bilan ogohlantirish chiqadi. Bo'sh — muddat yo'q.</p>
       <p class="muted" style="margin:0" id="rangeHint">Masalan "5%": 320 kg sut + 6 kg qaymoq + 4,2 g zakvaska = 326,0042 kg; chiqishi 320–335 kg. Yarim partiyada tizim o'zi 160–167,5 kg deb biladi.
         Texnolog tortgan og'irlik shu oraliqdan chiqsa, topshiriq rahbar tasdig'iga ketadi.</p>
       <div class="card" style="margin:0" id="outWrap"><h2>Chiqadigan mahsulotlar va tannarx taqsimoti</h2>
-        <p class="muted">Qat'iy — 1 kg uchun belgilangan tannarx (masalan qaymoq 42 000, undan oshmaydi). Qolgan tannarx — qolgan barcha xarajat shu mahsulotga tushadi.</p>
+        <p class="muted" id="outHint">Qat'iy — 1 kg uchun belgilangan tannarx (masalan qaymoq 42 000, undan oshmaydi). Qolgan tannarx — qolgan barcha xarajat shu mahsulotga tushadi.</p>
         <table><tbody id="outs"></tbody></table><button type="button" class="ghost small" id="addOut">+ Mahsulot</button></div>
       <label>Izoh<input name="note" value="${esc(r?.note ?? '')}"></label>
       ${r ? `<label style="display:flex;gap:8px;color:var(--text)"><input type="checkbox" name="active" ${r.active ? 'checked' : ''}> Faol</label>` : ''}
@@ -291,9 +298,12 @@ views['prod-recipe'] = async (v) => {
       <td><button type="button" class="ghost small" data-del>✕</button></td></tr>`).join('');
   };
   const drawOuts = () => {
-    $('#outs', v).innerHTML = outputs.map((o, i) => `<tr data-o="${i}"><td><select data-k="productId">${popts(o.productId, (p) => p.kind !== 'milk')}</select></td>
+    // Ajratish: each output's own range (kg, for the base batch; optional)
+    const split = form?.elements.kind.value === 'split';
+    $('#outs', v).innerHTML = `<tr><th>Mahsulot</th><th>Tannarx</th><th></th>${split ? '<th>Eng kami, kg</th><th>Eng ko\'pi, kg</th>' : ''}<th></th></tr>` + outputs.map((o, i) => `<tr data-o="${i}"><td><select data-k="productId">${popts(o.productId, (p) => p.kind !== 'milk' && !p.has_variants)}</select></td>
       <td><select data-k="costMode">${Object.entries(MODE).map(([k, t]) => `<option value="${k}" ${o.costMode === k ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
       <td><input data-k="costValue" type="number" step="0.01" min="0" value="${esc(o.costValue)}" placeholder="${o.costMode === 'percent' ? '%' : 'so\'m / kg'}" ${o.costMode === 'rest' ? 'disabled' : ''} style="width:120px"></td>
+      ${split ? `<td><input data-k="outMin" type="number" step="0.001" min="0" value="${esc(o.outMin ?? '')}" style="width:100px"></td><td><input data-k="outMax" type="number" step="0.001" min="0" value="${esc(o.outMax ?? '')}" style="width:100px"></td>` : ''}
       <td><button type="button" class="ghost small" data-odel>✕</button></td></tr>`).join('');
   };
   const drawLims = () => {
@@ -349,18 +359,29 @@ views['prod-recipe'] = async (v) => {
     $('#prodLabel', v).textContent = rep ? 'Qaysi mahsulot qayta ishlanadi' : 'Chiqadigan mahsulot';
     if (rep && !rout.length) { rout.push({ productId: '', perUnit: 1, minPerUnit: '', maxPerUnit: '', costValue: 800, isContainer: true }, { productId: '', perUnit: '', minPerUnit: '', maxPerUnit: '', costValue: 0, isContainer: false }); drawRout(); }
     const sep = kind === 'separation';
+    const split = kind === 'split';
+    const multi = sep || split;
     const unit = ['pour', 'pack', 'cap', 'reprocess'].includes(kind);
-    $('#prodWrap', v).hidden = sep; $('#outWrap', v).hidden = !sep;
-    // Production (quyma, separation) never pays a piece wage: only pouring, packing, capping.
-    $('#rateWrap', v).hidden = sep || kind === 'cook';
-    $('#rangeRow', v).hidden = unit; $('#rangeHint', v).hidden = unit; $('#unitHint', v).hidden = !unit; $('#limWrap', v).hidden = unit;
+    $('#prodWrap', v).hidden = multi; $('#outWrap', v).hidden = !multi;
+    // Production (quyma, separation, Ajratish) never pays a piece wage: only pouring, packing, capping.
+    $('#rateWrap', v).hidden = multi || kind === 'cook';
+    // the main separation has no lines, no kg range and is no task (no suggestion, no time limit)
+    $('#linesCard', v).hidden = rep || sep; $('#creamRow', v).hidden = !sep;
+    $('#suggestWrap', v).hidden = sep; $('#minutesWrap', v).hidden = sep; $('#minutesHint', v).hidden = sep;
+    $('#rangeRow', v).hidden = unit || multi; $('#rangeHint', v).hidden = unit || multi; $('#unitHint', v).hidden = !unit; $('#limWrap', v).hidden = unit || multi;
     $('#linesTitle', v).textContent = unit ? 'Nima ketadi (1 dona uchun)' : 'Nima ketadi (asosiy partiya)';
-    if (sep && !outputs.length) { outputs.push({ productId: '', costMode: 'fixed', costValue: '' }, { productId: '', costMode: 'rest', costValue: '' }); drawOuts(); }
+    $('#outHint', v).innerHTML = split
+      ? `Masalan 100 kg qaymoqdan: <b>Sariyog'</b> — qat'iy 85 000 so'm/kg, 28–32 kg; <b>Do'lta</b> — qolgan tannarx, 22–27 kg. Chegaralar asosiy partiya uchun yoziladi va ketgan xomashyoga qarab o'zgaradi (87 kg qaymoqda sariyog' 24,36–27,84 kg).
+        Biror mahsulot chegaradan chiqsa — topshiriq rahbar tasdig'iga ketadi; chegara bo'sh — tekshirilmaydi. Qat'iy tannarx ketgan xomashyo tannarxidan oshsa, topshiriq yakunlanmaydi.
+        Chiqqan mahsulotlar qayerga borishini Tex karta belgilaydi (keyingi bosqich shu yerdan oladi).`
+      : "Qat'iy — 1 kg uchun belgilangan tannarx (masalan qaymoq 42 000, undan oshmaydi). Qolgan tannarx — qolgan barcha xarajat shu mahsulotga tushadi.";
+    if (multi && !outputs.length) outputs.push({ productId: '', costMode: 'fixed', costValue: '', outMin: '', outMax: '' }, { productId: '', costMode: 'rest', costValue: '', outMin: '', outMax: '' });
+    drawOuts();
   };
-  drawLines(); drawOuts(); kindView();
+  drawLines(); kindView();
   form.elements.kind.onchange = kindView;
   $('#addLine', v).onclick = () => { lines.push({ productId: '', qty: '', alts: [] }); drawLines(); };
-  $('#addOut', v).onclick = () => { outputs.push({ productId: '', costMode: 'rest', costValue: '' }); drawOuts(); };
+  $('#addOut', v).onclick = () => { outputs.push({ productId: '', costMode: 'rest', costValue: '', outMin: '', outMax: '' }); drawOuts(); };
   $('#lines', v).oninput = (e) => {
     const tr = e.target.closest('tr[data-i]'); if (!tr) return;
     const l = lines[tr.dataset.i];
@@ -391,9 +412,11 @@ views['prod-recipe'] = async (v) => {
       outputs: f.kind.value === 'reprocess'
         ? rout.filter((o) => o.productId).map((o) => ({ productId: Number(o.productId), perUnit: o.perUnit === '' ? null : Number(o.perUnit), minPerUnit: o.minPerUnit === '' ? null : Number(o.minPerUnit),
           maxPerUnit: o.maxPerUnit === '' ? null : Number(o.maxPerUnit), costValue: Number(o.costValue) || 0, isContainer: !!o.isContainer }))
-        : outputs.filter((o) => o.productId).map((o) => ({ productId: Number(o.productId), costMode: o.costMode, costValue: o.costValue === '' ? null : Number(o.costValue) })),
-      rates: ['cook', 'separation'].includes(f.kind.value) ? [] : rates.filter((x) => x.wageTypeId).map((x) => ({ wageTypeId: Number(x.wageTypeId) })),
-      limits: ['cook', 'separation'].includes(f.kind.value) ? limits.filter((x) => x.productIds.length).map((x) => ({ name: x.name || null, productIds: x.productIds,
+        : outputs.filter((o) => o.productId).map((o) => ({ productId: Number(o.productId), costMode: o.costMode, costValue: o.costValue === '' ? null : Number(o.costValue),
+          outMin: o.outMin === '' || o.outMin == null ? null : Number(o.outMin), outMax: o.outMax === '' || o.outMax == null ? null : Number(o.outMax) })),
+      creamMinPct: f.creamMinPct.value === '' ? null : Number(f.creamMinPct.value), creamMaxPct: f.creamMaxPct.value === '' ? null : Number(f.creamMaxPct.value),
+      rates: ['cook', 'separation', 'split'].includes(f.kind.value) ? [] : rates.filter((x) => x.wageTypeId).map((x) => ({ wageTypeId: Number(x.wageTypeId) })),
+      limits: f.kind.value === 'cook' ? limits.filter((x) => x.productIds.length).map((x) => ({ name: x.name || null, productIds: x.productIds,
         outMin: x.outMin === '' ? null : Number(x.outMin), outMax: x.outMax === '' ? null : Number(x.outMax) })) : [],
       maxMinutes: f.maxMinutes.value === '' ? null : Number(f.maxMinutes.value),
       suggest: f.suggest.checked,

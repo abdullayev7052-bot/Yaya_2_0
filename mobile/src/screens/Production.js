@@ -216,8 +216,8 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
       ))}
       </View>
       <PickSheet visible={!!adding} title="Bugungi ishlab chiqarishga qo'shish" placeholder="🔍  Tarkib yoki mahsulot nomi"
-        items={(adding?.waiting ?? []).filter((w) => w.kind === 'cook')
-          .map((w) => ({ key: w.recipe_id, label: w.recipe, sub: w.product && w.product !== w.recipe ? `→ ${w.product}` : null }))}
+        items={(adding?.waiting ?? []).filter((w) => w.kind === 'cook' || w.kind === 'split')
+          .map((w) => ({ key: w.recipe_id, label: w.recipe, sub: w.kind === 'split' ? 'Ajratish' : w.product && w.product !== w.recipe ? `→ ${w.product}` : null }))}
         onPick={(x) => { const st = adding; if (!today.list.includes(x.key)) today.add(x.key); setAdding(null); onNew({ stageId: st.id, recipeId: x.key }); }} onClose={() => setAdding(null)} />
     </ScrollView>
   );
@@ -454,7 +454,11 @@ export function TaskScreen({ id, onBack, onDone }) {
   const range = r && !PER_UNIT.has(r.kind) && (lo != null || hi != null) ? { min: lo == null ? null : lo * scale, max: hi == null ? null : hi * scale, rule: rule ? (rule.name || rule.products.join(' + ')) : null } : null;
   // The output: the product chosen for this task (its Tex karta gave the recipe), else the recipe's own.
   const outId = t.product_id ?? r?.product_id;
-  const outs = r?.kind === 'separation' ? r.outputs.map((o) => ({ productId: o.product_id, name: o.product, unit: o.unit })) : [{ productId: outId, name: t.product ?? r?.product, unit: t.product_unit ?? r?.unit }];
+  // several outputs (Ajratish): each with its own range, scaled by what went in
+  const multi = r?.kind === 'separation' || r?.kind === 'split';
+  const outs = multi ? r.outputs.map((o) => ({ productId: o.product_id, name: o.product, unit: o.unit,
+    min: o.out_min == null ? null : o.out_min * scale, max: o.out_max == null ? null : o.out_max * scale })) : [{ productId: outId, name: t.product ?? r?.product, unit: t.product_unit ?? r?.unit }];
+  const outOff = (o) => { const q = toNumber(out[o.productId] || 0); return (o.min != null || o.max != null) && out[o.productId] != null && out[o.productId] !== '' && ((o.min != null && q < o.min - 0.0005) || (o.max != null && q > o.max + 0.0005)); };
   const outWeight = perUnit ? toNumber(out[outId] ?? String(t.factor)) : outs.reduce((a, o) => a + weightKg(o.unit, toNumber(out[o.productId] || 0)), 0);
   // "Who did it with you" only where a piece wage is paid (never in production).
   const paid = (r?.rates?.length ?? 0) > 0;
@@ -470,7 +474,7 @@ export function TaskScreen({ id, onBack, onDone }) {
     setBusy(true);
     try {
       const body = { lines: inputs.map((l) => ({ productId: l.productId, qty: toNumber(l.qty), ...(l.washed ? { washed: Math.min(l.washed, toNumber(l.qty)) } : {}) })), ...(paid ? { workers: team } : {}), ...(warn ? { force: true } : {}) };
-      if (r.kind !== 'separation') body.outputQty = toNumber(out[outId] ?? (perUnit ? String(t.factor) : 0));
+      if (!multi) body.outputQty = toNumber(out[outId] ?? (perUnit ? String(t.factor) : 0));
       else body.outputs = outs.map((o) => ({ productId: o.productId, qty: toNumber(out[o.productId] || 0) }));
       const res = await prod('POST', `/tasks/${t.id}/complete`, body);
       onDone(res.needApproval ? `${t.label}: chiqish limitdan tashqarida — rahbar tasdig'iga yuborildi` : `${t.label} bajarildi`);
@@ -503,10 +507,13 @@ export function TaskScreen({ id, onBack, onDone }) {
           ))}
         </View>
         <View style={[s.card, { gap: 6 }]}>
-          <Text style={s.muted}>{r?.kind === 'separation' ? 'Nima chiqdi (tarozida)' : perUnit ? 'Nechta chiqdi' : 'Tayyor quyma og\'irligi (tarozida)'}</Text>
+          <Text style={s.muted}>{multi ? 'Nima chiqdi (tarozida)' : perUnit ? 'Nechta chiqdi' : 'Tayyor quyma og\'irligi (tarozida)'}</Text>
           {t.status === 'done' ? t.outputs.map((o) => <Text key={o.product_id} style={s.text}>{o.product}: <Text style={{ fontWeight: '700' }}>{fmtQty(o.qty)} {o.unit}</Text></Text>) : outs.map((o) => (
             <View key={o.productId} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <Text style={[s.text, { flex: 1 }]}>{o.name}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={s.text}>{o.name}</Text>
+                {editable && (o.min != null || o.max != null) && <Text style={{ color: outOff(o) ? C.err : C.muted, fontSize: 13 }}>Ruxsat: {fmtQty(o.min ?? 0)} – {o.max == null ? '∞' : fmtQty(o.max)} {o.unit}{outOff(o) ? ' — chegaradan tashqarida, rahbar tasdiqlaydi' : ''}</Text>}
+              </View>
               {editable ? <Num value={out[o.productId] ?? (perUnit ? String(t.factor) : '')} unit={o.unit} onChange={(v) => setOut((x) => ({ ...x, [o.productId]: v }))} /> : null}
             </View>
           ))}
@@ -674,7 +681,7 @@ export function CloseShift({ onBack, onDone }) {
     setBusy(true);
     try {
       const res = await prod('POST', `/shifts/${shift.id}/close`, { losses: reasons.map((x) => ({ reasonId: x.id, qty: toNumber(loss[x.id] || 0) })).filter((l) => l.qty > 0) });
-      onDone(res.needApproval ? 'Limitdan oshgan — smena rahbar tasdig\'iga yuborildi' : `${shift.label} yopildi`);
+      onDone(res.needApproval ? (res.creamOff && !res.over?.length ? 'Qaymoq ulushi chegaradan tashqarida — smena rahbar tasdig\'iga yuborildi' : 'Limitdan oshgan — smena rahbar tasdig\'iga yuborildi') : `${shift.label} yopildi`);
     } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
   };
   const Row = ({ label, value, bold, sub, color }) => (
@@ -717,6 +724,9 @@ export function CloseShift({ onBack, onDone }) {
           <Row label="Yog'li sut" value={`${fmtQty(sm.milk_direct)} kg`} sub />
           <Row label="Yog'siz sut" value={`${fmtQty(sm.skim_used)} kg`} sub />
           <Row label="Separator qaymog'i" value={sm.cream != null ? `${fmtQty(sm.cream)} kg` : sm.cream_input > 0 ? `${fmtQty(sm.cream_input)} kg` : 'kiritilmagan'} />
+          {/* the cream share of the separated milk against the main separation's limit */}
+          {sm.cream_share != null && sm.cream_limit && <Text style={{ color: sm.cream_outside ? C.err : C.muted, fontSize: 13 }}>
+            Qaymoq ulushi {String(sm.cream_share).replace('.', ',')}% (ruxsat {sm.cream_limit.min ?? '—'}–{sm.cream_limit.max ?? '—'}%){sm.cream_outside ? ' — chegaradan tashqarida: smena yopilishi rahbar tasdig\'iga ketadi' : ''}</Text>}
           {sm.to_sale > 0 && <Row label="Sotuvga o'tkazildi" value={`${fmtQty(sm.to_sale)} kg`} />}
           {sm.to_sale_milk > 0 && sm.to_sale_skim > 0 && <Row label="Yog'li sut" value={`${fmtQty(sm.to_sale_milk)} kg`} sub />}
           {sm.to_sale_milk > 0 && sm.to_sale_skim > 0 && <Row label="Yog'siz sut" value={`${fmtQty(sm.to_sale_skim)} kg`} sub />}

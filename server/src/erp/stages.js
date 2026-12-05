@@ -209,7 +209,8 @@ export function stageWaiting(db, stage) {
         return { ...x, waiting: from && main ? { product_id: main.product_id, product: main.name, unit: main.unit, from, from_name: holderName(db, { warehouseId: from }), qty: productBalance(db, { warehouseId: from }, main.product_id) } : null };
       });
   }
-  return db.prepare('SELECT * FROM recipes WHERE stage_id = ? AND active = 1 ORDER BY sort, name').all(stage.id).map((r) => {
+  // the main separation is entered in the technologist's shift, not started as a task
+  return db.prepare("SELECT * FROM recipes WHERE stage_id = ? AND active = 1 AND kind <> 'separation' ORDER BY sort, name").all(stage.id).map((r) => {
     const out = r.product_id ? db.prepare('SELECT name, unit FROM products WHERE id = ?').get(r.product_id) : null;
     // The main input: a recipe line that sits in a previous stage.
     const lines = db.prepare('SELECT l.product_id, p.name, p.unit FROM recipe_lines l JOIN products p ON p.id = l.product_id WHERE l.recipe_id = ? ORDER BY l.sort, l.id').all(r.id);
