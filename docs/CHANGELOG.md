@@ -2,6 +2,14 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Android ilova 2.10.0 (21), 2026-12-05
+- Yaya 2.0 ning hozirgi holatidagi birinchi Android APK: yangi dizayn, Bugun / Bo'limlar / Profil, Dashboard,
+  Ombor, Savdo, Kassa, Ishlab chiqarish va boshqa barcha 2.0 o'zgarishlari (sut yig'uvchi oqimi o'zgarmagan).
+- Telefonda monoblok rejimi va "Almashish" yo'q.
+- APK GitHub'da yig'iladi (Actions → Android APK) va doimiy Yaya kaliti bilan imzolanadi: eski 2.0 ilova ustidan
+  o'chirmasdan yangilanadi, yuborilmagan yozuvlar yo'qolmaydi.
+- Keyingi APK: `mobile/app.json` dagi `versionCode` ni oshirib push qilinsa, yig'ish o'zi boshlanadi.
+
 ## Dashboard (rahbar) va telefonda monoblok yo'q, 2026-12-05
 - **Telefonda "Monoblok rejimi" va "Almashish" yo'q:** shaxsiy telefonda boshqa xodimlar profillari ko'rinmaydi.
   Telefon = ekranning qisqa tomoni 600 px dan kichik. Monoblok, kompyuter va planshetda hammasi avvalgidek.

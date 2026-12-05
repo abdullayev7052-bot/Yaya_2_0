@@ -1,11 +1,12 @@
 name: Android APK
 
-# Manual only for now (Actions → Android APK → Run workflow): the owner asked to
-# build the apps at the very end, after the whole system is tested in the browser.
-# To build on every push again, restore the push trigger:
-#   push: { branches: [main, 'claude/**'], paths: ['mobile/**', '.github/workflows/android.yml'] }
+# Runs by hand (Actions → Android APK → Run workflow) and by itself when the app's version
+# changes: raising "versionCode" in mobile/app.json and pushing builds a new APK.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['mobile/app.json']
 
 concurrency:
   group: android-${{ github.ref }}
