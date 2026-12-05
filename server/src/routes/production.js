@@ -145,10 +145,10 @@ export default async function productionRoutes(app, { db }) {
     const pid = Number(req.query.productId) || null;
     const r = texApply(db, recipeDetail(db, Number(req.params.id)), pid);
     if (!r) return reply.code(404).send({ error: 'Topilmadi' });
-    // pouring: the limit (grams a unit around the product's netto weight)
-    if (r.kind === 'pour') {
+    // pouring / packing: the limit (grams a unit around the product's netto weight)
+    if (r.kind === 'pour' || r.kind === 'pack') {
       const out = db.prepare('SELECT netto_g FROM products WHERE id = ?').get(pid ?? r.product_id);
-      return { ...r, pour_limit: pourLimit(db), out_netto_g: out?.netto_g ?? null };
+      return { ...r, pour_limit: pourLimit(db, r.kind), out_netto_g: out?.netto_g ?? null };
     }
     return r;
   });
@@ -156,6 +156,13 @@ export default async function productionRoutes(app, { db }) {
   app.put('/pour-limit', need('prod.manage'), async (req, reply) => run(reply, () => {
     const v = setPourLimit(db, req.body ?? {});
     log(req, 'prod.pour_limit', v);
+    return v ?? { minus: null, plus: null };
+  }));
+  // Qadoqlash: its own range, the same rule
+  app.get('/pack-limit', need(), async () => pourLimit(db, 'pack') ?? { minus: null, plus: null });
+  app.put('/pack-limit', need('prod.manage'), async (req, reply) => run(reply, () => {
+    const v = setPourLimit(db, req.body ?? {}, 'pack');
+    log(req, 'prod.pack_limit', v);
     return v ?? { minus: null, plus: null };
   }));
   app.post('/recipes', need('prod.manage'), async (req, reply) => run(reply, () => {

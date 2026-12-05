@@ -100,21 +100,23 @@ export function recipeDetail(db, id) {
 // recipe's (or join it, 1 per unit, when the recipe has none).
 export const PACK_KINDS = new Set(['pack', 'label']);
 
-// Pouring limit (one range for the whole stage for now): how far one unit may be from
-// the product's netto weight, in grams — e.g. 400 g, -10 / +20 → 390…420 g a unit.
+// Pouring / packing limit (one range for each stage for now): how far one unit may be
+// from the product's netto weight, in grams — e.g. 400 g, -10 / +20 → 390…420 g a unit.
+// kind 'pour' → settings.pour_limit, 'pack' → settings.pack_limit (its own values).
 export const POUR_LIMIT_DEFAULT = { minus: 10, plus: 20 };
-export function pourLimit(db) {
-  const row = db.prepare("SELECT value FROM settings WHERE key = 'pour_limit'").get();
+const limitKey = (kind) => (kind === 'pack' ? 'pack_limit' : 'pour_limit');
+export function pourLimit(db, kind = 'pour') {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(limitKey(kind));
   if (!row) return POUR_LIMIT_DEFAULT;
   const v = J(row.value);
   return v && (v.minus != null || v.plus != null) ? v : null;
 }
-export function setPourLimit(db, { minus, plus }) {
+export function setPourLimit(db, { minus, plus }, kind = 'pour') {
   const num = (x) => (x === '' || x == null ? null : Number(x));
   const v = { minus: num(minus), plus: num(plus) };
   for (const x of [v.minus, v.plus]) if (x != null && !(x >= 0)) throw new StockError("Limit gramm bo'lib, manfiy bo'lmasin");
-  db.prepare("INSERT INTO settings (key, value) VALUES ('pour_limit', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(v));
-  return pourLimit(db);
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(limitKey(kind), JSON.stringify(v));
+  return pourLimit(db, kind);
 }
 // The allowed number of units for this much quyma (kg); null when there is no limit.
 export function pourRange(lim, nettoG, quymaKg) {
@@ -857,11 +859,11 @@ export function completeTask(db, taskId, body, { actor, approve = false }) {
         if (l.washed) l.washed = Math.min(r3(l.washed), n);
       }
     }
-    // Pouring limit: grams a unit (quyma ÷ units) against the netto weight.
-    if (r.kind === 'pour') {
+    // Pouring / packing limit: grams a unit (what went in ÷ units) against the netto weight.
+    if (r.kind === 'pour' || r.kind === 'pack') {
       const p = product(db, outputs[0].productId);
-      const kg = r3(inputs.filter((l) => product(db, l.productId)?.kind === 'semi').reduce((a, l) => a + weightKg(product(db, l.productId), l.qty), 0));
-      const pr = pourRange(pourLimit(db), p?.netto_g, kg);
+      const kg = r3(inputs.filter((l) => !PACK_KINDS.has(product(db, l.productId)?.kind)).reduce((a, l) => a + weightKg(product(db, l.productId), l.qty), 0));
+      const pr = pourRange(pourLimit(db, r.kind), p?.netto_g, kg);
       const n = outputs[0].qty;
       if (pr && (n < pr.min || (pr.max != null && n > pr.max))) {
         const per = Math.round((kg * 1000) / n);

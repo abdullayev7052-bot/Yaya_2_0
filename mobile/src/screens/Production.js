@@ -16,7 +16,7 @@ import { C, fmtQty, s } from '../ui';
 // No sums anywhere — the server does not send them to staff.
 
 const prod = (method, path, body, opts) => api.erp(method, `/prod${path}`, body, opts);
-export const canProduce = () => api.canAny('prod.work', 'prod.pour', 'prod.cap', 'prod.reprocess', 'prod.manage', 'stock.transfer');
+export const canProduce = () => api.canAny('prod.work', 'prod.pour', 'prod.pack', 'prod.cap', 'prod.reprocess', 'prod.manage', 'stock.transfer');
 const PER_UNIT = new Set(['pour', 'pack', 'cap', 'reprocess']);
 
 const TASK = { open: ['Jarayonda', 'warn'], approval: ['Rahbar tasdig\'ini kutmoqda', 'warn'], done: ['Bajarildi', 'ok'], cancelled: ['Bekor qilingan', 'err'] };
@@ -440,7 +440,8 @@ export function TaskScreen({ id, onBack, onDone }) {
   const inputs = useMemo(() => (t ? t.plan.map((l) => (perUnit && PACK.has(l.product_kind)
     ? { ...l, qty: String(outCount), fixed: true, washed: l.washed ? Math.min(l.washed, outCount) : 0 }
     : { ...l, qty: qty[l.productId] ?? String(l.qty) })) : []), [t, qty, perUnit, outCount]);
-  const quymaKg = inputs.filter((l) => l.product_kind === 'semi').reduce((a, l) => a + weightKg(l.unit, toNumber(l.qty || 0)), 0);
+  // what went in by weight (quyma, or the kg product being packed) — not the containers / labels
+  const quymaKg = inputs.filter((l) => !PACK.has(l.product_kind)).reduce((a, l) => a + weightKg(l.unit, toNumber(l.qty || 0)), 0);
   useEffect(() => { setWarn(null); setCount(0); }, [outCount, quymaKg]);
   if (!t) return <View style={{ flex: 1 }}><Header title="Topshiriq" onBack={onBack} /><Err err={err} /></View>;
   if (r?.kind === 'reprocess') return <ReprocessTask t={t} r={r} onBack={onBack} onDone={onDone} reload={load} />;
@@ -460,8 +461,8 @@ export function TaskScreen({ id, onBack, onDone }) {
   const outside = range && outWeight > 0 && ((range.min != null && outWeight < range.min - 0.0005) || (range.max != null && outWeight > range.max + 0.0005));
   const editable = t.status === 'open';
 
-  // the pouring limit: grams a unit around the netto weight
-  const pr = r?.kind === 'pour' ? pourRangeOf(r.pour_limit, r.out_netto_g, quymaKg) : null;
+  // the pouring / packing limit: grams a unit around the netto weight
+  const pr = r?.kind === 'pour' || r?.kind === 'pack' ? pourRangeOf(r.pour_limit, r.out_netto_g, quymaKg) : null;
   const pourBad = !!pr && outCount > 0 && (outCount < pr.min || (pr.max != null && outCount > pr.max));
   const pourMsg = (x) => `${x.min} va ${x.max ?? '∞'} dona orasida bo'lishi kerak — 1 donaga ${x.per} gr chiqyapti. Mahsulot vazniga yoki soniga e'tibor bering.`;
   const finish = async () => {

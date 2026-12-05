@@ -6,6 +6,7 @@ import { supplierBalance } from '../ledger.js';
 import { ShiftError, blockingShift, closeShift, copyShift, displayStatus, ensureShift, reopenShift, shiftDetail, shiftCopyText, shiftLabel, shiftTotals, listShifts } from '../shifts.js';
 import { inbox } from '../erp/stock.js';
 import { approvals } from '../erp/production.js';
+import { getStage, keptWarehouses, stageWaiting } from '../erp/stages.js';
 import { pendingKirims } from '../erp/cash.js';
 import { notifyHousehold } from '../integrations.js';
 
@@ -98,6 +99,34 @@ export default async function mobileRoutes(app, { db }) {
     if (p.has('prod.work')) {
       const open = db.prepare("SELECT 1 FROM prod_shifts WHERE user_id = ? AND status = 'open'").get(req.me.id);
       if (!open) tasks.push({ key: 'prod', title: 'Ishlab chiqarishni boshlang', sub: 'Ishlab chiqarish · smena ochilmagan', action: 'Boshlash', go: 'prod' });
+    }
+    // Stages: whatever the stage before has finished for a product whose Tex karta has this
+    // stage is work for everyone responsible for it — planned for today or not (100 kg of
+    // 5% qatiq quyma → the pourers choose the jar, pour it and pass it on). The
+    // technologist's own stage has its shift task above.
+    const fq = (n) => String(Math.round(n * 1000) / 1000);
+    for (const wid of keptWarehouses(db, req.me.id)) {
+      const st = getStage(db, wid);
+      if (!st || !st.active || st.stage_code === 'produce') continue;
+      const waiting = stageWaiting(db, st);
+      if (st.stage_type === 'keep') {
+        for (const w of waiting) {
+          tasks.push({ key: `stage-${st.id}-${w.product_id}`, title: `${w.product}: ${fq(w.qty)} ${w.unit}`, sub: `${st.name} · ${w.from_name}da kutmoqda`, action: 'Ochish', go: 'prod' });
+        }
+        continue;
+      }
+      // change (Quyish, Qadoqlash...): one task per waiting quyma / kg product, with what can be made of it
+      const groups = new Map();
+      for (const w of waiting) {
+        if (!w.waiting || !(w.waiting.qty > 0.0005)) continue;
+        const k = `${w.waiting.product_id}:${w.waiting.from}`;
+        if (!groups.has(k)) groups.set(k, { head: w.waiting, items: [] });
+        groups.get(k).items.push(w.product);
+      }
+      for (const [k, g] of groups) {
+        const what = g.items.slice(0, 3).join(', ') + (g.items.length > 3 ? ` va yana ${g.items.length - 3} ta` : '');
+        tasks.push({ key: `stage-${st.id}-${k}`, title: `${g.head.product}: ${fq(g.head.qty)} ${g.head.unit}`, sub: `${st.name} · ${g.head.from_name}da kutmoqda → ${what}`, action: 'Boshlash', go: 'prod' });
+      }
     }
     // Kassa: a Kirim waiting for this person (full keeper of that cashbox) to accept it
     for (const k of pendingKirims(db, { userId: req.me.id, owner: !!req.me.owner }).filter((x) => x.canAccept)) {

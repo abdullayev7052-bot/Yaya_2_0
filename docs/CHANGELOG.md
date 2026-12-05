@@ -2,6 +2,14 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Bosqichlarga avtomatik topshiriqlar va Qadoqlash, 2026-12-05
+- **Bugun → avtomatik topshiriqlar**: mahsulot Tex kartasida bosqich yoqilgan bo'lsa va oldingi bosqichda shu mahsulot (yoki uning quymasi / kg mahsuloti) turgan bo'lsa, o'sha bosqichga mas'ul xodimlarga "Bugun"da topshiriq chiqadi — bugungi rejada bo'lmasa ham. Masalan texnolog 100 kg 5% qatiq quymasi qildi → quyuvchilarda "5% siyro: 100 kg · Quyish · Ishlab chiqarishda kutmoqda → 5% qatiq 400 g" (Boshlash); keyin Issiqxona, Sovuqxona, Qopqoq, Tayyor mahsulot ombori mas'ullarida "… 10 dona · … kutmoqda" (Ochish). Hamma bosqichlar uchun.
+- Tex kartada o'zidan oldin bosqich bo'lmasa (masalan sotib olingan kg mahsulotni qadoqlash) — topshiriq chiqmaydi, xodim "+" bilan o'zi boshlaydi.
+- **Qadoqlash limiti** (Ishlab chiqarish → Bosqichlar, "Quyish limiti" yonida): quyishdan alohida, gramm bilan (1 donaga nettodan −/+). Qoida quyishdagidek: chegaradan chiqsa ogohlantirish, "Baribir saqlash" — Tasdiqlashga. Ilovada qadoqlashda ham "… dona orasida bo'lishi kerak" ko'rsatiladi.
+- Idish va etiketka Tex kartadan, chiqqan dona soniga qarab ombordan avtomatik yechiladi (avvalgidek); ishbay haq Tex kartadagi turdan (masalan 90 so'm).
+- **Tex karta**: bir mahsulotda ham Quyish, ham Qadoqlash yoqib bo'lmaydi — bittasi.
+- **Ruxsatlar**: yangi **3.3 Qadoqlash (ishbay haq bilan)** (`prod.pack`) va **Qadoqlovchi** shabloni (qadoqlash + topshirish + hisobdan chiqarish). Keyingi raqamlar bittaga surildi (3.4 Qopqoq … 3.8 Tex karta).
+
 ## Yaya 2.0 — Yashikdagi soni va "Quti turi bilan ishlash", 2026-12-05
 - **Mahsulot kartasi** (Ombor → Mahsulotlar): yangi maydon **📦 Yashikdagi soni** — 1 yashikka shu mahsulotdan nechta birlik sig'adi (masalan 11). O'lchov birligidan alohida, pastda turadi; bo'sh qoldirilsa mahsulot yashik bilan sotilmaydi. Butun son, kamida 2. Variantlar asosiy mahsulotdan oladi.
 - **Savdo sozlamalari**: alohida kartada **Quti turi bilan ishlash** (yoqib-o'chirish, butun korxona uchun). O'chiq bo'lsa hammasi hozirgidek faqat dona bilan.

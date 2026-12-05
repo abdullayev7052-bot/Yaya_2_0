@@ -114,6 +114,9 @@ export function setProductMap(db, productId, entries) {
   for (const e of list) if (e.recipeId === undefined) e.recipeId = before.get(e.stageId)?.recipe_id ?? null;
   const seen = new Set();
   const rows = [];
+  // A product is either poured (Quyish) or packed (Qadoqlash), never both: one container and label for it.
+  const codes = new Set(list.map((e) => getStage(db, e.stageId)?.stage_code));
+  if (codes.has('pour') && codes.has('pack')) throw new StockError("Bir mahsulotda ham Quyish, ham Qadoqlash bo'lmaydi — bittasini yoqing");
   for (const e of list) {
     const st = getStage(db, e.stageId);
     if (!st || seen.has(st.id)) continue;
@@ -247,7 +250,7 @@ export function moveHandsToStages(db) {
   const rows = db.prepare(`SELECT holder_id, product_id, ROUND(SUM(qty), 3) AS q FROM stock_moves WHERE holder_id IS NOT NULL
     GROUP BY holder_id, product_id HAVING SUM(qty) > ${EPS}`).all();
   if (!rows.length) return 0;
-  const byPerm = { 'prod.work': 'produce', 'prod.pour': 'pour', 'prod.cap': 'cap', 'prod.reprocess': 'reprocess_ok' };
+  const byPerm = { 'prod.work': 'produce', 'prod.pour': 'pour', 'prod.pack': 'pack', 'prod.cap': 'cap', 'prod.reprocess': 'reprocess_ok' };
   const produce = stageByCode(db, 'produce');
   const target = (userId) => {
     const perms = permsOf(db, userId);

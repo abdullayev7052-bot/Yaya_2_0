@@ -656,3 +656,45 @@ test("Omborda qoldirish: part of the received milk stays in Sut ombori; the next
   const s3 = (await post(T.tech, '/api/erp/prod/shift', {})).shift;
   assert.equal(s3.summary.carry_in, 0);
 });
+
+test('Qadoqlash: produce → pack Tex karta, its own limit, never with pouring; Bugun tasks for what waits; the Qadoqlovchi template', async () => {
+  const { app, db, b, T, ok, post, wh, S, p, r } = await plant();
+  const box = await post(b, '/api/erp/products', { name: 'Tvorog 500 g', kind: 'finished', unit: 'dona', netto_g: 500 }).then((x) => x.id);
+  const packWage = (await post(b, '/api/erp/prod/wage-types', { name: 'Qadoqlash', amount: 90 })).id;
+  // a product is poured or packed, never both
+  const both = await call(app, 'PUT', `/api/erp/prod/map/${box}`, b, { packId: p.jar, stages: [{ stageId: S.produce, recipeId: r.tv.id }, { stageId: S.pour }, { stageId: S.pack, wageTypeId: packWage }, { stageId: S.finished }] });
+  assert.equal(both.status, 400);
+  assert.match(both.body.error, /ham Quyish, ham Qadoqlash/);
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${box}`, b, { packId: p.jar, stages: [{ stageId: S.produce, recipeId: r.tv.id }, { stageId: S.pack, wageTypeId: packWage }, { stageId: S.finished }] }), 'map');
+  const stageTasks = async (h) => (await ok(call(app, 'GET', '/api/mobile/today', h), 'today')).tasks.filter((x) => x.key.startsWith('stage-'));
+  // nothing made yet → no task
+  assert.equal((await stageTasks(T.keep)).length, 0);
+  // 12 kg of tvorog quyma finished in production → a packing task for the packer, unplanned
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.produce }, lines: [{ productId: p.tvorog, qty: 12, unitCost: 20000 }] });
+  const tk = await stageTasks(T.keep);
+  assert.equal(tk.length, 1);
+  assert.equal(tk[0].title, 'Tvorog quyma: 12 kg');
+  assert.match(tk[0].sub, /^Qadoqlash · .* → Tvorog 500 g$/);
+  assert.equal(tk[0].go, 'prod');
+  assert.equal((await stageTasks(T.pour1)).length, 0, 'not the pourers');
+  // the packing limit (default −10 / +20 g): 12 kg into 20 × 500 g is 600 g a unit → refused
+  const rp = await texRecipe(app, b, box, S.pack);
+  assert.equal((await ok(call(app, 'GET', `/api/erp/prod/recipes/${rp.id}`, T.keep), 'recipe')).out_netto_g, 500);
+  const t = await post(T.keep, '/api/erp/prod/tasks', { stageId: S.pack, productId: box, units: 20 });
+  const no = await call(app, 'POST', `/api/erp/prod/tasks/${t.id}/complete`, T.keep, { outputQty: 20, lines: t.plan.map((l) => ({ productId: l.productId, qty: l.productId === p.tvorog ? 12 : l.qty })) });
+  assert.equal(no.status, 400);
+  assert.ok(no.body.details.pourLimit);
+  // its own values: widening packing leaves pouring as it was
+  await ok(call(app, 'PUT', '/api/erp/prod/pack-limit', b, { minus: 10, plus: 150 }), 'pack limit');
+  assert.equal((await call(app, 'PUT', '/api/erp/prod/pack-limit', T.keep, { minus: 1, plus: 1 })).status, 403);
+  assert.deepEqual(await ok(call(app, 'GET', '/api/erp/prod/pour-limit', b), 'pour'), { minus: 10, plus: 20 });
+  await post(T.keep, `/api/erp/prod/tasks/${t.id}/complete`, { outputQty: 20, lines: t.plan.map((l) => ({ productId: l.productId, qty: l.productId === p.tvorog ? 12 : l.qty })) });
+  assert.equal(bal(db, S.pack, box).q, 20);
+  assert.equal(bal(db, wh.pack, p.jar).q, 480, 'the container from the Tex karta, one a unit');
+  // the packed goods now wait for the finished-goods warehouse keeper
+  const fk = await stageTasks(T.keep);
+  assert.deepEqual(fk.map((x) => [x.title, x.action]), [['Tvorog 500 g: 20 dona', 'Ochish']]);
+  // the Qadoqlovchi template
+  const role = db.prepare("SELECT permissions AS perms FROM roles WHERE code = 'packer'").get();
+  assert.ok(role && JSON.parse(role.perms).includes('prod.pack'));
+});

@@ -35,7 +35,7 @@ export const QUICK_ACTIONS = [
   { key: 'inventory', name: 'Inventarizatsiya', icon: 'clipboard-check-outline', group: 'Ombor', need: (u, db) => any(u, 'stock.inventory') || whKeeper(db, u, 'inventory') },
   { key: 'stock', name: "Ombor (bo'lim)", icon: 'warehouse', group: 'Ombor', need: (u) => any(u, 'stock.transfer', 'stock.writeoff', 'stock.inventory', 'stock.view_all') },
   // Ishlab chiqarish
-  { key: 'prod', name: 'Ishlab chiqarish smenasi', icon: 'factory', group: 'Ishlab chiqarish', need: (u) => any(u, 'prod.work', 'prod.pour', 'prod.cap', 'prod.reprocess', 'prod.manage', 'stock.transfer') },
+  { key: 'prod', name: 'Ishlab chiqarish smenasi', icon: 'factory', group: 'Ishlab chiqarish', need: (u) => any(u, 'prod.work', 'prod.pour', 'prod.pack', 'prod.cap', 'prod.reprocess', 'prod.manage', 'stock.transfer') },
   { key: 'reprocess', name: 'Qayta ishlash', icon: 'autorenew', group: 'Ishlab chiqarish', need: (u) => any(u, 'prod.reprocess', 'prod.manage') },
   // Boshqa
   { key: 'shifts', name: "Sut smenalari", icon: 'water-outline', group: 'Boshqa', need: (u) => any(u, 'shifts.view_all') },

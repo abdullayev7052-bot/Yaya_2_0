@@ -469,7 +469,7 @@ views['prod-wages'] = async (v) => {
 
 // ------------------------------------------------------------------ stages and maps
 views['prod-stages'] = async (v) => {
-  const [stages, meta, products, lim] = await Promise.all([prodApi('GET', '/stages?all=1'), loadMeta(), api('GET', '/products?stock=1', null, '/api/erp'), prodApi('GET', '/pour-limit')]);
+  const [stages, meta, products, lim, packLim] = await Promise.all([prodApi('GET', '/stages?all=1'), loadMeta(), api('GET', '/products?stock=1', null, '/api/erp'), prodApi('GET', '/pour-limit'), prodApi('GET', '/pack-limit')]);
   const manage = can('prod.manage');
   const finished = products.filter((p) => p.kind === 'finished' && !p.parent_id);
   const live = stages.filter((s) => s.active);
@@ -492,6 +492,13 @@ views['prod-stages'] = async (v) => {
       ${manage ? `<form id="pourLim" class="row"><label>Kam, gr<input name="minus" type="number" min="0" step="any" value="${lim.minus ?? ''}" style="width:110px"></label>
         <label>Ko'p, gr<input name="plus" type="number" min="0" step="any" value="${lim.plus ?? ''}" style="width:110px"></label><button>Saqlash</button></form>`
         : `<p>−${lim.minus ?? '—'} gr / +${lim.plus ?? '—'} gr</p>`}</div>
+    <div class="card"><h2>Qadoqlash limiti</h2>
+      <p class="muted">Qadoqlovchi kg / quyma mahsulotni Tex kartadagi idishga qadoqlaganda 1 donaga nettodan qancha kam yoki ko'p solishi mumkin (gramm) — quyish limitidan alohida.
+        Masalan tvorog netto 500 gr, −5 / +15 → 495–515 gr. Qoida quyishdagidek: chegaradan chiqsa ogohlantirish, "Baribir saqlash" — <a href="#prod-approvals">Tasdiqlash</a>ga.
+        Idish va etiketka chiqqan dona soniga qarab ombordan avtomatik yechiladi. Bo'sh qoldirilsa — limit yo'q.</p>
+      ${manage ? `<form id="packLim" class="row"><label>Kam, gr<input name="minus" type="number" min="0" step="any" value="${packLim.minus ?? ''}" style="width:110px"></label>
+        <label>Ko'p, gr<input name="plus" type="number" min="0" step="any" value="${packLim.plus ?? ''}" style="width:110px"></label><button>Saqlash</button></form>`
+        : `<p>−${packLim.minus ?? '—'} gr / +${packLim.plus ?? '—'} gr</p>`}</div>
     <div class="card"><h2>Tex kartalar (tayyor mahsulotlar)</h2>
       <p class="muted">Har bir <b>tayyor</b> mahsulot qaysi bosqichlardan o'tishi va har bir o'zgaradigan bosqichda qaysi tarkib ishlashi.
         "Ishlab chiqarish" yoqilsa — mahsulotning <b>quymasi</b> (quyma tarkibi) tanlanadi: bir quymadan bir nechta tayyor mahsulot chiqishi mumkin.
@@ -529,6 +536,12 @@ views['prod-stages'] = async (v) => {
     const f = e.target.elements;
     await prodApi('PUT', '/pour-limit', { minus: f.minus.value, plus: f.plus.value });
     flash('Quyish limiti saqlandi');
+  }));
+  $('#packLim', v) && ($('#packLim', v).onsubmit = act(async (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    await prodApi('PUT', '/pack-limit', { minus: f.minus.value, plus: f.plus.value });
+    flash('Qadoqlash limiti saqlandi');
   }));
   $('#newSt', v)?.addEventListener('click', () => stEdit());
   $$('[data-st]', v).forEach((b) => { b.onclick = () => stEdit(stages.find((s) => s.id === Number(b.dataset.st))); });
