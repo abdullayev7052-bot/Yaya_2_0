@@ -41,4 +41,3 @@ yarn-error.*
 /android
 
 # fetched at build time from the server
-assets/brand-*.png

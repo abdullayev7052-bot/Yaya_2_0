@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Android ilova 2.10.1 (22), 2026-12-05
+- Ilova ikonkasi — admin paneldagi kompaniya logosi: oddiy ikonka (oq fonda) va Android adaptiv ikonkasi (chetlari kesilmaydigan joy bilan).
+- Logoning nusxasi loyihada ham saqlanadi (`mobile/assets/brand-icon.png`, `brand-foreground.png`).
+  Har APK yig'ishda paneldagi logo qayta olinadi: panelda logo almashsa, keyingi APK'da o'zi yangilanadi.
+  Panelga ulanib bo'lmasa, saqlangan nusxa ishlatiladi; logo umuman bo'lmasa, yig'ish xato bilan to'xtaydi.
+- Kod o'zgarmadi.
+
 ## Android ilova 2.10.0 (21), 2026-12-05
 - Yaya 2.0 ning hozirgi holatidagi birinchi Android APK: yangi dizayn, Bugun / Bo'limlar / Profil, Dashboard,
   Ombor, Savdo, Kassa, Ishlab chiqarish va boshqa barcha 2.0 o'zgarishlari (sut yig'uvchi oqimi o'zgarmagan).
