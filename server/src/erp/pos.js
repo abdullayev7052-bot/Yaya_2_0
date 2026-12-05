@@ -235,14 +235,15 @@ export function posDoc(db, id) {
   const person = d.person_id ? db.prepare('SELECT id, name, phone FROM persons WHERE id = ?').get(d.person_id) : null;
   const lines = db.prepare(`SELECT l.product_id, p.name AS product, p.unit, l.qty, l.price FROM doc_lines l JOIN products p ON p.id = l.product_id WHERE l.doc_id = ? ORDER BY l.sort, l.id`).all(id)
     .map((l) => ({ ...l, sum: r2(l.qty * l.price) }));
-  return { id: d.id, type: d.type, label: `${d.type === 'sale' ? 'S' : 'Q'}-${d.number}`, number: d.number, status: d.status, doc_date: d.doc_date, created_by: d.created_by,
+  return { id: d.id, type: d.type, label: `${d.type === 'sale' ? 'S' : 'Q'}-${d.number}`, number: d.number, status: d.status, doc_date: d.doc_date, created_by: d.created_by, created_by_id: d.created_by_id,
     seller: d.created_by_id ? db.prepare('SELECT COALESCE(name, login) n FROM users WHERE id = ?').get(d.created_by_id)?.n : null,
     cancelled_by: d.cancelled_by, cancelled_at: d.cancelled_at, cancel_reason: d.cancel_reason,
     person, total: m.total ?? 0, payments: m.payments ?? null, refunds: m.refunds ?? null, kind: m.kind ?? null, balance_before: m.balance_before, balance_after: m.balance_after, lines };
 }
 // The sales history of the monoblock (ordinary sales only — agents' sales are not here).
-export function listPosDocs(db, { type = 'sale', q, from, to, limit = 300 } = {}) {
+export function listPosDocs(db, { type = 'sale', q, from, to, userId = null, limit = 300 } = {}) {
   const where = ["d.source = 'pos'", 'd.type = ?']; const args = [type === 'return' ? 'return' : 'sale'];
+  if (userId) { where.push('d.created_by_id = ?'); args.push(userId); }
   if (from) { where.push("date(d.doc_date, '+5 hours') >= ?"); args.push(from); }
   if (to) { where.push("date(d.doc_date, '+5 hours') <= ?"); args.push(to); }
   if (q) { where.push('(p.name LIKE ? OR p.phone LIKE ? OR CAST(d.number AS TEXT) = ?)'); args.push(`%${q}%`, `%${q}%`, String(q).replace(/\D/g, '')); }

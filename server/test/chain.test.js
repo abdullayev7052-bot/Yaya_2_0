@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
-import { setup, call, login, ali, boss, runShift } from './helpers.js';
+import { setup, call, login, ali, boss, runShift, grant } from './helpers.js';
 import { roleIdByCode, ensureDeviceSlots } from '../src/db/index.js';
 import { runChecks } from '../src/erp/watch.js';
 
@@ -40,6 +40,8 @@ test('whole chain: every step works together and the books balance', async () =>
   const S = Object.fromEntries((await ok(call(app, 'GET', '/api/erp/prod/stages', b), 'stages')).map((x) => [x.code, x.id]));
   const runBy = { produce: [u.tech], pour: [u.pour], incubator: [u.pour], cold: [u.keep], cap: [u.cap], finished: [u.keep], returns: [u.keep], reprocess_ok: [u.rep] };
   for (const [code, list] of Object.entries(runBy)) await ok(call(app, 'PUT', `/api/erp/prod/stages/${S[code]}`, b, { keepers: list }), code);
+  grant(db, u.pour, 'prod.incubator');
+  grant(db, u.keep, 'prod.cold', 'prod.pack_store', 'prod.history_own', 'prod.cancel_own');
   const fin = S.finished;
   await ok(call(app, 'PUT', '/api/erp/settings/milk-warehouse', b, { warehouseId: raw }), 'milk warehouse');
   const P = async (body) => (await post(b, '/api/erp/products', body)).id;

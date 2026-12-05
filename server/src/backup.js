@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { SCHEMA_VERSION, detachRoles } from './db/index.js';
+import { SCHEMA_VERSION, detachRoles, splitPermissions } from './db/index.js';
 import { seedErp } from './erp/schema.js';
 import { setupCounterparties } from './erp/counterparties.js';
 
@@ -80,6 +80,7 @@ export function restore(db, snap) {
       if (broken.length) throw new Error(`Zaxira ichidagi bog'lanishlar buzilgan (${broken.length} ta)`);
       seedErp(db);
       detachRoles(db);
+      splitPermissions(db);
     })();
   } finally {
     db.pragma('foreign_keys = ON');

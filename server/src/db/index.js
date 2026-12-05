@@ -319,6 +319,50 @@ export function detachRoles(db) {
   return rows.length;
 }
 
+// Ruxsatlar split (2026-12-05): some ticks became several. Once per database (also a
+// restored backup, which brings its own settings): everyone gets the new parts that
+// match what they could already do, so nobody loses work. Two things on purpose do not
+// carry over: seeing every cashbox now needs 7.4 (finance.cash alone showed them all —
+// the Seh kassa keeper saw the Asosiy kassa) and the household balance tick (debts.view)
+// no longer shows vendors', customers' and staff balances.
+export function splitPermissions(db) {
+  if (db.prepare("SELECT 1 FROM settings WHERE key = 'perm_split_v1'").get()) return 0;
+  const kept = (userId, where) => !!db.prepare(`SELECT 1 FROM warehouse_keepers k JOIN warehouses w ON w.id = k.warehouse_id WHERE k.user_id = ? AND ${where} LIMIT 1`).get(userId);
+  const grow = (perms, userId) => {
+    const has = (...k) => k.some((x) => perms.has(x));
+    const add = (...k) => k.forEach((x) => perms.add(x));
+    if (has('prod.pack')) add('prod.pack_store');
+    if (userId) {
+      if (kept(userId, "w.stage_code = 'incubator'")) add('prod.incubator');
+      if (kept(userId, "w.stage_code = 'cold'")) add('prod.cold');
+    }
+    if (has('prod.work', 'prod.pour', 'prod.pack', 'prod.cap', 'prod.reprocess') || (userId && kept(userId, 'w.is_stage = 1'))) add('prod.history_own', 'prod.cancel_own');
+    if (has('stock.transfer') || (userId && kept(userId, '1 = 1'))) add('stock.received', 'stock.docs_own');
+    if (has('stock.cancel')) add('stock.cancel_own');
+    if (has('sales.pos')) add('sales.pos_return', 'sales.pos_own', 'sales.pos_cancel_own', 'sales.pos_all');
+    // company cashboxes only (an agent's own cashbox is not one)
+    const cashKeeper = userId && db.prepare("SELECT 1 FROM cashbox_keepers k JOIN cashboxes c ON c.id = k.cashbox_id WHERE k.user_id = ? AND COALESCE(c.kind, '') <> 'agent' LIMIT 1").get(userId);
+    if (cashKeeper) add('finance.cash_in', 'finance.own', 'finance.keeper');
+    if (has('finance.cash')) add('finance.cash_in', 'finance.own', 'finance.keeper', 'finance.cancel');
+    if (has('finance.view')) add('finance.own', 'finance.keeper', 'finance.pnl', 'debts.view', 'balances.vendors', 'balances.customers', 'balances.staff');
+    return perms;
+  };
+  const upd = db.prepare('UPDATE users SET permissions = ? WHERE id = ?');
+  let n = 0;
+  for (const u of db.prepare('SELECT id, permissions FROM users WHERE permissions IS NOT NULL').all()) {
+    const before = new Set(JSON.parse(u.permissions || '[]'));
+    const after = grow(new Set(before), u.id);
+    if (after.size !== before.size) { upd.run(JSON.stringify([...after].filter((k) => PERMISSION_KEYS.has(k))), u.id); n += 1; }
+  }
+  for (const r of db.prepare("SELECT id, permissions FROM roles WHERE COALESCE(code, '') <> 'admin'").all()) {
+    const before = new Set(JSON.parse(r.permissions || '[]'));
+    const after = grow(new Set(before), null);
+    if (after.size !== before.size) db.prepare('UPDATE roles SET permissions = ? WHERE id = ?').run(JSON.stringify([...after]), r.id);
+  }
+  db.prepare("INSERT INTO settings (key, value) VALUES ('perm_split_v1', '1') ON CONFLICT(key) DO NOTHING").run();
+  return n;
+}
+
 // A built-in role that was taken out: its people go (or, if other records point at
 // them, are switched off), and the role goes once nobody has it.
 export function retireRole(db, code) {
@@ -486,6 +530,7 @@ export function openDb(file) {
   retireRole(db, 'lab');
   backfillNewPermissions(db);
   detachRoles(db);
+  splitPermissions(db);
   db.pragma(`user_version = ${SCHEMA_VERSION}`);
   return db;
 }

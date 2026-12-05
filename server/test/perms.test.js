@@ -10,7 +10,7 @@ test('numbered items cover every permission key exactly once', () => {
   for (const it of PERMISSION_ITEMS) for (const k of it.keys) { assert.ok(!seen.has(k), `${k} twice (${seen.get(k)}, ${it.no})`); seen.set(k, it.no); }
   for (const p of PERMISSIONS) assert.ok(seen.has(p.key), `${p.key} in no item`);
   assert.deepEqual(keysOf('1.2'), ['collect.edit_own', 'collect.delete_own']);
-  assert.ok(keysOf('4.1-4.3').includes('stock.writeoff'));
+  assert.ok(keysOf('4.5-4.7').includes('stock.writeoff'));
 });
 
 test('no roles: each person has their own permissions; templates only pre-tick; owner keeps everything', async () => {

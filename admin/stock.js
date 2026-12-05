@@ -803,7 +803,7 @@ views['stock-doc'] = async (v) => {
   if (d.status === 'draft' && inv) actions.push('<button data-a="edit" class="ghost">Sanoqni tahrirlash</button>', '<button data-a="post">Farqlarni ko\'rish va o\'tkazish</button>');
   else if (d.status === 'draft') actions.push('<button data-a="postplain">O\'tkazish</button>');
   if (d.status === 'sent') actions.push('<button data-a="accept">Qabul qilish</button>', '<button data-a="reject" class="ghost">Rad etish</button>');
-  if (['draft', 'sent', 'posted'].includes(d.status) && d.source !== 'shift' && (can('stock.cancel') || (isMine && d.status !== 'posted'))) actions.push('<button data-a="cancel" class="danger">Bekor qilish</button>');
+  if (['draft', 'sent', 'posted'].includes(d.status) && d.source !== 'shift' && (can('stock.cancel') || (isMine && (d.status !== 'posted' || can('stock.cancel_own'))))) actions.push('<button data-a="cancel" class="danger">Bekor qilish</button>');
   const showBook = inv && d.status !== 'draft';
   v.innerHTML = `<p><a href="#stock?tab=hujjat">← Hujjatlar</a></p>
     <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(d.type_label)} ${esc(d.label)} ${docBadge(d.status)}</h2><div class="row">${actions.join('')}</div></div>

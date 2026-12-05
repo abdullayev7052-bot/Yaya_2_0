@@ -12,7 +12,9 @@ import { printHtml } from './Loading';
 // "Qarzdorlik" needs a customer); "Qaytarish" asks Toza / Muddati o'tgan and takes
 // it off the customer's balance or pays it back from the cashbox. A receipt prints.
 
-export const canPos = () => api.can('sales.pos');
+// Ruxsatlar 5.1 sotish / 5.2 qaytarish — one, the other or both
+export const canPos = () => api.canAny('sales.pos', 'sales.pos_return');
+export const canPosHistory = () => api.canAny('sales.pos_own', 'sales.pos_all');
 const r2 = (n) => Math.round(n * 100) / 100;
 const METHODS = [['cash', 'Naqd'], ['card', 'Karta'], ['bank', 'Bank'], ['debt', 'Qarzdorlik']];
 
@@ -278,8 +280,8 @@ export function Pos({ onDone, preset, onPresetUsed }) {
         <View style={{ flexDirection: 'row' }}><Text style={[s.text, { flex: 1 }]}>Umumiy miqdor</Text><Text style={[s.text, { fontWeight: '700' }]}>{fmtQty(count)}</Text></View>
         <View style={{ flexDirection: 'row' }}><Text style={[s.h2, { flex: 1 }]}>Jami</Text><Text style={[s.h2, { fontWeight: '800', color: C.accent }]}>{fmtMoney(total)} so'm</Text></View>
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Btn title="Qaytarish" kind="ghost" style={{ flex: 1 }} disabled={!lines.length || busy} onPress={() => setRet({ kind: null })} />
-          <Btn title="Sotish" style={{ flex: 1 }} disabled={!lines.length || busy} onPress={() => setPay(true)} />
+          {api.can('sales.pos_return') && <Btn title="Qaytarish" kind={api.can('sales.pos') ? 'ghost' : undefined} style={{ flex: 1 }} disabled={!lines.length || busy} onPress={() => setRet({ kind: null })} />}
+          {api.can('sales.pos') && <Btn title="Sotish" style={{ flex: 1 }} disabled={!lines.length || busy} onPress={() => setPay(true)} />}
         </View>
       </View>
     </View>

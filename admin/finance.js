@@ -664,16 +664,17 @@ GROUPS.splice(GROUPS.findIndex((g) => g[0] === 'reports'), 0, ['finance', 'Moliy
 PAGES.push(
   ['finance', 'Kassa', ['finance.view', 'finance.cash'], 'finance'],
   ['cash-types', 'Tranzaksiya turlari', ['finance.view', 'finance.cash'], 'finance'],
-  ['bal-households', 'Xonadonlar', ['finance.view', 'finance.cash', 'debts.view'], 'balances'],
-  ['bal-vendors', "Ta'minotchilar", ['finance.view', 'finance.cash', 'debts.view'], 'balances'],
-  ['bal-persons', 'Mijozlar', ['finance.view', 'finance.cash', 'debts.view'], 'balances'],
-  ['bal-agents', 'Agentlar', ['finance.view', 'finance.cash', 'debts.view'], 'balances'],
-  ['bal-staff', 'Xodimlar', ['finance.view', 'finance.cash', 'debts.view'], 'balances'],
-  ['bal-cps', 'Kontragent', ['finance.view', 'finance.cash', 'debts.view'], 'balances'],
-  ['bal-set', "Balanslarni o'rnatish", ['finance.view', 'finance.cash', 'debts.view'], 'balances'],
+  // Ruxsatlar 7.8–7.11: each kind of balance on its own tick
+  ['bal-households', 'Xonadonlar', 'debts.view', 'balances'],
+  ['bal-vendors', "Ta'minotchilar", 'balances.vendors', 'balances'],
+  ['bal-persons', 'Mijozlar', 'balances.customers', 'balances'],
+  ['bal-agents', 'Agentlar', 'balances.customers', 'balances'],
+  ['bal-staff', 'Xodimlar', 'balances.staff', 'balances'],
+  ['bal-cps', 'Kontragent', 'balances.vendors', 'balances'],
+  ['bal-set', "Balanslarni o'rnatish", ['debts.view', 'balances.vendors', 'balances.customers', 'balances.staff'], 'balances'],
   ['fin-docs', 'Hujjatlar', 'finance.view', 'finance'],
   ['vendors', 'Yetkazib beruvchilar', ['finance.vendors', 'finance.view'], 'finance'],
   ['payroll', 'Oylik', ['finance.payroll', 'finance.view'], 'finance'],
-  ['pnl', 'Foyda-zarar', 'finance.view', 'finance'],
+  ['pnl', 'Foyda-zarar', 'finance.pnl', 'finance'],
 );
 Object.assign(PAGE_PARENT, { cashbox: 'finance', 'cash-set': 'finance', vendor: 'vendors', 'staff-fin': 'payroll' });

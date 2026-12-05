@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
-import { setup, call, login, boss, ali, runShift } from './helpers.js';
+import { setup, call, login, boss, ali, runShift, grant } from './helpers.js';
 import { roleIdByCode, ensureDeviceSlots } from '../src/db/index.js';
 import { runChecks } from '../src/erp/watch.js';
 import { moveHandsToStages } from '../src/erp/stages.js';
@@ -35,6 +35,8 @@ async function plant() {
   const S = Object.fromEntries(stages.map((s) => [s.code, s.id]));
   const keepers = { produce: [u.tech], pour: [u.pour1, u.pour2], incubator: [u.pour1, u.pour2], cold: [u.keep], cap: [u.cap], finished: [u.keep], returns: [u.keep], reprocess_ok: [u.rep], pack: [u.keep] };
   for (const [code, list] of Object.entries(keepers)) await ok(call(app, 'PUT', `/api/erp/prod/stages/${S[code]}`, b, { keepers: list }), `keepers ${code}`);
+  for (const id of [u.pour1, u.pour2]) grant(db, id, 'prod.incubator');
+  grant(db, u.keep, 'prod.cold', 'prod.pack_store', 'prod.history_own', 'prod.cancel_own');
   const P = async (body) => (await post(b, '/api/erp/products', body)).id;
   const p = {
     milk: await P({ name: 'Xom sut', kind: 'main_raw', unit: 'kg' }),
@@ -697,4 +699,23 @@ test('Qadoqlash: produce → pack Tex karta, its own limit, never with pouring; 
   // the Qadoqlovchi template
   const role = db.prepare("SELECT permissions AS perms FROM roles WHERE code = 'packer'").get();
   assert.ok(role && JSON.parse(role.perms).includes('prod.pack'));
+});
+
+test('Issiqxona: counting what came from Quyish with a shortfall writes it off there; cancelling own work brings both back; Oxirgi ishlarim', async () => {
+  const { app, db, b, T, ok, post, S, p } = await plant();
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.pour }, lines: [{ productId: p.qatiq, qty: 50, unitCost: 3000 }] });
+  const r = await post(T.pour1, '/api/erp/prod/moves', { stageId: S.incubator, productId: p.qatiq, qty: 45, lost: 5 });
+  assert.equal(bal(db, S.incubator, p.qatiq).q, 45);
+  assert.equal(bal(db, S.pour, p.qatiq).q, 0, '5 written off at Quyish');
+  const wo = db.prepare("SELECT d.status, r.name FROM docs d JOIN stock_reasons r ON r.id = d.reason_id WHERE d.type = 'writeoff' AND d.uuid LIKE 'lost-%'").get();
+  assert.deepEqual([wo.status, wo.name], ['posted', 'Bosqichda kamchilik']);
+  // without the Issiqxona tick: refused
+  assert.equal((await call(app, 'POST', '/api/erp/prod/moves', T.cap, { stageId: S.incubator, productId: p.qatiq, qty: 1 })).status, 403);
+  // Oxirgi ishlarim shows it with the shortfall; cancelling puts all 50 back at Quyish
+  const j = await ok(call(app, 'GET', '/api/erp/prod/journal', T.pour1), 'journal');
+  assert.equal(j[0].id, r.task.id);
+  assert.equal(j[0].result.lost, 5);
+  await post(T.pour1, `/api/erp/prod/tasks/${r.task.id}/cancel`, { reason: 'Xato sanadim' });
+  assert.equal(bal(db, S.incubator, p.qatiq).q, 0);
+  assert.equal(bal(db, S.pour, p.qatiq).q, 50);
 });

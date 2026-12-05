@@ -70,7 +70,7 @@ export function Stock({ onForm, tick }) {
       {/* the technologist moves Sut ombori milk only inside a started shift (the close report counts from then) */}
       <ActionTiles items={[
         shiftOpen && { key: 'tosale', label: "Sotuvga o'tkazish", icon: '→', onPress: () => onForm('tosale') },
-        api.can('stock.writeoff') && (!tech || shiftOpen) && { key: 'wo', label: 'Hisobdan chiqarish', icon: '−', tone: 'err', onPress: () => onForm('writeoff') },
+        (api.can('stock.writeoff') || api.can('prod.stage_writeoff')) && (!tech || shiftOpen) && { key: 'wo', label: 'Hisobdan chiqarish', icon: '−', tone: 'err', onPress: () => onForm('writeoff') },
         shiftOpen && { key: 'keep', label: 'Omborda qoldirish', icon: '⌂', tone: 'ok', onPress: () => onForm('keep') },
         api.can('stock.inventory') && keeps && { key: 'inv', label: 'Inventarizatsiya', icon: '≡', tone: 'warn', onPress: () => onForm('inventory') },
       ]} />

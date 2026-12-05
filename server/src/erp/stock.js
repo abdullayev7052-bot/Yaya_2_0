@@ -980,3 +980,35 @@ export function stockCard(db, { productId, holder = null, limit = 300 }) {
 export function staffBalance(db, userId) {
   return r2(db.prepare("SELECT COALESCE(SUM(amount), 0) AS a FROM party_entries WHERE party_type = 'staff' AND party_id = ?").get(userId).a);
 }
+
+// "Oxirgi qabul qilganlari" (Ruxsatlar 4.3): finished goods that came into these
+// warehouses, wherever from — production (a stage move, Sotuvga o'tkazish), a
+// customer's or an agent's return, a hand-over. Only what entered these places is
+// listed (a stage move's own "in" line is not), with the document to open.
+export function originOf(d) {
+  if (d.type === 'return') return d.source === 'pos' ? 'Mijoz qaytarishi' : 'Agent qaytarishi';
+  if (['load', 'evening', 'visit', 'agent'].includes(d.source)) return 'Agent qaytarishi';
+  if (d.source === 'reprocess') return 'Qayta ishlash';
+  if (d.source === 'oxliq') return 'Oxliq';
+  if (['stage_move', 'production', 'shift_close', 'to_sale'].includes(d.type) || ['production', 'prod_shift'].includes(d.source)) return 'Ishlab chiqarish';
+  if (d.type === 'transfer') return 'Topshirish';
+  if (d.type === 'purchase') return 'Xarid';
+  return DOC_TYPES[d.type]?.label ?? d.type;
+}
+export function receivedDocs(db, whIds, { from = null, to = null, limit = 100 } = {}) {
+  if (!whIds.length) return [];
+  const q = whIds.map(() => '?').join(',');
+  const where = [`m.warehouse_id IN (${q})`, 'm.qty > 0', "COALESCE(m.kind, '') NOT IN ('reversal','settle')", "p.kind = 'finished'", "d.status = 'posted'"];
+  const args = [...whIds];
+  if (from) { where.push("date(d.doc_date, '+5 hours') >= ?"); args.push(from); }
+  if (to) { where.push("date(d.doc_date, '+5 hours') <= ?"); args.push(to); }
+  const ids = db.prepare(`SELECT DISTINCT d.id, d.doc_date FROM stock_moves m JOIN docs d ON d.id = m.doc_id JOIN products p ON p.id = m.product_id
+    WHERE ${where.join(' AND ')} ORDER BY d.doc_date DESC, d.id DESC LIMIT ?`).all(...args, Math.min(limit, 300));
+  return ids.map(({ id }) => {
+    const d = getDoc(db, id);
+    const lines = db.prepare(`SELECT m.product_id, p.name AS product, p.unit, ROUND(SUM(m.qty), 3) AS qty, m.warehouse_id FROM stock_moves m JOIN products p ON p.id = m.product_id
+      WHERE m.doc_id = ? AND m.warehouse_id IN (${q}) AND m.qty > 0 AND COALESCE(m.kind, '') NOT IN ('reversal','settle') AND p.kind = 'finished'
+      GROUP BY m.product_id, m.warehouse_id ORDER BY p.name`).all(id, ...whIds);
+    return { ...summarize(db, d), origin: originOf(d), into: holderName(db, { warehouseId: lines[0]?.warehouse_id }), lines };
+  });
+}

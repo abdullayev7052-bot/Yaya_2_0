@@ -11,7 +11,7 @@ import { ImageError, setPhoto } from '../images.js';
 import { cancelCostSet, costInfo, createCostSet, listCostSets } from '../erp/costset.js';
 import { PRODUCT_KINDS, REASON_EFFECTS, REASON_SECTIONS, SHAPES, STAGE_TYPES, WAREHOUSE_KINDS } from '../erp/schema.js';
 import {
-  DOC_TYPES, StockError, addAlert, cancelDoc, createDoc, createOpeningByKind, docDetail, ensureWarehouseTypes, homeWarehouse, moveToHome, typeOfKind, inbox, inventoryPreview, listDocs, lotReport, milkWarehouse, parseHolder, postDoc,
+  DOC_TYPES, StockError, addAlert, cancelDoc, createDoc, createOpeningByKind, docDetail, ensureWarehouseTypes, homeWarehouse, moveToHome, typeOfKind, inbox, inventoryPreview, listDocs, lotReport, receivedDocs, milkWarehouse, parseHolder, postDoc,
   rejectDoc, staffBalance, stockCard, stockReport, updateDraft,
 } from '../erp/stock.js';
 import { erpImport, erpTemplate, importKinds, templateFile } from '../erp/importer.js';
@@ -556,17 +556,21 @@ export default async function erpRoutes(app, { db }) {
   });
 
   // ---------------------------------------------------------------- documents
-  app.get('/docs', need(), async (req) => {
+  // ?stock=1 (the app's Ombor → Hujjatlar): goods documents only, no money ones
+  const STOCK_DOCS = new Set(['opening', 'milk_in', 'transfer', 'inventory', 'writeoff', 'production', 'shift_close', 'stage_move', 'sale', 'return', 'to_sale', 'purchase', 'vendor_return']);
+  app.get('/docs', need(), async (req, reply) => {
+    const keep = (list) => (req.query.stock === '1' ? list.filter((d) => STOCK_DOCS.has(d.type)) : list);
     const h = holderQuery(req.query);
     const q = { type: req.query.type || null, status: req.query.status || null, from: req.query.from || null, to: req.query.to || null };
-    if (has(req, 'stock.view_all')) return listDocs(db, { ...q, holder: h });
+    if (has(req, 'stock.view_all')) return keep(listDocs(db, { ...q, holder: h }));
+    if (!has(req, 'stock.docs_own')) return reply.code(403).send({ error: "Ruxsat yo'q" });
     // Others: documents about themselves or the warehouses they keep.
     const mine = [{ userId: req.me.id }, ...keeperOf(req.me.id).map((id) => ({ warehouseId: id }))];
     const seen = new Map();
     for (const x of mine) for (const d of listDocs(db, { ...q, holder: x })) seen.set(d.id, d);
     // a partial keeper sees only what they did themselves
     for (const d of listDocs(db, q)) if (d.created_by === req.actor) seen.set(d.id, d);
-    return [...seen.values()].sort((a, b) => b.doc_date.localeCompare(a.doc_date) || b.id - a.id);
+    return keep([...seen.values()].sort((a, b) => b.doc_date.localeCompare(a.doc_date) || b.id - a.id));
   });
   app.get('/docs/:id', need(), async (req, reply) => {
     const d = docDetail(db, Number(req.params.id));
@@ -577,6 +581,13 @@ export default async function erpRoutes(app, { db }) {
     return d;
   });
   app.get('/inbox', need(), async (req) => inbox(db, req.me.id));
+  // 4.3 Oxirgi qabul qilganlari: finished goods that came into the places I keep
+  app.get('/stock/received', need(), async (req, reply) => {
+    const all = has(req, 'stock.view_all');
+    if (!all && !has(req, 'stock.received')) return reply.code(403).send({ error: "Ruxsat yo'q" });
+    const whs = all ? db.prepare('SELECT id FROM warehouses WHERE active = 1').all().map((w) => w.id) : keeperOf(req.me.id);
+    return receivedDocs(db, whs, { from: req.query.from || null, to: req.query.to || null, limit: Number(req.query.limit) || 100 });
+  });
 
   // ---------------------------------------------------------------- Oxliq
   // Places the user may give to Oxliq from: finished-goods warehouses they keep
@@ -626,7 +637,10 @@ export default async function erpRoutes(app, { db }) {
     const b = req.body ?? {};
     const perm = TYPE_PERM[b.type];
     if (!perm) return bad(reply, 'Hujjat turi noto\'g\'ri');
-    if (!has(req, perm)) return reply.code(403).send({ error: 'Bu amal uchun ruxsatingiz yo\'q' });
+    // 3.7: a broken jar at the Issiqxona / Sovuqxona the person runs, without the general write-off tick
+    const stageWo = b.type === 'writeoff' && has(req, 'prod.stage_writeoff')
+      && ['incubator', 'cold'].includes(db.prepare('SELECT stage_code FROM warehouses WHERE id = ? AND is_stage = 1').get(Number(b.from?.warehouseId))?.stage_code);
+    if (!has(req, perm) && !stageWo) return reply.code(403).send({ error: 'Bu amal uchun ruxsatingiz yo\'q' });
     // Handing out / writing off / counting is done for a place the user answers for.
     if (b.type === 'transfer' || b.type === 'writeoff') {
       const from = parseHolder(db, b.from);
@@ -710,7 +724,9 @@ export default async function erpRoutes(app, { db }) {
   // reversing a posted document needs stock.cancel.
   app.post('/docs/:id/cancel', need(), async (req, reply) => {
     const d = loadDoc(req, reply); if (!d) return reply;
-    const own = d.created_by === req.actor && (d.status === 'draft' || d.status === 'sent');
+    const mineDoc = d.created_by === req.actor;
+    // a draft / a hand-over not accepted yet: the author; posted: 4.5 (own) or 4.6 (any)
+    const own = mineDoc && (d.status === 'draft' || d.status === 'sent' || (d.status === 'posted' && has(req, 'stock.cancel_own')));
     if (!own && !has(req, 'stock.cancel')) return reply.code(403).send({ error: 'Bekor qilishga ruxsatingiz yo\'q' });
     try { cancelDoc(db, d.id, req.actor, str(req.body?.reason, 300)); log(req, 'doc.cancel', { id: d.id }); return docDetail(db, d.id); } catch (e) { return stockErr(reply, e); }
   });

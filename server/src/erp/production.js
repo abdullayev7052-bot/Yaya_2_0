@@ -32,7 +32,7 @@
 //   Out of range → the task / shift waits for a manager's approval.
 import { randomUUID } from 'node:crypto';
 import {
-  StockError, addAlert, addIn, allowNegative, cancelDocTx, chargeStaff, getDoc, holderName, homeWarehouse, insertMove, linkNegative, milkWarehouse, nextNumber, pnl,
+  StockError, addAlert, addIn, allowNegative, cancelDocTx, createDoc, chargeStaff, getDoc, holderName, homeWarehouse, insertMove, linkNegative, milkWarehouse, nextNumber, pnl,
   negativeAlerts, productBalance, r2, r3, rawMilkProduct, revalueLot, takeOut, statusBalance, STORE_KINDS, reasonLine, lossPnl } from './stock.js';
 import { getStage, keptWarehouses, prevStage, stageByCode, texRecipe } from './stages.js';
 
@@ -1021,7 +1021,17 @@ function payWorkers(db, ctx, workers, wage, note) {
 // product on from the previous stage on its map into this stage. Less than is there
 // leaves the rest behind; more sends the previous stage below zero (alert). The
 // stage's piece rate (if any) is paid to the people ticked and added to the cost.
-export function keepTask(db, { uuid, stageId, productId, qty, workers, note }, { actor, userId }) {
+// The warehouse reason a shortfall counted at a keep stage is written off under (made once).
+function stageLossReason(db) {
+  const name = 'Bosqichda kamchilik';
+  const r = db.prepare("SELECT id FROM stock_reasons WHERE name = ? AND section = 'warehouse'").get(name);
+  if (r) return r.id;
+  return Number(db.prepare("INSERT INTO stock_reasons (name, charge, sort, section) VALUES (?, 'company', 90, 'warehouse')").run(name).lastInsertRowid);
+}
+
+// lost: units found missing / broken when counting what came from the previous stage —
+// they are written off there (a "Bosqichda kamchilik" write-off), not moved on.
+export function keepTask(db, { uuid, stageId, productId, qty, lost, workers, note }, { actor, userId }) {
   return db.transaction(() => {
     const u = String(uuid || randomUUID()).slice(0, 80);
     const ex = db.prepare('SELECT * FROM prod_tasks WHERE uuid = ?').get(u);
@@ -1069,8 +1079,14 @@ export function keepTask(db, { uuid, stageId, productId, qty, workers, note }, {
     });
     db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ? WHERE id = ?").run(actor, nowIso(), docId);
     negativeAlerts(db, ctx);
+    const lq = r3(lost);
+    let lostDocId = null;
+    if (lq > 0) {
+      lostDocId = createDoc(db, { type: 'writeoff', uuid: `lost-${u}`, from: { warehouseId: from }, reasonId: stageLossReason(db),
+        lines: [{ productId: p.id, qty: lq }], note: `TQ-${n}: ${st.name} — sanaganda kamchilik` }, { actor, userId }).id;
+    }
     db.prepare("UPDATE prod_tasks SET status = 'done', doc_id = ?, result = ?, done_at = ? WHERE id = ?")
-      .run(docId, JSON.stringify({ productId: p.id, qty: q, workers: ws, from, outputs: [{ productId: p.id, qty: q }] }), nowIso(), tid);
+      .run(docId, JSON.stringify({ productId: p.id, qty: q, workers: ws, from, outputs: [{ productId: p.id, qty: q }], ...(lostDocId ? { lost: lq, lostDocId } : {}) }), nowIso(), tid);
     return { task: taskRow(db, getTask(db, tid)) };
   })();
 }
@@ -1108,6 +1124,9 @@ export function cancelTask(db, taskId, actor, reason) {
         throw new StockError('Bu topshiriqdan chiqqan mahsulot keyingi bosqichga o\'tgan yoki ishlatilgan');
       }
       cancelDocTx(db, getDoc(db, t.doc_id), actor, reason);
+      // a shortfall written off when counting goes back too
+      const lostDoc = J(t.result)?.lostDocId;
+      if (lostDoc && getDoc(db, lostDoc)?.status === 'posted') cancelDocTx(db, getDoc(db, lostDoc), actor, reason);
       db.prepare('DELETE FROM lot_sources WHERE doc_id = ?').run(t.doc_id);
       db.prepare('DELETE FROM neg_links WHERE doc_id = ?').run(t.doc_id);
     }

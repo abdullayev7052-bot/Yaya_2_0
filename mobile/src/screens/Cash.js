@@ -51,7 +51,9 @@ export function Cash({ tick, onDone }) {
   return (
     <ScrollView contentContainerStyle={{ padding: 12, gap: 10, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={reloadAll} />}>
       <Err err={err || err2} />
-      {!!o && (
+      {/* no cashbox of their own (Ruxsatlar 7.1 / 7.2): no balances — only what they did */}
+      {!!o?.own && <Text style={s.muted}>Siz kassaga mas'ul emassiz: quyida faqat o'zingiz qilgan kirim va chiqimlar.</Text>}
+      {!!o && !o.own && (
         <View style={{ flexDirection: wide ? 'row' : 'column', gap: 10 }}>
           <Pressable onPress={() => setBox(null)} style={[s.card, { flex: 1, padding: 16, gap: 2, backgroundColor: C.accent, borderColor: C.accent }, box && { opacity: 0.75 }]}>
             <Text style={{ color: C.accentText, opacity: 0.85, fontSize: 13, fontWeight: '600', letterSpacing: 0.8 }}>JAMI KASSALARDA</Text>
@@ -69,8 +71,8 @@ export function Cash({ tick, onDone }) {
       )}
       {!!o?.canCreate && (
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Btn title="+ Kirim" onPress={() => setForm('in')} style={{ flex: 1, backgroundColor: C.ok }} />
-          <Btn title="− Chiqim" kind="danger" onPress={() => setForm('out')} style={{ flex: 1 }} />
+          {o.canIn !== false && <Btn title="+ Kirim" onPress={() => setForm('in')} style={{ flex: 1, backgroundColor: C.ok }} />}
+          {o.canOut !== false && <Btn title="− Chiqim" kind="danger" onPress={() => setForm('out')} style={{ flex: 1 }} />}
         </View>
       )}
       {!!pend?.length && (
@@ -207,7 +209,9 @@ export function TxForm({ dir, overview, cashboxId, preset = null, onBack, onDone
   const { data: methods } = useLoad(() => api.finApi('GET', '/methods'), []);
   const types = (tt?.types ?? []).filter((t) => t.direction === dir);
   const ms = (methods ?? []).filter((m) => m.active);
-  const [boxId, setBoxId] = useState(cashboxId ?? overview.boxes.find((b) => b.my === 'full')?.id ?? overview.boxes[0]?.id ?? null);
+  // where this person may put the money (Ruxsatlar 7.1 / 7.3 / 7.5); full rights — every cashbox shown
+  const targets = overview.targets?.[dir] ?? overview.boxes;
+  const [boxId, setBoxId] = useState(cashboxId ?? targets.find((b) => b.my === 'full')?.id ?? targets[0]?.id ?? null);
   const [typeId0, setTypeId] = useState(null);
   // preset (Mijozlar → Pul olish): the type of that section and the counterparty are fixed;
   // from the Tezkor panel only the type is fixed (the person picks the counterparty)
@@ -244,9 +248,9 @@ export function TxForm({ dir, overview, cashboxId, preset = null, onBack, onDone
       <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <Text style={s.muted}>Kassa</Text>
         <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-          {overview.boxes.map((b) => <Chip key={b.id} label={b.my === 'partial' ? b.name : `${b.name} (${fmtMoney(b.balance)})`} on={boxId === b.id} onPress={() => setBoxId(b.id)} />)}
+          {targets.map((b) => <Chip key={b.id} label={b.my === 'partial' || b.balance == null ? b.name : `${b.name} (${fmtMoney(b.balance)})`} on={boxId === b.id} onPress={() => setBoxId(b.id)} />)}
         </View>
-        {dir === 'in' && overview.boxes.find((b) => b.id === boxId)?.my === 'partial' && (
+        {dir === 'in' && targets.find((b) => b.id === boxId)?.my !== 'full' && overview.targets && (
           <Text style={{ fontSize: 14, color: C.warn }}>Bu kassaga siz to'liq mas'ul emassiz: kirim "Kutilmoqda" bo'ladi — kassaning to'liq mas'uli qabul qilgach tushadi.</Text>
         )}
         <Text style={s.muted}>To'lov turi</Text>

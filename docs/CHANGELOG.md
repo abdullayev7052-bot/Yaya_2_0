@@ -2,6 +2,43 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Ruxsatlar kengaytirildi, 2026-12-05
+- Hozirgi xodimlarga yangi qismlar ularning eski ruxsatiga teng holda avtomatik berildi, hech kim hozirgi ishidan mahrum bo'lmaydi. Ikki istisno — xato tuzatildi:
+  - **barcha kassalarni ko'rish** endi faqat 7.4 bilan. Avval "Kassa amallari" bo'lgan kassa mas'uli (masalan Seh kassa) Asosiy kassani ham ko'rardi;
+  - xonadonlar balansi ruxsati (7.8) endi ta'minotchi, mijoz va xodim balanslarini ko'rsatmaydi. Omborchi endi faqat o'z kassasini, o'zi qilgan kirim va to'lovlarni ko'radi.
+- **Ishlab chiqarish** (3.1–3.14):
+  - yangi qatorlar:
+    - 3.4 Qadoqlash: ombordan olib;
+    - 3.5 Issiqxona — qabul qilish va sonini kiritish;
+    - 3.6 Sovuqxona — qabul qilish va sonini kiritish;
+    - 3.7 Issiqxona / Sovuqxona: singanini hisobdan chiqarish;
+    - 3.10 O'zi bajargan oxirgi ishlar;
+    - 3.11 O'zi bajargan ishni bekor qilish.
+  - O'z ishini bekor qilish endi ruxsat bilan. Bekor qilish faqat keyingi bosqich hali olmagan bo'lsa ishlaydi; xomashyo o'z joyiga qaytadi.
+  - Shablonlar: Texnolog faqat quyma tayyorlaydi; yangi **Issiqxona xodimi** shabloni (Issiqxona va Sovuqxona).
+- **Issiqxona / Sovuqxona** sanab qabul qilishda **"Kamchilik (singan, yetmagan)"** maydoni bor.
+  - Kamchilik oldingi bosqichdan "Bosqichda kamchilik" sababi bilan hisobdan chiqariladi.
+  - Ish bekor qilinsa, kamchilik ham qaytadi.
+- **Ilova → Ishlab chiqarish → Oxirgi ishlarim**: o'zi bajargan ishlar ro'yxati. Birini ochsa — nima ishlatilgani, nima chiqqani, kamchilik va "Bekor qilish".
+- **Ombor** (4.1–4.11):
+  - yangi qatorlar:
+    - 4.3 Oxirgi qabul qilganlari;
+    - 4.4 O'z omborining hujjatlari;
+    - 4.5 O'zi o'tkazgan hujjatni bekor qilish (4.6 — istalganini).
+  - Ilovada yangi ekranlar: **Qabul qilinganlar** — mas'ul omborga kirgan tayyor mahsulot va qayerdan kelgani: Ishlab chiqarish, Mijoz qaytarishi, Agent qaytarishi, Qayta ishlash, Topshirish.
+  - **Hujjatlar** — faqat ombor hujjatlari. Birini ochsa — tafsiloti va "Bekor qilish".
+- **Savdo**: 5.1 sotish va 5.2 qaytarish alohida. Faqat sotadi, faqat qaytaradi yoki ikkalasini qiladi.
+  - 5.3 o'z cheklari, 5.4 o'z chekini bekor qilish, 5.5 barcha sotuvchilarning cheklari.
+- **Moliya**:
+  - 7.1 Kassaga kirim qilish — mas'ul bo'lmagan kassaga kirim, mas'ul qabul qilguncha kutib turadi. Kassalar qoldig'i ko'rinmaydi.
+  - 7.2 O'zi qilgan kirim / chiqimlar.
+  - 7.3 O'zi mas'ul kassa.
+  - 7.4 Barcha kassalar.
+  - 7.5 Kassa amallari.
+  - 7.6 Bekor qilish.
+  - 7.7 Foyda-zarar.
+  - Balanslar 7.8–7.11 bo'yicha alohida: xonadonlar; ta'minotchilar; mijozlar va agentlar; xodimlar.
+
 ## Yaya 2.0 — Bosqichlarga avtomatik topshiriqlar va Qadoqlash, 2026-12-05
 - **Bugun → avtomatik topshiriqlar**: mahsulot Tex kartasida bosqich yoqilgan bo'lsa va oldingi bosqichda shu mahsulot (yoki uning quymasi / kg mahsuloti) turgan bo'lsa, o'sha bosqichga mas'ul xodimlarga "Bugun"da topshiriq chiqadi — bugungi rejada bo'lmasa ham. Masalan texnolog 100 kg 5% qatiq quymasi qildi → quyuvchilarda "5% siyro: 100 kg · Quyish · Ishlab chiqarishda kutmoqda → 5% qatiq 400 g" (Boshlash); keyin Issiqxona, Sovuqxona, Qopqoq, Tayyor mahsulot ombori mas'ullarida "… 10 dona · … kutmoqda" (Ochish). Hamma bosqichlar uchun.
 - Tex kartada o'zidan oldin bosqich bo'lmasa (masalan sotib olingan kg mahsulotni qadoqlash) — topshiriq chiqmaydi, xodim "+" bilan o'zi boshlaydi.

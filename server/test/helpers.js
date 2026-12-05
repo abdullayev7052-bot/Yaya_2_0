@@ -62,3 +62,12 @@ export async function putPrice(app, t, productId, scope, price) {
   }
   return call(app, 'PUT', `/api/erp/sales/price-types/${pt.id}`, t, { ...key, items: [{ productId, price, onSale: price != null }] });
 }
+
+// Add permissions to a test user on top of their template (the stage-run ticks the
+// Ruxsatlar split added: 3.4 ombordan qadoqlash, 3.5 Issiqxona, 3.6 Sovuqxona...).
+export function grant(db, userId, ...keys) {
+  const u = db.prepare('SELECT u.permissions, r.permissions AS rp FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.id = ?').get(userId);
+  const set = new Set(JSON.parse(u.permissions ?? u.rp ?? '[]'));
+  keys.forEach((k) => set.add(k));
+  db.prepare('UPDATE users SET permissions = ? WHERE id = ?').run(JSON.stringify([...set]), userId);
+}

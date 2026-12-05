@@ -519,7 +519,8 @@ export function TaskScreen({ id, onBack, onDone }) {
           <Text style={s.muted}>"Baribir saqlash" bosilsa — admin tasdig'iga boradi. Tasdiqlansa keyingi bosqichga o'tadi, rad etilsa hammasi shu bosqichda qoladi.</Text></View>}
         {editable && <Btn title={busy ? '...' : warn ? (count > 0 ? `Baribir saqlash (${count})` : 'Baribir saqlash') : 'Yakunlash'} kind={warn ? 'warn' : undefined} onPress={finish}
           disabled={busy || (!!warn && count > 0) || !(outWeight > 0 || outs.some((o) => toNumber(out[o.productId] || 0) > 0))} />}
-        {(t.status === 'open' || t.status === 'done' || t.status === 'approval') && <Btn title="Bekor qilish" kind="warn" onPress={cancel} />}
+        {/* an unfinished task can be dropped; done work — 3.11 (own) or 3.13 (anyone's) */}
+        {(t.status === 'open' || ((t.status === 'done' || t.status === 'approval') && (api.can('prod.approve') || (api.can('prod.cancel_own') && t.user_id === api.me()?.id)))) && <Btn title="Bekor qilish" kind="warn" onPress={cancel} />}
       </ScrollView>
     </View>
   );
@@ -530,16 +531,18 @@ export function MoveScreen({ stage, item, onBack, onDone }) {
   const { data: meta } = useLoad(() => api.erp('GET', '/meta'), []);
   const me = api.me();
   const [qty, setQty] = useState(String(item.qty));
+  const [lost, setLost] = useState('');
   const [workers, setWorkers] = useState(null);
   const [busy, setBusy] = useState(false);
   const team = workers ?? [me?.id];
   const q = toNumber(qty || 0);
-  const more = q > item.qty + 0.0005;
+  const lq = toNumber(lost || 0);
+  const more = q + lq > item.qty + 0.0005;
   const save = async () => {
     setBusy(true);
     try {
-      await prod('POST', '/moves', { uuid: randomUUID(), stageId: stage.id, productId: item.product_id, qty: q, workers: team }, { idempotent: true });
-      onDone(`${stage.name}: ${fmtQty(q)} ${item.unit} ${item.product}`);
+      await prod('POST', '/moves', { uuid: randomUUID(), stageId: stage.id, productId: item.product_id, qty: q, lost: lq || undefined, workers: team }, { idempotent: true });
+      onDone(`${stage.name}: ${fmtQty(q)} ${item.unit} ${item.product}${lq > 0 ? ` · kamchilik ${fmtQty(lq)}` : ''}`);
     } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
   };
   return (
@@ -553,8 +556,14 @@ export function MoveScreen({ stage, item, onBack, onDone }) {
             <Text style={s.text}>Nechtasi?</Text>
             <Num value={qty} onChange={setQty} unit={item.unit} />
           </View>
+          {/* counted fewer (broken, missing): the shortfall is written off where it came from */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text style={s.text}>Kamchilik (singan, yetmagan)</Text>
+            <Num value={lost} onChange={setLost} unit={item.unit} />
+          </View>
+          {lq > 0 && <Text style={s.muted}>{fmtQty(lq)} {item.unit} "{item.from_name}"dan "Bosqichda kamchilik" bo'lib hisobdan chiqariladi</Text>}
           {more && <Text style={{ color: C.err }}>"{item.from_name}"da hisobdagidan ko'p — u manfiyga tushadi va rahbarga xabar boradi</Text>}
-          {q > 0 && q < item.qty - 0.0005 && <Text style={s.muted}>Qolgan {fmtQty(r3(item.qty - q))} {item.unit} "{item.from_name}"da qoladi</Text>}
+          {q > 0 && q + lq < item.qty - 0.0005 && <Text style={s.muted}>Qolgan {fmtQty(r3(item.qty - q - lq))} {item.unit} "{item.from_name}"da qoladi</Text>}
         </View>
         {!!item.paid && <Workers staff={meta?.staff} team={team} setTeam={setWorkers} />}
         <Btn title={busy ? '...' : 'Tasdiqlash'} onPress={save} disabled={busy || !(q > 0)} />

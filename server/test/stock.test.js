@@ -142,7 +142,10 @@ test('write-off at the staff member\'s fault becomes their debt; cancelling reve
   assert.equal((await call(app, 'GET', `/api/erp/staff-balance/${ids.ali}`, s)).status, 403, 'sums are not for the storekeeper');
   // a "staff" reason with goods in a warehouse needs a person
   assert.equal((await call(app, 'POST', '/api/erp/docs', s, { type: 'writeoff', from: { warehouseId: fin }, reasonId: spill, lines: [{ productId: smetana, qty: 1 }] })).status, 400);
-  // only stock.cancel may reverse a posted document
+  // a posted document: 4.6 (any) or 4.5 (own) — without 4.5 the author may not
+  const perms = (id) => new Set(JSON.parse(db.prepare('SELECT u.permissions, r.permissions rp FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.id = ?').get(id).rp));
+  const sp = perms(ids.store); sp.delete('stock.cancel_own');
+  db.prepare('UPDATE users SET permissions = ? WHERE id = ?').run(JSON.stringify([...sp]), ids.store);
   assert.equal((await call(app, 'POST', `/api/erp/docs/${d.id}/cancel`, s, { reason: 'xato' })).status, 403);
   assert.equal((await call(app, 'POST', `/api/erp/docs/${d.id}/cancel`, b, {})).status, 400, 'reason required');
   assert.equal((await call(app, 'POST', `/api/erp/docs/${d.id}/cancel`, b, { reason: 'Xato kiritildi' })).status, 200);

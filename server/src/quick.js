@@ -18,16 +18,16 @@ const whKeeper = (db, u, action) => any(u, 'stock.manage') || db.prepare('SELECT
 
 export const QUICK_ACTIONS = [
   // Savdo
-  { key: 'pos', name: 'Sotuv', icon: 'cart-outline', group: 'Savdo', need: (u) => any(u, 'sales.pos') },
-  { key: 'posHist', name: 'Savdolar', icon: 'receipt-text-outline', group: 'Savdo', need: (u) => any(u, 'sales.pos') },
-  { key: 'customers', name: 'Mijozlar', icon: 'account-group-outline', group: 'Savdo', need: (u) => any(u, 'sales.pos') },
+  { key: 'pos', name: 'Sotuv', icon: 'cart-outline', group: 'Savdo', need: (u) => any(u, 'sales.pos', 'sales.pos_return') },
+  { key: 'posHist', name: 'Savdolar', icon: 'receipt-text-outline', group: 'Savdo', need: (u) => any(u, 'sales.pos_own', 'sales.pos_all') },
+  { key: 'customers', name: 'Mijozlar', icon: 'account-group-outline', group: 'Savdo', need: (u) => any(u, 'sales.pos', 'sales.pos_return') },
   // Kassa
   { key: 'in_person', name: "Mijozdan to'lov olish", icon: 'hand-coin-outline', group: 'Kassa', need: (u, db) => cashKeeper(db, u, 'in') },
   { key: 'in_agent', name: "Agentdan to'lov olish", icon: 'cash-multiple', group: 'Kassa', need: (u, db) => cashKeeper(db, u, 'in') },
   { key: 'out_staff', name: "Xodimga to'lov", icon: 'account-cash-outline', group: 'Kassa', need: (u, db) => cashKeeper(db, u, 'out') },
   { key: 'cash_in', name: 'Kassaga kirim', icon: 'cash-plus', group: 'Kassa', need: (u, db) => cashKeeper(db, u, 'in') },
   { key: 'cash_out', name: 'Kassadan chiqim', icon: 'cash-minus', group: 'Kassa', need: (u, db) => cashKeeper(db, u, 'out') },
-  { key: 'cash', name: "Kassa (bo'lim)", icon: 'wallet-outline', group: 'Kassa', need: (u, db) => any(u, 'finance.view') || cashKeeper(db, u, null) },
+  { key: 'cash', name: "Kassa (bo'lim)", icon: 'wallet-outline', group: 'Kassa', need: (u, db) => any(u, 'finance.view', 'finance.cash_in', 'finance.own') || (any(u, 'finance.keeper') && cashKeeper(db, u, null)) },
   // Ombor
   { key: 'oxliq', name: 'Oxliq joylash', icon: 'recycle', group: 'Ombor', need: (u, db) => whKeeper(db, u, 'oxliq_out') },
   { key: 'transfer', name: 'Topshirish', icon: 'truck-delivery-outline', group: 'Ombor', need: (u, db) => any(u, 'stock.transfer') || whKeeper(db, u, 'transfer_out') },

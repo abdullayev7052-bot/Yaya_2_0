@@ -10,7 +10,8 @@ import { InventoryForm, Stock, StockForm, canStock } from './Stock';
 import { CloseShift, MoveScreen, NewTask, Production, TaskScreen, ToSaleForm, KeepForm, canProduce } from './Production';
 import { AgentOrder, AgentShop, AgentShops, AgentWriteoff, canAgent } from './Agent';
 import { LoadingDay, LoadingSheet, canLoad } from './Loading';
-import { Pos, canPos } from './Pos';
+import { Pos, canPos, canPosHistory } from './Pos';
+import { ProdJournal, StockDocs, canDocs, canProdJournal, canReceived } from './Journal';
 import { PosHistory } from './PosHistory';
 import { Customers } from './Customers';
 import { Oxliq, canOxliq, loadOxliqPlaces } from './Oxliq';
@@ -35,12 +36,14 @@ const SECTIONS = [
   ] },
   { key: 'prod', no: 3, name: 'Ishlab chiqarish', sub: 'smena, qayta ishlash', screens: [
     ['prod', 'Smena', canProduce, 'texnolog smenasi, topshiriqlar'], ['reprocess', 'Qayta ishlash', canReprocess, 'qayta ishlash'],
+    ['prodLog', 'Oxirgi ishlarim', () => canProduce() && canProdJournal(), "o'zim bajargan ishlar"],
   ] },
   { key: 'stock', no: 4, name: 'Ombor', sub: 'qoldiq, topshirish, sanash', screens: [
     ['stock', 'Ombor', canStock, 'qoldiq, topshirish, sanash'], ['oxliq', 'Oxliq', canOxliq, 'oxliq'],
+    ['received', 'Qabul qilinganlar', canReceived, 'omborga kirgan tayyor mahsulot'], ['docs', 'Hujjatlar', canDocs, 'ombor hujjatlari'],
   ] },
   { key: 'sales', no: 5, name: 'Savdo', sub: 'sotuv, savdolar, mijozlar', screens: [
-    ['pos', 'Sotuv', canPos, 'sotuv'], ['posHist', 'Savdolar', canPos, 'savdolar'], ['customers', 'Mijozlar', canPos, 'mijozlar'],
+    ['pos', 'Sotuv', canPos, 'sotuv'], ['posHist', 'Savdolar', canPosHistory, 'savdolar'], ['customers', 'Mijozlar', canPos, 'mijozlar'],
   ] },
   // Agent work lives in the separate "Yaya Agent" build (EXPO_PUBLIC_APP=agent)
   { key: 'agent', no: 6, name: 'Agent', sub: "do'konlar, yuklama", screens: [
@@ -52,7 +55,7 @@ const SECTIONS = [
 // which section a "Bugun" task belongs to (for the counts on Bo'limlar)
 // Tezkor panel shortcuts: what each opens and whether this person may use it here
 const QUICK = {
-  pos: { sec: ['sales', 'pos'], ok: () => canPos() }, posHist: { sec: ['sales', 'posHist'], ok: () => canPos() }, customers: { sec: ['sales', 'customers'], ok: () => canPos() },
+  pos: { sec: ['sales', 'pos'], ok: () => canPos() }, posHist: { sec: ['sales', 'posHist'], ok: () => canPosHistory() }, customers: { sec: ['sales', 'customers'], ok: () => canPos() },
   in_person: { cash: { dir: 'in', preset: { role: 'person', title: "Mijozdan to'lov" } }, ok: () => canCash() },
   in_agent: { cash: { dir: 'in', preset: { role: 'agent', title: "Agentdan to'lov" } }, ok: () => canCash() },
   out_staff: { cash: { dir: 'out', preset: { role: 'staff', title: "Xodimga to'lov" } }, ok: () => canCash() },
@@ -385,6 +388,8 @@ export default function Home({ tick, refresh, onLogout }) {
     else if (screen === 'prod') inner = <Production tick={tick} onNew={(x) => setProdView({ screen: 'new', ...x })} onMove={(x) => setProdView({ screen: 'move', ...x })} onTask={(id) => setProdView({ screen: 'task', id })} onClose={() => setProdView({ screen: 'close' })} />;
     else if (screen === 'stock') inner = <Stock tick={tick} onForm={(type, docId) => setStockForm({ type, docId })} />;
     else if (screen === 'mypays') inner = <MyPayments />;
+    else if (screen === 'prodLog') inner = <ProdJournal tick={tick} onTask={(id) => setProdView({ screen: 'task', id })} />;
+    else if (screen === 'received' || screen === 'docs') inner = <StockDocs key={screen} tick={tick} kind={screen} onDone={(m) => { say(m); refresh(); }} />;
     body = (
       <View style={{ flex: 1 }}>
         {innerOpen ? null : desk ? (

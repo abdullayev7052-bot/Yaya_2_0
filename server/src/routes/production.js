@@ -15,7 +15,7 @@ import {
   approvals, approveShift, approveTask, cancelTask, closeShift, completeTask, createTask, deleteActiveWork, keepTask, listRecipes, listShifts, milkShifts, myShift, openShift,
   recipeDetail, setShiftCream, shiftToSale, setShiftKeep, toSaleProducts, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, setPourLimit,
 } from '../erp/production.js';
-import { getStage, isKeeper, keptWarehouses, productMap, saveStage, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
+import { getStage, isKeeper, keptWarehouses, prevStage, productMap, saveStage, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
 import { stripCosts } from './erp.js';
 import { cancelReprocess, finishReprocess, isReprocess, listReprocess, reprocessDetail, reprocessProducts, reprocessStages, startReprocess } from '../erp/reprocess.js';
 import { deletePlan, listPlans, planOf, planReport, planView, savePlan, today } from '../erp/plans.js';
@@ -131,6 +131,7 @@ export default async function productionRoutes(app, { db }) {
   }));
   app.get('/journal', need(), async (req, reply) => {
     const stageId = Number(req.query.stageId) || null;
+    if (!viewAll(req) && !has(req, 'prod.history_own')) return deny(reply);
     if (!viewAll(req) && !(stageId && runs(req, stageId))) return stageJournal(db, { userId: req.me.id, from: req.query.from || null, to: req.query.to || null });
     return stageJournal(db, { stageId, userId: Number(req.query.userId) || null, from: req.query.from || null, to: req.query.to || null });
   });
@@ -261,6 +262,11 @@ export default async function productionRoutes(app, { db }) {
     const stageId = Number(req.body?.stageId) || r?.stage_id;
     if (!stageId) return bad(reply, 'Bosqichni tanlang');
     if (!runs(req, stageId)) return reply.code(403).send({ error: 'Siz bu bosqichga mas\'ul emassiz' });
+    // Qadoqlash with no stage before it on the Tex karta = from a warehouse: 3.4
+    if (getStage(db, stageId)?.stage_code === 'pack' && !manager(req)) {
+      const pid = Number(req.body?.productId) || db.prepare('SELECT product_id FROM recipes WHERE id = ?').get(Number(req.body?.recipeId))?.product_id;
+      if (pid && !prevStage(db, pid, stageId) && !has(req, 'prod.pack_store')) return reply.code(403).send({ error: "Ombordan olib qadoqlashga ruxsat yo'q" });
+    }
     return run(reply, () => {
       const t = createTask(db, { ...req.body, stageId }, { actor: req.actor, userId: req.me.id });
       log(req, 'prod.task.create', { id: t.id, number: t.number, stageId });
@@ -271,9 +277,11 @@ export default async function productionRoutes(app, { db }) {
   app.post('/moves', need(), async (req, reply) => {
     const stageId = Number(req.body?.stageId);
     if (!runs(req, stageId)) return reply.code(403).send({ error: 'Siz bu bosqichga mas\'ul emassiz' });
+    const need2 = { incubator: 'prod.incubator', cold: 'prod.cold' }[getStage(db, stageId)?.stage_code];
+    if (need2 && !manager(req) && !has(req, need2)) return reply.code(403).send({ error: "Bu bosqichda qabul qilishga ruxsat yo'q" });
     return run(reply, () => {
       const r = keepTask(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
-      log(req, 'prod.move', { id: r.task.id, stageId, productId: req.body?.productId, qty: req.body?.qty });
+      log(req, 'prod.move', { id: r.task.id, stageId, productId: req.body?.productId, qty: req.body?.qty, lost: req.body?.lost });
       return r;
     });
   });
@@ -296,7 +304,8 @@ export default async function productionRoutes(app, { db }) {
   app.post('/tasks/:id/cancel', need(), async (req, reply) => {
     const t = taskOf(req.params.id);
     if (!t) return reply.code(404).send({ error: 'Topilmadi' });
-    if (t.user_id !== req.me.id && !has(req, 'prod.approve')) return deny(reply);
+    // own work: 3.11 (an unfinished task can always be dropped); anyone's: 3.13
+    if (!has(req, 'prod.approve') && (t.user_id !== req.me.id || (t.status !== 'open' && !has(req, 'prod.cancel_own')))) return deny(reply);
     return run(reply, () => {
       const r = cancelTask(db, t.id, req.actor, req.body?.reason);
       log(req, 'prod.task.cancel', { id: t.id, reason: req.body?.reason });

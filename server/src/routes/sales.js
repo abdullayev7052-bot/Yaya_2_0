@@ -264,7 +264,11 @@ export default async function salesRoutes(app, { db }) {
   app.get('/reports/shops', need(...REP), async (req) => shopAnalytics(db, rq(req)));
 
   // ---------------------------------------------------------------- ordinary sales (POS)
-  const POS = ['sales.pos', 'sales.manage'];
+  // Oddiy savdo: 5.1 sotish, 5.2 qaytarish, 5.3 own receipts, 5.4 cancel own, 5.5 everyone's
+  const has = (req, p) => req.me.perms.has(p);
+  const POS = ['sales.pos', 'sales.pos_return', 'sales.pos_own', 'sales.pos_all', 'sales.manage'];
+  const posAll = (req) => has(req, 'sales.pos_all') || has(req, 'sales.manage');
+  const posSees = (req, d) => posAll(req) || (has(req, 'sales.pos_own') && d.created_by_id === req.me.id);
   app.get('/pos/products', need(...POS), async (req) => posProducts(db, { personId: Number(req.query.personId) || null }));
   app.get('/pos/persons', need(...POS), async (req) => listPersons(db, { q: req.query.q }));
   // "Mijozlar": the customers of the till (the panel and the monoblock)
@@ -286,24 +290,40 @@ export default async function salesRoutes(app, { db }) {
     log(req, 'person.create', { id, name: req.body?.name });
     return listPersons(db, { q: req.body?.name, limit: 500 }).find((p) => p.id === id);
   }));
-  app.post('/pos/sale', need(...POS), async (req, reply) => run(reply, () => {
+  app.post('/pos/sale', need('sales.pos', 'sales.manage'), async (req, reply) => run(reply, () => {
     const d = posSale(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
     log(req, 'pos.sale', { id: d.id, label: d.label, total: d.total, person: d.person?.name });
     return d;
   }));
-  app.post('/pos/return', need(...POS), async (req, reply) => run(reply, () => {
+  app.post('/pos/return', need('sales.pos_return', 'sales.manage'), async (req, reply) => run(reply, () => {
     const d = posReturn(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
     log(req, 'pos.return', { id: d.id, label: d.label, total: d.total, kind: d.kind, person: d.person?.name });
     return d;
   }));
-  app.get('/pos/docs', need(...POS), async (req) => listPosDocs(db, { type: req.query.type, q: req.query.q, from: req.query.from, to: req.query.to }));
+  app.get('/pos/docs', need(...POS), async (req, reply) => {
+    if (!posAll(req) && !has(req, 'sales.pos_own')) return reply.code(403).send({ error: "Ruxsat yo'q" });
+    return listPosDocs(db, { type: req.query.type, q: req.query.q, from: req.query.from, to: req.query.to, userId: posAll(req) ? null : req.me.id });
+  });
   app.post('/pos/docs/:id/cancel', need(...POS), async (req, reply) => run(reply, () => {
+    const x = posDoc(db, Number(req.params.id));
+    if (!x) return reply.code(404).send({ error: 'Topilmadi' });
+    if (!posAll(req) && !(has(req, 'sales.pos_cancel_own') && x.created_by_id === req.me.id)) return reply.code(403).send({ error: "Bu chekni bekor qilishga ruxsat yo'q" });
     const d = cancelPosDoc(db, Number(req.params.id), req.body?.reason, req.actor);
     log(req, 'pos.cancel', { id: d.id, label: d.label, total: d.total, reason: req.body?.reason });
     return d;
   }));
-  app.get('/pos/docs/:id', need(...POS), async (req, reply) => posDoc(db, Number(req.params.id)) ?? reply.code(404).send({ error: 'Topilmadi' }));
-  app.get('/pos/receipt/:id', need(...POS), async (req, reply) => run(reply, () => ({ html: posReceipt(db, Number(req.params.id), req.me.name || req.me.login) })));
+  app.get('/pos/docs/:id', need(...POS), async (req, reply) => {
+    const d = posDoc(db, Number(req.params.id));
+    if (!d) return reply.code(404).send({ error: 'Topilmadi' });
+    return posSees(req, d) ? d : reply.code(403).send({ error: "Ruxsat yo'q" });
+  });
+  // the receipt: right after a sale / return (its author) or from the history
+  app.get('/pos/receipt/:id', need(...POS), async (req, reply) => run(reply, () => {
+    const d = posDoc(db, Number(req.params.id));
+    if (!d) return reply.code(404).send({ error: 'Topilmadi' });
+    if (!posSees(req, d) && d.created_by_id !== req.me.id) return reply.code(403).send({ error: "Ruxsat yo'q" });
+    return { html: posReceipt(db, d.id, req.me.name || req.me.login) };
+  }));
 
   // receipts: HTML to print (80 mm)
   app.get('/print/loading', need(...LOADER, 'sales.view'), async (req, reply) => run(reply, () => ({

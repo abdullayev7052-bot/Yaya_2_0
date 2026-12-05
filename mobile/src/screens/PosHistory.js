@@ -113,9 +113,9 @@ export function PosHistory({ tick, onReturn, onDone }) {
           </>
         )}
       </ScrollView>
-      {d.status === 'posted' && <Btn title="Bekor qilish" kind="danger" disabled={busy} onPress={() => setCancel('')} />}
+      {d.status === 'posted' && (api.can('sales.pos_all') || (api.can('sales.pos_cancel_own') && d.created_by_id === api.me()?.id)) && <Btn title="Bekor qilish" kind="danger" disabled={busy} onPress={() => setCancel('')} />}
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        {d.type === 'sale' && d.status === 'posted' && <Btn title="Qaytarish" kind="ghost" style={{ flex: 1 }} onPress={goReturn} />}
+        {d.type === 'sale' && d.status === 'posted' && api.can('sales.pos_return') && <Btn title="Qaytarish" kind="ghost" style={{ flex: 1 }} onPress={goReturn} />}
         <Btn title="Chop etish" style={{ flex: 1 }} onPress={print} />
       </View>
     </View>

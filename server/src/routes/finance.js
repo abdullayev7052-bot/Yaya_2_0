@@ -38,7 +38,7 @@ export default async function financeRoutes(app, { db }) {
   app.get('/summary', guard('finance.view'), async () => balancesSummary(db));
   // Balanslar: every party (households, vendors, staff) and every cashbox.
   app.get('/balances', guard('finance.view'), async () => balancesDetail(db));
-  app.get('/pnl', guard('finance.view'), async (req) => profitLoss(db, { from: req.query.from || `${today().slice(0, 7)}-01`, to: req.query.to || today() }));
+  app.get('/pnl', guard('finance.pnl'), async (req) => profitLoss(db, { from: req.query.from || `${today().slice(0, 7)}-01`, to: req.query.to || today() }));
 
   // ---------------------------------------------------------------- cashboxes
   // Company cashboxes only (Asosiy, Seh): an agent's cashbox is on the agent's card.
@@ -97,29 +97,41 @@ export default async function financeRoutes(app, { db }) {
     return run(reply, () => { const d = createCashMove(db, b, ctx(req)); log(req, 'finance.cash_move', { id: d.id, amount: b.amount }); return finDoc(db, d.id); });
   });
   // ---------------------------------------------------------------- Kassa (Kirim / Chiqim)
-  // Who sees which cashbox: finance rights — all company cashboxes; a keeper — their own.
-  const fullCash = (req) => has(req, 'finance.view') || has(req, 'finance.cash');
-  const myBoxes = (req) => (fullCash(req) ? null : new Set(db.prepare('SELECT cashbox_id FROM cashbox_keepers WHERE user_id = ?').all(req.me.id).map((r) => r.cashbox_id)));
+  // Who sees which cashbox (Ruxsatlar 7.1–7.6): 7.4 — every company cashbox; 7.3 — the
+  // ones they keep; 7.2 — only what they did themselves; 7.1 — may put money in (into a
+  // cashbox they do not fully keep it waits for its keeper). 7.5 (any cashbox's
+  // operations) no longer shows the others' money by itself.
+  const fullCash = (req) => has(req, 'finance.view');
+  const myBoxes = (req) => (fullCash(req) ? null : new Set(has(req, 'finance.keeper') ? db.prepare('SELECT cashbox_id FROM cashbox_keepers WHERE user_id = ?').all(req.me.id).map((r) => r.cashbox_id) : []));
+  const ownTx = (req) => has(req, 'finance.own') || has(req, 'finance.cash_in') || has(req, 'finance.cash');
   const noCash = (reply) => reply.code(403).send({ error: "Kassaga ruxsat yo'q" });
+  const companyBoxes = () => db.prepare("SELECT id, name FROM cashboxes WHERE active = 1 AND COALESCE(kind, '') <> 'agent' ORDER BY is_main DESC, id").all();
   app.get('/cash', need(), async (req, reply) => {
     const mine = myBoxes(req);
-    if (mine && !mine.size) return noCash(reply);
+    if (mine && !mine.size && !ownTx(req)) return noCash(reply);
     const o0 = cashOverview(db);
     // my: 'full' | 'partial' | null — the form picks a cashbox the person fully answers for
     const kinds = new Map(db.prepare("SELECT cashbox_id, COALESCE(kind, 'full') k FROM cashbox_keepers WHERE user_id = ?").all(req.me.id).map((r) => [r.cashbox_id, r.k]));
     const o = { ...o0, boxes: o0.boxes.map((b) => ({ ...b, my: kinds.get(b.id) ?? null })) };
-    if (!mine) return { ...o, canCreate: has(req, 'finance.cash'), canCancel: has(req, 'finance.cash'), canTypes: has(req, 'finance.cash') };
+    if (!mine) return { ...o, canCreate: has(req, 'finance.cash'), canCancel: has(req, 'finance.cancel'), canTypes: has(req, 'finance.cash') };
     const boxes = o.boxes.filter((b) => mine.has(b.id));
-    return { ...o, boxes, total: boxes.reduce((s, b) => s + b.balance, 0), methods: o.methods.map((m) => ({ ...m, balance: boxes.reduce((s, b) => s + (b.methods.find((x) => x.id === m.id)?.balance ?? 0), 0) })),
-      canCreate: boxes.some((b) => canCash(db, req.me.id, b.id, 'payment_in') || canCash(db, req.me.id, b.id, 'expense_out')), canCancel: false, canTypes: false };
+    // where the form may put money: 7.5 — any cashbox; 7.1 — Kirim into any (waits unless a full keeper); else own
+    const anyBox = has(req, 'finance.cash');
+    const target = (dir) => companyBoxes().filter((b) => anyBox || (dir === 'in' && has(req, 'finance.cash_in'))
+      || canCash(db, req.me.id, b.id, dir === 'in' ? 'payment_in' : 'expense_out'))
+      .map((b) => ({ ...b, my: kinds.get(b.id) ?? null, balance: mine.has(b.id) ? o.boxes.find((x) => x.id === b.id)?.balance ?? null : null }));
+    const targets = { in: target('in'), out: target('out') };
+    return { ...o, boxes, own: !boxes.length, total: boxes.reduce((s, b) => s + b.balance, 0), methods: o.methods.map((m) => ({ ...m, balance: boxes.reduce((s, b) => s + (b.methods.find((x) => x.id === m.id)?.balance ?? 0), 0) })),
+      targets, canIn: targets.in.length > 0, canOut: targets.out.length > 0, canCreate: targets.in.length + targets.out.length > 0, canCancel: false, canTypes: false };
   });
   app.get('/cash/feed', need(), async (req, reply) => {
     const mine = myBoxes(req);
-    if (mine && !mine.size) return noCash(reply);
+    if (mine && !mine.size && !ownTx(req)) return noCash(reply);
     const cb = Number(req.query.cashboxId) || null;
-    if (mine && cb && !mine.has(cb)) return noCash(reply);
+    if (mine && cb && !mine.has(cb) && !ownTx(req)) return noCash(reply);
     const list = cashFeed(db, { cashboxId: cb, dir: req.query.dir || null, from: req.query.from || null, to: req.query.to || null, typeId: req.query.typeId || null, limit: req.query.limit });
-    return mine ? list.filter((r) => mine.has(r.cashbox_id)) : list;
+    // a kept cashbox: all of it; elsewhere: only what this person did
+    return mine ? list.filter((r) => mine.has(r.cashbox_id) || (ownTx(req) && r.by === req.actor)) : list;
   });
   const who = (req) => ({ userId: req.me.id, owner: !!req.me.owner });
   app.get('/cash/feed/:key', need(), async (req, reply) => {
@@ -128,8 +140,9 @@ export default async function financeRoutes(app, { db }) {
     const waiting = d.status === 'pending' || d.status === 'rejected';
     const canAccept = d.status === 'pending' && mayAcceptKirim(db, who(req), d.cashbox_id);
     const mine = myBoxes(req);
-    if (mine && !(waiting ? canAccept || d.created_by_id === req.me.id || mine.has(d.cashbox_id) : d.entries.some((e) => mine.has(e.cashbox_id)))) return noCash(reply);
-    return { ...d, canCancel: !!d.cancel && has(req, 'finance.cash'), canAccept };
+    const ownOne = ownTx(req) && (d.created_by_id === req.me.id || d.by === req.actor);
+    if (mine && !ownOne && !(waiting ? canAccept || d.created_by_id === req.me.id || mine.has(d.cashbox_id) : d.entries.some((e) => mine.has(e.cashbox_id)))) return noCash(reply);
+    return { ...d, canCancel: !!d.cancel && has(req, 'finance.cancel'), canAccept };
   });
   // Kutilmoqda: a Kirim into a cashbox the person is not a full keeper of waits for that
   // cashbox's full keeper — Qabul qilish (the money goes in) or Bekor qilish (nothing happens).
@@ -151,7 +164,7 @@ export default async function financeRoutes(app, { db }) {
     log(req, 'finance.cash_reject', { key: d.key, label: d.label, amount: d.amount, reason });
     return cashTxDetail(db, req.params.key);
   }));
-  app.post('/cash/feed/:key/cancel', guard('finance.cash'), async (req, reply) => run(reply, () => {
+  app.post('/cash/feed/:key/cancel', guard('finance.cancel'), async (req, reply) => run(reply, () => {
     const d = cashTxDetail(db, req.params.key);
     if (!d) return reply.code(404).send({ error: 'Topilmadi' });
     if (!d.cancel) return bad(reply, d.hint || "Bu yozuvni bu yerdan bekor qilib bo'lmaydi");
@@ -173,7 +186,9 @@ export default async function financeRoutes(app, { db }) {
   app.post('/cash/tx', need(), async (req, reply) => run(reply, () => {
     const b = req.body ?? {};
     const t = db.prepare('SELECT direction FROM cash_types WHERE id = ?').get(Number(b.typeId));
-    if (!has(req, 'finance.cash') && !(t && canCash(db, req.me.id, Number(b.cashboxId), t.direction === 'in' ? 'payment_in' : 'expense_out'))) return noCash(reply);
+    const inAny = t?.direction === 'in' && has(req, 'finance.cash_in')
+      && db.prepare("SELECT 1 FROM cashboxes WHERE id = ? AND active = 1 AND COALESCE(kind, '') <> 'agent'").get(Number(b.cashboxId));
+    if (!has(req, 'finance.cash') && !inAny && !(t && canCash(db, req.me.id, Number(b.cashboxId), t.direction === 'in' ? 'payment_in' : 'expense_out'))) return noCash(reply);
     const d = createCashTx(db, b, { ...ctx(req), owner: !!req.me.owner });
     log(req, 'finance.cash_tx', { id: d.id, number: d.number, typeId: b.typeId, amount: b.amount });
     return cashTxDetail(db, `d${d.id}`);
@@ -209,9 +224,14 @@ export default async function financeRoutes(app, { db }) {
     return { ok: true };
   });
   // ---------------------------------------------------------------- Balanslar
-  const BAL = ['finance.view', 'finance.cash', 'debts.view'];
-  app.get('/balances/role/:role', guard(...BAL), async (req, reply) => run(reply, () => roleBalances(db, req.params.role, { q: req.query.q })));
-  app.get('/balances/counterparties', guard(...BAL), async (req) => counterpartyBalances(db, { q: req.query.q }));
+  // 7.8 xonadonlar, 7.9 ta'minotchilar (and kontragentlar), 7.10 mijozlar va agentlar, 7.11 xodimlar
+  const BAL = ['debts.view', 'balances.vendors', 'balances.customers', 'balances.staff'];
+  const ROLE_BAL = { household: 'debts.view', vendor: 'balances.vendors', person: 'balances.customers', agent: 'balances.customers', staff: 'balances.staff' };
+  app.get('/balances/role/:role', guard(...BAL), async (req, reply) => {
+    if (!has(req, ROLE_BAL[req.params.role] ?? 'staff.manage')) return reply.code(403).send({ error: "Bu balanslarni ko'rishga ruxsat yo'q" });
+    return run(reply, () => roleBalances(db, req.params.role, { q: req.query.q }));
+  });
+  app.get('/balances/counterparties', guard('balances.vendors'), async (req) => counterpartyBalances(db, { q: req.query.q }));
   app.get('/balance-sets', guard(...BAL), async (req) => listBalanceSets(db, { from: req.query.from || null, to: req.query.to || null }));
   app.get('/balance-sets/candidates', guard('finance.cash', 'staff.manage'), async (req) => setCandidates(db, { q: req.query.q }));
   app.get('/balance-sets/:id', guard(...BAL), async (req, reply) => balanceSet(db, Number(req.params.id)) ?? reply.code(404).send({ error: 'Topilmadi' }));
