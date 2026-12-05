@@ -142,6 +142,12 @@ export default async function erpRoutes(app, { db }) {
     if (body.forSale !== undefined) d.for_sale = Number(!!body.forSale);
     if (body.asRaw !== undefined) d.as_raw = Number(!!body.asRaw);
     for (const k of PRODUCT_FIELDS) if (body[k] !== undefined) d[k] = str(body[k], k === 'note' ? 300 : 60);
+    // Yashikdagi soni: a whole number of 2 or more (empty = not sold by the box)
+    if (body.box_qty !== undefined) {
+      const n = body.box_qty === '' || body.box_qty == null ? null : Number(body.box_qty);
+      if (n != null && !(Number.isInteger(n) && n >= 2 && n <= 100000)) return bad(reply, "Yashikdagi soni: 2 yoki undan katta butun son bo'lsin");
+      d.box_qty = n;
+    }
     for (const k of PRODUCT_NUMS) {
       if (body[k] === undefined) continue;
       const n = optNum(body[k]);
@@ -161,8 +167,8 @@ export default async function erpRoutes(app, { db }) {
     for (const v of variants) {
       const vname = `${parent.name} / ${v}`;
       if (db.prepare('SELECT 1 FROM products WHERE lower(name) = lower(?)').get(vname)) continue;
-      ids.push(Number(db.prepare(`INSERT INTO products (name, kind, unit, category, netto_g, brutto_g, volume, volume_unit, shape, shelf_life_hours, note, parent_id, variant)
-        SELECT ?, kind, unit, category, netto_g, brutto_g, volume, volume_unit, shape, shelf_life_hours, note, id, ? FROM products WHERE id = ?`).run(vname, v, parent.id).lastInsertRowid));
+      ids.push(Number(db.prepare(`INSERT INTO products (name, kind, unit, category, netto_g, brutto_g, volume, volume_unit, shape, shelf_life_hours, note, box_qty, parent_id, variant)
+        SELECT ?, kind, unit, category, netto_g, brutto_g, volume, volume_unit, shape, shelf_life_hours, note, box_qty, id, ? FROM products WHERE id = ?`).run(vname, v, parent.id).lastInsertRowid));
     }
     return ids;
   };

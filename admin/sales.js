@@ -141,13 +141,14 @@ function orderForm(o, ctx) {
     ${o ? '' : `<label>Do'kon<select name="shop" required><option value="">— tanlang —</option>${shops.map((x) => `<option value="${x.id}">${esc(x.name)}${x.agent_name ? ` · ${esc(x.agent_name)}` : ''}</option>`).join('')}</select></label>`}
     <label>Yetkazish sanasi<input type="date" name="day" required value="${o?.delivery_date ?? addDays(todayLocal(), ctx.settings.next_order_days)}" min="${todayLocal()}"></label>
     <div class="table-wrap" style="max-height:46vh;overflow:auto"><table><thead><tr><th>Mahsulot</th><th class="num">Miqdor</th></tr></thead><tbody>
-      ${products.map((p) => `<tr><td>${esc(p.name)} <span class="muted">/${esc(p.unit)}</span></td><td class="num"><input type="number" min="0" step="any" data-q="${p.id}" value="${qty[p.id] ?? ''}" style="width:100px" placeholder="0"></td></tr>`).join('')}
+      ${products.map((p) => `<tr><td>${esc(p.name)} <span class="muted">/${esc(p.unit)}</span>${boxNote(p.box)}</td><td class="num">${boxQtyHtml(`data-q="${p.id}"`, qty[p.id], p.box, 100)}</td></tr>`).join('')}
     </tbody></table></div>
     <label>Izoh<input name="note" value="${esc(o?.note ?? '')}"></label>
     ${o?.locked ? `<p class="warn">O'zgartirish muddati o'tgan (${esc(o.lock_at)}). Panelda o'zgartirsangiz, ${dmy(o.production_day)} rejasi ham o'zgaradi.</p>` : ''}
     <p class="err" id="dlgErr"></p>
     <div class="actions"><button type="button" class="ghost" value="cancel">Bekor</button><button value="ok">Saqlash</button></div></form>`;
   const form = $('form', dlg);
+  wireBoxQty(form);
   $('button[value=cancel]', dlg).onclick = () => dlg.close();
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -595,18 +596,25 @@ views['sales-settings'] = async (v) => {
     <div class="card"><h2>Buyurtma va tashrif sozlamalari</h2>
       <p class="muted">Agent do'konda keyingi tashrif uchun buyurtma oladi. Do'konda bir vaqtda faqat bitta keyingi tashrif sanasi bo'ladi.
         Har tashrifda do'kondagi eski mahsulot to'liq qaytarib olinadi, shuning uchun tashriflar orasi kamida belgilangan kundan qisqa bo'lmaydi.</p>
-      <form id="st" class="grid2">${Object.entries(s.fields).map(([k, d]) => (k === 'orders_to_plan'
+      <form id="st" class="grid2">${Object.entries(s.fields).filter(([k]) => k !== 'box_mode').map(([k, d]) => (k === 'orders_to_plan'
         ? `<label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="${k}" ${s.values[k] ? 'checked' : ''} ${manage ? '' : 'disabled'}> ${esc(d.label)}</label>`
         : `<label>${esc(d.label)}<input type="number" name="${k}" min="${d.min}" max="${d.max}" step="1" value="${s.values[k]}" ${manage ? '' : 'disabled'}></label>`)).join('')}
         <p class="muted" style="grid-column:1/-1">Masalan: "Reja yetkazishdan 1 kun oldin" — 3-dekabrga yozilgan buyurtmalar 2-dekabr ishlab chiqarish rejasiga tushadi.
           "6 soat oldingacha" — ishlab chiqarish kuni 00:00 dan 6 soat oldin, ya'ni oldingi kun soat 18:00 gacha buyurtmani o'zgartirish mumkin.
 </p>
         ${manage ? '<div><button>Saqlash</button></div>' : ''}</form></div>
+    <div class="card"><h2>📦 Quti (yashik) turi bilan ishlash</h2>
+      <p class="muted">Yoqilsa, mahsulot kartasida <b>Yashikdagi soni</b> kiritilgan mahsulotlarda miqdor <b>yashik + dona</b> bilan kiritiladi:
+        Sotuv oynasi (monoblok, telefon), Yuklama va Buyurtmalarda. Masalan yashikda 11 ta bo'lsa: 5 yashik → 55, 5 yashik + 3 → 58. Cheklarda "5 yashik + 3 (58)" yoziladi.
+        Hujjatlarga faqat jami miqdor yoziladi. O'chirilsa — hammasi faqat dona bilan, hozirgidek.</p>
+      <label style="display:flex;flex-direction:row;align-items:center;gap:10px;font-size:16px;color:var(--text)"><input type="checkbox" id="boxMode" style="width:20px;height:20px;flex:none" ${s.values.box_mode ? 'checked' : ''} ${manage ? '' : 'disabled'}>
+        <span><b>Quti turi bilan ishlash</b> — ${s.values.box_mode ? '<span style="color:var(--ok)">yoqilgan</span>' : '<span class="muted">o\'chirilgan</span>'}</span></label></div>
     ${pc ? `<div class="card"><h2>Oddiy savdo kassasi</h2>
       <p class="muted">Sotuvchi / omborchi oddiy savdoda olgan <b>naqd</b> pul shu kassaga tushadi, qaytarishda pul shu kassadan beriladi. Karta va o'tkazma — Asosiy kassaga.</p>
       <div class="row"><label>Kassa<select id="posBox" ${manage ? '' : 'disabled'}>${pc.boxes.map((b) => `<option value="${b.id}" ${b.id === pc.cashboxId ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label></div></div>` : ''}
     <div class="card" id="rcpt"></div>`;
   receiptCard($('#rcpt', v), manage);
+  $('#boxMode', v)?.addEventListener('change', act(async (e) => { await salesApi('PUT', '/settings', { box_mode: Number(e.target.checked) }); flash(e.target.checked ? 'Quti turi bilan ishlash yoqildi' : "Quti turi bilan ishlash o'chirildi"); route(); }));
   $('#posBox', v)?.addEventListener('change', act(async (e) => { await api('PUT', '/pos-cashbox', { cashboxId: Number(e.target.value) }, '/api/erp/finance'); flash('Oddiy savdo kassasi saqlandi'); }));
   if (!manage) return;
   const tform = (t = {}) => [{ name: 'name', label: 'Nomi', value: t.name, required: true }, ...(t.id ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: t.active }] : [])];
@@ -629,7 +637,7 @@ views['sales-settings'] = async (v) => {
   $('#st', v).onsubmit = act(async (e) => {
     e.preventDefault();
     const fm = e.target;
-    const body = Object.fromEntries(Object.keys(s.fields).map((k) => [k, k === 'orders_to_plan' ? Number(fm[k].checked) : Number(fm[k].value)]));
+    const body = Object.fromEntries(Object.keys(s.fields).filter((k) => k !== 'box_mode').map((k) => [k, k === 'orders_to_plan' ? Number(fm[k].checked) : Number(fm[k].value)]));
     await salesApi('PUT', '/settings', body);
     flash('Saqlandi');
     route();
@@ -703,7 +711,7 @@ views.loading = async (v) => {
   const extra = [];
   const box = $('#sheet', v);
   const draw = () => {
-    const rows = [...sheet.totals, ...extra.map((pid) => { const p = products.find((x) => x.id === pid); return { product_id: pid, product: p.name, unit: p.unit, order_qty: 0, loaded: 0, left: 0, stock: null }; })];
+    const rows = [...sheet.totals, ...extra.map((pid) => { const p = products.find((x) => x.id === pid); return { product_id: pid, product: p.name, unit: p.unit, box: p.box, order_qty: 0, loaded: 0, left: 0, stock: null }; })];
     box.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2>${esc(sheet.agent.name)} — ${dmy(sheet.day)}</h2>
         <div class="row"><button class="ghost" id="prAll">🖨 Hammasini chop etish</button><button class="ghost" id="prSum">🖨 Agent uchun jami</button></div></div>
       <p class="muted">Mashina: <b>${esc(sheet.vehicle ? `${sheet.vehicle.name} ${sheet.vehicle.plate ?? ''}` : "biriktirilmagan — Savdo → Mashinalar")}</b></p>
@@ -716,10 +724,10 @@ views.loading = async (v) => {
       <p class="muted">Bu sotuv emas — mahsulot mashinaga o'tadi. Agent telefonida qabul qilmaguncha ombordan chiqmaydi. Agent rad etsa, xatoni to'g'irlab qayta yuboring.
         <b>Zaxira</b> — buyurtmadan tashqari qo'shimcha mahsulot.</p>
       <div class="table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">Buyurtma</th><th class="num">Yuklangan</th><th class="num">Omborda</th><th class="num">Buyurtma uchun</th><th class="num">Zaxira</th></tr></thead><tbody>
-      ${rows.map((t) => `<tr><td>${esc(t.product)} <span class="muted">/${esc(t.unit)}</span></td><td class="num">${fmtNum(t.order_qty, 3)}</td><td class="num">${t.loaded ? fmtNum(t.loaded, 3) : '—'}</td>
+      ${rows.map((t) => `<tr><td>${esc(t.product)} <span class="muted">/${esc(t.unit)}</span>${boxNote(t.box)}</td><td class="num">${fmtNum(t.order_qty, 3)}</td><td class="num">${t.loaded ? fmtNum(t.loaded, 3) : '—'}</td>
         <td class="num">${t.stock == null ? '—' : fmtNum(t.stock, 3)}</td>
-        <td class="num"><input type="number" min="0" step="any" style="width:90px" data-o="${t.product_id}" value="${qty.get(t.product_id)?.order || ''}"></td>
-        <td class="num"><input type="number" min="0" step="any" style="width:90px" data-r="${t.product_id}" value="${qty.get(t.product_id)?.reserve || ''}"></td></tr>`).join('')}
+        <td class="num">${boxQtyHtml(`data-o="${t.product_id}"`, qty.get(t.product_id)?.order, t.box)}</td>
+        <td class="num">${boxQtyHtml(`data-r="${t.product_id}"`, qty.get(t.product_id)?.reserve, t.box)}</td></tr>`).join('')}
       </tbody></table></div>
       <div class="row" style="margin-top:8px"><label>Zaxiraga mahsulot qo'shish<select id="addP"><option value="">— tanlang —</option>${products.filter((p) => !rows.some((r) => r.product_id === p.id)).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
         <button id="send" ${sheet.vehicle ? '' : 'disabled'}>Agentga yuborish</button><label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="autoPr" checked> yuborgach cheklarni chop etish</label></div></div>` : ''}
@@ -741,6 +749,7 @@ views.loading = async (v) => {
       route();
     }); });
     if (!loader) return;
+    wireBoxQty(box);
     const sync = () => {
       $$('[data-o]', box).forEach((i) => { qty.set(Number(i.dataset.o), { ...(qty.get(Number(i.dataset.o)) ?? {}), order: Number(i.value || 0) }); });
       $$('[data-r]', box).forEach((i) => { qty.set(Number(i.dataset.r), { ...(qty.get(Number(i.dataset.r)) ?? {}), reserve: Number(i.value || 0) }); });

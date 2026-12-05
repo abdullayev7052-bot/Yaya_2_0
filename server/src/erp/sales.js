@@ -27,6 +27,8 @@ export const SALES_SETTINGS = {
   orders_to_plan: { def: 1, min: 0, max: 1, label: 'Buyurtmalar ishlab chiqarish rejasiga aylansin' },
   plan_offset_days: { def: 1, min: 0, max: 7, label: 'Reja yetkazishdan necha kun oldin (kun)' },
   order_lock_hours: { def: 6, min: 0, max: 72, label: "Buyurtmani ishlab chiqarish kunidan necha soat oldingacha o'zgartirish mumkin" },
+  // Quti turi bilan ishlash: quantities as "yashik + dona" where the card has a box size (erp/box.js)
+  box_mode: { def: 0, min: 0, max: 1, label: 'Quti (yashik) turi bilan ishlash' },
 };
 export function salesSettings(db) {
   return Object.fromEntries(Object.entries(SALES_SETTINGS).map(([k, d]) => {

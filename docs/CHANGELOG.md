@@ -2,6 +2,15 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya 2.0 — Yashikdagi soni va "Quti turi bilan ishlash", 2026-12-05
+- **Mahsulot kartasi** (Ombor → Mahsulotlar): yangi maydon **📦 Yashikdagi soni** — 1 yashikka shu mahsulotdan nechta birlik sig'adi (masalan 11). O'lchov birligidan alohida, pastda turadi; bo'sh qoldirilsa mahsulot yashik bilan sotilmaydi. Butun son, kamida 2. Variantlar asosiy mahsulotdan oladi.
+- **Savdo sozlamalari**: alohida kartada **Quti turi bilan ishlash** (yoqib-o'chirish, butun korxona uchun). O'chiq bo'lsa hammasi hozirgidek faqat dona bilan.
+- Yoqilganda yashik soni kiritilgan mahsulotlarda miqdor **yashik + dona** bilan kiritiladi (5 yashik → 55, 5 yashik + 3 → 58, jami yonida ko'rinadi):
+  - Sotuv oynasi savati (monoblok va telefon; raqam tugmalari bilan ham, maydon bosilganda belgilanadi);
+  - Yuklama (panel): "Buyurtma uchun" va "Zaxira" ustunlari;
+  - Buyurtmalar: panel va Yaya Agent ilovasi.
+- **Cheklar** (sotuv cheki, yuklama — do'kon cheki va agent uchun jami): "5 yashik + 3 (58)". Hujjatlarga faqat jami miqdor yoziladi.
+
 ## Yaya 2.0 — Sotuv savati: miqdor kiritish tuzatildi, 2026-12-04
 - Savatdagi miqdorni o'chirish (klaviaturadagi ⌫ yoki monoblok raqam tugmalaridagi ⌫) endi mahsulotni savatdan o'chirmaydi. Maydon bo'sh qoldirilsa — avvalgi miqdor qoladi. Mahsulotni o'chirish faqat 🗑 tugmasi bilan.
 - Miqdor bosilganda u avtomatik belgilanadi: yozilgan birinchi raqam eski miqdor o'rnini egallaydi (masalan 1 turganda 5 bosilsa — 5, 15 emas). Telefon klaviaturasida ham, monoblokning raqam tugmalarida ham.

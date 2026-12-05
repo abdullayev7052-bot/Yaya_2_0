@@ -81,6 +81,28 @@ function flash(msg, kind = 'ok') {
 }
 // Wraps an async action so any error is shown instead of silently lost.
 const act = (fn) => async (...args) => { try { await fn(...args); } catch (e) { flash(e.message, 'err'); } };
+// Yashik + dona ("Quti turi bilan ishlash", Savdo sozlamalari): a product whose card has a box
+// size (box, from the server only while the mode is on) takes "yashik" and "dona"; the total
+// goes into a hidden input carrying the caller's attribute, which the page reads as before.
+function boxQtyHtml(attr, value, box, width = 90) {
+  const v = Number(value) || 0;
+  if (!box) return `<input type="number" min="0" step="any" ${attr} value="${v || ''}" style="width:${width}px" placeholder="0">`;
+  const full = Math.floor(v / box + 1e-9);
+  const rest = Math.round((v - full * box) * 1000) / 1000;
+  return `<span class="boxq" data-box="${box}" style="display:inline-flex;gap:4px;align-items:center;white-space:nowrap">
+    <input type="number" min="0" step="1" class="bxY" value="${full || ''}" style="width:60px" placeholder="0" title="Yashik (${box} tadan)"><span class="muted">yashik +</span>
+    <input type="number" min="0" step="any" class="bxD" value="${rest || ''}" style="width:60px" placeholder="0" title="Dona"><input type="hidden" ${attr} value="${v || ''}">
+    <b class="bxT" style="min-width:48px;text-align:right">${v ? `= ${fmtNum(v, 3)}` : ''}</b></span>`;
+}
+function wireBoxQty(root) {
+  $$('.boxq', root).forEach((w) => {
+    const box = Number(w.dataset.box);
+    const [y, d, h, t] = [$('.bxY', w), $('.bxD', w), $('input[type=hidden]', w), $('.bxT', w)];
+    const upd = () => { const tot = Math.round(((Number(y.value) || 0) * box + (Number(d.value) || 0)) * 1000) / 1000; h.value = tot || ''; t.textContent = tot ? `= ${fmtNum(tot, 3)}` : ''; };
+    y.oninput = upd; d.oninput = upd;
+  });
+}
+const boxNote = (box) => (box ? ` <span class="badge" title="Yashikdagi soni">📦 ${box}</span>` : '');
 
 // Generic dialog form. fields: [{name,label,type,value,options:[[v,t]],required,hint}]
 // Photos (products, staff): picked from the device, cropped to a square and shrunk to

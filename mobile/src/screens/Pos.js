@@ -3,7 +3,7 @@ import { Modal, Pressable, ScrollView, Text, TextInput, View, useWindowDimension
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
 import { notify } from '../dialog';
-import { Btn, Err, Photo, SearchBar, fmtMoney, kioskClear, kioskField, textMatch, toNumber, useLoad } from '../components';
+import { BoxQty, Btn, Err, Photo, SearchBar, fmtMoney, kioskClear, kioskField, textMatch, toNumber, useLoad } from '../components';
 import { C, fmtQty, s } from '../ui';
 import { printHtml } from './Loading';
 
@@ -248,7 +248,15 @@ export function Pos({ onDone, preset, onPresetUsed }) {
               <Text style={[s.text, { fontWeight: '600' }]} numberOfLines={1}>{l.p.name}</Text>
               <Text style={s.muted}>{fmtMoney(l.p.price)} so'm</Text>
               <Text style={[s.text, { fontWeight: '700' }]}>{fmtMoney(l.sum)} so'm</Text>
+              {/* a product sold by the box: yashik + dona (emptying never removes it — the bin does) */}
+              {!!l.p.box && (
+                <View style={{ marginTop: 6, gap: 2 }}>
+                  <BoxQty box={l.p.box} value={String(l.qty)} onChange={(v) => { const n = toNumber(v || 0); if (n > 0) setQty(l.productId, n); }} />
+                  <Text style={[s.muted, { fontSize: 13 }]}>📦 1 yashikda {l.p.box} {l.p.unit}</Text>
+                </View>
+              )}
             </View>
+            {!l.p.box && <>
             <Pressable onPress={() => setQty(l.productId, r2(l.qty - 1))} style={[s.btnGhost, { paddingHorizontal: 14, paddingVertical: 8 }]}><Text style={s.btnGhostText}>−</Text></Pressable>
             {editQty === l.productId ? (
               // the quantity opens selected: the first digit typed replaces it. Emptying the field
@@ -260,6 +268,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
               <Pressable onPress={() => { setQtyDraft(String(l.qty)); setEditQty(l.productId); }} style={{ minWidth: 50, alignItems: 'center' }}><Text style={{ fontSize: 20, fontWeight: '700', color: C.text }}>{fmtQty(l.qty)}</Text></Pressable>
             )}
             <Pressable onPress={() => setQty(l.productId, r2(l.qty + 1))} style={[s.btnGhost, { paddingHorizontal: 14, paddingVertical: 8 }]}><Text style={s.btnGhostText}>+</Text></Pressable>
+            </>}
             <Pressable onPress={() => setQty(l.productId, 0)} hitSlop={8}><Text style={{ fontSize: 18 }}>🗑</Text></Pressable>
           </View>
         ))}

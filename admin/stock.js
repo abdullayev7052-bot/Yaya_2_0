@@ -611,13 +611,15 @@ const stockTabs = {
         { name: 'sku', label: 'Artikul', value: x?.sku }, { name: 'barcode', label: 'Shtrix-kod', value: x?.barcode },
         { name: 'category', label: 'Turkum', type: 'select', options: [['', '— tanlanmagan —'], ...cats.map((c) => [c, c]), ['__new', '+ Yangi turkum...']], value: x?.category ?? '' },
         { name: 'asRaw', label: 'Xomashyo — tayyor / yarim tayyor mahsulot boshqa ishlab chiqarishda xomashyo sifatida ham ishlatiladi', type: 'checkbox', value: !!x?.as_raw },
+        { name: 'box_qty', label: '📦 Yashikdagi soni — 1 yashikda nechta (savdo uchun)', type: 'number', step: '1', min: 2, value: x?.box_qty, placeholder: "Bo'sh — yashik bilan sotilmaydi",
+          hint: `O'lchov birligi emas! 1 yashikka shu mahsulotdan nechta ${x?.unit || 'birlik'} sig'adi (masalan 11). Savdo sozlamalarida "Quti turi bilan ishlash" yoqilganda Sotuv, Yuklama va Buyurtmalarda yashik bilan kiritiladi: 5 yashik → 55.` },
         ...(x ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: !!x.active }] : []),
       ],
       onSubmit: async (d) => {
         const body = { ...d };
         if (body.category === '__new') body.category = ($('#dlg [name=newCat]')?.value || '').trim();
         if (body.category === '') body.category = null;
-        for (const k of ['netto_g', 'brutto_g', 'volume', 'shelf_life_hours']) body[k] = d[k] === '' ? null : Number(d[k]);
+        for (const k of ['netto_g', 'brutto_g', 'volume', 'shelf_life_hours', 'box_qty']) body[k] = d[k] === '' ? null : Number(d[k]);
         delete body.addVariants;
         if (!x && !body.hasVariants) delete body.variants;
         await (x ? erp('PATCH', `/products/${x.id}`, body) : erp('POST', '/products', body));

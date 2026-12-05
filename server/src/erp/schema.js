@@ -743,6 +743,8 @@ export const PRODUCT_COLUMNS = [['photo', 'TEXT'],
   ['parent_id', 'INTEGER REFERENCES products(id)'],
   ['variant', 'TEXT'],
   ['has_variants', 'INTEGER NOT NULL DEFAULT 0'],
+  // Yashikdagi soni: how many of it (in its own unit) one box holds — erp/box.js
+  ['box_qty', 'INTEGER'],
 ];
 
 // Added to lots: qty0 = quantity the lot was created with; provisional = cost not

@@ -5,7 +5,7 @@ import * as api from '../api';
 import * as store from '../db';
 import { ask, notify } from '../dialog';
 import { distanceM, fmtDistance, openRoute, startLocation, useMyLocation } from '../geo';
-import { Btn, Chip, Err, Header, SearchBar, addDays, fmtDay, fmtMoney, kioskField, textMatch, toNumber, useLoad } from '../components';
+import { BoxQty, Btn, Chip, Err, Header, SearchBar, addDays, fmtDay, fmtMoney, kioskField, textMatch, toNumber, useLoad } from '../components';
 import { C, fmtQty, s } from '../ui';
 
 // The agent's part of the app (stages 11.2–11.4): the morning load to accept, my
@@ -301,7 +301,14 @@ function ShopRow({ x, b, loc, onOpen }) {
   );
 }
 
-function QtyLine({ name, unit, value, onChange }) {
+function QtyLine({ name, unit, value, onChange, box = null }) {
+  // a product sold by the box ("Quti turi bilan ishlash"): yashik + dona
+  if (box) return (
+    <View style={{ paddingVertical: 6, gap: 4, borderBottomWidth: 1, borderColor: C.line }}>
+      <Text style={s.text}>{name} <Text style={s.muted}>· 📦 {box} {unit}</Text></Text>
+      <BoxQty box={box} value={value} onChange={onChange} />
+    </View>
+  );
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, borderBottomWidth: 1, borderColor: C.line }}>
       <Text style={[s.text, { flex: 1 }]}>{name}</Text>
@@ -369,7 +376,7 @@ export function AgentOrder({ shopId, onBack, onDone }) {
         <View style={[s.card, { gap: 2 }]}>
           <Text style={[s.muted, { marginBottom: 4 }]}>Mahsulotlar</Text>
           {offer.map((p) => (
-            <QtyLine key={p.id} name={p.name} unit={p.unit} value={values[p.id] ?? ''}
+            <QtyLine key={p.id} name={p.name} unit={p.unit} box={p.box} value={values[p.id] ?? ''}
               onChange={(v) => !locked && setQty({ ...values, [p.id]: v })} />
           ))}
           <Text style={[s.text, { textAlign: 'right', marginTop: 6, fontWeight: '700' }]}>Jami: {fmtQty(total)}</Text>

@@ -533,3 +533,36 @@ export const READABLE = { width: '100%', maxWidth: 1100, alignSelf: 'center' };
 
 // Forms (a few fields and a button) are narrower still on a wide screen.
 export const FORM = { width: '100%', maxWidth: 760, alignSelf: 'center' };
+
+// Yashik + dona ("Quti turi bilan ishlash", Savdo sozlamalari): two fields for a product
+// whose card has a box size (box — sent by the server only while the mode is on). value /
+// onChange carry the total as a string, as a plain quantity field does: 5 yashik + 3 → "58".
+const r3q = (n) => Math.round(n * 1000) / 1000;
+export function BoxQty({ box, value, onChange, width = 62 }) {
+  const tot = toNumber(value || 0) || 0;
+  const split = (t) => { const f = Math.floor(t / box + 1e-9); const r = r3q(t - f * box); return [f ? String(f) : '', r ? String(r) : '']; };
+  const [yd, setYd] = useState(() => split(tot));
+  const ref = useRef(yd);
+  ref.current = yd;
+  const sum = (p) => r3q((toNumber(p[0] || 0) || 0) * box + (toNumber(p[1] || 0) || 0));
+  // the total changed from outside (+ / − or a product tile): show it split again
+  useEffect(() => { if (Math.abs(sum(ref.current) - tot) > 1e-6) setYd(split(tot)); }, [tot, box]);
+  const set = (i, v) => {
+    const n = [...ref.current];
+    n[i] = i === 0 ? String(v).replace(/[^0-9]/g, '') : v;
+    ref.current = n; setYd(n);
+    const t = sum(n);
+    onChange(t ? String(t) : '');
+  };
+  const field = { paddingVertical: 6, fontSize: 18, textAlign: 'center', width };
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <TextInput style={[s.input, field]} keyboardType="number-pad" selectTextOnFocus value={yd[0]} placeholder="0" placeholderTextColor={C.placeholder}
+        {...kioskField(yd[0], (v) => set(0, v), { fresh: true })} accessibilityLabel="Yashik" />
+      <Text style={[s.muted, { fontSize: 14 }]}>yashik +</Text>
+      <TextInput style={[s.input, field]} keyboardType="decimal-pad" selectTextOnFocus value={yd[1]} placeholder="0" placeholderTextColor={C.placeholder}
+        {...kioskField(yd[1], (v) => set(1, v), { fresh: true })} accessibilityLabel="Dona" />
+      <Text style={[s.text, { fontWeight: '700', minWidth: 44 }]}>{tot ? `= ${r3q(tot)}` : ''}</Text>
+    </View>
+  );
+}

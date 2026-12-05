@@ -271,7 +271,7 @@ export function posReceipt(db, id, sellerName) {
     title: `${d.type === 'sale' ? 'Sotuv cheki' : `Qaytarish cheki (${d.kind === 'expired' ? "muddati o'tgan" : 'toza'})`}${d.status === 'cancelled' ? ' — BEKOR QILINGAN' : ''}`,
     number: d.label, day: new Date(Date.parse(d.doc_date) + 5 * 3600e3).toISOString().slice(0, 10), agent: d.seller ?? sellerName, agentLabel: 'Sotuvchi', vehicle: null,
     shop: d.person ? { name: d.person.name, phone: d.person.phone } : { name: 'Mijoz' }, shopLabel: 'Mijoz',
-    items: d.lines.map((l) => ({ name: l.product, qty: l.qty, price: l.price, sum: l.sum })), total: d.total,
+    items: d.lines.map((l) => ({ productId: l.product_id, name: l.product, qty: l.qty, price: l.price, sum: l.sum })), total: d.total,
     debtBefore: d.balance_before, debtAfter: d.balance_after,
     payments: pays ? Object.entries(pays).map(([k, a]) => ({ label: METHODS[k] ?? k, amount: a })) : null,
   });

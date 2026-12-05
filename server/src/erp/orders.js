@@ -163,7 +163,7 @@ export function agentBoard(db, userId) {
       ROUND(c.opening_balance + COALESCE((SELECT SUM(amount) FROM party_entries p WHERE p.party_type = 'customer' AND p.party_id = c.id), 0), 2) AS balance
     FROM customers c LEFT JOIN customer_types t ON t.id = c.type_id WHERE c.agent_id = ? AND c.active = 1 ORDER BY c.next_visit IS NULL, c.next_visit, c.name`).all(userId);
   const open = db.prepare(`${ORDER_SELECT} WHERE o.agent_id = ? AND o.status <> 'cancelled' AND o.delivery_date >= ? ORDER BY o.delivery_date`).all(userId, today).map((o) => withLines(db, o));
-  const products = sellable(db).map((p) => ({ id: p.id, name: p.name, unit: p.unit }));
+  const products = sellable(db).map((p) => ({ id: p.id, name: p.name, unit: p.unit, box: p.box }));
   const ad = agentDay(db, userId);
   return {
     today, settings: s, defaultDate: addDays(today, s.next_order_days), minDate: addDays(today, s.min_visit_days), products,

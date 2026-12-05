@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { StockError, cancelDocTx, createDoc, getDoc, homeWarehouse, postDoc, productBalance, r3, rejectDoc } from './stock.js';
 import { getSetting, setSetting } from '../settings.js';
 import { priceFor, shopBalance } from './sales.js';
+import { boxOf, boxText } from './box.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
@@ -56,9 +57,10 @@ export function loadingSheet(db, { day, agentId }) {
     const p = db.prepare('SELECT name, unit FROM products WHERE id = ?').get(pid);
     tot.set(pid, { product_id: pid, product: p.name, unit: p.unit, order_qty: 0 });
   }
+  const bx = boxOf(db);
   const totals = [...tot.values()].map((t) => {
     const wh = homeWarehouse(db, t.product_id);
-    return { ...t, loaded: loaded.get(t.product_id) ?? 0, left: r3(Math.max(0, t.order_qty - (loaded.get(t.product_id) ?? 0))),
+    return { ...t, box: bx(db.prepare('SELECT box_qty FROM products WHERE id = ?').get(t.product_id)?.box_qty), loaded: loaded.get(t.product_id) ?? 0, left: r3(Math.max(0, t.order_qty - (loaded.get(t.product_id) ?? 0))),
       warehouse_id: wh, stock: wh ? r3(productBalance(db, { warehouseId: wh }, t.product_id)) : null };
   }).sort((a, b) => a.product.localeCompare(b.product));
   return { day, agent, vehicle: vehicle && { id: vehicle.id, name: vehicle.name, plate: vehicle.plate }, shops, totals, loads };
@@ -258,8 +260,10 @@ function receiptBody(db, cfg, data) {
     shop: () => (data.shop ? kv(data.shopLabel ?? "Do'kon", esc(data.shop.name)) : ''),
     contact: () => (data.shop && (data.shop.owner || data.shop.phone) ? kv(data.shopLabel ? 'Telefon' : 'Egasi', esc([data.shop.owner, data.shop.phone].filter(Boolean).join(', '))) : ''),
     address: () => (data.shop?.address ? `<div class="sm">${esc(data.shop.address)}</div>` : ''),
-    items: () => `<table><thead><tr><th>Mahsulot</th><th class="r">Soni</th>${data.summary ? '' : '<th class="r">Narx</th><th class="r">Summa</th>'}</tr></thead><tbody>
-      ${data.items.map((i) => `<tr><td>${esc(i.name)}</td><td class="r">${num(i.qty, 3)}</td>${data.summary ? '' : `<td class="r">${num(i.price)}</td><td class="r">${num(i.sum)}</td>`}</tr>`).join('')}</tbody></table>`,
+    items: () => { const bx = boxOf(db); const boxes = new Map(db.prepare('SELECT id, box_qty FROM products WHERE box_qty IS NOT NULL').all().map((p) => [p.id, bx(p.box_qty)]));
+      const q = (i) => (boxes.get(i.productId) ? esc(boxText(i.qty, boxes.get(i.productId))) : num(i.qty, 3));
+      return `<table><thead><tr><th>Mahsulot</th><th class="r">Soni</th>${data.summary ? '' : '<th class="r">Narx</th><th class="r">Summa</th>'}</tr></thead><tbody>
+      ${data.items.map((i) => `<tr><td>${esc(i.name)}</td><td class="r">${q(i)}</td>${data.summary ? '' : `<td class="r">${num(i.price)}</td><td class="r">${num(i.sum)}</td>`}</tr>`).join('')}</tbody></table>`; },
     total: () => kv('Jami', data.summary ? `${num(data.totalQty, 3)} birlik` : `${num(data.total)} so'm`),
     debt_before: () => (data.debtBefore != null ? kv('Oldingi qarz', `${num(data.debtBefore)} so'm`) : ''),
     debt_after: () => (data.debtAfter != null ? kv('Keyingi qarz', `${num(data.debtAfter)} so'm`) : ''),
@@ -294,10 +298,10 @@ function receiptPage(cfg, sections) {
 function shopReceiptData(db, sheet, shop) {
   return { title: 'Yuklama — do\'kon cheki', number: `B-${shop.number}`, day: sheet.day, agent: sheet.agent.name, vehicle: sheet.vehicle?.name,
     shop: { name: shop.shop, owner: shop.owner, phone: shop.phone, address: shop.address },
-    items: shop.lines.map((l) => ({ name: l.product, qty: l.qty, price: l.price, sum: l.sum })), total: shop.total_sum, debtBefore: shop.debt, debtAfter: r2(shop.debt + shop.total_sum) };
+    items: shop.lines.map((l) => ({ productId: l.product_id, name: l.product, qty: l.qty, price: l.price, sum: l.sum })), total: shop.total_sum, debtBefore: shop.debt, debtAfter: r2(shop.debt + shop.total_sum) };
 }
 function summaryData(sheet, load) {
-  const items = load ? load.lines.map((l) => ({ name: l.product, qty: l.qty })) : sheet.totals.map((t) => ({ name: t.product, qty: t.order_qty }));
+  const items = load ? load.lines.map((l) => ({ productId: l.product_id, name: l.product, qty: l.qty })) : sheet.totals.map((t) => ({ productId: t.product_id, name: t.product, qty: t.order_qty }));
   const reserve = load ? load.lines.filter((l) => l.reserve_qty > 0) : [];
   return { title: 'Yuklama — agent uchun jami', number: load ? `Y-${load.number}` : null, day: sheet.day, agent: sheet.agent.name, vehicle: sheet.vehicle?.name, summary: true, items,
     totalQty: r3(items.reduce((a, i) => a + i.qty, 0)),

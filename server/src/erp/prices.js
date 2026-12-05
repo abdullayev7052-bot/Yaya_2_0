@@ -17,6 +17,7 @@
 //    shops at all). The agent will set each shop's price inside the range in the Yaya
 //    Agent app. Until that app runs there are no shop sales: only the agent buys (1-narx).
 import { StockError } from './stock.js';
+import { boxOf } from './box.js';
 import { CP_ROLES, listCounterparties, priceKeysOf } from './counterparties.js';
 
 export const PRICE_LAYERS = { agents: 'Barcha agentlar (1-narx)', staff: 'Xodimlar', vendors: "Ta'minotchilar", households: 'Xonadonlar' };
@@ -28,8 +29,10 @@ const r2 = (n) => Math.round(n * 100) / 100;
 const J = (v) => { try { return JSON.parse(v); } catch { return []; } };
 
 // Products a price can be set for (finished / semi, or marked for sale earlier).
-export const priceableProducts = (db) => db.prepare(`SELECT id, name, unit, kind, photo FROM products
-  WHERE active = 1 AND kind <> 'milk' AND has_variants = 0 AND (kind IN ('finished', 'semi') OR for_sale = 1) ORDER BY name`).all();
+// box: the Yashikdagi soni to offer (null when "Quti turi bilan ishlash" is off or none is set)
+export const priceableProducts = (db) => { const bx = boxOf(db); return db.prepare(`SELECT id, name, unit, kind, photo, box_qty FROM products
+  WHERE active = 1 AND kind <> 'milk' AND has_variants = 0 AND (kind IN ('finished', 'semi') OR for_sale = 1) ORDER BY name`).all()
+  .map(({ box_qty, ...p }) => ({ ...p, box: bx(box_qty) })); };
 
 const typeRow = (t) => (t ? { ...t, targets: J(t.targets) } : null);
 export function listPriceTypes(db) {
