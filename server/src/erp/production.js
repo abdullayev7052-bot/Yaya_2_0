@@ -371,8 +371,10 @@ export function shiftSeparation(db, userId) {
 // ---------------------------------------------------------------- the technologist's milk
 // Received milk: the technologist picks the accepted collector shifts whose milk this
 // shift used (their milk is already in "Sut ombori"). A collector shift is counted
-// in one technologist shift only. Their real quantities make "Qabul qilingan sut",
-// and their cost becomes the cost of the milk this shift used.
+// in one technologist shift only. Their real quantities make "Qabul qilingan sut" — only
+// for the close's calculation: the milk itself always leaves Sut ombori FIFO (oldest first,
+// below zero only where the warehouse allows it), whatever was counted or inventoried.
+const CHOSEN_SHIFT_COST = false;
 const milkDocsOf = (db, ids) => (ids.length ? db.prepare(`SELECT s.id AS shift_id, d.id AS doc_id FROM shifts s JOIN docs d ON d.uuid = 'shift-' || s.client_uuid
   WHERE s.id IN (${ids.map(() => '?').join(',')}) AND d.type = 'milk_in' AND d.status = 'posted'`).all(...ids) : []);
 export function milkShifts(db, prodShift) {
@@ -1362,7 +1364,9 @@ export function closeShift(db, shiftId, body, { actor, approve = false }) {
       const c = r2(takeOut(db, ctx, { productId: milkId, h: milkH, qty: l.qty, lineId: lid, kind: 'loss' }).reduce((a, x) => a + x.cost, 0));
       return { ...l, lineId: lid, cost: c };
     });
-    // 2. the shift's milk at the chosen collector shifts' cost
+    // 2. the shift's milk stays at its FIFO cost (user rule 2026-12-06): the technologist takes
+    // milk from Sut ombori oldest first; the collector shifts chosen only count the received
+    // milk for the close (received − used = loss), they never change which milk or what cost.
     const taskDocs = db.prepare("SELECT doc_id FROM prod_tasks WHERE shift_id = ? AND status = 'done' AND doc_id IS NOT NULL").all(s.id).map((t) => t.doc_id);
     const docs = [...taskDocs, docId];
     const consumed = db.prepare(`SELECT * FROM stock_moves WHERE warehouse_id = ? AND product_id = ? AND qty < 0 AND kind IN ('consume','loss')
@@ -1370,7 +1374,8 @@ export function closeShift(db, shiftId, body, { actor, approve = false }) {
     const T = r3(consumed.reduce((a, m) => a - m.qty, 0));
     const Cold = r2(consumed.reduce((a, m) => a - m.cost, 0));
     let unitNew = T > 0 ? Cold / T : 0;
-    if (T > EPS && (sum.milk_shifts.length || s.carry_from)) {
+    // the old "chosen shifts' cost" swap, kept off
+    if (CHOSEN_SHIFT_COST && T > EPS && (sum.milk_shifts.length || s.carry_from)) {
       for (const m of consumed) insertMove(db, ctx, { productId: milkId, lotId: m.lot_id, h: milkH, qty: -m.qty, cost: -m.cost, kind: 'swap' });
       const carried = s.carry_from ? (J(getShift(db, s.carry_from)?.milk_shifts) ?? []) : [];
       const lots = db.prepare(`SELECT l.id, l.unit_cost FROM lots l WHERE l.product_id = ? AND l.doc_id IN (${milkDocsOf(db, [...carried, ...sum.milk_shifts]).map((d) => d.doc_id).join(',') || '0'}) ORDER BY l.produced_at, l.id`).all(milkId);

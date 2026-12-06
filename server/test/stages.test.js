@@ -183,9 +183,10 @@ test('technologist: tasks straight from the warehouses; variant chosen; limit ap
   // closing posted the separation with the entered cream: skim milk made = 350 used; milk = 390 (never a loss)
   assert.deepEqual([closed.shift.summary.cream, closed.shift.summary.sep_milk, closed.shift.summary.total], [40, 390, 710]);
   assert.equal(bal(db, wh.store, p.skim).q, 0, 'skim milk settled');
-  // real cost: the shift used the chosen shifts' milk (4 200 000 / 800 = 5 250 per kg), not the older 5 000;
+  // FIFO (user rule 2026-12-06): the shift's 800 kg leave Sut ombori oldest first — the opening milk at
+  // 5 000 — whatever collector shifts were chosen (they only count the received milk);
   // separation: cream 40 × 42 000, skim milk the rest; boiling (60 kg) spread by the value of main raw used
-  const unit = 5250;
+  const unit = 5000;
   const skimLot = (390 * unit - 40 * 42000);
   const boilCost = 60 * unit;
   const vMilk = 320 * unit; const vSkim = skimLot;
@@ -195,8 +196,8 @@ test('technologist: tasks straight from the warehouses; variant chosen; limit ap
   near(pnl(db, 'production_loss'), 30 * unit, 'spilt milk is an expense, at the real milk cost');
   assert.ok(Math.abs(pnl(db, 'cost_variance')) < 0.05, `no variance: ${pnl(db, 'cost_variance')}`);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM lots WHERE provisional = 1').get().n, 0, 'all final');
-  // the older milk is back in the warehouse untouched; the collector shifts' milk is used
-  assert.deepEqual([bal(db, wh.raw, p.milk).q, bal(db, wh.raw, p.milk).c], [1000, 5000000]);
+  // left in the warehouse: 200 kg of the opening milk and all the collector shifts' milk (600 × 5 000 + 200 × 6 000)
+  assert.deepEqual([bal(db, wh.raw, p.milk).q, bal(db, wh.raw, p.milk).c], [1000, 200 * 5000 + 4200000]);
   // the chosen collector shifts cannot be counted again
   const t4 = await post(T.tech, '/api/erp/prod/tasks', { recipeId: r.r5.id, milkQty: 10 });
   void t4;

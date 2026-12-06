@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Sut FIFO bo'yicha; Yaroqsizga o'tkazish qisman mas'ul joylardan ham, 2026-12-06
+- Texnolog smenasi: sut har doim Sut omboridan **FIFO** bo'yicha (eng eski tannarxdan) olinadi; yetmasa va omborda manfiyga ruxsat bo'lsa, manfiyga tushadi. Smenani yopishda tanlangan sut yig'ish smenalari endi faqat **"Qabul qilingan sut"** hisob-kitobi uchun — tannarxga ta'sir qilmaydi. Inventarizatsiya buni o'zgartirmaydi.
+- Yaroqsizga o'tkazish: omborchi endi nafaqat Tayyor mahsulot omboridan, balki qisman mas'ul bo'lgan omborlar va saqlash bosqichlaridan (masalan Sovuqxona) ham o'tkaza oladi ("Boshqa joyga o'tkazma" yoki bosqichda "Keyingi bosqichga o'tkazish" / "Oxliqqa berish" ruxsati bilan). Qisman joyda qoldiq ko'rsatilmaydi; yangi tayyor mahsuloti yo'q joy ro'yxatda chiqmaydi. Vozvrat omboridan — hech qachon.
+- (Hisobdan chiqarish va Oxliq qisman joylardan avvaldan ishlardi; Sovuqxonadan hisobdan chiqarilgan / Oxliqqa berilgan mahsulot Qopqoq yopishga kelmaydi — bu ham avvaldan shunday.)
+
 ## Internetsiz ishlash: barcha kundalik amallar navbatga tushadi, 2026-12-06
 - Internet yo'qligida endi bular ham to'xtamaydi — qurilma xotirasida navbatga tushadi va internet chiqqanda o'zi serverga yuboriladi:
   - Ishlab chiqarish: topshiriqni **Boshlash**, topshiriqni **Yakunlash**, Issiqxona / Sovuqxona / Qopqoq bosqichiga o'tkazish, Sotuvga o'tkazish;

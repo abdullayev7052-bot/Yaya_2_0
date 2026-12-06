@@ -50,9 +50,18 @@ test("Yaroqsizga o'tkazish: finished goods move to the Vozvrat ombori as Muddati
   assert.deepEqual((await ok(call(app, 'GET', '/api/erp/stock/to-expired', k2), 'k2')).places, []);
   assert.equal((await call(app, 'POST', '/api/erp/stock/to-expired', k2, { from: { warehouseId: fin }, lines: [{ productId: qatiq, qty: 1 }] })).status, 403);
 
+  // also from a place kept only partly ("Boshqa joyga o'tkazma"): no quantities shown, the move works
+  const filial = (await post(b, '/api/erp/warehouses', { name: 'Filial', kind: 'general', keepers: [{ userId: ids.store, kind: 'partial', actions: ['transfer_out'] }] })).id;
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: filial }, lines: [{ productId: qatiq, qty: 8, unitCost: 5000 }] });
+  const v2 = await ok(call(app, 'GET', '/api/erp/stock/to-expired', s), 'view 2');
+  assert.deepEqual(v2.places.map((p) => [p.id, p.rows]), [[fin, [{ product_id: qatiq, qty: 15 }]], [filial, [{ product_id: qatiq, qty: null }]]]);
+  await post(s, '/api/erp/stock/to-expired', { from: { warehouseId: filial }, lines: [{ productId: qatiq, qty: 3 }] }, 'from partial');
+  assert.deepEqual([bal(filial), bal(ret)], [5, 8]);
+  assert.equal((await call(app, 'POST', '/api/erp/stock/to-expired', s, { from: { warehouseId: ret }, lines: [{ productId: qatiq, qty: 1 }] })).status, 403, 'never from the Vozvrat ombori');
+
   // cancelled like a hand-over: everything goes back
   await post(b, `/api/erp/docs/${d.id}/cancel`, { reason: 'xato' }, 'cancel');
-  assert.deepEqual([bal(fin), bal(ret)], [20, 0]);
+  assert.deepEqual([bal(fin), bal(ret)], [20, 3]);
 });
 
 test('4.12 is switched on once for full keepers of a finished warehouse who may write off', async () => {

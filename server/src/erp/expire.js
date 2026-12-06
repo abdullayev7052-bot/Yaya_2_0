@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { StockError, createDoc, docDetail, lotBalances, parseHolder, postDoc, productBalance } from './stock.js';
 import { returnsWarehouse } from './evening.js';
+import { OXLIQ_PLACE } from './oxliq.js';
 
 // "Yaroqsizga o'tkazish" (Ombor): piece finished goods in the Tayyor mahsulot ombori whose date
 // ran out move to the Vozvrat ombori at once, where everything is "Muddati o'tgan". No reason, no
@@ -10,9 +11,12 @@ const r3 = (n) => Math.round(Number(n) * 1000) / 1000;
 const EPS = 0.0005;
 const fail = (m) => { throw new StockError(m); };
 
-// The warehouses finished goods may be taken from: kind 'finished' (the Tayyor mahsulot ombori).
-export const isFinishedPlace = (db, warehouseId) =>
-  !!db.prepare("SELECT 1 FROM warehouses WHERE id = ? AND active = 1 AND (kind = 'finished' OR stage_code = 'finished')").get(Number(warehouseId));
+// The places finished goods may be taken from: the Tayyor mahsulot ombori and every other place
+// Oxliq may take from (warehouses, keep stages such as Sovuqxona) — never the Vozvrat ombori itself
+// (user rule 2026-12-06: also from the places a keeper holds only partly).
+export const EXPIRE_PLACE = `((${OXLIQ_PLACE}) OR (active = 1 AND (kind = 'finished' OR stage_code = 'finished')))`;
+export const isFinishedPlace = (db, warehouseId) => Number(warehouseId) !== Number(returnsWarehouse(db))
+  && !!db.prepare(`SELECT 1 FROM warehouses WHERE id = ? AND ${EXPIRE_PLACE}`).get(Number(warehouseId));
 
 // How many are still "Yangi" in a place (what may be moved): all less the expired lots.
 export const freshQty = (db, warehouseId, productId) => r3(productBalance(db, { warehouseId }, productId)
@@ -27,7 +31,7 @@ export function toExpired(db, input, { actor, userId }) {
     return docDetail(db, same.id);
   }
   const from = parseHolder(db, b.from);
-  if (!from?.warehouseId || !isFinishedPlace(db, from.warehouseId)) fail('Tayyor mahsulot omborini tanlang');
+  if (!from?.warehouseId || !isFinishedPlace(db, from.warehouseId)) fail('Mahsulot olinadigan joyni tanlang');
   const ret = returnsWarehouse(db) ?? fail('Vozvrat ombori topilmadi');
   if (!Array.isArray(b.lines) || !b.lines.length) fail('Kamida bitta mahsulot tanlang');
   const sum = new Map();
