@@ -224,7 +224,7 @@ buzilmasin (hech bir xarajat yo'qolmaydi yoki ikki marta yozilmaydi).
 - **Qabul qilingan sut** qo'lda yozilmaydi: ⬇ tugmasi orqali qabul qilingan yig'uvchi smenalaridan bir nechtasi tanlanadi
   (har biri faqat bir marta hisoblanadi). Yo'qotish = qabul − (yog'li sut + yog'siz sut + toza qaymoq) — sabablar bo'yicha
   to'liq kiritilmaguncha smena yopilmaydi.
-- **Haqiqiy tannarx**: smena yopilganda sut tanlangan smenalardagi tannarxga o'tadi; yo'qotish mahsulotlarga ular
+- **Haqiqiy tannarx**: sut Sut omboridan FIFO bo'yicha (eng eski tannarxdan) olinadi, tanlangan smenalar faqat "Qabul qilingan sut" uchun (2026-12-06 dan); yo'qotish mahsulotlarga ular
   ishlatgan asosiy xomashyo qiymati ulushiga ko'ra qo'shiladi (rahbar bergan formula bo'yicha).
 - Oflayn: yuborilmagan yozuvlar ro'yxati ("qurilma xotirasiga saqlandi"), qayta sinxronlash, bekor qilish; ikki marta saqlanmaydi.
 - Monoblok klaviaturasi: Profil'da yoqish / o'chirish va o'lchami (shu monoblok uchun).

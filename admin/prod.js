@@ -69,7 +69,7 @@ function closeBlock(s) {
       ${(c.losses ?? []).map((l) => row(esc(l.reason), `−${fmtNum(l.qty, 3)} kg`, 'err')).join('')}
     </tbody></table>
     ${(c.over ?? []).length ? `<p class="warn">Limitdan oshgan: ${c.over.map((o) => `${esc(o.reason)} ${fmtNum(o.qty, 3)} (ruxsat ${typeof o.allowed === 'number' ? fmtNum(o.allowed, 3) : esc(o.allowed)})`).join(', ')}</p>` : ''}
-    ${costs() && c.unit_cost != null ? `<p>Sutning haqiqiy 1 kg tannarxi (tanlangan smenalar bo'yicha): <b>${money2(c.unit_cost)}</b>${c.spread_cost ? ` · yo'qotishdan mahsulotlarga qo'shildi: <b style="color:var(--err)">${fmtMoney(c.spread_cost)}</b> so'm (asosiy xomashyo qiymati ulushiga ko'ra)` : ''}</p>` : ''}
+    ${costs() && c.unit_cost != null ? `<p>Sutning 1 kg tannarxi (Sut omboridan FIFO bo'yicha): <b>${money2(c.unit_cost)}</b>${c.spread_cost ? ` · yo'qotishdan mahsulotlarga qo'shildi: <b style="color:var(--err)">${fmtMoney(c.spread_cost)}</b> so'm (asosiy xomashyo qiymati ulushiga ko'ra)` : ''}</p>` : ''}
     ${s.approval_note ? `<p class="muted">Rahbar izohi: ${esc(s.approval_note)}</p>` : ''}</div>`;
 }
 
