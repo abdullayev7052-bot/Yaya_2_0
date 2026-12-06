@@ -1,15 +1,19 @@
 import { useState } from 'react';
+import { randomUUID } from 'expo-crypto';
 import { Pressable, RefreshControl, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import * as api from '../api';
 import { useBack } from '../back';
-import { Chip, Err, Header, Pill, READABLE, SearchBar, SectionTitle, Tile, addDays, fmtDT, fmtDay, fmtMoney, todayLocal, useLoad } from '../components';
+import { confirmAction } from '../dialog';
+import { Chip, Err, Header, Keypad, Pill, READABLE, SearchBar, SectionTitle, Tile, addDays, fmtDT, fmtDay, fmtMoney, todayLocal, useLoad } from '../components';
 import { C, fmtQty, s } from '../ui';
 
 // Moliya for a balances right (Ruxsatlar 7.8–7.11), as on the panel's Balanslar pages:
 // each open group (Xonadonlar, Ta'minotchilar, Mijozlar, Agentlar, Xodimlar) with its
 // totals and everyone's balance (+ they owe us, − we owe them); a household opens its
 // history (milk taken, payments, corrections). "Kirim-chiqim" shows every cashbox's
-// movements of a day — amounts only, no cashbox balances.
+// movements of a day — amounts only, no cashbox balances. With 1.5 (payments.create) each
+// household has "To'lov": only the sum — the household is chosen and the money leaves the
+// Asosiy kassa in cash (the same payment as the panel's / a collector's).
 
 const ROLES = [
   ['household', 'Xonadonlar', 'debts.view'],
@@ -36,7 +40,11 @@ export function Balances({ tick }) {
   const [q, setQ] = useState('');
   const [f, setF] = useState('');
   const [house, setHouse] = useState(null); // a household id
+  const [payFor, setPayFor] = useState(null); // a household row
+  const [msg, setMsg] = useState('');
   const { data: d, err, busy, load } = useLoad(() => api.finApi('GET', `/balances/role/${role}`), [tick, role]);
+  const canPay = role === 'household' && api.can('payments.create');
+  if (payFor) return <HouseholdPay h={payFor} onBack={() => setPayFor(null)} onDone={(m) => { setPayFor(null); setMsg(m); load(); }} />;
   if (house) return <HouseholdHistory id={house} onBack={() => { setHouse(null); load(); }} />;
   const needle = q.trim().toLowerCase();
   const rows = (d?.rows ?? []).filter((r) => pass(r, f) && (!needle || `${r.name} ${r.phone ?? ''}`.toLowerCase().includes(needle)));
@@ -49,11 +57,17 @@ export function Balances({ tick }) {
         </View>
       )}
       <Err err={err} />
+      {!!msg && <Pressable onPress={() => setMsg('')} style={[s.card, { padding: 12, borderColor: C.ok, backgroundColor: C.okSoft ?? C.card }]}><Text style={[s.text, { color: C.ok, fontWeight: '600' }]}>{msg}</Text></Pressable>}
+      {/* the totals in one short row, so the list itself shows at once */}
       {!!t && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-          <Tile label="Bizga qarz (qarzdorlik)" value={fmtMoney(t.theyOwe)} sub={`${t.debtors} ta`} wide={!wide} />
-          <Tile label="Biz qarzmiz (haqdorlik)" value={fmtMoney(t.weOwe)} sub={`${t.creditors} ta`} wide={!wide} />
-          <Tile label="Umumiy balans" value={signed(t.net)} sub="+ bizga qarz, − biz qarzmiz" wide={!wide} />
+        <View style={[s.card, { flexDirection: 'row', padding: 12, gap: 8 }]}>
+          {[['Qarzdorlik', t.theyOwe, `${t.debtors} ta`, C.ok], ['Haqdorlik', t.weOwe, `${t.creditors} ta`, C.err], ['Balans', null, '+ bizga, − biz', tone(t.net)]].map(([k, v, sub, col]) => (
+            <View key={k} style={{ flex: 1, gap: 1 }}>
+              <Text style={s.label} numberOfLines={1}>{k}</Text>
+              <Text style={{ fontSize: wide ? 22 : 17, fontWeight: '800', color: col }} adjustsFontSizeToFit numberOfLines={1}>{v == null ? signed(t.net) : fmtMoney(v)}</Text>
+              <Text style={{ fontSize: 12, color: C.muted }} numberOfLines={1}>{sub}</Text>
+            </View>
+          ))}
         </View>
       )}
       <SearchBar value={q} onChange={setQ} />
@@ -70,12 +84,63 @@ export function Balances({ tick }) {
           </View>
           {!!r.phone && <Text style={s.muted}>{r.phone}</Text>}
           {role === 'household' && (
-            <Text style={s.muted}>Olingan {fmtMoney(r.purchased)} · To'langan {fmtMoney(r.paid)}{r.last_payment ? ` · oxirgi to'lov ${fmtDT(r.last_payment)}` : ''}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+              <Text style={[s.muted, { flex: 1 }]}>Olingan {fmtMoney(r.purchased)} · To'langan {fmtMoney(r.paid)}{r.last_payment ? ` · oxirgi to'lov ${fmtDT(r.last_payment)}` : ''}</Text>
+              {canPay && r.active !== false && (
+                <Pressable onPress={() => setPayFor(r)} hitSlop={6} style={({ pressed }) => [{ paddingHorizontal: 16, paddingVertical: 8, borderRadius: 10, backgroundColor: C.accent }, pressed && { opacity: 0.7 }]}>
+                  <Text style={{ color: C.accentText, fontWeight: '700' }}>To'lov</Text>
+                </Pressable>
+              )}
+            </View>
           )}
         </Pressable>
       ))}
       {d && !rows.length && <Text style={[s.muted, { padding: 8 }]}>Topilmadi</Text>}
     </ScrollView>
+  );
+}
+
+// To'lov to one household: only the sum. Cash from the Asosiy kassa (the server books a
+// household payment with no cashbox chosen there); a re-send is the same payment.
+function HouseholdPay({ h, onBack, onDone }) {
+  useBack(onBack);
+  const [amount, setAmount] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [uuid] = useState(() => randomUUID());
+  const value = Number(amount);
+  const save = () => {
+    if (!(value > 0) || busy) return;
+    confirmAction('payment', "To'lovni tasdiqlang", `${h.name}
+${fmtMoney(value)} so'm · Asosiy kassa, naqd`, 'Ha, saqlash', async () => {
+      setBusy(true); setErr('');
+      try {
+        await api.admin('POST', '/payments', { uuid, supplierId: h.id, amount: value, method: 'cash' });
+        onDone(`To'lov saqlandi: ${h.name} — ${fmtMoney(value)} so'm ✓`);
+      } catch (e) { setErr(e.message); } finally { setBusy(false); }
+    });
+  };
+  return (
+    <View style={{ flex: 1 }}>
+      <Header title="Xonadonga to'lov" onBack={onBack} />
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 10, ...READABLE }}>
+        <View style={[s.card, { padding: 14, gap: 2 }]}>
+          <Text style={[s.text, { fontWeight: '700', fontSize: 17 }]}>{h.name}</Text>
+          <Text style={{ color: tone(h.balance), fontWeight: '600' }}>{h.balance < -0.004 ? `Biz qarzmiz: ${fmtMoney(-h.balance)} so'm` : h.balance > 0.004 ? `Bizga qarz: ${fmtMoney(h.balance)} so'm` : "Balans: 0"}</Text>
+          <Text style={s.muted}>Kassa: Asosiy kassa · Naqd</Text>
+        </View>
+        <View style={[s.card, { alignItems: 'flex-end', paddingVertical: 18 }]}>
+          <Text style={{ fontSize: 44, fontWeight: '700', color: amount ? C.text : C.line }} adjustsFontSizeToFit numberOfLines={1}>
+            {fmtMoney(value || 0)} <Text style={{ fontSize: 22, color: C.muted }}>so'm</Text>
+          </Text>
+        </View>
+        <Err err={err} />
+        <Keypad value={amount} onChange={setAmount} onSubmit={save} onCancel={onBack} decimals={0} maxDigits={11} />
+        <Pressable style={[s.btn, { paddingVertical: 20 }, (!(value > 0) || busy) && { opacity: 0.4 }]} onPress={save} disabled={!(value > 0) || busy}>
+          <Text style={s.btnText}>{busy ? 'Saqlanmoqda...' : 'Saqlash'}</Text>
+        </Pressable>
+      </ScrollView>
+    </View>
   );
 }
 

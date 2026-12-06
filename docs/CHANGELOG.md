@@ -2,6 +2,12 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Ilovada Balanslar: xonadonga to'lov bir bosishda, 2026-12-06
+- Balanslar → Xonadonlar: har xonadon yonida balans, burchakda **To'lov** tugmasi (1.5 "Joyida xonadonga to'lov qilish" ruxsati bo'lsa).
+  - Bosilganda xonadon tanlangan, kassa — **Asosiy kassa, naqd** (o'zgartirilmaydi); faqat summa yoziladi va saqlanadi.
+  - Yig'indilar (qarzdorlik / haqdorlik / balans) bitta ixcham qatorda — ro'yxat darhol ko'rinadi.
+- Xonadonga to'lov qayta yuborilsa (aloqa uzilib qolganda) — ikkinchi to'lov yozilmaydi, o'sha to'lov qaytadi.
+
 ## Ilovada Moliya: balanslar va kunlik kirim-chiqim, 2026-12-06
 - Ilovaning **Moliya** bo'limida endi faqat Kassa emas, ruxsatga qarab yana ikki ekran bor:
   - **Balanslar** (7.8–7.11): faqat ochiq guruhlar — Xonadonlar, Ta'minotchilar, Mijozlar, Agentlar, Xodimlar. Tepada bizga qarz / biz qarzmiz / umumiy balans, qidiruv va filtrlar, har birining balansi. Xonadonlarda olingan, to'langan va oxirgi to'lov; xonadon bosilsa — qarzlar va to'lovlar tarixi (har yozuvdan keyingi qoldiq bilan).

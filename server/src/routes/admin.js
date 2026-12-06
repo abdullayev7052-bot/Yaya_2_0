@@ -691,6 +691,9 @@ export default async function adminRoutes(app, { db }) {
     const method = METHODS.includes(req.body?.method) ? req.body.method : 'cash';
     const s = supplierId && db.prepare('SELECT name FROM suppliers WHERE id = ?').get(supplierId);
     if (!s) return bad(reply, 'Xonadonni tanlang');
+    // a re-send (the same uuid) is the same payment, not a second one
+    const same = req.body?.uuid && db.prepare('SELECT id, supplier_id FROM payments WHERE client_uuid = ?').get(String(req.body.uuid));
+    if (same) return { id: same.id, ...(has(req, 'debts.view') ? { balance: supplierBalance(db, same.supplier_id) } : {}) };
     if (!assigned(req, supplierId)) return reply.code(403).send({ error: 'Bu xonadon sizga biriktirilmagan' });
     if (!(amount > 0) || amount > 1e11) return bad(reply, 'Summa noto\'g\'ri');
     const paidAt = req.body?.paidAt && !Number.isNaN(Date.parse(req.body.paidAt)) ? new Date(req.body.paidAt).toISOString() : new Date().toISOString();

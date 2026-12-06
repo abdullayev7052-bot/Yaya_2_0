@@ -96,3 +96,23 @@ test("The app's Moliya for a balances right: a household's history (7.8) and eve
   assert.equal((await call(app, 'GET', `${F}/cash/day`, none)).status, 403);
   assert.equal((await call(app, 'GET', `${F}/cash`, bux)).status, 403, 'the Kassa itself stays closed');
 });
+
+test("The app's To'lov from Balanslar: only the sum — cash from the Asosiy kassa; a re-send is the same payment", async () => {
+  const { login } = await import('./helpers.js');
+  const { app, db } = setup();
+  const b = await boss(app);
+  const r0 = await call(app, 'POST', '/api/admin/staff', b, { name: 'bux2', login: 'bux2', password: 'pass1234', permissions: ['debts.view', 'payments.create'] });
+  assert.equal(r0.status, 200, JSON.stringify(r0.body));
+  const bux = await login(app, 'bux2', 'pass1234');
+  const main = db.prepare('SELECT id FROM cashboxes WHERE is_main = 1').get().id;
+  const before = supplierBalance(db, 1);
+  const body = { uuid: 'bal-pay-1', supplierId: 1, amount: 20000, method: 'cash' };
+  const p1 = await call(app, 'POST', '/api/admin/payments', bux, body);
+  assert.equal(p1.status, 200, JSON.stringify(p1.body));
+  const p2 = await call(app, 'POST', '/api/admin/payments', bux, body);
+  assert.equal(p2.status, 200, JSON.stringify(p2.body));
+  assert.equal(p2.body.id, p1.body.id, 'the same payment');
+  assert.equal(supplierBalance(db, 1), before - 20000, 'paid once');
+  const e = db.prepare("SELECT cashbox_id, amount FROM cash_entries WHERE payment_id = ? AND kind = 'household'").all(p1.body.id);
+  assert.deepEqual(e.map((x) => [x.cashbox_id, x.amount]), [[main, -20000]], 'from the Asosiy kassa');
+});
