@@ -363,6 +363,24 @@ export function splitPermissions(db) {
   return n;
 }
 
+// 5.7 "Boshqa omborlardagi mahsulotni sotish" (2026-12-06): on for everyone who may sell at
+// the till (5.1) — once per database (also a restored backup); it can be switched off later.
+export function grantPosAny(db) {
+  if (db.prepare("SELECT 1 FROM settings WHERE key = 'perm_pos_any_v1'").get()) return 0;
+  let n = 0;
+  const add = (list) => { const s = new Set(JSON.parse(list || '[]')); if (!s.has('sales.pos') || s.has('sales.pos_any')) return null; s.add('sales.pos_any'); return JSON.stringify([...s]); };
+  for (const u of db.prepare('SELECT id, permissions FROM users WHERE permissions IS NOT NULL').all()) {
+    const next = add(u.permissions);
+    if (next) { db.prepare('UPDATE users SET permissions = ? WHERE id = ?').run(next, u.id); n += 1; }
+  }
+  for (const r of db.prepare("SELECT id, permissions FROM roles WHERE COALESCE(code, '') <> 'admin'").all()) {
+    const next = add(r.permissions);
+    if (next) db.prepare('UPDATE roles SET permissions = ? WHERE id = ?').run(next, r.id);
+  }
+  db.prepare("INSERT INTO settings (key, value) VALUES ('perm_pos_any_v1', '1') ON CONFLICT(key) DO NOTHING").run();
+  return n;
+}
+
 // A built-in role that was taken out: its people go (or, if other records point at
 // them, are switched off), and the role goes once nobody has it.
 export function retireRole(db, code) {
@@ -531,6 +549,7 @@ export function openDb(file) {
   backfillNewPermissions(db);
   detachRoles(db);
   splitPermissions(db);
+  grantPosAny(db);
   db.pragma(`user_version = ${SCHEMA_VERSION}`);
   return db;
 }

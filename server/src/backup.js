@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { SCHEMA_VERSION, detachRoles, splitPermissions } from './db/index.js';
+import { SCHEMA_VERSION, detachRoles, grantPosAny, splitPermissions } from './db/index.js';
 import { seedErp } from './erp/schema.js';
 import { setupCounterparties } from './erp/counterparties.js';
 
@@ -81,6 +81,7 @@ export function restore(db, snap) {
       seedErp(db);
       detachRoles(db);
       splitPermissions(db);
+      grantPosAny(db);
     })();
   } finally {
     db.pragma('foreign_keys = ON');

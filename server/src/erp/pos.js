@@ -74,12 +74,39 @@ export function personDetail(db, id) {
 // ---------------------------------------------------------------- what can be sold
 // The price for the buyer chosen at the till (their price type), else "Tanlanmagan mijozlar".
 export const posPrice = (db, productId, personId = null) => priceFor(db, productId, personId ? { personId } : {})?.price ?? null;
-export function posProducts(db, { personId = null } = {}) {
+// Places the till may take a product from: its own sale warehouse first; with 5.7
+// (sales.pos_any) also every other warehouse and production stage — never an agent's
+// vehicle, the expired-goods / Vozvrat warehouse, the milk warehouse (milk goes to sale only
+// through the technologist's Sotuvga o'tkazish, so the shift counts it) or a deleted one.
+function salePlaces(db, productId, any) {
+  const home = saleWarehouse(db, productId);
+  if (!any) return home ? [home] : [];
+  const others = db.prepare(`SELECT id FROM warehouses WHERE active = 1 AND COALESCE(deleted, 0) = 0
+    AND kind NOT IN ('vehicle', 'expired', 'raw_milk') AND COALESCE(stage_code, '') <> 'returns' AND id <> ? ORDER BY is_stage, sort, id`).all(home ?? 0).map((w) => w.id);
+  return home ? [home, ...others] : others;
+}
+// The one place a till line is taken from: the first holding the whole quantity, else
+// the product's own warehouse (or the place holding most) — then the sale stops with
+// the usual shortage, as before.
+function pickPlace(db, productId, qty, any) {
+  const places = salePlaces(db, productId, any);
+  if (!places.length) return null;
+  const bal = places.map((w) => ({ w, q: productBalance(db, { warehouseId: w }, productId) }));
+  const full = bal.find((x) => x.q >= qty - 0.0005);
+  if (full) return full.w;
+  const home = saleWarehouse(db, productId);
+  if (home) return home;
+  return bal.reduce((a, x) => (x.q > a.q ? x : a)).w;
+}
+export function posProducts(db, { personId = null, any = false } = {}) {
   const prices = pricesFor(db, personId ? { personId: Number(personId) } : {});
   return priceableProducts(db).filter((p) => prices.has(p.id))
     .map((p) => {
-      const wh = saleWarehouse(db, p.id);
-      return { ...p, price: prices.get(p.id), stock: wh ? r3(productBalance(db, { warehouseId: wh }, p.id)) : 0, has_warehouse: !!wh };
+      const home = saleWarehouse(db, p.id);
+      const places = salePlaces(db, p.id, any);
+      const stock = r3(places.reduce((a, w) => a + Math.max(0, productBalance(db, { warehouseId: w }, p.id)), 0));
+      // a product with no warehouse of its own is offered only while some place holds it
+      return { ...p, price: prices.get(p.id), stock, has_warehouse: !!home || stock > 0 };
     }).filter((p) => p.has_warehouse);
 }
 
@@ -134,7 +161,7 @@ const personOf = (db, id) => {
 };
 
 // ---------------------------------------------------------------- sale
-export function posSale(db, b, { actor, userId }) {
+export function posSale(db, b, { actor, userId, any = false }) {
   const uuid = String(b?.uuid || randomUUID()).slice(0, 80);
   const ex = db.prepare('SELECT id FROM docs WHERE uuid = ?').get(uuid);
   if (ex) return posDoc(db, ex.id);
@@ -142,8 +169,8 @@ export function posSale(db, b, { actor, userId }) {
   const lines = cleanLines(db, b.lines).map((l) => {
     const price = posPrice(db, l.p.id, person?.id);
     if (price == null) fail(`"${l.p.name}": bu mijozga sotuvda yo'q yoki narx belgilanmagan (Savdo → Narxlar)`);
-    const wh = saleWarehouse(db, l.p.id);
-    if (!wh) fail(`"${l.p.name}": ombori yo'q`);
+    const wh = pickPlace(db, l.p.id, l.qty, any);
+    if (!wh) fail(`"${l.p.name}": ${any ? "hech bir omborda qoldig'i yo'q" : "o'z ombori yo'q — boshqa ombordan sotish uchun 5.7 ruxsati kerak"}`);
     return { ...l, price, wh };
   });
   const total = r2(lines.reduce((a, l) => a + l.qty * l.price, 0));
@@ -176,6 +203,13 @@ export function posSale(db, b, { actor, userId }) {
 }
 
 // ---------------------------------------------------------------- return
+// A clean return of a product with no warehouse of its own (e.g. a semi-finished one sold
+// from a stage) goes back where the till last sold it from.
+const lastSoldPlace = (db, productId) => {
+  const m = db.prepare(`SELECT l.meta FROM doc_lines l JOIN docs d ON d.id = l.doc_id
+    WHERE d.source = 'pos' AND d.type = 'sale' AND d.status = 'posted' AND l.product_id = ? ORDER BY d.id DESC LIMIT 1`).get(productId)?.meta;
+  return J(m).warehouseId ?? null;
+};
 export function posReturn(db, b, { actor, userId }) {
   const uuid = String(b?.uuid || randomUUID()).slice(0, 80);
   const ex = db.prepare('SELECT id FROM docs WHERE uuid = ?').get(uuid);
@@ -186,7 +220,7 @@ export function posReturn(db, b, { actor, userId }) {
   const lines = cleanLines(db, b.lines).map((l) => {
     const price = posPrice(db, l.p.id, person?.id);
     if (price == null) fail(`"${l.p.name}": narx belgilanmagan`);
-    const wh = kind === 'clean' ? saleWarehouse(db, l.p.id) : ret;
+    const wh = kind === 'clean' ? (saleWarehouse(db, l.p.id) ?? lastSoldPlace(db, l.p.id)) : ret;
     if (!wh) fail(`"${l.p.name}": qaytadigan ombor topilmadi`);
     return { ...l, price, wh };
   });

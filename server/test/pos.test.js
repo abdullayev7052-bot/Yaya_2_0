@@ -109,3 +109,59 @@ test('POS history: list of sales / returns (no agent sales), cancel reverses eve
   const rc = await ok(call(app, 'GET', `/api/erp/sales/pos/receipt/${s1.id}`, T), 'receipt');
   assert.match(rc.html, /BEKOR QILINGAN/);
 });
+
+test('POS 5.7: semi-finished and reprocessed goods are priced and sold from any warehouse or stage; without 5.7 only the own warehouse', async () => {
+  const { app, db, b, ok, fin, p1, qty } = await base();
+  const pour = db.prepare("SELECT id FROM warehouses WHERE stage_code = 'pour'").get().id;
+  const other = (await ok(call(app, 'POST', '/api/erp/warehouses', b, { name: 'Ikkinchi ombor', kind: 'general' }), 'wh2')).id;
+  const semi = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq quyma', kind: 'semi', unit: 'kg' }), 'semi')).id;
+  const rec = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qayta ishlangan qatiq', kind: 'recycled', unit: 'kg' }), 'rec')).id;
+  const types = (await ok(call(app, 'GET', '/api/erp/sales/price-types', b), 'types')).list;
+  const pt = types.find((x) => x.target === 'default');
+  const detail = await ok(call(app, 'GET', `/api/erp/sales/price-types/${pt.id}`, b), 'detail');
+  assert.ok(detail.products.some((x) => x.id === rec), 'Qayta ishlangan is in Narxlar');
+  assert.ok(detail.products.some((x) => x.id === semi), 'quyma is in Narxlar');
+  await ok(putPrice(app, b, semi, 'r', 9000), 'semi price');
+  await ok(putPrice(app, b, rec, 'r', 5000), 'rec price');
+  await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: pour }, lines: [{ productId: semi, qty: 20, unitCost: 4000 }] }), 'semi at the stage');
+  await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: other }, lines: [{ productId: p1, qty: 10, unitCost: 6000 }] }), 'p1 elsewhere');
+  const H = (login1, perms) => {
+    const id = Number(db.prepare("INSERT INTO users (login, name, password_hash, permissions) VALUES (?, ?, ?, ?)").run(login1, login1, bcrypt.hashSync('pass1234', 4), JSON.stringify(perms)).lastInsertRowid);
+    ensureDeviceSlots(db, id);
+    return login(app, login1, 'pass1234');
+  };
+  const plain = await H('s0', ['sales.pos', 'sales.pos_return']);
+  const any = await H('s7', ['sales.pos', 'sales.pos_any', 'sales.pos_return']);
+  const list0 = await ok(call(app, 'GET', '/api/erp/sales/pos/products', plain), 'list 0');
+  assert.ok(!list0.some((x) => x.id === semi), 'without 5.7 the stage stock is not offered');
+  assert.equal(list0.find((x) => x.id === p1).stock, 50, 'only the own warehouse');
+  const list7 = await ok(call(app, 'GET', '/api/erp/sales/pos/products', any), 'list 7');
+  assert.equal(list7.find((x) => x.id === semi).stock, 20);
+  assert.equal(list7.find((x) => x.id === p1).stock, 60, 'own + other warehouses');
+  assert.equal((await call(app, 'POST', '/api/erp/sales/pos/sale', plain, { lines: [{ productId: semi, qty: 2 }], payments: [{ method: 'cash', amount: 18000 }] })).status, 400, 'no 5.7');
+  const s = await ok(call(app, 'POST', '/api/erp/sales/pos/sale', any, { lines: [{ productId: semi, qty: 2 }], payments: [{ method: 'cash', amount: 18000 }] }), 'semi sold');
+  assert.equal(qty(pour, semi), 18, 'taken from the stage');
+  assert.ok(s.id);
+  // the own warehouse first; when it holds too little, the place holding the whole quantity
+  await ok(call(app, 'POST', '/api/erp/sales/pos/sale', any, { lines: [{ productId: p1, qty: 45 }], payments: [{ method: 'cash', amount: 45 * 12000 }] }), 'own first');
+  assert.deepEqual([qty(fin, p1), qty(other, p1)], [5, 10]);
+  await ok(call(app, 'POST', '/api/erp/sales/pos/sale', any, { lines: [{ productId: p1, qty: 8 }], payments: [{ method: 'cash', amount: 8 * 12000 }] }), 'other');
+  assert.deepEqual([qty(fin, p1), qty(other, p1)], [5, 2]);
+  // a clean return of the stage product goes back where it was sold from
+  await ok(call(app, 'POST', '/api/erp/sales/pos/return', any, { kind: 'clean', lines: [{ productId: semi, qty: 1 }], payments: [{ method: 'cash', amount: 9000 }] }), 'return');
+  assert.equal(qty(pour, semi), 19);
+});
+
+test('5.7 is switched on once for everyone who may sell at the till', async () => {
+  const { grantPosAny } = await import('../src/db/index.js');
+  const { db } = setup();
+  const add = (l, perms) => Number(db.prepare("INSERT INTO users (login, name, password_hash, permissions) VALUES (?, ?, 'x', ?)").run(l, l, JSON.stringify(perms)).lastInsertRowid);
+  const a = add('a1', ['sales.pos']); const c = add('c1', ['stock.transfer']);
+  db.prepare("DELETE FROM settings WHERE key = 'perm_pos_any_v1'").run();
+  assert.equal(grantPosAny(db), 1);
+  const P = (id) => JSON.parse(db.prepare('SELECT permissions FROM users WHERE id = ?').get(id).permissions);
+  assert.ok(P(a).includes('sales.pos_any'));
+  assert.ok(!P(c).includes('sales.pos_any'));
+  db.prepare('UPDATE users SET permissions = ? WHERE id = ?').run(JSON.stringify(['sales.pos']), a);
+  assert.equal(grantPosAny(db), 0, 'once — switching it off stays off');
+});

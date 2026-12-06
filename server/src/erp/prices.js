@@ -28,10 +28,11 @@ const fail = (m, d) => { throw new StockError(m, d); };
 const r2 = (n) => Math.round(n * 100) / 100;
 const J = (v) => { try { return JSON.parse(v); } catch { return []; } };
 
-// Products a price can be set for (finished / semi, or marked for sale earlier).
+// Products a price can be set for: finished, semi-finished (quyma) and reprocessed ones
+// (Qayta ishlangan), or any marked for sale earlier.
 // box: the Yashikdagi soni to offer (null when "Quti turi bilan ishlash" is off or none is set)
 export const priceableProducts = (db) => { const bx = boxOf(db); return db.prepare(`SELECT id, name, unit, kind, photo, box_qty FROM products
-  WHERE active = 1 AND kind <> 'milk' AND has_variants = 0 AND (kind IN ('finished', 'semi') OR for_sale = 1) ORDER BY name`).all()
+  WHERE active = 1 AND kind <> 'milk' AND has_variants = 0 AND (kind IN ('finished', 'semi', 'recycled') OR for_sale = 1) ORDER BY name`).all()
   .map(({ box_qty, ...p }) => ({ ...p, box: bx(box_qty) })); };
 
 const typeRow = (t) => (t ? { ...t, targets: J(t.targets) } : null);

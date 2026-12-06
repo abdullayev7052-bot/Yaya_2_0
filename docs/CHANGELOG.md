@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yarim tayyor va qayta ishlangan mahsulotni sotish, 2026-12-06
+- **Narxlar**: tayyor va yarim tayyor (quyma) mahsulotdan tashqari **qayta ishlangan** mahsulotga ham narx qo'yib sotuvga chiqarish mumkin.
+- Yangi ruxsat **5.7 "Boshqa omborlardagi mahsulotni sotish"**: kassa mahsulotni avval o'z omboridan oladi, u yerda yo'q yoki yetmasa — butun miqdor bor boshqa ombor yoki bosqichdan avtomatik oladi (quyma bosqichdan to'g'ridan-to'g'ri sotiladi). Kassadagi qoldiq — hamma joylar yig'indisi.
+  - Agent mashinalari, muddati o'tganlar / Vozvrat ombori va Sut ombori hisobga kirmaydi (sut sotuvga texnologning "Sotuvga o'tkazish" orqali chiqadi).
+  - 5.1 ruxsati bor hammada bir marta avtomatik yoqiladi; keyin o'chirilsa — o'chiq qoladi. 5.7 bo'lmasa — faqat o'z omboridan (avvalgidek).
+- O'z ombori yo'q mahsulotning toza qaytarishi oxirgi marta sotilgan joyiga qaytadi.
+
 ## Ajratish va asosiy separatsiya, 2026-12-05
 - Yangi tarkib turi **Ajratish**: bir xomashyodan bir nechta mahsulot chiqadi (masalan 100 kg qaymoq → sariyog' + do'lta).
   - Tarkibda: nima ketadi (asosiy partiya) va chiqadigan mahsulotlar. Har biriga tannarx (qat'iy 1 kg uchun / foiz / qolgan) va o'z limiti (eng kami–eng ko'pi, kg, majburiy emas) beriladi.

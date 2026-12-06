@@ -269,7 +269,7 @@ export default async function salesRoutes(app, { db }) {
   const POS = ['sales.pos', 'sales.pos_return', 'sales.pos_own', 'sales.pos_all', 'sales.manage'];
   const posAll = (req) => has(req, 'sales.pos_all') || has(req, 'sales.manage');
   const posSees = (req, d) => posAll(req) || (has(req, 'sales.pos_own') && d.created_by_id === req.me.id);
-  app.get('/pos/products', need(...POS), async (req) => posProducts(db, { personId: Number(req.query.personId) || null }));
+  app.get('/pos/products', need(...POS), async (req) => posProducts(db, { personId: Number(req.query.personId) || null, any: has(req, 'sales.pos_any') }));
   app.get('/pos/persons', need(...POS), async (req) => listPersons(db, { q: req.query.q }));
   // "Mijozlar": the customers of the till (the panel and the monoblock)
   const CUST = [...POS, ...VIEW];
@@ -291,7 +291,7 @@ export default async function salesRoutes(app, { db }) {
     return listPersons(db, { q: req.body?.name, limit: 500 }).find((p) => p.id === id);
   }));
   app.post('/pos/sale', need('sales.pos', 'sales.manage'), async (req, reply) => run(reply, () => {
-    const d = posSale(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+    const d = posSale(db, req.body ?? {}, { actor: req.actor, userId: req.me.id, any: has(req, 'sales.pos_any') });
     log(req, 'pos.sale', { id: d.id, label: d.label, total: d.total, person: d.person?.name });
     return d;
   }));
