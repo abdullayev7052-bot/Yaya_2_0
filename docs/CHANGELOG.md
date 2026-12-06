@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Ombor: "Yaroqsizga o'tkazish", 2026-12-06
+- Ombor bo'limida (va Tezkor panelda) yangi amal **Yaroqsizga o'tkazish**: tayyor mahsulot omboridagi "Yangi" donali mahsulotning muddati o'tib qolsa, omborchi uni Vozvrat omboriga o'tkazadi — u yerda avtomatik "Muddati o'tgan" bo'ladi.
+- Oyna Hisobdan chiqarish kabi: chapda mahsulotlar (rasm va "Yangi: N dona"), o'ngda "Vozvratga o'tadi" ro'yxati, soni − / +, pastda **Yakunlash**. Sabab, kim hisobiga, izoh yo'q; narx ko'rinmaydi.
+- Faqat o'zi mas'ul tayyor mahsulot omboridan va faqat tayyor (donali) mahsulot; bor "Yangi"dan ko'p o'tkazib bo'lmaydi. Internet bo'lmasa navbatga qo'yiladi.
+- Hujjatlarda "Yaroqsizga o'tkazish" deb chiqadi; xato bo'lsa Hujjatlardan bekor qilinadi (4.5 / 4.6) — mahsulot qaytadi.
+- Yangi ruxsat **4.12 Yaroqsizga o'tkazish**. Hozir 4.7 Hisobdan chiqarish ruxsati bor va tayyor mahsulot omborining to'liq mas'uli bo'lganlarga bir marta avtomatik yoqildi; Omborchi andozasida ham bor.
+
 ## Xodimlar: "Foydalanuvchi" va "Xodim" belgilari, 2026-12-06
 - Panel → Xodimlar → qo'shish / tahrirlash formasida ikki belgi:
   - **Foydalanuvchi** — ilovaga (telefon / desktop) login va parol bilan kiradi;

@@ -21,7 +21,7 @@ function DocBadge({ status }) {
 const hKey = (h) => (h?.warehouseId ? `w${h.warehouseId}` : h?.userId ? `u${h.userId}` : '');
 const holderQs = (h) => (h.warehouseId ? `warehouseId=${h.warehouseId}` : `userId=${h.userId}`);
 
-export const canStock = () => api.canAny('stock.transfer', 'stock.writeoff', 'stock.inventory', 'stock.view_all');
+export const canStock = () => api.canAny('stock.transfer', 'stock.writeoff', 'stock.inventory', 'stock.view_all', 'stock.expire');
 
 const PARTIAL_ACT = { transfer_out: "Boshqa joyga o'tkazma", transfer_in: "O'tkazmani qabul qilish", writeoff: 'Hisobdan chiqarish', inventory: 'Inventarizatsiya', production_out: 'Ishlab chiqarishga berish', task_out: 'Topshiriq bajarish', load_out: 'Agentga yuklama', pos_out: 'Oddiy sotuv', oxliq_out: 'Oxliqqa berish' };
 
@@ -72,6 +72,7 @@ export function Stock({ onForm, tick }) {
         shiftOpen && { key: 'tosale', label: "Sotuvga o'tkazish", icon: '→', onPress: () => onForm('tosale') },
         (api.can('stock.writeoff') || api.can('prod.stage_writeoff')) && (!tech || shiftOpen) && { key: 'wo', label: 'Hisobdan chiqarish', icon: '−', tone: 'err', onPress: () => onForm('writeoff') },
         shiftOpen && { key: 'keep', label: 'Omborda qoldirish', icon: '⌂', tone: 'ok', onPress: () => onForm('keep') },
+        api.can('stock.expire') && { key: 'exp', label: "Yaroqsizga o'tkazish", icon: '⌛', tone: 'warn', onPress: () => onForm('expire') },
         api.can('stock.inventory') && keeps && { key: 'inv', label: 'Inventarizatsiya', icon: '≡', tone: 'warn', onPress: () => onForm('inventory') },
       ]} />
       {tech && !shiftOpen && <Text style={s.muted}>Avval ishlab chiqarishni boshlang.</Text>}

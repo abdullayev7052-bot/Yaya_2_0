@@ -20,6 +20,7 @@ import { dashBalance, dashPnl, dashProduction, dashSales, dashStock } from '../e
 import { resyncProduct } from '../erp/tex.js';
 import { OXLIQ_PLACE, oxliqShown, cancelOxliq, createOxliq, finishedQty, listOxliq, oxliqDetail, oxliqProducts } from '../erp/oxliq.js';
 import { alertsFor } from '../erp/watch.js';
+import { freshQty, toExpired } from '../erp/expire.js';
 
 const COST_KEYS = new Set(['cost', 'unit_cost', 'total_cost', 'amount', 'balance', 'loss', 'surplus', 'spread', 'spread_cost', 'suggest_cost', 'last_cost', 'cost_base']);
 export function stripCosts(v) {
@@ -565,6 +566,27 @@ export default async function erpRoutes(app, { db }) {
     inbox: inbox(db, req.me.id),
     balance: staffBalance(db, req.me.id),
   }));
+  // "Yaroqsizga o'tkazish" (4.12): the Tayyor mahsulot ombori places this person may act for,
+  // with the "Yangi" pieces of each finished product (no quantities for a partial keeper).
+  const expirePlaces = (req) => db.prepare("SELECT id, name FROM warehouses WHERE active = 1 AND (kind = 'finished' OR stage_code = 'finished') ORDER BY is_stage DESC, sort, id").all()
+    .filter((w) => canActFor(req, { warehouseId: w.id }, 'transfer_out'));
+  app.get('/stock/to-expired', need('stock.expire'), async (req) => ({
+    places: expirePlaces(req).map((w) => {
+      const see = canSee(req, { warehouseId: w.id });
+      const rows = stockReport(db, { holder: { warehouseId: w.id } }).filter((r) => r.kind === 'finished')
+        .map((r) => ({ product_id: r.product_id, qty: freshQty(db, w.id, r.product_id) })).filter((r) => r.qty > 0.0005);
+      return { id: w.id, name: w.name, rows: see ? rows : rows.map((r) => ({ ...r, qty: null })) };
+    }),
+  }));
+  app.post('/stock/to-expired', need('stock.expire'), async (req, reply) => {
+    const from = parseHolder(db, req.body?.from);
+    if (!from || !canActFor(req, from, 'transfer_out')) return reply.code(403).send({ error: 'Bu joy nomidan ishlay olmaysiz' });
+    try {
+      const d = toExpired(db, req.body, { actor: req.actor, userId: req.me.id });
+      log(req, 'doc.to_expired', { id: d.id, number: d.number });
+      return d;
+    } catch (e) { return stockErr(reply, e); }
+  });
   app.get('/stock/lots', need(), async (req, reply) => {
     const h = holderQuery(req.query);
     if (!h || !Number(req.query.productId)) return bad(reply, 'Joy va mahsulotni tanlang');

@@ -931,7 +931,7 @@ export function docDetail(db, id) {
 function summarize(db, d) {
   const from = fromOf(d); const to = toOf(d);
   return {
-    id: d.id, uuid: d.uuid, type: d.type, type_label: DOC_TYPES[d.type]?.label ?? d.type, number: d.number, label: docLabel(d), status: d.status,
+    id: d.id, uuid: d.uuid, type: d.type, type_label: d.source === 'expire' ? "Yaroqsizga o'tkazish" : DOC_TYPES[d.type]?.label ?? d.type, number: d.number, label: docLabel(d), status: d.status,
     doc_date: d.doc_date, mode: d.mode, note: d.note, source: d.source,
     from, to, from_name: holderName(db, from), to_name: d.type === 'inventory' && !to ? "Har mahsulot o'z omborida" : holderName(db, to),
     created_by: d.created_by, created_at: d.created_at, posted_by: d.posted_by, posted_at: d.posted_at,
@@ -1043,6 +1043,7 @@ export function originOf(d) {
   if (['load', 'evening', 'visit', 'agent'].includes(d.source)) return 'Agent qaytarishi';
   if (d.source === 'reprocess') return 'Qayta ishlash';
   if (d.source === 'oxliq') return 'Oxliq';
+  if (d.source === 'expire') return "Yaroqsizga o'tkazish";
   if (['stage_move', 'production', 'shift_close', 'to_sale'].includes(d.type) || ['production', 'prod_shift'].includes(d.source)) return 'Ishlab chiqarish';
   if (d.type === 'transfer') return 'Topshirish';
   if (d.type === 'purchase') return 'Xarid';

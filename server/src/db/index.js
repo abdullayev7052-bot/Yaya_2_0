@@ -275,7 +275,8 @@ const NEW_ROLE_PERMS = {
   storekeeper: ['diff.view', 'stock.transfer', 'stock.inventory', 'stock.writeoff'],
 };
 // Yaya 2.0 warehouse permissions for the manager (everything but structure and opening stock).
-NEW_ROLE_PERMS.manager.push('stock.view_all', 'stock.costs', 'stock.transfer', 'stock.inventory', 'stock.writeoff', 'stock.cancel', 'alerts.view');
+NEW_ROLE_PERMS.manager.push('stock.view_all', 'stock.costs', 'stock.transfer', 'stock.inventory', 'stock.writeoff', 'stock.cancel', 'alerts.view', 'stock.expire');
+NEW_ROLE_PERMS.storekeeper.push('stock.expire');
 // Production (stage 2): the manager sees all shifts and approves over-limit tasks.
 NEW_ROLE_PERMS.manager.push('prod.view', 'prod.approve');
 // Finance (stage 6): the manager sees money and runs cashboxes and vendors.
@@ -378,6 +379,24 @@ export function grantPosAny(db) {
     if (next) db.prepare('UPDATE roles SET permissions = ? WHERE id = ?').run(next, r.id);
   }
   db.prepare("INSERT INTO settings (key, value) VALUES ('perm_pos_any_v1', '1') ON CONFLICT(key) DO NOTHING").run();
+  return n;
+}
+
+// 4.12 "Yaroqsizga o'tkazish" (2026-12-06): on once for everyone with 4.7 Hisobdan chiqarish who
+// is a full keeper of a Tayyor mahsulot ombori (also after a restore); it can be switched off later.
+export function grantExpire(db) {
+  if (db.prepare("SELECT 1 FROM settings WHERE key = 'perm_expire_v1'").get()) return 0;
+  let n = 0;
+  const keeps = db.prepare(`SELECT 1 FROM warehouse_keepers k JOIN warehouses w ON w.id = k.warehouse_id
+    WHERE k.user_id = ? AND COALESCE(k.kind, 'full') = 'full' AND (w.kind = 'finished' OR w.stage_code = 'finished') AND w.active = 1`);
+  for (const u of db.prepare('SELECT id, permissions FROM users WHERE permissions IS NOT NULL').all()) {
+    const s = new Set(JSON.parse(u.permissions || '[]'));
+    if (!s.has('stock.writeoff') || s.has('stock.expire') || !keeps.get(u.id)) continue;
+    s.add('stock.expire');
+    db.prepare('UPDATE users SET permissions = ? WHERE id = ?').run(JSON.stringify([...s]), u.id);
+    n += 1;
+  }
+  db.prepare("INSERT INTO settings (key, value) VALUES ('perm_expire_v1', '1') ON CONFLICT(key) DO NOTHING").run();
   return n;
 }
 
@@ -550,6 +569,7 @@ export function openDb(file) {
   detachRoles(db);
   splitPermissions(db);
   grantPosAny(db);
+  grantExpire(db);
   db.pragma(`user_version = ${SCHEMA_VERSION}`);
   return db;
 }
