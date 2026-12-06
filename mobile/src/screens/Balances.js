@@ -161,11 +161,53 @@ function HouseholdHistory({ id, onBack }) {
             <Text style={s.muted}>{bal < -0.004 ? 'Biz qarzmiz (haqdorlik)' : bal > 0.004 ? 'Bizga qarz (qarzdorlik)' : 'Balans'}</Text>
             <Text style={{ fontSize: 30, fontWeight: '800', color: tone(bal) }}>{fmtMoney(Math.abs(bal))} <Text style={{ fontSize: 15, fontWeight: '500' }}>so'm</Text></Text>
             {!!h.phone && <Text style={s.muted}>{h.phone}</Text>}
+            {h.buys && (
+              <Text style={s.muted}>
+                Sut bo'yicha: {h.milk_balance > 0 ? `biz qarzmiz ${fmtMoney(h.milk_balance)}` : h.milk_balance < 0 ? `bizga qarz ${fmtMoney(-h.milk_balance)}` : '0'}
+                {' · '}Mahsulot bo'yicha: {h.buyer_balance > 0 ? `bizga qarz ${fmtMoney(h.buyer_balance)}` : h.buyer_balance < 0 ? `biz qarzmiz ${fmtMoney(-h.buyer_balance)}` : '0'}
+              </Text>
+            )}
           </View>
         )}
-        <SectionTitle title="Qarzlar va to'lovlar tarixi" />
+        <SectionTitle title={h?.buys ? "Qarzlar, to'lovlar va sotuvlar tarixi" : "Qarzlar va to'lovlar tarixi"} />
         {(h?.entries ?? []).map((e) => {
           const voided = !!e.voided_at;
+          // what they bought from us at the till: shown like a payment (a sale on credit lowers what we owe)
+          if (e.kind === 'sale' || e.kind === 'return') {
+            // payments: { cash: 10000, card: ..., debt: ... } as the till wrote them
+            const paid = Object.entries(e.payments ?? {}).filter(([m, a]) => m !== 'debt' && Number(a) > 0).map(([method, amount]) => ({ method, amount: Number(amount) }));
+            return (
+              <View key={`${e.kind}-${e.id}`} style={[s.card, { padding: 12, gap: 3, opacity: voided ? 0.5 : 1 }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text style={[s.text, { flex: 1, fontWeight: '600', textDecorationLine: voided ? 'line-through' : 'none' }]} numberOfLines={2}>
+                    {e.kind === 'sale' ? `Mahsulot sotildi ${e.label}` : `Mahsulot qaytarildi ${e.label}`}
+                  </Text>
+                  <Text style={{ fontSize: 17, fontWeight: '700', color: e.kind === 'sale' ? C.ok : C.text }}>{fmtMoney(e.total)}</Text>
+                </View>
+                {e.lines.map((l, k) => <Text key={k} style={s.muted}>{l.product}: {fmtQty(l.qty)} {l.unit ?? ''} × {fmtMoney(l.price)} = {fmtMoney(l.sum)}</Text>)}
+                <Text style={s.muted}>
+                  {e.kind === 'sale'
+                    ? (e.debt > 0 ? `Hisobdan: ${fmtMoney(e.debt)}` : '') + (paid.length ? `${e.debt > 0 ? ' · ' : ''}To'landi: ${paid.map((x) => `${x.method === 'cash' ? 'Naqd' : x.method === 'card' ? 'Karta' : x.method} ${fmtMoney(x.amount)}`).join(', ')}` : '')
+                    : e.debt > 0 ? `Hisobga qaytdi: ${fmtMoney(e.debt)}` : 'Pul qaytarildi'}
+                </Text>
+                <Text style={s.muted}>{fmtDT(e.at)}{e.by_name ? ` · ${e.by_name}` : ''}</Text>
+                {voided ? <Pill text={`Bekor qilingan${e.void_reason ? `: ${e.void_reason}` : ''}`} tone="err" />
+                  : <Text style={s.muted}>Qoldiq: {e.balance > 0 ? `biz qarzmiz ${fmtMoney(e.balance)}` : e.balance < 0 ? `bizga qarz ${fmtMoney(-e.balance)}` : '0'}</Text>}
+              </View>
+            );
+          }
+          if (e.kind === 'party') {
+            return (
+              <View key={`${e.kind}-${e.id}`} style={[s.card, { padding: 12, gap: 3 }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text style={[s.text, { flex: 1, fontWeight: '600' }]} numberOfLines={2}>{e.title}{e.number ? ` №${e.number}` : ''} (mijoz sifatida)</Text>
+                  <Text style={{ fontSize: 17, fontWeight: '700', color: e.owes_more ? C.ok : C.text }}>{fmtMoney(e.amount)}</Text>
+                </View>
+                <Text style={s.muted}>{fmtDT(e.at)}</Text>
+                <Text style={s.muted}>Qoldiq: {e.balance > 0 ? `biz qarzmiz ${fmtMoney(e.balance)}` : e.balance < 0 ? `bizga qarz ${fmtMoney(-e.balance)}` : '0'}</Text>
+              </View>
+            );
+          }
           const title = e.kind === 'pickup' ? `Sut olindi: ${fmtQty(e.quantity)} ${e.unit ?? ''} × ${fmtMoney(e.price)}`
             : e.kind === 'payment' ? `To'lov${e.number ? ` №${e.number}` : ''}${e.method ? ` · ${e.method === 'cash' ? 'Naqd' : e.method === 'card' ? 'Karta' : e.method}` : ''}`
               : 'Balans tahrirlandi';

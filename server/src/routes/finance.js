@@ -21,7 +21,7 @@ import {
   balanceSet, cancelBalanceSet, counterpartyBalances, createBalanceSet, listBalanceSets, roleBalances, setCandidates,
 } from '../erp/balances.js';
 import { notifyHousehold } from '../integrations.js';
-import { statement } from '../ledger.js';
+import { householdHistory } from '../erp/householdHistory.js';
 
 const today = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
 
@@ -235,10 +235,8 @@ export default async function financeRoutes(app, { db }) {
   // The app's Moliya for a balances right (7.8–7.11): one household's history (milk taken,
   // payments, corrections — the running balance; + = we owe them) ...
   app.get('/balances/household/:id', guard('debts.view'), async (req, reply) => {
-    const h = db.prepare('SELECT id, name, phone, active FROM suppliers WHERE id = ?').get(Number(req.params.id));
-    if (!h) return reply.code(404).send({ error: 'Topilmadi' });
-    const st = statement(db, h.id, { limit: 300 });
-    return { ...h, balance: st.balance, entries: st.entries };
+    // with what they bought from us as a customer (same counterparty card) next to the payments
+    return householdHistory(db, Number(req.params.id)) ?? reply.code(404).send({ error: 'Topilmadi' });
   });
   // ... and every cashbox's movements of one day (today by default): amounts only, no
   // cashbox balances. Finance rights see the same in Kassa.

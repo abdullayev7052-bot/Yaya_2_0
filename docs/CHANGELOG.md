@@ -2,6 +2,15 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Android ilova 2.11.0 (23): xonadon tarixida sotuvlar; Profilda monoblok PIN yo'q, 2026-12-06
+- **Balanslar → Xonadonlar → xonadon** (buxgalter, 7.8): xonadon bizdan mahsulot ham olsa (kontragent kartasida "Mijoz"), uning sotuv va qaytarishlari to'lovlar bilan bir ro'yxatda:
+  "Mahsulot sotildi S-4" — har mahsulot (miqdor × narx = summa), "Hisobdan" (qarzga) yoki "To'landi: Naqd / Karta", kim va qachon, bekor qilingani chizilgan.
+  Qarzga sotuv to'lov kabi — biz xonadonga qarz summani kamaytiradi; to'liq to'langan sotuv tarixda ko'rinadi, balansni o'zgartirmaydi.
+  Tepada umumiy balans va alohida: "Sut bo'yicha ... · Mahsulot bo'yicha ...". Har qatordan keyingi qoldiq ham umumiy.
+- **Profil**: "Monoblok uchun PIN" olib tashlandi (PIN monoblokning o'zida yoki admin tomonidan qo'yiladi).
+- APK ikonkasi avvalgidek — paneldagi Yaya logosi (yig'ishda paneldan olinadi).
+- Bu APK'ga avvalgi barcha mobil o'zgarishlar ham kiradi: Balanslar va Kirim-chiqim, Hisobdan chiqarish ekrani, Yaroqsizga o'tkazish, internetsiz navbat (⏳ belgisi), xodim belgilari, savdo oynasi sozlamalari va boshqalar.
+
 ## Idish / xomashyoni ham sotish ("Sotuvda mavjud"), 2026-12-06
 - Admin panel → Ombor → Mahsulotlar: turi **Idish / tara**, **Xomashyo**, Asosiy xomashyo, Etiketka yoki Boshqa bo'lgan mahsulot kartasida **"Sotuvda mavjud"** belgisi (masalan Bo'sh paqir 4 kg, 8 kg). Ro'yxatda "sotuvda" belgisi bilan ko'rinadi.
 - Belgilansa, mahsulot **Savdo → Narx turlari → Narxlash** ro'yxatiga tushadi; u yerda narx qo'yib "Sotuvda mavjud"ni yoqsangiz — Oddiy sotuvda, agentga yuklamada, do'konga sotuvda va qaytarishlarda chiqadi (o'z omboridan, masalan Idish omboridan olinadi va qaytariladi).
