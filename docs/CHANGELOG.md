@@ -2,6 +2,19 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Internetsiz ishlash: barcha kundalik amallar navbatga tushadi, 2026-12-06
+- Internet yo'qligida endi bular ham to'xtamaydi — qurilma xotirasida navbatga tushadi va internet chiqqanda o'zi serverga yuboriladi:
+  - Ishlab chiqarish: topshiriqni **Boshlash**, topshiriqni **Yakunlash**, Issiqxona / Sovuqxona / Qopqoq bosqichiga o'tkazish, Sotuvga o'tkazish;
+  - Qayta ishlash: boshlash va yakunlash; Oxliq; agentga Yuklama;
+  - Kassa: Kirim / Chiqim; Balanslar → xonadonga To'lov.
+  - (Oddiy savdo, qaytarish, Hisobdan chiqarish, Yaroqsizga o'tkazish, Topshirish, qabul qilish avvaldan navbatga tushardi.)
+- Ombor, Ishlab chiqarish, Qayta ishlash, Kassa va Balanslar ekranlari internetsiz ham oxirgi ko'rgan ma'lumot bilan ochiladi.
+- Burchakdagi belgi: **⏳ 3 navbatda** (sariq) — yuborilishini kutayotganlar; **⚠ 1 yuborilmadi** (qizil) — server qabul qilmaganlar (masalan, qoldiq yetmay qolgan). Bosilsa ro'yxat: har birining nomi, kim, qachon; **Bekor qilish** (yuborilmaydi), **Qayta sinxronlash**, yuborilmaganini sababi bilan ko'rib, ro'yxatdan olib tashlash.
+  - Desktopda belgi chap yuqorida, logotip yonida; telefonda — Bugun ekranining tepasida va boshqa barcha ekranlarda pastki o'ng burchakda.
+- Har bir hujjatning o'z raqami bor: internet uzilib-ulanib ikki marta yuborilsa ham serverda bir marta saqlanadi (topshiriqni / qayta ishlashni yakunlash ham).
+- Internetsiz boshlangan topshiriq internet chiqqanda ochiladi; keyin uni ro'yxatdan topib yakunlaysiz.
+- Brauzer xotirasi to'lsa, avval eski ekran nusxalari o'chiriladi — navbatdagi hujjatlar hech qachon yo'qolmaydi.
+
 ## Ombor: "Yaroqsizga o'tkazish", 2026-12-06
 - Ombor bo'limida (va Tezkor panelda) yangi amal **Yaroqsizga o'tkazish**: tayyor mahsulot omboridagi "Yangi" donali mahsulotning muddati o'tib qolsa, omborchi uni Vozvrat omboriga o'tkazadi — u yerda avtomatik "Muddati o'tgan" bo'ladi.
 - Oyna Hisobdan chiqarish kabi: chapda mahsulotlar (rasm va "Yangi: N dona"), o'ngda "Vozvratga o'tadi" ro'yxati, soni − / +, pastda **Yakunlash**. Sabab, kim hisobiga, izoh yo'q; narx ko'rinmaydi.

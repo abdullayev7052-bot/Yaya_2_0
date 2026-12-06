@@ -115,7 +115,8 @@ function HouseholdPay({ h, onBack, onDone }) {
 ${fmtMoney(value)} so'm · Asosiy kassa, naqd`, 'Ha, saqlash', async () => {
       setBusy(true); setErr('');
       try {
-        await api.admin('POST', '/payments', { uuid, supplierId: h.id, amount: value, method: 'cash' });
+        const r = await api.send('POST', '/api/admin/payments', { uuid, supplierId: h.id, amount: value, method: 'cash' }, `To'lov: ${h.name} — ${fmtMoney(value)} so'm`);
+        if (r.queued) { onDone(`To'lov navbatga qo'yildi: ${h.name} — internet chiqqanda o'zi yuboriladi (⏳)`); return; }
         onDone(`To'lov saqlandi: ${h.name} — ${fmtMoney(value)} so'm ✓`);
       } catch (e) { setErr(e.message); } finally { setBusy(false); }
     });

@@ -15,6 +15,7 @@ import { C, fmtQty, s } from '../ui';
 // end of the shift). "Who did it with you" decides the piece wages.
 // No sums anywhere — the server does not send them to staff.
 
+const Q = "Internet yo'q — navbatga qo'yildi, internet chiqqanda o'zi yuboriladi (yuqoridagi ⏳ belgisida ko'rinadi)";
 const prod = (method, path, body, opts) => api.erp(method, `/prod${path}`, body, opts);
 export const canProduce = () => api.canAny('prod.work', 'prod.pour', 'prod.pack', 'prod.cap', 'prod.reprocess', 'prod.manage', 'stock.transfer');
 const PER_UNIT = new Set(['pour', 'pack', 'cap', 'reprocess']);
@@ -291,13 +292,15 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
   const start = async () => {
     setBusy(true);
     try {
-      const t = await prod('POST', '/tasks', {
+      const t = await api.send('POST', '/api/erp/prod/tasks', {
         uuid: randomUUID(), stageId, recipeId: r.id, ...(productId ? { productId } : {}),
         ...(perUnit ? { units: f } : r.base_milk > 0 ? { milkQty: r3(mainTotal) } : { factor: f }),
         // without suggestions an empty line means nothing of it was used
         lines: lines.map((x) => ({ lineId: x.l.id, productId: x.pid, ...(x.typed !== '' ? { qty: toNumber(x.typed) } : x.main || !sug ? { qty: x.suggest ?? 0 } : {}), ...(x.washed > 0 ? { washed: x.washed } : {}) })),
         extra: extra.filter((e) => toNumber(e.qty || 0) > 0).map((e) => ({ productId: e.productId, qty: toNumber(e.qty) })),
-      }, { idempotent: true });
+      }, `Topshiriq boshlash: ${productName ?? r.name}`);
+      // no internet: it starts when the connection is back; then it shows in the list to finish
+      if (t.queued) { notify('Navbatga qo\'yildi', "Internet yo'q — topshiriq internet chiqqanda o'zi ochiladi. Keyin uni ro'yxatdan topib yakunlaysiz (⏳ belgisida ko'rinadi)."); onBack(); return; }
       onDone(t.id);
     } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
   };
@@ -478,7 +481,8 @@ export function TaskScreen({ id, onBack, onDone }) {
       const body = { lines: inputs.map((l) => ({ productId: l.productId, qty: toNumber(l.qty), ...(l.washed ? { washed: Math.min(l.washed, toNumber(l.qty)) } : {}) })), ...(paid ? { workers: team } : {}), ...(warn ? { force: true } : {}) };
       if (!multi) body.outputQty = toNumber(out[outId] ?? (perUnit ? String(t.factor) : 0));
       else body.outputs = outs.map((o) => ({ productId: o.productId, qty: toNumber(out[o.productId] || 0) }));
-      const res = await prod('POST', `/tasks/${t.id}/complete`, body);
+      const res = await api.send('POST', `/api/erp/prod/tasks/${t.id}/complete`, body, `${t.label} yakunlash: ${t.product ?? t.recipe ?? ''}`);
+      if (res.queued) { onDone(`${t.label}: ${Q}`); return; }
       onDone(res.needApproval ? `${t.label}: chiqish limitdan tashqarida — rahbar tasdig'iga yuborildi` : `${t.label} bajarildi`);
     } catch (e) {
       if (e.details?.pourLimit) { setWarn(pourMsg(e.details.pourLimit)); setCount(3); } else { notify('Xatolik', e.message); load(); }
@@ -550,7 +554,8 @@ export function MoveScreen({ stage, item, onBack, onDone }) {
   const save = async () => {
     setBusy(true);
     try {
-      await prod('POST', '/moves', { uuid: randomUUID(), stageId: stage.id, productId: item.product_id, qty: q, lost: lq || undefined, workers: team }, { idempotent: true });
+      const r = await api.send('POST', '/api/erp/prod/moves', { uuid: randomUUID(), stageId: stage.id, productId: item.product_id, qty: q, lost: lq || undefined, workers: team }, `${stage.name}: ${item.product} ${fmtQty(q)} ${item.unit}`);
+      if (r.queued) { onDone(`${stage.name}: ${Q}`); return; }
       onDone(`${stage.name}: ${fmtQty(q)} ${item.unit} ${item.product}${lq > 0 ? ` · kamchilik ${fmtQty(lq)}` : ''}`);
     } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
   };
@@ -792,10 +797,11 @@ function ReprocessTask({ t, r, onBack, onDone, reload }) {
   const finish = async () => {
     setBusy(true);
     try {
-      const res = await prod('POST', `/tasks/${t.id}/complete`, {
+      const res = await api.send('POST', `/api/erp/prod/tasks/${t.id}/complete`, {
         outputs: outs.map((o) => ({ productId: o.product_id, qty: toNumber(val(o) || 0) })),
         shortfall: missing > 0 ? active.map((x, i) => ({ reasonId: x.id, qty: toNumber(shortOf(x.id, i) || 0) })).filter((x) => x.qty > 0) : [],
-      });
+      }, `${t.label} yakunlash: ${t.recipe ?? ''}`);
+      if (res.queued) { onDone(`${t.label}: ${Q}`); return; }
       onDone(res.needApproval ? `${t.label}: miqdor chegaradan tashqarida — rahbar tasdig'iga yuborildi` : `${t.label} bajarildi`);
     } catch (e) { notify('Xatolik', e.message); reload(); } finally { setBusy(false); }
   };
@@ -896,7 +902,8 @@ export function ToSaleForm({ onBack, onDone }) {
     if (!(q > 0)) { setE(new Error('Miqdorni kiriting')); return; }
     setBusy(true); setE(null);
     try {
-      await prod('POST', '/to-sale', { uuid: randomUUID(), productId: cur.id, qty: q }, { idempotent: true });
+      const r = await api.send('POST', '/api/erp/prod/to-sale', { uuid: randomUUID(), productId: cur.id, qty: q }, `Sotuvga o'tkazish: ${cur.name} ${fmtQty(q)} ${cur.unit}`);
+      if (r.queued) { onDone(Q); return; }
       onDone(`${cur.name} ${fmtQty(q)} ${cur.unit} sotuvga o'tkazildi`);
     } catch (x) { setE(x); setBusy(false); }
   };

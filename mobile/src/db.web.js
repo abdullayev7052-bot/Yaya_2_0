@@ -14,12 +14,27 @@ const load = (k, d) => {
   MEM.set(k, v);
   return v === undefined ? d : v;
 };
+// Offline copies of screens ("kv:cache:...") are the first to go when the browser storage is
+// full, so the queue of unsent documents and the session are always written.
+const dropCaches = () => {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(`${PREFIX}kv:cache:`)) { localStorage.removeItem(key); MEM.delete(key.slice(PREFIX.length)); }
+    }
+  } catch { /* blocked */ }
+};
 const save = (k, v) => {
   MEM.set(k, v ?? undefined);
   try {
     if (v === null || v === undefined) localStorage.removeItem(PREFIX + k);
     else localStorage.setItem(PREFIX + k, JSON.stringify(v));
-  } catch { /* storage full or blocked: still kept in memory for this run */ }
+  } catch {
+    // storage full: a screen copy is simply not kept; anything else gets room from the copies
+    if (k.startsWith('kv:cache:')) return;
+    dropCaches();
+    try { localStorage.setItem(PREFIX + k, JSON.stringify(v)); } catch { /* still kept in memory for this run */ }
+  }
 };
 // another tab / the panel's frame changed something: read it again next time
 try {

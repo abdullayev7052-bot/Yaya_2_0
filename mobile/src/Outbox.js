@@ -18,7 +18,7 @@ export function OutboxBadge() {
     <>
       <Pressable onPress={() => setOpen(true)} hitSlop={8}
         style={{ borderRadius: 99, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: failed.length ? C.err : C.warn }}>
-        <Text style={{ color: '#fff', fontWeight: '700' }}>{failed.length ? `⚠ ${failed.length}` : `⏳ ${waiting.length}`}</Text>
+        <Text style={{ color: '#fff', fontWeight: '700' }}>{failed.length ? `⚠ ${failed.length} yuborilmadi` : `⏳ ${waiting.length} navbatda`}</Text>
       </Pressable>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', padding: 16 }}>

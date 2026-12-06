@@ -851,6 +851,8 @@ export function completeTask(db, taskId, body, { actor, approve = false }) {
     const t = getTask(db, taskId);
     if (!t) throw new StockError('Topshiriq topilmadi');
     if (t.status === 'done') return { task: taskRow(db, t) };
+    // the same finish sent again (the app's offline queue) while it waits for a manager
+    if (t.status === 'approval' && !approve) return { task: taskRow(db, t), needApproval: true };
     const okStatus = approve ? t.status === 'approval' : t.status === 'open';
     if (!okStatus) throw new StockError(t.status === 'approval' ? 'Topshiriq rahbar tasdig\'ini kutmoqda' : 'Topshiriq yopiq');
     const s = getShift(db, t.shift_id);

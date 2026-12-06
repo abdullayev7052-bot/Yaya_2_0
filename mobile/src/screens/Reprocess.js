@@ -62,8 +62,9 @@ export function Reprocess({ tick, onDone }) {
   const start = async () => {
     setBusy(true);
     try {
-      const d = await prod('POST', '/reprocess', { uuid: randomUUID(), stageId, lines: lines.filter((l) => l.qty > 0).map((l) => ({ productId: l.p.id, qty: l.qty })) });
+      const d = await api.send('POST', '/api/erp/prod/reprocess', { uuid: randomUUID(), stageId, lines: lines.filter((l) => l.qty > 0).map((l) => ({ productId: l.p.id, qty: l.qty })) }, `Qayta ishlash boshlash: ${lines.filter((l) => l.qty > 0).map((l) => l.p.name).join(', ')}`);
       setCart({});
+      if (d.queued) { notify('Navbatga qo\'yildi', "Internet yo'q — qayta ishlash internet chiqqanda o'zi boshlanadi, keyin ro'yxatdan topib yakunlaysiz (⏳ belgisida ko'rinadi)."); return; }
       reloadAll();
       setOpenId(d.id);
     } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
@@ -198,13 +199,14 @@ function Finish({ id, onBack, onDone }) {
   const finish = () => ask('Yakunlash', `${d.label} yakunlansinmi? Idish va etiketkalar "Yuvilgan" bo'lib omborga, qayta ishlangan mahsulot o'z omboriga tushadi.`, 'Ha', async () => {
     setBusy(true);
     try {
-      const res = await prod('POST', `/reprocess/${d.id}/finish`, { lines: d.products.map((x) => ({
+      const res = await api.send('POST', `/api/erp/prod/reprocess/${d.id}/finish`, { lines: d.products.map((x) => ({
         lineId: x.line_id,
         ...(x.expect?.pack ? { packs: toNumber(val(x, 'packs', x.expect.pack.qty) || 0) } : {}),
         ...(x.expect?.label ? { labels: toNumber(val(x, 'labels', x.expect.label.qty) || 0) } : {}),
         kg: toNumber(val(x, 'kg', x.expect?.kg) || 0),
         losses: [...lossesOf(x, 'pack'), ...lossesOf(x, 'label')].map(({ staff: _s, ...l }) => l),
-      })) });
+      })) }, `${d.label} yakunlash`);
+      if (res.queued) { onDone(`${d.label}: Internet yo'q — navbatga qo'yildi, internet chiqqanda o'zi yuboriladi`); return; }
       onDone(`${res.label} yakunlandi`);
     } catch (e) { notify('Xatolik', e.message); load(); } finally { setBusy(false); }
   });

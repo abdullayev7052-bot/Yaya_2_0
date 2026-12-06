@@ -88,7 +88,12 @@ test('Yaroqli qayta ishlash: 10 × qatiq → containers and labels back washed, 
   assert.deepEqual([washed(wh.pack, p.jar), washed(wh.pack, p.label)], [12, 12]);
   assert.equal(bal(wh.pack, p.jar).c, 100 * 800 + 12 * 800, 'the container keeps its last price');
   assert.equal(bal(S.reprocess_ok, p.qatiq).q, 0);
-  assert.equal((await call(app, 'POST', `/api/erp/prod/reprocess/${d.id}/finish`, b, { lines: [] })).status, 400, 'only once');
+  // only once: sent again (the app's offline queue) it answers the finished one and changes nothing
+  const again = await call(app, 'POST', `/api/erp/prod/reprocess/${d.id}/finish`, b, { lines: [] });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.phase, 'done');
+  assert.deepEqual(bal(wh.rec, p.suzma), { q: 5.8, c: 65280 }, 'nothing booked twice');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM lots WHERE product_id = ?').get(p.suzma).n, 2);
 
   // the generic cancel refuses; the reprocess cancel reverses everything
   assert.equal((await call(app, 'POST', `/api/erp/docs/${d.id}/cancel`, b, { reason: 'x' })).status, 400);

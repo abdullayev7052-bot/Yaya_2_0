@@ -81,7 +81,8 @@ export function LoadingSheet({ agentId, onBack, onDone }) {
   const send = async () => {
     setBusy(true);
     try {
-      const l = await api.erp('POST', '/sales/loads', { uuid: randomUUID(), agentId, day, lines });
+      const l = await api.send('POST', '/api/erp/sales/loads', { uuid: randomUUID(), agentId, day, lines }, `Agentga yuklama (${day})`);
+      if (l.queued) { onDone("Internet yo'q — yuklama navbatga qo'yildi, internet chiqqanda o'zi yuboriladi (⏳). Chop etishni keyin qiling."); return; }
       if (autoPrint) await printLoading({ day, agentId, loadId: l.id, what: 'all' });
       onDone(`Yuklama Y-${l.number} yuborildi — agent telefonida qabul qilishi kerak`);
     } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }

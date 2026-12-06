@@ -43,8 +43,9 @@ export function Oxliq({ tick, onDone }) {
   const save = async () => {
     setBusy(true);
     try {
-      const d = await api.erp('POST', '/oxliq', { uuid: randomUUID(), warehouseId: wh, lines: lines.filter((l) => l.qty > 0).map((l) => ({ productId: l.p.id, qty: l.qty })) });
+      const d = await api.send('POST', '/api/erp/oxliq', { uuid: randomUUID(), warehouseId: wh, lines: lines.filter((l) => l.qty > 0).map((l) => ({ productId: l.p.id, qty: l.qty })) }, `Oxliq: ${lines.filter((l) => l.qty > 0).map((l) => `${l.p.name} ${l.qty}`).join(', ')}`);
       setCart({});
+      if (d.queued) { onDone("Internet yo'q — Oxliq navbatga qo'yildi, internet chiqqanda o'zi yuboriladi (⏳ belgisida ko'rinadi)"); return; }
       reload();
       onDone(`${d.label}: ${fmtQty(d.kg)} kg Oxliq texnolog bosqichiga o'tdi`);
     } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }

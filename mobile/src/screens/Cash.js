@@ -239,7 +239,9 @@ export function TxForm({ dir, overview, cashboxId, preset = null, onBack, onDone
     if (!(a > 0)) { setErr('Summani kiriting'); return; }
     setBusy(true);
     try {
-      const r = await api.finApi('POST', '/cash/tx', { uuid: randomUUID(), direction: dir, typeId: type.id, cashboxId: boxId, methodId: mId, amount: a, partyId: party?.id ?? null, note: note.trim() || null });
+      const r = await api.send('POST', '/api/erp/finance/cash/tx', { uuid: randomUUID(), direction: dir, typeId: type.id, cashboxId: boxId, methodId: mId, amount: a, partyId: party?.id ?? null, note: note.trim() || null },
+        `Kassa ${dir === 'in' ? 'kirim' : 'chiqim'}: ${type.name}${party ? ` — ${party.name}` : ''} · ${fmtMoney(a)} so'm`);
+      if (r.queued) { onDone("Internet yo'q — navbatga qo'yildi, internet chiqqanda o'zi yuboriladi (⏳ belgisida ko'rinadi)"); return; }
       onDone(r.status === 'pending' ? `${r.label} kutilmoqda — ${r.cashbox} to'liq mas'uli tasdiqlashi kerak` : `${r.label} saqlandi`);
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };

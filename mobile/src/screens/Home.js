@@ -456,6 +456,8 @@ export default function Home({ tick, refresh, onLogout }) {
     <View style={{ flex: 1, backgroundColor: C.bg, flexDirection: desk ? 'row' : 'column' }}>
       {sidebar}
       <View style={{ flex: 1 }}>
+      {/* phone: unsent documents stay visible in a corner on every screen (the desktop shows them in the sidebar) */}
+      {!desk && !(tab === 'today') && <View pointerEvents="box-none" style={{ position: 'absolute', right: 12, bottom: 84, zIndex: 50 }}><OutboxBadge /></View>}
       {/* a collector's shift screen keeps its top bar, exactly as before */}
       {chrome && tab === 'today' && collector && (
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, gap: 10, borderBottomWidth: 1, borderColor: C.line, backgroundColor: C.card }}>

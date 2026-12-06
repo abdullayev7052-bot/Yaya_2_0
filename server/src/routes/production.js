@@ -390,6 +390,8 @@ export default async function productionRoutes(app, { db }) {
     const d = reprocessDetail(db, Number(req.params.id));
     if (!d) return reply.code(404).send({ error: 'Topilmadi' });
     if (!repOk(req, d.stage_id)) return deny(reply);
+    // sent again from the app's offline queue after it went through: the same answer
+    if (d.finished_at && d.status === 'posted') return d;
     return run(reply, () => {
       const x = finishReprocess(db, d.id, req.body ?? {}, { actor: req.actor });
       log(req, 'reprocess.finish', { id: x.id, number: x.number });
