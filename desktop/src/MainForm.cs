@@ -50,6 +50,7 @@ namespace YayaDesktop
         {
             Text = "Yaya";
             Icon = App.AppIcon();
+            AutoScaleMode = AutoScaleMode.Dpi;
             WindowState = FormWindowState.Maximized;
             MinimumSize = new System.Drawing.Size(800, 560);
             web.Dock = DockStyle.Fill;
@@ -58,7 +59,10 @@ namespace YayaDesktop
             {
                 try
                 {
-                    CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, App.Data);
+                    // the page keeps running at full speed when the window is in the background
+                    // (sales keep syncing, timers keep ticking)
+                    CoreWebView2EnvironmentOptions opts = new CoreWebView2EnvironmentOptions("--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows");
+                    CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, App.Data, opts);
                     await web.EnsureCoreWebView2Async(env);
                     Setup(web.CoreWebView2);
                     web.CoreWebView2.Navigate(Home);
@@ -115,7 +119,8 @@ namespace YayaDesktop
             try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true }); } catch { }
         }
 
-        // no internet: a plain page that tries again by itself
+        // no internet and the app never opened on this computer yet (afterwards the app opens
+        // from the device's own copy, see mobile/public/sw.js): a plain page that tries again
         void Offline()
         {
             web.CoreWebView2.NavigateToString(@"<!doctype html><html><head><meta charset=""utf-8""><style>

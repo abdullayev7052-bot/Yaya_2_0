@@ -416,6 +416,8 @@ export function createDoc(db, input, { actor, userId = null }) {
     if (Number.isInteger(charge) && charge > 0) {
       if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(charge)) throw new StockError('Xodim topilmadi');
       doc.charge_user = charge;
+    } else if (reason.charge === 'staff' && input.chargeCompany) {
+      // a staff reason may still go to the company: "Kompaniya" chosen instead of a person
     } else if (reason.charge === 'staff') {
       // "Xodim aybi bilan": the holder pays if goods were in their hands, otherwise someone must be chosen.
       if (!from.userId) throw new StockError('Qaysi xodim hisobiga yozilishini tanlang');
@@ -429,9 +431,13 @@ export function createDoc(db, input, { actor, userId = null }) {
       return { ...l, meta: raw?.pack === 'without' && p?.kind === 'finished' && p.pack_id ? { pack: 'without' } : raw?.pack === 'with' ? { pack: 'with' } : null };
     });
   } else if (type === 'inventory') {
-    if (!to?.warehouseId) throw new StockError('Omborni tanlang');
+    // No warehouse is asked: a product of a kind lives only in its kind's warehouse, so
+    // each counted line is checked against its own product's warehouse ("auto").
+    // An old client may still send a warehouse.
+    if (to && !to.warehouseId) throw new StockError('Omborni tanlang');
     doc.mode = input.mode === 'full' ? 'full' : 'partial';
     lines = cleanLines(db, input.lines, { allowZero: true });
+    if (!to) for (const l of lines) if (!homeWarehouse(db, l.productId)) throw new StockError(`${productName(db, l.productId)}: turiga ombor biriktirilmagan`);
     const charge = Number(input.chargeUserId);
     if (Number.isInteger(charge) && charge > 0) doc.charge_user = charge;
   }
@@ -563,11 +569,14 @@ function postDocTx(db, id, actor, opts = {}) {
     if (d.charge_user) chargeStaff(db, ctx, d.charge_user, total, 'writeoff', reason?.name);
     else lossPnl(db, ctx, reason, 'warehouse', total, reason?.name);
   } else if (d.type === 'inventory') {
-    const wh = toOf(d);
+    // a count with no warehouse ("auto"): every line in its own product's warehouse
+    const whOf = (pid) => toOf(d) ?? { warehouseId: homeWarehouse(db, pid) };
     const counted = new Map(lines.map((l) => [l.product_id, l]));
     if (d.mode === 'full') {
-      // Everything in the warehouse that was not counted is counted as zero.
-      const present = db.prepare(`SELECT product_id FROM stock_moves WHERE warehouse_id = ? GROUP BY product_id HAVING ABS(SUM(qty)) > ${EPS}`).all(wh.warehouseId);
+      // Everything in the counted warehouse(s) that was not counted is counted as zero.
+      const whs = toOf(d) ? [toOf(d).warehouseId] : [...new Set(lines.map((l) => whOf(l.product_id).warehouseId))];
+      const present = whs.flatMap((w) => db.prepare(`SELECT product_id FROM stock_moves WHERE warehouse_id = ? GROUP BY product_id HAVING ABS(SUM(qty)) > ${EPS}`).all(w)
+        .filter((p) => toOf(d) || whOf(p.product_id).warehouseId === w));
       for (const p of present) {
         if (counted.has(p.product_id)) continue;
         const lid = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, sort) VALUES (?, ?, 0, ?)').run(id, p.product_id, 9999).lastInsertRowid);
@@ -580,6 +589,8 @@ function postDocTx(db, id, actor, opts = {}) {
     const given = opts.surplusCosts && typeof opts.surplusCosts === 'object' ? opts.surplusCosts : null;
     const noCost = [];
     for (const l of counted.values()) {
+      const wh = whOf(l.product_id);
+      if (!wh.warehouseId && !wh.userId) throw new StockError(`${productName(db, l.product_id)}: turiga ombor biriktirilmagan`);
       const book = productBalance(db, wh, l.product_id);
       const diff = r3(l.qty - book);
       const last = diff > EPS ? lastInCost(db, l.product_id) : null;
@@ -748,6 +759,12 @@ export function typeWarehouse(db, t) {
 // Every product has its own warehouse by its kind, through "Ombor turlari"
 // (Etiketka → the type that lists labels → its warehouse). A kind no type lists
 // (semi-finished goods live on the stages) has none.
+// The warehouses an inventory count touches: its own, or (no warehouse) each line's product's.
+export function inventoryWarehouses(db, d, lines = null) {
+  if (d?.to_wh) return [d.to_wh];
+  const list = lines ?? db.prepare('SELECT product_id FROM doc_lines WHERE doc_id = ?').all(d.id).map((l) => ({ productId: l.product_id }));
+  return [...new Set(list.map((l) => homeWarehouse(db, Number(l.productId ?? l.product_id))).filter(Boolean))];
+}
 export function homeWarehouse(db, productId) {
   const p = db.prepare('SELECT kind FROM products WHERE id = ?').get(productId);
   if (!p) return null;
@@ -916,7 +933,7 @@ function summarize(db, d) {
   return {
     id: d.id, uuid: d.uuid, type: d.type, type_label: DOC_TYPES[d.type]?.label ?? d.type, number: d.number, label: docLabel(d), status: d.status,
     doc_date: d.doc_date, mode: d.mode, note: d.note, source: d.source,
-    from, to, from_name: holderName(db, from), to_name: holderName(db, to),
+    from, to, from_name: holderName(db, from), to_name: d.type === 'inventory' && !to ? "Har mahsulot o'z omborida" : holderName(db, to),
     created_by: d.created_by, created_at: d.created_at, posted_by: d.posted_by, posted_at: d.posted_at,
     rejected_at: d.rejected_at, reject_reason: d.reject_reason, cancelled_at: d.cancelled_at, cancel_reason: d.cancel_reason,
   };

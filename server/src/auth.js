@@ -72,7 +72,7 @@ export function makeGuard(app, db) {
         if (ksk) {
           // Signed in on a shared monoblock with a PIN: the monoblock must still be active
           // and the person still allowed on it (no personal device slot is used).
-          const k = db.prepare('SELECT id FROM kiosks WHERE id = ? AND active = 1 AND token_hash IS NOT NULL').get(ksk);
+          const k = db.prepare('SELECT id FROM kiosks WHERE id = ? AND active = 1 AND (token_hash IS NOT NULL OR EXISTS (SELECT 1 FROM kiosk_tokens t WHERE t.kiosk_id = kiosks.id))').get(ksk);
           const listed = db.prepare('SELECT COUNT(*) AS n FROM kiosk_users WHERE kiosk_id = ?').get(ksk)?.n;
           const allowed = db.prepare('SELECT kiosk FROM users WHERE id = ?').get(u.id)?.kiosk
             && (!listed || db.prepare('SELECT 1 FROM kiosk_users WHERE kiosk_id = ? AND user_id = ?').get(ksk, u.id));

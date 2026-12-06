@@ -19,6 +19,7 @@ using System.IO;
 using System.Net;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Windows.Forms;
@@ -44,6 +45,8 @@ namespace YayaDesktop
         static int Main(string[] args)
         {
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; // TLS 1.2
+            ServicePointManager.DefaultConnectionLimit = 8;
+            Dpi.Aware();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             bool updated = Array.IndexOf(args, "--updated") >= 0;
@@ -161,6 +164,21 @@ namespace YayaDesktop
         public static Icon AppIcon()
         {
             try { return Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); } catch { return null; }
+        }
+    }
+
+    // Sharp text on high-DPI screens (125 %, 150 % — most monoblocks): without this Windows
+    // draws the window at 100 % and stretches the picture, which looks blurred.
+    static class Dpi
+    {
+        [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+        [DllImport("shcore.dll")] static extern int SetProcessDpiAwareness(int value);
+        [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+        public static void Aware()
+        {
+            try { if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return; } catch { } // per monitor v2 (Windows 10 1703+)
+            try { if (SetProcessDpiAwareness(2) == 0) return; } catch { }                  // per monitor (Windows 8.1)
+            try { SetProcessDPIAware(); } catch { }                                       // system (older)
         }
     }
 

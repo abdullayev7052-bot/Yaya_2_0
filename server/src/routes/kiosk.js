@@ -1,9 +1,9 @@
 // Shared monoblock (kiosk) API (Yaya 2.0, stage 7), under /api/kiosk.
 //
-// The monoblock is paired once: the admin creates it in the panel and gets a
-// one-time 6-digit code (valid 15 minutes); the monoblock sends the code and gets
-// its own secret, sent afterwards in the X-Kiosk-Token header. Only the secret's
-// SHA-256 is stored. People sign in on it by picking their name and typing a
+// The monoblock is paired with its permanent 6-digit code, set once by the admin in the
+// panel (it works until the admin changes it); the monoblock sends the code and gets its
+// own secret, sent afterwards in the X-Kiosk-Token header. Several computers may use the
+// same code. Only the secrets' SHA-256 is stored. People sign in on it by picking their name and typing a
 // 4-digit PIN; five wrong PINs lock that person on that monoblock for 5 minutes.
 import bcrypt from 'bcryptjs';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
@@ -23,7 +23,9 @@ export default async function kioskRoutes(app, { db }) {
   const kioskOf = (req) => {
     const t = req.headers['x-kiosk-token'];
     if (!t) return null;
-    const k = db.prepare('SELECT * FROM kiosks WHERE token_hash = ? AND active = 1').get(sha(t));
+    const h = sha(t);
+    const k = db.prepare('SELECT * FROM kiosks WHERE token_hash = ? AND active = 1').get(h)
+      ?? db.prepare('SELECT k.* FROM kiosk_tokens t JOIN kiosks k ON k.id = t.kiosk_id WHERE t.token_hash = ? AND k.active = 1').get(h);
     if (k) db.prepare("UPDATE kiosks SET last_seen_at = datetime('now') WHERE id = ?").run(k.id);
     return k ?? null;
   };
@@ -42,10 +44,10 @@ export default async function kioskRoutes(app, { db }) {
     const key = `${req.ip}|pair`;
     const wait = pairGuard.blocked(key);
     if (wait) return bad(reply, `Juda ko'p urinish. ${wait} daqiqadan keyin qayta urinib ko'ring.`, 429);
-    const k = code.length === 6 && db.prepare("SELECT * FROM kiosks WHERE pair_code = ? AND pair_expires > datetime('now') AND active = 1").get(code);
-    if (!k) { pairGuard.fail(key); return bad(reply, "Kod noto'g'ri yoki muddati o'tgan. Paneldan yangi kod oling."); }
+    const k = code.length === 6 && db.prepare("SELECT * FROM kiosks WHERE pair_code = ? AND (pair_expires IS NULL OR pair_expires > datetime('now')) AND active = 1").get(code);
+    if (!k) { pairGuard.fail(key); return bad(reply, "Kod noto'g'ri. Paneldagi monoblok ulash kodini tekshiring."); }
     const token = randomBytes(32).toString('hex');
-    db.prepare('UPDATE kiosks SET token_hash = ?, pair_code = NULL, pair_expires = NULL WHERE id = ?').run(sha(token), k.id);
+    db.prepare('INSERT INTO kiosk_tokens (token_hash, kiosk_id) VALUES (?, ?)').run(sha(token), k.id);
     pairGuard.reset(key);
     audit(db, `kiosk:${k.id}`, 'kiosk.paired', { name: k.name });
     return { token, kiosk: { id: k.id, name: k.name, idleMinutes: k.idle_minutes } };
@@ -80,6 +82,20 @@ export default async function kioskRoutes(app, { db }) {
     return { token, user: publicUser(u), kiosk: { id: k.id, name: k.name, idleMinutes: k.idle_minutes } };
   });
 
+  // A document made on the monoblock with no internet goes out when the internet is back,
+  // maybe after its maker's 12-hour session ran out: the paired monoblock gets a fresh
+  // session for that person (they typed their PIN on this monoblock, checked on the device).
+  app.post('/renew', async (req, reply) => {
+    const k = kioskOf(req);
+    if (!k) return bad(reply, "Monoblok ulanmagan yoki o'chirilgan", 401);
+    const userId = Number(req.body?.userId);
+    const person = staffOf(k).find((u) => u.id === userId);
+    if (!person || !person.hasPin) return bad(reply, "Bu monoblokda bunday xodim yo'q", 403);
+    const u = loadUser(db, userId);
+    audit(db, `user:${u.login}`, 'auth.kiosk_renew', { kiosk: k.name });
+    return { token: app.jwt.sign({ uid: u.id, did: `kiosk:${k.id}`, aud: 'app', ksk: k.id }, { expiresIn: KIOSK_TOKEN_TTL }) };
+  });
+
   // Alerts everyone at the monoblock should see (incubator dwell, late tasks — they name people).
   app.get('/alerts', async (req, reply) => {
     const k = kioskOf(req);
@@ -107,12 +123,18 @@ export default async function kioskRoutes(app, { db }) {
 
   // ---------------------------------------------------------------- managing monoblocks (panel)
   const kioskRow = (k) => ({
-    id: k.id, name: k.name, idle_minutes: k.idle_minutes, active: k.active, paired: !!k.token_hash, last_seen_at: k.last_seen_at,
-    pair_code: k.pair_code && k.pair_expires > new Date().toISOString().replace('T', ' ').slice(0, 19) ? k.pair_code : null, pair_expires: k.pair_expires,
+    id: k.id, name: k.name, idle_minutes: k.idle_minutes, active: k.active, last_seen_at: k.last_seen_at,
+    paired: !!k.token_hash || !!db.prepare('SELECT 1 FROM kiosk_tokens WHERE kiosk_id = ?').get(k.id),
+    pair_code: k.pair_code && (!k.pair_expires || k.pair_expires > new Date().toISOString().replace('T', ' ').slice(0, 19)) ? k.pair_code : null,
+    devices: db.prepare('SELECT COUNT(*) n FROM kiosk_tokens WHERE kiosk_id = ?').get(k.id).n + (k.token_hash ? 1 : 0),
     users: db.prepare('SELECT u.id, COALESCE(u.name, u.login) AS name FROM kiosk_users ku JOIN users u ON u.id = ku.user_id WHERE ku.kiosk_id = ?').all(k.id),
   });
   app.get('/admin', need('staff.manage'), async () => ({
-    kiosks: db.prepare('SELECT * FROM kiosks ORDER BY active DESC, name').all().map(kioskRow),
+    kiosks: db.prepare('SELECT * FROM kiosks ORDER BY active DESC, name').all().map((k) => {
+      // monoblocks made before permanent codes get one now
+      if (!k.pair_code || k.pair_expires) { const c = freeCode(); setCode(k.id, c); return { ...k, pair_code: c, pair_expires: null }; }
+      return k;
+    }).map(kioskRow),
     staff: db.prepare(`SELECT u.id, COALESCE(u.name, u.login) AS name, CASE WHEN r.code = 'admin' THEN COALESCE(u.position, 'Rahbar') ELSE COALESCE(u.position, '') END AS role, u.pin_hash IS NOT NULL AS has_pin, u.active, u.kiosk FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.is_test = 0 ORDER BY u.active DESC, u.kiosk DESC, name`).all()
       .map((u) => ({ ...u, has_pin: !!u.has_pin })),
   }));
@@ -122,10 +144,22 @@ export default async function kioskRoutes(app, { db }) {
     for (const u of list) db.prepare('INSERT OR IGNORE INTO kiosk_users (kiosk_id, user_id) SELECT ?, id FROM users WHERE id = ?').run(id, Number(u));
   };
   const idle = (v) => Math.max(1, Math.min(60, Number(v) || 2));
+  // The permanent pairing code: 6 digits, different on each monoblock; it stays until changed.
+  const freeCode = () => { let c; do { c = String(randomInt(0, 1e6)).padStart(6, '0'); } while (db.prepare('SELECT 1 FROM kiosks WHERE pair_code = ?').get(c)); return c; };
+  const codeError = (code, id) => {
+    if (!/^\d{6}$/.test(code)) return "Ulash kodi 6 ta raqam bo'lsin";
+    if (db.prepare('SELECT 1 FROM kiosks WHERE pair_code = ? AND id <> ?').get(code, id ?? 0)) return 'Bu kod boshqa monoblokda bor — boshqa kod yozing';
+    return null;
+  };
+  const setCode = (id, code) => db.prepare('UPDATE kiosks SET pair_code = ?, pair_expires = NULL WHERE id = ?').run(code, id);
   app.post('/admin', need('staff.manage'), async (req, reply) => {
     const name = String(req.body?.name ?? '').trim().slice(0, 60);
     if (!name) return bad(reply, 'Nomini yozing');
+    const code = String(req.body?.code ?? '').trim();
+    const ce = code && codeError(code, null);
+    if (ce) return bad(reply, ce);
     const id = Number(db.prepare('INSERT INTO kiosks (name, idle_minutes) VALUES (?, ?)').run(name, idle(req.body?.idleMinutes)).lastInsertRowid);
+    setCode(id, code || freeCode());
     setUsers(id, req.body?.users);
     audit(db, req.actor, 'kiosk.create', { name });
     return { id };
@@ -134,23 +168,27 @@ export default async function kioskRoutes(app, { db }) {
     const k = db.prepare('SELECT * FROM kiosks WHERE id = ?').get(Number(req.params.id));
     if (!k) return bad(reply, 'Topilmadi', 404);
     const b = req.body ?? {};
+    const code = b.code === undefined ? undefined : String(b.code ?? '').trim();
+    const ce = code !== undefined && codeError(code, k.id);
+    if (ce) return bad(reply, ce);
     db.prepare('UPDATE kiosks SET name = COALESCE(?, name), idle_minutes = COALESCE(?, idle_minutes), active = COALESCE(?, active) WHERE id = ?')
       .run(b.name ? String(b.name).trim().slice(0, 60) : null, b.idleMinutes == null ? null : idle(b.idleMinutes), b.active == null ? null : Number(!!b.active), k.id);
     setUsers(k.id, b.users);
     // Unpairing: the monoblock's secret stops working at once.
-    if (b.unpair) db.prepare('UPDATE kiosks SET token_hash = NULL WHERE id = ?').run(k.id);
+    if (b.unpair) { db.prepare('UPDATE kiosks SET token_hash = NULL WHERE id = ?').run(k.id); db.prepare('DELETE FROM kiosk_tokens WHERE kiosk_id = ?').run(k.id); }
+    if (code !== undefined) setCode(k.id, code);
     audit(db, req.actor, 'kiosk.update', { name: k.name, unpair: !!b.unpair });
     return { ok: true };
   });
-  // A fresh one-time pairing code (15 minutes). Pairing again replaces the old secret.
+  // A new random permanent code (the old one stops working for new pairings; paired
+  // computers stay paired).
   app.post('/admin/:id/code', need('staff.manage'), async (req, reply) => {
     const k = db.prepare('SELECT * FROM kiosks WHERE id = ? AND active = 1').get(Number(req.params.id));
     if (!k) return bad(reply, 'Topilmadi', 404);
-    let code;
-    do { code = String(randomInt(0, 1e6)).padStart(6, '0'); } while (db.prepare('SELECT 1 FROM kiosks WHERE pair_code = ?').get(code));
-    db.prepare("UPDATE kiosks SET pair_code = ?, pair_expires = datetime('now', '+15 minutes') WHERE id = ?").run(code, k.id);
+    const code = freeCode();
+    setCode(k.id, code);
     audit(db, req.actor, 'kiosk.code', { name: k.name });
-    return { code, expiresInMinutes: 15 };
+    return { code };
   });
   // The admin sets or clears someone's PIN.
   app.put('/admin/pin/:userId', need('staff.manage'), async (req, reply) => {

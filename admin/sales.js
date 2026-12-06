@@ -612,7 +612,9 @@ views['sales-settings'] = async (v) => {
     ${pc ? `<div class="card"><h2>Oddiy savdo kassasi</h2>
       <p class="muted">Sotuvchi / omborchi oddiy savdoda olgan <b>naqd</b> pul shu kassaga tushadi, qaytarishda pul shu kassadan beriladi. Karta va o'tkazma — Asosiy kassaga.</p>
       <div class="row"><label>Kassa<select id="posBox" ${manage ? '' : 'disabled'}>${pc.boxes.map((b) => `<option value="${b.id}" ${b.id === pc.cashboxId ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label></div></div>` : ''}
+    <div class="card" id="posView"></div>
     <div class="card" id="rcpt"></div>`;
+  posViewCard($('#posView', v), manage);
   receiptCard($('#rcpt', v), manage);
   $('#boxMode', v)?.addEventListener('change', act(async (e) => { await salesApi('PUT', '/settings', { box_mode: Number(e.target.checked) }); flash(e.target.checked ? 'Quti turi bilan ishlash yoqildi' : "Quti turi bilan ishlash o'chirildi"); route(); }));
   $('#posBox', v)?.addEventListener('change', act(async (e) => { await api('PUT', '/pos-cashbox', { cashboxId: Number(e.target.value) }, '/api/erp/finance'); flash('Oddiy savdo kassasi saqlandi'); }));
@@ -643,6 +645,62 @@ views['sales-settings'] = async (v) => {
     route();
   });
 };
+
+// "Savdo oynasi": how the till's product picker looks on every monoblock / phone — the
+// order of the products (↑ ↓, to the top / bottom), the layout and the tile size.
+async function posViewCard(box, manage) {
+  const { view, products } = await salesApi('GET', '/pos-view');
+  const cur = { ...view };
+  let list = products.slice();
+  const LAYOUTS = [['grid', 'Katak (plitka)', 'Rasmli kataklar, bir qatorda bir nechta'], ['list', "Ro'yxat (vertikal)", 'Har mahsulot bitta qator, pastga aylanadi'],
+    ['rows', 'Gorizontal qatorlar', 'Kataklar yonma-yon, chapdan o\'ngga aylanadi']];
+  const SIZES = [['s', 'Kichik'], ['m', "O'rta"], ['l', 'Katta'], ['xl', 'Juda katta']];
+  const prev = () => {
+    const n = { s: 6, m: 4, l: 3, xl: 2 }[cur.size];
+    const items = list.slice(0, cur.layout === 'list' ? 4 : n * 2);
+    if (cur.layout === 'list') return `<div style="display:grid;gap:4px">${items.map((p) => `<div style="border:1px solid var(--line);border-radius:8px;padding:${{ s: 4, m: 6, l: 9, xl: 12 }[cur.size]}px 8px;font-size:12px">${cur.photos ? '▣ ' : ''}${esc(p.name)}</div>`).join('')}</div>`;
+    return `<div style="display:grid;grid-template-columns:repeat(${n},1fr);gap:4px;${cur.layout === 'rows' ? 'grid-auto-flow:column;grid-template-rows:repeat(2,auto);grid-template-columns:none;grid-auto-columns:' + (100 / n) + '%;overflow:hidden' : ''}">
+      ${items.map((p) => `<div style="border:1px solid var(--line);border-radius:8px;padding:6px;font-size:11px;min-height:${{ s: 34, m: 48, l: 64, xl: 84 }[cur.size]}px">${cur.photos ? '▣<br>' : ''}${esc(p.name)}</div>`).join('')}</div>`;
+  };
+  const draw = () => {
+    box.innerHTML = `<h2>Savdo oynasi</h2>
+      <p class="muted">Oddiy savdoning chap tomonidagi mahsulot tanlash bo'limi hamma monoblok va telefonlarda shunday ko'rinadi. Savat (o'ng tomon) o'zgarmaydi.</p>
+      <div class="grid2">
+        <div><b>Ko'rinish</b>${LAYOUTS.map(([k, t, h]) => `<label style="flex-direction:row;align-items:flex-start;gap:8px;margin-top:6px"><input type="radio" name="pvLayout" value="${k}" ${cur.layout === k ? 'checked' : ''} ${manage ? '' : 'disabled'} style="width:auto;margin-top:3px"> <span><b>${t}</b><br><span class="muted">${h}</span></span></label>`).join('')}</div>
+        <div><b>Katak hajmi</b><div class="row" style="margin-top:6px;flex-wrap:wrap">${SIZES.map(([k, t]) => `<label style="flex-direction:row;align-items:center;gap:6px"><input type="radio" name="pvSize" value="${k}" ${cur.size === k ? 'checked' : ''} ${manage ? '' : 'disabled'} style="width:auto"> ${t}</label>`).join('')}</div>
+          <label style="flex-direction:row;align-items:center;gap:8px;margin-top:10px"><input type="checkbox" id="pvPhotos" ${cur.photos ? 'checked' : ''} ${manage ? '' : 'disabled'} style="width:auto"> Rasmlar ko'rinsin</label>
+          <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="pvStock" ${cur.stock ? 'checked' : ''} ${manage ? '' : 'disabled'} style="width:auto"> Qoldiq ko'rinsin</label>
+          <div class="muted" style="margin-top:10px">Namuna:</div><div style="margin-top:4px">${prev()}</div></div>
+      </div>
+      <h3 style="margin:16px 0 4px">Mahsulotlar tartibi</h3>
+      <p class="muted" style="margin:0 0 8px">Yuqoridagi mahsulot savdo oynasida birinchi turadi. Yangi qo'shilgan mahsulot ro'yxat oxiriga tushadi.</p>
+      ${manage ? '<div class="row" style="margin-bottom:8px"><button type="button" class="ghost small" id="pvAbc">Alifbo bo\'yicha</button></div>' : ''}
+      <div class="table-wrap" style="max-height:420px;overflow:auto"><table><tbody>
+      ${list.map((p, i) => `<tr><td class="num muted" style="width:40px">${i + 1}</td><td>${esc(p.name)} <span class="muted">(${esc(p.unit)})</span></td>
+        <td class="row" style="justify-content:flex-end">${manage ? `<button type="button" class="ghost small" data-pv="top" data-i="${i}" ${i ? '' : 'disabled'} title="Boshiga">⤒</button>
+          <button type="button" class="ghost small" data-pv="up" data-i="${i}" ${i ? '' : 'disabled'}>↑</button>
+          <button type="button" class="ghost small" data-pv="down" data-i="${i}" ${i < list.length - 1 ? '' : 'disabled'}>↓</button>
+          <button type="button" class="ghost small" data-pv="bottom" data-i="${i}" ${i < list.length - 1 ? '' : 'disabled'} title="Oxiriga">⤓</button>` : ''}</td></tr>`).join('') || '<tr><td class="muted">Sotiladigan mahsulot yo\'q</td></tr>'}
+      </tbody></table></div>
+      ${manage ? '<div style="margin-top:10px"><button type="button" id="pvSave">Saqlash</button></div>' : ''}`;
+    if (!manage) return;
+    box.querySelectorAll('[name=pvLayout]').forEach((r) => { r.onchange = () => { cur.layout = r.value; draw(); }; });
+    box.querySelectorAll('[name=pvSize]').forEach((r) => { r.onchange = () => { cur.size = r.value; draw(); }; });
+    $('#pvPhotos', box).onchange = (e) => { cur.photos = e.target.checked; draw(); };
+    $('#pvStock', box).onchange = (e) => { cur.stock = e.target.checked; };
+    $('#pvAbc', box).onclick = () => { list.sort((a, b) => a.name.localeCompare(b.name)); draw(); };
+    box.querySelectorAll('[data-pv]').forEach((b) => { b.onclick = () => {
+      const i = Number(b.dataset.i); const [p] = list.splice(i, 1);
+      const to = { top: 0, up: i - 1, down: i + 1, bottom: list.length }[b.dataset.pv];
+      list.splice(to, 0, p); draw();
+    }; });
+    $('#pvSave', box).onclick = act(async () => {
+      await salesApi('PUT', '/pos-view', { ...cur, order: list.map((p) => p.id) });
+      flash('Savdo oynasi sozlamalari saqlandi');
+    });
+  };
+  draw();
+}
 
 // ------------------------------------------------------------------ receipts (80 mm)
 // Prints an HTML receipt from the server through a hidden frame.

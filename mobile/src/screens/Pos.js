@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
@@ -126,14 +126,78 @@ function PayModal({ visible, title, total, allowDebt, onClose, onFinish, busy, e
   );
 }
 
+// The sale being made stays on this device per person: going to another section (or a
+// reload, or no internet) never empties the cart — back in Sotuv it is all where it was.
+const draftKey = () => `posDraft:${api.me()?.id ?? 0}`;
+const loadDraft = () => api.getLocal(draftKey()) ?? {};
+
+// Savdo sozlamalari → Savdo oynasi: the size of a tile (and of a list row's photo).
+const TILE = { s: { w: 118, h: 118, ph: 40, f: 13, pf: 14 }, m: { w: 158, h: 150, ph: 60, f: 15, pf: 16 }, l: { w: 206, h: 186, ph: 84, f: 16, pf: 17 }, xl: { w: 270, h: 232, ph: 112, f: 18, pf: 19 } };
+const ROW = { s: { ph: 34, py: 6, f: 14 }, m: { ph: 52, py: 10, f: 16 }, l: { ph: 66, py: 12, f: 17 }, xl: { ph: 84, py: 14, f: 19 } };
+const VIEW_DEFAULT = { layout: 'grid', size: 'm', photos: true, stock: true };
+
+function Badge({ n, size = 26 }) {
+  return (
+    <View style={{ minWidth: size, height: size, borderRadius: size / 2, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 }}>
+      <Text style={{ color: C.accentText, fontWeight: '800', fontSize: size > 24 ? 14 : 12 }}>{fmtQty(n)}</Text>
+    </View>
+  );
+}
+function Letter({ p, size }) {
+  return <Text style={{ fontSize: Math.max(14, size * 0.36), fontWeight: '800', color: C.accent }}>{p.name.slice(0, 1).toUpperCase()}</Text>;
+}
+// one product as a tile (grid and horizontal rows)
+function Tile({ p, n, view, width, onPress }) {
+  const t = TILE[view.size];
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [s.card, { width, height: t.h, flexGrow: 0, padding: 10, gap: 4 },
+      p.stock <= 0 && { opacity: 0.55 }, !!n && { borderColor: C.accent, borderWidth: 2 }, pressed && { backgroundColor: C.accentSoft }]}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+        {view.photos ? <Photo photo={p.photo} size={p.photo ? t.ph : Math.round(t.ph * 0.6)} radius={10}><Letter p={p} size={t.ph * 0.6} /></Photo> : <View />}
+        {!!n && <Badge n={n} />}
+      </View>
+      <Text style={[s.text, { fontWeight: '700', fontSize: t.f }]} numberOfLines={2}>{p.name}</Text>
+      <View style={{ flex: 1 }} />
+      {view.stock && <Text style={{ fontSize: Math.max(11, t.f - 3), color: C.muted }} numberOfLines={1}>{fmtQty(p.stock)} {p.unit}</Text>}
+      <Text style={{ fontSize: t.pf, fontWeight: '800', color: p.price == null ? C.err : C.accent }} numberOfLines={1}>{p.price == null ? "narx yo'q" : `${fmtMoney(p.price)} so'm`}</Text>
+    </Pressable>
+  );
+}
+// one product as a list row (vertical list)
+function Row({ p, n, view, onPress }) {
+  const r = ROW[view.size];
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [s.card, { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: r.py },
+      p.stock <= 0 && { opacity: 0.55 }, !!n && { borderColor: C.accent }, pressed && { backgroundColor: C.accentSoft }]}>
+      {view.photos && (
+        <View>
+          <Photo photo={p.photo} size={r.ph} radius={12}><Letter p={p} size={r.ph} /></Photo>
+          {!!n && <View style={{ position: 'absolute', top: -6, right: -6 }}><Badge n={n} size={22} /></View>}
+        </View>
+      )}
+      <View style={{ flex: 1 }}>
+        <Text style={[s.text, { fontWeight: '600', fontSize: r.f }]} numberOfLines={2}>{p.name}</Text>
+        {view.stock && <Text style={s.muted}>{fmtQty(p.stock)} {p.unit}</Text>}
+      </View>
+      {!view.photos && !!n && <Badge n={n} />}
+      <Text style={{ fontSize: r.f + 1, fontWeight: '800', color: p.price == null ? C.err : C.accent }}>{p.price == null ? "narx yo'q" : `${fmtMoney(p.price)} so'm`}</Text>
+    </Pressable>
+  );
+}
+
 export function Pos({ onDone, preset, onPresetUsed }) {
   const { width } = useWindowDimensions();
   const wide = width >= 760;
-  const [person, setPerson] = useState(null);
-  // prices follow the buyer: their price type, or "Tanlanmagan mijozlar" without one
-  const { data: products, err, load } = useLoad(() => api.erp('GET', `/sales/pos/products${person?.id ? `?personId=${person.id}` : ''}`), [person?.id]);
+  const draft = useRef(loadDraft()).current;
+  const [person, setPerson] = useState(draft.person ?? null);
+  // prices follow the buyer: their price type, or "Tanlanmagan mijozlar" without one (kept for offline use)
+  const { data: products, err, load } = useLoad(() => api.cachedGet(`/api/erp/sales/pos/products${person?.id ? `?personId=${person.id}` : ''}`), [person?.id]);
+  const [view, setView] = useState(() => ({ ...VIEW_DEFAULT, ...(api.getLocal('posView') ?? {}) }));
+  useEffect(() => { api.cachedGet('/api/erp/sales/pos/view').then((v) => { setView({ ...VIEW_DEFAULT, ...v }); api.setLocal('posView', v); }).catch(() => {}); }, []);
+  const [pane, setPane] = useState({ w: 0, h: 0 }); // the product area, for the tiles per row
   const [q, setQ] = useState('');
-  const [cart, setCart] = useState([]); // { productId, qty }
+  const [cart, setCart] = useState(draft.cart ?? []); // { productId, qty }
+  useEffect(() => { api.setLocal(draftKey(), cart.length || person ? { cart, person } : null); }, [cart, person]);
   const [picker, setPicker] = useState(false);
   const [pay, setPay] = useState(false);
   const [ret, setRet] = useState(null); // null | { kind }
@@ -177,57 +241,32 @@ export function Pos({ onDone, preset, onPresetUsed }) {
     } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
   };
 
+  const tiles = (() => {
+    const t = TILE[view.size];
+    const gap = 10;
+    const cols = Math.max(1, Math.floor((pane.w + gap) / (t.w + gap)));
+    return { w: pane.w ? Math.floor((pane.w - gap * (cols - 1)) / cols) - 1 : t.w, rows: Math.max(1, Math.floor((pane.h + gap) / (t.h + gap))), gap };
+  })();
+  const qtyOf = (p) => cart.find((c) => c.productId === p.id)?.qty;
   const left = (
     <View style={{ flex: wide ? 1.2 : 1, gap: 10 }}>
       <SearchBar value={q} onChange={setQ} placeholder="🔍  Mahsulot nomi" />
       <Err err={err} />
-      <ScrollView contentContainerStyle={[{ gap: 8, paddingBottom: 12 }, wide && { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }]} keyboardShouldPersistTaps="handled">
-        {wide && list.map((p) => {
-          const n = cart.find((c) => c.productId === p.id)?.qty;
-          return (
-            // monoblok: big tiles for the touch screen; the count in the cart in the corner
-            <Pressable key={p.id} onPress={() => add(p)} style={({ pressed }) => [s.card, { width: '31.5%', flexGrow: 0, minHeight: 132, padding: 12, gap: 6 },
-              p.stock <= 0 && { opacity: 0.55 }, !!n && { borderColor: C.accent, borderWidth: 2 }, pressed && { backgroundColor: C.accentSoft }]}>
-              <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-                <Photo photo={p.photo} size={p.photo ? 72 : 40} radius={12}>
-                  <Text style={{ fontSize: 18, fontWeight: '800', color: C.accent }}>{p.name.slice(0, 1).toUpperCase()}</Text>
-                </Photo>
-                {!!n && <View style={{ minWidth: 28, height: 28, borderRadius: 14, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }}>
-                  <Text style={{ color: C.accentText, fontWeight: '800' }}>{fmtQty(n)}</Text></View>}
-              </View>
-              <Text style={[s.text, { fontWeight: '700', fontSize: 16 }]} numberOfLines={2}>{p.name}</Text>
-              <View style={{ flex: 1 }} />
-              <Text style={{ fontSize: 13, color: C.muted }}>{fmtQty(p.stock)} {p.unit}</Text>
-              <Text style={{ fontSize: 17, fontWeight: '800', color: p.price == null ? C.err : C.accent }}>{p.price == null ? "narx yo'q" : `${fmtMoney(p.price)} so'm`}</Text>
-            </Pressable>
-          );
-        })}
-        {!wide && list.map((p) => {
-          const n = cart.find((c) => c.productId === p.id)?.qty;
-          return (
-          <Pressable key={p.id} onPress={() => add(p)} style={({ pressed }) => [s.card, { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
-            p.stock <= 0 && { opacity: 0.55 }, !!n && { borderColor: C.accent }, pressed && { backgroundColor: C.accentSoft }]}>
-            {p.photo ? (
-              <View>
-                <Photo photo={p.photo} size={52} radius={14} />
-                {!!n && <View style={{ position: 'absolute', top: -6, right: -6, minWidth: 24, height: 24, borderRadius: 12, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 }}>
-                  <Text style={{ color: C.accentText, fontWeight: '800', fontSize: 13 }}>{fmtQty(n)}</Text></View>}
-              </View>
-            ) : (
-              <View style={{ width: 52, height: 52, borderRadius: 14, backgroundColor: n ? C.accent : C.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={{ fontSize: n ? 18 : 22, fontWeight: '800', color: n ? C.accentText : C.accent }}>{n ? fmtQty(n) : p.name.slice(0, 1).toUpperCase()}</Text>
-              </View>
-            )}
-            <View style={{ flex: 1 }}>
-              <Text style={[s.text, { fontWeight: '600' }]} numberOfLines={2}>{p.name}</Text>
-              <Text style={s.muted}>{fmtQty(p.stock)} {p.unit}</Text>
-            </View>
-            <Text style={{ fontSize: 17, fontWeight: '800', color: p.price == null ? C.err : C.accent }}>{p.price == null ? "narx yo'q" : `${fmtMoney(p.price)} so'm`}</Text>
-          </Pressable>
-          );
-        })}
-        {products && !list.length && <Text style={s.muted}>Mahsulot topilmadi</Text>}
-      </ScrollView>
+      <View style={{ flex: 1 }} onLayout={(e) => { const { width: w, height: h } = e.nativeEvent.layout; if (w !== pane.w || h !== pane.h) setPane({ w, h }); }}>
+        {view.layout === 'rows' ? (
+          // horizontal rows: tiles fill the height column by column and scroll sideways
+          <ScrollView horizontal contentContainerStyle={{ flexDirection: 'column', flexWrap: 'wrap', height: tiles.rows * (TILE[view.size].h + tiles.gap), alignContent: 'flex-start', gap: tiles.gap, paddingBottom: 4 }} keyboardShouldPersistTaps="handled">
+            {list.map((p) => <Tile key={p.id} p={p} n={qtyOf(p)} view={view} width={TILE[view.size].w} onPress={() => add(p)} />)}
+          </ScrollView>
+        ) : (
+          <ScrollView contentContainerStyle={[{ gap: 8, paddingBottom: 12 }, view.layout === 'grid' && { flexDirection: 'row', flexWrap: 'wrap', gap: tiles.gap }]} keyboardShouldPersistTaps="handled">
+            {list.map((p) => (view.layout === 'grid'
+              ? <Tile key={p.id} p={p} n={qtyOf(p)} view={view} width={tiles.w} onPress={() => add(p)} />
+              : <Row key={p.id} p={p} n={qtyOf(p)} view={view} onPress={() => add(p)} />))}
+            {products && !list.length && <Text style={s.muted}>Mahsulot topilmadi</Text>}
+          </ScrollView>
+        )}
+      </View>
     </View>
   );
   const right = (

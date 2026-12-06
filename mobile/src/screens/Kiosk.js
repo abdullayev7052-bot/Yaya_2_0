@@ -25,7 +25,7 @@ export function KioskPair({ onDone, onBack }) {
     <ScrollView contentContainerStyle={[s.pad, { flexGrow: 1, justifyContent: 'center', gap: 16 }]} keyboardShouldPersistTaps="handled">
       <Text style={[s.h1, { textAlign: 'center' }]}>Monoblok rejimi</Text>
       <Text style={[s.muted, { textAlign: 'center' }]}>Bu kompyuterda bir nechta xodim ishlaydi: har kim o'z ismini tanlab, 4 xonali PIN bilan kiradi.
-        Panelda (Boshqaruv → Monobloklar) olingan 6 xonali kodni kiriting.</Text>
+        Panelda (Boshqaruv → Monobloklar) monoblokka qo'yilgan 6 xonali ulash kodini kiriting.</Text>
       <TextInput style={[s.input, { textAlign: 'center', fontSize: 32, letterSpacing: 8 }]} value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))}
         keyboardType="number-pad" placeholder="______" placeholderTextColor={C.placeholder} autoFocus onSubmitEditing={pair} />
       {!!err && <Text style={[s.err, { textAlign: 'center' }]}>{err}</Text>}
@@ -71,7 +71,7 @@ export function KioskPicker({ onSignedIn, onLeft }) {
   }, [onLeft]);
   const signIn = async (pin) => {
     setErr('');
-    try { await api.kioskLogin(who.id, pin); setWho(null); onSignedIn(); } catch (e) { setErr(e.offline ? "Internet yo'q — monoblokka kirish uchun internet kerak" : e.message); }
+    try { await api.kioskLogin(who.id, pin); setWho(null); onSignedIn(); } catch (e) { setErr(e.message); }
   };
   if (who) {
     return (
@@ -109,11 +109,13 @@ export function KioskPicker({ onSignedIn, onLeft }) {
           ))}
         </View>
         {!data.staff.length && <Text style={s.muted}>Xodimlar ro'yxati yuklanmadi.</Text>}
-        <Pressable onPress={() => ask('Monoblok rejimi', "Bu kompyuter monoblok rejimidan chiqarilsinmi? Qayta ulash uchun paneldan yangi kod kerak bo'ladi.", 'Chiqarish', () => { api.leaveKiosk(); onLeft(); })}
-          style={{ alignItems: 'center', padding: 12 }}>
-          <Text style={[s.muted, { fontSize: 13 }]}>Monoblok rejimidan chiqish</Text>
-        </Pressable>
       </ScrollView>
+      {/* leaving the monoblock mode: a tiny mark in the corner, always asked first */}
+      <Pressable onPress={() => ask('Monoblok rejimidan chiqish', "Bu kompyuter monoblok rejimidan chiqarilsinmi? Qayta ulash uchun paneldagi ulash kodi kerak bo'ladi.", 'Chiqarish', () => { api.leaveKiosk(); onLeft(); })}
+        accessibilityLabel="Monoblok rejimidan chiqish" hitSlop={6}
+        style={({ pressed }) => [{ position: 'absolute', right: 6, bottom: 6, width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.9 : 0.35 }]}>
+        <Text style={{ fontSize: 11, color: C.muted }}>⏻</Text>
+      </Pressable>
     </View>
   );
 }

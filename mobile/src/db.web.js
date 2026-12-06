@@ -3,12 +3,41 @@
 // The phone build always uses the SQLite version in db.js.
 
 const PREFIX = 'yaya_test_';
+// Parsed values stay in memory: localStorage is read (and JSON parsed) once per key, not on
+// every call — the screens ask for the session / permissions many times per render, and on
+// the desktop app that re-parsing made everything slow.
+const MEM = new Map();
 const load = (k, d) => {
-  try { const v = localStorage.getItem(PREFIX + k); return v == null ? d : JSON.parse(v); } catch { return d; }
+  if (MEM.has(k)) { const v = MEM.get(k); return v === undefined ? d : v; }
+  let v;
+  try { const raw = localStorage.getItem(PREFIX + k); v = raw == null ? undefined : JSON.parse(raw); } catch { v = undefined; }
+  MEM.set(k, v);
+  return v === undefined ? d : v;
 };
 const save = (k, v) => {
-  try { localStorage.setItem(PREFIX + k, JSON.stringify(v)); } catch { /* storage full or blocked */ }
+  MEM.set(k, v ?? undefined);
+  try {
+    if (v === null || v === undefined) localStorage.removeItem(PREFIX + k);
+    else localStorage.setItem(PREFIX + k, JSON.stringify(v));
+  } catch { /* storage full or blocked: still kept in memory for this run */ }
 };
+// another tab / the panel's frame changed something: read it again next time
+try {
+  globalThis.addEventListener?.('storage', (e) => {
+    if (e.key == null) MEM.clear();
+    else if (e.key.startsWith(PREFIX)) MEM.delete(e.key.slice(PREFIX.length));
+  });
+} catch { /* no window */ }
+// Each setting is its own entry (it used to be one big object rewritten on every change).
+(() => {
+  try {
+    const raw = localStorage.getItem(`${PREFIX}kv`);
+    if (raw == null) return;
+    const old = JSON.parse(raw) ?? {};
+    for (const [k, v] of Object.entries(old)) if (localStorage.getItem(`${PREFIX}kv:${k}`) == null) save(`kv:${k}`, v);
+    localStorage.removeItem(`${PREFIX}kv`);
+  } catch { /* nothing to move */ }
+})();
 const uuid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID()
   : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
@@ -22,13 +51,10 @@ const ops = () => load('ops', []);
 const payments = () => load('payments', []);
 
 export function getKv(key, fallback = null) {
-  const kv = load('kv', {});
-  return key in kv ? kv[key] : fallback;
+  return load(`kv:${key}`, fallback);
 }
 export function setKv(key, value) {
-  const kv = load('kv', {});
-  if (value === null || value === undefined) delete kv[key]; else kv[key] = value;
-  save('kv', kv);
+  save(`kv:${key}`, value);
 }
 
 export function getOpenShift() {

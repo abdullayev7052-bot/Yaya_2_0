@@ -66,7 +66,8 @@ export function WriteoffForm({ onBack, onDone }) {
     try {
       const body = { type: 'writeoff', uuid: randomUUID(), from, reasonId, note: note || null,
         lines: lines.map((l) => ({ productId: l.productId, qty: l.qty, pack: hasPack(l.p) ? l.pack : undefined })) };
-      if (chargeUser) body.chargeUserId = chargeUser;
+      if (chargeUser === 'company') body.chargeCompany = true;
+      else if (chargeUser) body.chargeUserId = chargeUser;
       const d = await api.send('POST', '/api/erp/docs', body, 'Hisobdan chiqarish');
       if (d.queued) { onDone("Internet yo'q — navbatga qo'yildi, internet chiqqanda o'zi yuboriladi"); return; }
       onDone(`${d.label} hisobdan chiqarildi`);
@@ -176,8 +177,9 @@ export function WriteoffForm({ onBack, onDone }) {
         </View>
         {needCharge && (
           <>
-            <Text style={s.label}>Kimning aybi bilan?</Text>
+            <Text style={s.label}>Kim hisobiga?</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Chip label="Kompaniya" on={chargeUser === 'company'} onPress={() => setChargeUser('company')} />
               {(meta?.staff ?? []).map((u) => <Chip key={u.id} label={u.name} on={u.id === chargeUser} onPress={() => setChargeUser(u.id)} />)}
             </View>
           </>

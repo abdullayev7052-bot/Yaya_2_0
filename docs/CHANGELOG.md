@@ -2,6 +2,23 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Desktop va savdo oynasi: oflayn, tezlik, sozlamalar, 2026-12-06
+- **Savdo sozlamalari → Savdo oynasi** (panel): Oddiy savdoning chap tomonidagi mahsulot tanlash bo'limi hamma monoblok va telefonlarda bir xil:
+  - ko'rinish: **Katak (plitka)**, **Ro'yxat (vertikal)** yoki **Gorizontal qatorlar** (yonma-yon, chapdan o'ngga aylanadi);
+  - katak hajmi: Kichik / O'rta / Katta / Juda katta; rasmlar va qoldiq ko'rinsin-ko'rinmasin;
+  - mahsulotlar tartibi: ↑ ↓, boshiga / oxiriga, "Alifbo bo'yicha". Yangi mahsulot ro'yxat oxiriga tushadi. Savat (o'ng tomon) o'zgarmaydi.
+- Savdo qilayotganda boshqa bo'limga o'tib ketilsa (yoki ilova qayta ochilsa) **savat va tanlangan mijoz saqlanib qoladi** — qaytib kirganda qolgan joyidan davom etadi.
+- **Oflayn**: desktop (va brauzer) ilova internetsiz ochiladi. Ilova fayllari, rasmlar va har bo'limning oxirgi ma'lumotlari qurilmada saqlanadi; internetsiz qilingan hujjatlar (sotuv, to'lov, hisobdan chiqarish...) navbatda turib, internet kelganda o'zi yuboriladi.
+  - Login: shu qurilmada avval internet bilan kirgan odam parol bilan (monoblokda PIN bilan) internetsiz ham kira oladi. Birinchi marta kirish uchun internet kerak.
+  - Monoblokda internetsiz qilingan ish, kim qilgan bo'lsa, o'sha odam nomidan yuboriladi (sessiyasi tugagan bo'lsa ham, ulangan monoblok yangisini oladi).
+- **Tezlik**: server javoblari siqilib yuboriladi (ilova fayli ~1 MB → ~250 KB, ro'yxatlar ham), ilova fayllari qurilmada saqlanadi; sekin internetda ham 8 soniyadan ko'p kutmaydi — oxirgi saqlangan ma'lumot ko'rsatiladi. Ilovaning ichki xotirasi har safar butunlay qayta o'qilmaydi (desktopda sekinlashtirgan edi).
+- **Monoblok**: vaqtinchalik ulash kodi o'rniga **doimiy ulash kodi** — panelda (Boshqaruv → Monobloklar → Tahrirlash) bir marta qo'yiladi, o'zgartirilmaguncha shu kod bilan kiriladi; bir nechta kompyuter shu kod bilan ulanishi mumkin. Eski monobloklarga kod avtomatik beriladi. "Uzish" — hamma ulangan kompyuterlarni uzadi.
+  - Monoblok rejimidan chiqish — ismlar ekranining pastki o'ng burchagida juda kichik belgi (⏻), bosilsa tasdiqlash so'raladi.
+- **Hisobdan chiqarish**: "To'kilgan (xodim aybi)" endi **"To'kilgan"**. Xodim hisobiga bo'ladigan sabab tanlansa, ro'yxat boshida **"Kompaniya"** ham chiqadi: Kompaniya — kompaniya xarajatiga, xodim — o'sha xodimga yoziladi (panelda ham).
+- **Inventarizatsiya**: ombor so'ralmaydi — har mahsulot o'z turiga biriktirilgan omborda sanaladi ("To'liq" turida — sanalgan omborlarda sanalmaganlar 0 bo'ladi). Xaridlar allaqachon shunday: mahsulot o'z omboriga tushadi.
+- **Manfiy qoldiq**: Omborlar ro'yxatida har ombor va bosqich (masalan Tayyor mahsulot ombori) uchun "Manfiy qoldiq" va "Ogohlantirish" belgisini istalgan payt bosib yoqish / o'chirish mumkin.
+- **Desktop Yaya.exe** (yangi exe kerak): yuqori DPI ekranlarda (125%, 150%) tiniq ko'rinadi (avval Windows cho'zib, xira qilardi); oyna orqada qolganda ham sahifa sekinlashmaydi.
+
 ## Hisobdan chiqarish qayta tuzildi: idishsiz / idishi bilan, 2026-12-06
 - Ilovada **Hisobdan chiqarish** Oddiy savdo kabi: chapda rasmli mahsulotlar va qoldig'i, tanlanganlari o'ngdagi **"Hisobdan chiqariladi"** ro'yxatiga o'tadi. Narx va tannarx ko'rinmaydi.
   - Idishli dona mahsulot (Tex kartada idish bor) qatorining burchagida almashtirgich: **Idishsiz** (odatiy, yashil) / **Idishi bilan**.

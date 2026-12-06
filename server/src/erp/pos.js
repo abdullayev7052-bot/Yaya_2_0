@@ -17,7 +17,7 @@ import { returnsWarehouse } from './evening.js';
 import { posReceiptHtml } from './loads.js';
 import { priceFor, priceableProducts, pricesFor } from './prices.js';
 import { memberChanged, pickCounterparty } from './counterparties.js';
-import { getSetting } from '../settings.js';
+import { getSetting, setSetting } from '../settings.js';
 import { saleWarehouse } from './production.js';
 
 const fail = (msg) => { throw new StockError(msg); };
@@ -98,9 +98,50 @@ function pickPlace(db, productId, qty, any) {
   if (home) return home;
   return bal.reduce((a, x) => (x.q > a.q ? x : a)).w;
 }
+// ---------------------------------------------------------------- the till's look (Savdo sozlamalari)
+// How the product picker of Oddiy savdo looks on every till: the order of the products
+// (the listed ones first, in that order; the rest after them by name), the layout
+// (grid tiles, a vertical list, or horizontal rows that scroll sideways), the tile size and
+// whether photos / stock show. Kept as one JSON setting.
+export const POS_LAYOUTS = ['grid', 'list', 'rows'];
+export const POS_SIZES = ['s', 'm', 'l', 'xl'];
+const VIEW_DEFAULT = { layout: 'grid', size: 'm', photos: true, stock: true, order: [] };
+export function posView(db) {
+  let v = {};
+  try { v = JSON.parse(getSetting(db, 'pos_view') || '{}') ?? {}; } catch { v = {}; }
+  return {
+    layout: POS_LAYOUTS.includes(v.layout) ? v.layout : VIEW_DEFAULT.layout,
+    size: POS_SIZES.includes(v.size) ? v.size : VIEW_DEFAULT.size,
+    photos: v.photos !== false,
+    stock: v.stock !== false,
+    order: Array.isArray(v.order) ? v.order.map(Number).filter((x) => Number.isInteger(x) && x > 0) : [],
+  };
+}
+export function savePosView(db, b = {}) {
+  const cur = posView(db);
+  if (b.layout !== undefined && !POS_LAYOUTS.includes(b.layout)) throw new StockError("Ko'rinish noto'g'ri");
+  if (b.size !== undefined && !POS_SIZES.includes(b.size)) throw new StockError("Katak hajmi noto'g'ri");
+  const next = {
+    layout: b.layout ?? cur.layout,
+    size: b.size ?? cur.size,
+    photos: b.photos === undefined ? cur.photos : !!b.photos,
+    stock: b.stock === undefined ? cur.stock : !!b.stock,
+    order: Array.isArray(b.order) ? [...new Set(b.order.map(Number).filter((x) => Number.isInteger(x) && x > 0))] : cur.order,
+  };
+  setSetting(db, 'pos_view', JSON.stringify(next));
+  return next;
+}
+// the products in the till's order: the ordered ones first, the rest by name (as they come)
+export function posOrdered(db, list) {
+  const rank = new Map(posView(db).order.map((id, i) => [id, i]));
+  return list.map((p, i) => ({ p, i })).sort((a, b) => (rank.get(a.p.id) ?? 1e9 + a.i) - (rank.get(b.p.id) ?? 1e9 + b.i)).map((x) => x.p);
+}
+// Savdo sozlamalari: every product the till may show, in the till's order
+export const posViewProducts = (db) => posOrdered(db, priceableProducts(db)).map((p) => ({ id: p.id, name: p.name, unit: p.unit, photo: p.photo, kind: p.kind }));
+
 export function posProducts(db, { personId = null, any = false } = {}) {
   const prices = pricesFor(db, personId ? { personId: Number(personId) } : {});
-  return priceableProducts(db).filter((p) => prices.has(p.id))
+  return posOrdered(db, priceableProducts(db)).filter((p) => prices.has(p.id))
     .map((p) => {
       const home = saleWarehouse(db, p.id);
       const places = salePlaces(db, p.id, any);

@@ -285,16 +285,21 @@ export function InventoryForm({ docId, onBack, onDone }) {
     const doc = docId ? await api.erp('GET', `/docs/${docId}`) : null;
     return { meta, mine, products, doc };
   }, [docId]);
-  const [wh, setWh] = useState(null);
   const [counts, setCounts] = useState(null);
   const [extra, setExtra] = useState([]);
   const [query, setQuery] = useState('');
   const [preview, setPreview] = useState(null);
   const [saved, setSaved] = useState(docId ?? null);
   const [busy, setBusy] = useState(false);
+  // No warehouse is asked: every product is counted in its own kind's warehouse, so the book
+  // is what the warehouses this person keeps hold.
   const warehouses = data ? data.mine.warehouses : [];
-  const whId = wh ?? data?.doc?.to?.warehouseId ?? warehouses[0]?.id;
-  const book = warehouses.find((w) => w.id === whId)?.rows ?? [];
+  const whId = 'auto';
+  const book = (() => {
+    const by = new Map();
+    for (const w of warehouses) for (const r of w.rows ?? []) if (!by.has(r.product_id)) by.set(r.product_id, r);
+    return [...by.values()];
+  })();
   // Counted values: from the saved draft, else empty (the person types what they see).
   const cnt = counts ?? Object.fromEntries((data?.doc?.lines ?? []).map((l) => [l.product_id, String(l.qty)]));
   const listed = [...book.map((r) => ({ id: r.product_id, name: r.product, unit: r.unit })),
@@ -307,7 +312,7 @@ export function InventoryForm({ docId, onBack, onDone }) {
     const body = { lines, mode: 'partial' };
     if (saved) await api.erp('PUT', `/docs/${saved}`, body);
     else {
-      const d = await api.erp('POST', '/docs', { type: 'inventory', uuid: randomUUID(), to: { warehouseId: whId }, ...body }, { idempotent: true });
+      const d = await api.erp('POST', '/docs', { type: 'inventory', uuid: randomUUID(), to: 'auto', ...body }, { idempotent: true });
       setSaved(d.id);
       return d.id;
     }
@@ -354,15 +359,8 @@ export function InventoryForm({ docId, onBack, onDone }) {
       <Header title="Inventarizatsiya" onBack={onBack} />
       <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <Err err={err} />
-        {!saved && warehouses.length > 1 && (
-          <View style={[s.card, { gap: 8 }]}>
-            <Text style={s.muted}>Ombor</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {warehouses.map((w) => <Chip key={w.id} label={w.name} on={w.id === whId} onPress={() => { setWh(w.id); setCounts({}); setExtra([]); }} />)}
-            </View>
-          </View>
-        )}
         <View style={[s.card, { gap: 2 }]}>
+          <Text style={[s.muted, { fontSize: 13, marginBottom: 4 }]}>Har mahsulot o'z turidagi omborda sanaladi.</Text>
           {!listed.length && <Text style={s.muted}>Omborda hisobda mahsulot yo'q. Pastdan qo'shing.</Text>}
           {listed.map((p) => (
             <QtyRow key={p.id} name={p.name} unit={p.unit} value={cnt[p.id] ?? ''} onChange={(v) => setCounts({ ...cnt, [p.id]: v })} />

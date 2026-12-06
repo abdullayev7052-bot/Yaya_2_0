@@ -11,7 +11,7 @@ import { ImageError, setPhoto } from '../images.js';
 import { cancelCostSet, costInfo, createCostSet, listCostSets } from '../erp/costset.js';
 import { PRODUCT_KINDS, REASON_EFFECTS, REASON_SECTIONS, SHAPES, STAGE_TYPES, WAREHOUSE_KINDS } from '../erp/schema.js';
 import {
-  DOC_TYPES, StockError, addAlert, cancelDoc, createDoc, createOpeningByKind, docDetail, ensureWarehouseTypes, homeWarehouse, moveToHome, typeOfKind, inbox, inventoryPreview, listDocs, lotReport, receivedDocs, milkWarehouse, parseHolder, postDoc,
+  DOC_TYPES, StockError, addAlert, cancelDoc, createDoc, inventoryWarehouses, createOpeningByKind, docDetail, ensureWarehouseTypes, homeWarehouse, moveToHome, typeOfKind, inbox, inventoryPreview, listDocs, lotReport, receivedDocs, milkWarehouse, parseHolder, postDoc,
   rejectDoc, staffBalance, stockCard, stockReport, updateDraft,
 } from '../erp/stock.js';
 import { erpImport, erpTemplate, importKinds, templateFile } from '../erp/importer.js';
@@ -57,6 +57,13 @@ export default async function erpRoutes(app, { db }) {
   const canSee = (req, h) => has(req, 'stock.view_all') || has(req, 'stock.manage') || (!!h && (h.userId === req.me.id || (h.warehouseId && seesBalance(db, req.me.id, h.warehouseId))));
 
   // An inventory shortage may be charged only to the place's full keepers (chosen each time).
+  // several warehouses (a count with no warehouse): fine when every person charged is a full
+  // keeper of one of them
+  const chargedNotFullAny = (whIds, charges) => {
+    const errs = whIds.map((w) => chargedNotFull(w, charges));
+    return errs.length && errs.every(Boolean) ? errs[0] : null;
+  };
+  const invPlaces = (d, lines) => inventoryWarehouses(db, d, lines).map((w) => ({ warehouseId: w }));
   const chargedNotFull = (whId, charges) => {
     if (!whId || !Array.isArray(charges) || !charges.length) return null;
     const full = new Set(fullKeepersOf(db, whId).map((k) => k.id));
@@ -540,6 +547,8 @@ export default async function erpRoutes(app, { db }) {
     if (h && !canSee(req, h)) return reply.code(403).send({ error: 'Bu joy qoldig\'ini ko\'rishga ruxsatingiz yo\'q' });
     let rows = stockReport(db, { holder: h, productId: Number(req.query.productId) || null, kind: req.query.kind || null });
     if (!h && !has(req, 'stock.view_all')) rows = rows.filter((r) => canSee(req, r.holder));
+    // home=1: only what lies in each product's own warehouse (the book of an inventory count)
+    if (req.query.home === '1') rows = rows.filter((r) => r.holder?.warehouseId && r.holder.warehouseId === homeWarehouse(db, r.product_id));
     const totals = { cost: rows.reduce((a, r) => a + r.cost, 0) };
     return { rows, totals };
   });
@@ -660,9 +669,10 @@ export default async function erpRoutes(app, { db }) {
     }
     if (b.type === 'inventory') {
       const to = parseHolder(db, b.to);
-      if (to && !canActFor(req, to, 'inventory')) return reply.code(403).send({ error: 'Bu omborda inventarizatsiya qila olmaysiz' });
+      const places = to ? [to] : invPlaces(null, Array.isArray(b.lines) ? b.lines : []);
+      if (places.some((p) => !canActFor(req, p, 'inventory'))) return reply.code(403).send({ error: 'Bu omborda inventarizatsiya qila olmaysiz' });
       if (b.charges !== undefined && !has(req, 'stock.costs')) return reply.code(403).send({ error: "Kamomadni taqsimlash uchun ruxsat yo'q" });
-      const wrong = chargedNotFull(to?.warehouseId, b.charges);
+      const wrong = chargedNotFullAny(places.map((p) => p.warehouseId), b.charges);
       if (wrong) return bad(reply, wrong);
     }
     try {
@@ -692,8 +702,8 @@ export default async function erpRoutes(app, { db }) {
     if (d.status !== 'draft') return bad(reply, 'Faqat qoralamani o\'tkazish mumkin');
     const perm = TYPE_PERM[d.type];
     if (!perm || !has(req, perm)) return reply.code(403).send({ error: 'Ruxsat yo\'q' });
-    if (d.type === 'inventory' && !canActFor(req, { warehouseId: d.to_wh }, 'inventory')) return reply.code(403).send({ error: 'Ruxsat yo\'q' });
-    const wrongCharge = d.type === 'inventory' ? chargedNotFull(d.to_wh, req.body?.charges) : null;
+    if (d.type === 'inventory' && invPlaces(d).some((p) => !canActFor(req, p, 'inventory'))) return reply.code(403).send({ error: 'Ruxsat yo\'q' });
+    const wrongCharge = d.type === 'inventory' ? chargedNotFullAny(inventoryWarehouses(db, d), req.body?.charges) : null;
     if (wrongCharge) return bad(reply, wrongCharge);
     // Who pays an inventory shortage (company / staff / split) is decided with the sums,
     // so only someone who sees costs decides it; others save the count as a draft.
@@ -708,7 +718,7 @@ export default async function erpRoutes(app, { db }) {
       // A storekeeper's count with a shortage waits for a manager: tell them once.
       if (e instanceof StockError && e.details?.needDecision
         && !db.prepare("SELECT 1 FROM alerts WHERE doc_id = ? AND type = 'stock.shortage' AND resolved_at IS NULL").get(d.id)) {
-        addAlert(db, 'stock.shortage', `INV-${d.number}: inventarizatsiyada kamomad — kim hisobiga ekanini hal qilib o'tkazing`, { warehouseId: d.to_wh }, d.id);
+        addAlert(db, 'stock.shortage', `INV-${d.number}: inventarizatsiyada kamomad — kim hisobiga ekanini hal qilib o'tkazing`, { warehouseId: d.to_wh ?? inventoryWarehouses(db, d)[0] ?? null }, d.id);
       }
       return stockErr(reply, e);
     }
@@ -716,7 +726,7 @@ export default async function erpRoutes(app, { db }) {
   // What posting an inventory count would change (differences; the value only with stock.costs).
   app.get('/docs/:id/preview', need('stock.inventory'), async (req, reply) => {
     const d = loadDoc(req, reply); if (!d) return reply;
-    if (!canActFor(req, { warehouseId: d.to_wh }, 'inventory')) return reply.code(403).send({ error: "Ruxsat yo'q" });
+    if (invPlaces(d).some((p) => !canActFor(req, p, 'inventory'))) return reply.code(403).send({ error: "Ruxsat yo'q" });
     try { return inventoryPreview(db, d.id); } catch (e) { return stockErr(reply, e); }
   });
   // The receiver accepts a hand-over: only now does it move.

@@ -1,12 +1,34 @@
 import Constants from 'expo-constants';
 import NetInfo from '@react-native-community/netinfo';
-import { randomUUID } from 'expo-crypto';
+import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from 'expo-crypto';
 import { AppState, Platform } from 'react-native';
 import * as store from './db';
 import { setTheme } from './ui';
 
 // In the browser tester the app is served by the same server it talks to.
 const DEFAULT_URL = Platform.OS === 'web' ? globalThis.location?.origin ?? '' : Constants.expoConfig?.extra?.apiUrl ?? '';
+
+// Small values a screen keeps on this device (the sale being made, the till's look).
+export const getLocal = (key, fallback = null) => store.getKv(key, fallback);
+export const setLocal = (key, value) => store.setKv(key, value);
+
+// ---------------------------------------------------------------- signing in with no internet
+// After a sign-in with internet the device keeps a salted SHA-256 of the password (or of
+// the monoblock PIN) and the session. With no internet the same password / PIN opens that
+// session again: the work is kept on the device and goes to the server when the internet
+// is back. Someone who never signed in on this device needs the internet the first time.
+const sha256 = (text) => digestStringAsync(CryptoDigestAlgorithm.SHA256, text);
+const newSalt = () => randomUUID();
+async function rememberLogin(bag, key, secret, session) {
+  const salt = newSalt();
+  const all = store.getKv(bag, {}) ?? {};
+  store.setKv(bag, { ...all, [key]: { salt, hash: await sha256(`${salt}:${key}:${secret}`), token: session.token, user: session.user } });
+}
+async function recallLogin(bag, key, secret) {
+  const e = (store.getKv(bag, {}) ?? {})[key];
+  if (!e) return null;
+  return (await sha256(`${e.salt}:${key}:${secret}`)) === e.hash ? e : false;
+}
 
 export const getServerUrl = () => store.getKv('serverUrl', DEFAULT_URL);
 export const setServerUrl = (url) => store.setKv('serverUrl', url.trim().replace(/\/+$/, ''));
@@ -57,7 +79,9 @@ async function callOnce(method, path, body, timeoutMs, token = null, extraHeader
       err.status = res.status;
       err.details = data.details;
       // Account switched off or this phone was removed from its device slots.
-      if (res.status === 401 && session && !token && !path.endsWith('/login')) logout(err.message);
+      if (res.status === 401 && session && !token && !path.endsWith('/login')) {
+        logout(session.offline ? "Internet qaytdi — qaytadan kiring. Internetsiz qilingan ishlar qurilmada saqlangan va kirgandan keyin yuboriladi." : err.message);
+      }
       throw err;
     }
     return data;
@@ -176,9 +200,19 @@ export async function refreshBrand(knownVersion) {
 // One login for everybody. The server knows the person's role and the app
 // opens only the sections their permissions allow.
 export async function login(loginName, password) {
-  const r = await call('POST', '/api/auth/login', {
-    login: loginName.trim(), password, deviceId: deviceId(), deviceLabel: deviceLabel(), client: 'app',
-  });
+  const key = loginName.trim().toLowerCase();
+  let r;
+  try {
+    r = await call('POST', '/api/auth/login', {
+      login: loginName.trim(), password, deviceId: deviceId(), deviceLabel: deviceLabel(), client: 'app',
+    });
+  } catch (e) {
+    if (!e.offline) throw e;
+    const saved = await recallLogin('offlineLogins', key, password);
+    if (saved === null) throw new Error("Internet yo'q. Bu qurilmada siz hali internet bilan kirmagansiz — birinchi kirish uchun internet kerak.");
+    if (saved === false) throw new Error("Login yoki parol noto'g'ri");
+    r = { token: saved.token, user: saved.user, offline: true };
+  }
   const owner = store.getKv('owner');
   if (owner != null && owner !== r.user.id) {
     // Never upload one person's unsent work under another person's name.
@@ -188,9 +222,12 @@ export async function login(loginName, password) {
     store.wipeLocal();
   }
   store.setKv('owner', r.user.id);
-  store.setKv('session', { token: r.token, user: r.user });
+  store.setKv('session', { token: r.token, user: r.user, ...(r.offline ? { offline: true } : {}) });
   store.setKv('logoutReason', null);
-  try { await refreshBootstrap(); } catch { /* works offline after the first login */ }
+  if (!r.offline) {
+    try { await rememberLogin('offlineLogins', key, password, r); } catch { /* no hashing here: no offline sign-in */ }
+    try { await refreshBootstrap(); } catch { /* works offline after the first login */ }
+  }
   return r.user;
 }
 
@@ -289,7 +326,8 @@ export async function refreshBootstrap() {
   }
   store.setKv('bootstrap', r);
   const s = getSession();
-  if (s) store.setKv('session', { ...s, user: { ...s.user, ...r.user } });
+  // the token answered: a session opened with no internet is an ordinary one again
+  if (s) { const { offline, ...rest } = s; store.setKv('session', { ...rest, user: { ...s.user, ...r.user } }); }
   // Shifts deleted from the panel go from this phone too (with their entries).
   const local = new Set(store.allShifts().map((x) => x.uuid));
   for (const u of r.deletedShifts ?? []) if (local.has(u)) store.discardShift(u);
@@ -333,7 +371,17 @@ export async function kioskStaff() {
 export const cachedKioskStaff = () => store.getKv('kioskStaff', []);
 export const kioskAlerts = () => call('GET', '/api/kiosk/alerts', null, { headers: kioskHeaders() });
 export async function kioskLogin(userId, pin) {
-  const r = await call('POST', '/api/kiosk/login', { userId, pin }, { headers: kioskHeaders() });
+  let r;
+  try {
+    r = await call('POST', '/api/kiosk/login', { userId, pin }, { headers: kioskHeaders() });
+  } catch (e) {
+    if (!e.offline) throw e;
+    const saved = await recallLogin('kioskPins', String(userId), pin);
+    if (saved === null) throw new Error("Internet yo'q. Siz bu monoblokda hali internet bilan kirmagansiz — birinchi kirish uchun internet kerak.");
+    if (saved === false) throw new Error("PIN noto'g'ri");
+    r = { token: saved.token, user: saved.user, offline: true };
+  }
+  if (!r.offline) { try { await rememberLogin('kioskPins', String(userId), pin, r); } catch { /* no offline sign-in */ } }
   // Several people share this screen. Field records (shifts, entries) are tied to
   // the person who made them: with nothing unsent left, the device becomes the new
   // person's; otherwise the earlier person's records stay and wait for them.
@@ -342,9 +390,9 @@ export async function kioskLogin(userId, pin) {
     if (owner != null) store.wipeLocal();
     store.setKv('owner', r.user.id);
   }
-  store.setKv('session', { token: r.token, user: r.user, kiosk: true });
+  store.setKv('session', { token: r.token, user: r.user, kiosk: true, ...(r.offline ? { offline: true } : {}) });
   store.setKv('logoutReason', null);
-  try { await refreshBootstrap(); } catch { /* offline */ }
+  if (!r.offline) { try { await refreshBootstrap(); } catch { /* offline */ } }
   sessionListeners.forEach((fn) => fn(getSession()));
   return r.user;
 }
@@ -371,9 +419,29 @@ export async function send(method, path, body, label) {
   } catch (e) {
     if (!e.offline) throw e;
     const s0 = getSession();
-    store.setKv('outbox', [...getOutbox(), { id: randomUUID(), method, path, body, label, token: s0?.token, user: s0?.user?.name ?? s0?.user?.login, at: new Date().toISOString() }]);
+    store.setKv('outbox', [...getOutbox(), { id: randomUUID(), method, path, body, label, token: s0?.token, userId: s0?.user?.id ?? null, kiosk: !!s0?.kiosk, user: s0?.user?.name ?? s0?.user?.login, at: new Date().toISOString() }]);
     outboxEmit();
     return { queued: true };
+  }
+}
+
+// A queued document goes out under the token of the person who made it. That token may
+// have run out meanwhile (a monoblock session lasts 12 hours; a sign-in made with no
+// internet reuses the last one): on a monoblock the paired device asks for a fresh one for
+// that person; elsewhere the person's current session is used once they are signed in again.
+async function sendQueued(item) {
+  const go = (token) => call(item.method, item.path, item.body, { idempotent: true, token, timeoutMs: 20000 });
+  try {
+    return await go(item.token);
+  } catch (e) {
+    if (e.status !== 401) throw e;
+    if (item.kiosk && item.userId && getKiosk()?.token) {
+      const r = await call('POST', '/api/kiosk/renew', { userId: item.userId }, { headers: kioskHeaders(), timeoutMs: 20000 });
+      return go(r.token);
+    }
+    const sx = getSession();
+    if (sx && !sx.offline && sx.user?.id === item.userId && sx.token !== item.token) return go(sx.token);
+    const wait = new Error('waiting for sign-in'); wait.waitLogin = true; throw wait;
   }
 }
 
@@ -385,9 +453,10 @@ export function flushOutbox() {
       const [item] = getOutbox();
       if (!item) break;
       try {
-        await call(item.method, item.path, item.body, { idempotent: true, token: item.token, timeoutMs: 20000 });
+        await sendQueued(item);
       } catch (e) {
         if (e.offline) break; // still no connection: try again later, keep the order
+        if (e.waitLogin) break; // made with a session that is no longer valid: waits for that person to sign in
         store.setKv('outboxFailed', [...getOutboxFailed(), { ...item, error: e.message }]);
       }
       store.setKv('outbox', getOutbox().filter((x) => x.id !== item.id));

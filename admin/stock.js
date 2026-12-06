@@ -66,10 +66,9 @@ async function openDocForm(type, { doc = null, preset = {} } = {}) {
       <p class="muted" style="margin:0">Qabul qiluvchi tasdiqlamaguncha mahsulot topshiruvchida qoladi.</p>`;
     if (type === 'writeoff') return `<label>Qayerdan<select name="from" required>${holderOptions(m)}</select></label>
       <div class="row"><label>Sabab<select name="reasonId" required>${m.reasons.map((r) => `<option value="${r.id}" data-charge="${r.charge}">${esc(r.name)}${r.charge === 'staff' ? ' — xodim hisobiga' : ''}</option>`).join('')}</select></label>
-      <label>Kim hisobiga (xodim aybi bo'lsa)<select name="chargeUserId"><option value="">— kompaniya —</option>${m.staff.map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select></label></div>`;
-    return `<div class="row"><label>Ombor<select name="to" required ${doc ? 'disabled' : ''}>${holderOptions(m, { staff: false })}</select></label>
-      <label>Turi<select name="mode">${optionsHtml([['partial', 'Qisman — faqat sanalganlar'], ['full', 'To\'liq — sanalmaganlar 0 bo\'ladi']], doc?.mode ?? 'partial')}</select></label></div>
-      <p class="muted" style="margin:0">Sanoq qoralama bo'lib saqlanadi. O'tkazishdan oldin farqlar ko'rsatiladi; kamomad bo'lsa kim hisobiga ekanligi so'raladi.</p>
+      <label>Kim hisobiga<select name="chargeUserId"><option value="">— avtomatik (sababga qarab) —</option><option value="company">Kompaniya</option>${m.staff.map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select></label></div>`;
+    return `<div class="row"><label>Turi<select name="mode">${optionsHtml([['partial', 'Qisman — faqat sanalganlar'], ['full', 'To\'liq — sanalmaganlar 0 bo\'ladi']], doc?.mode ?? 'partial')}</select></label></div>
+      <p class="muted" style="margin:0">Ombor so'ralmaydi: har mahsulot o'z turiga biriktirilgan omborda sanaladi. Sanoq qoralama bo'lib saqlanadi. O'tkazishdan oldin farqlar ko'rsatiladi; kamomad bo'lsa kim hisobiga ekanligi so'raladi.</p>
       <button type="button" class="ghost small" id="fillBook" style="justify-self:start">Hisobdagi qoldiqni yuklash</button>`;
   };
   dlg.innerHTML = `<form method="dialog" style="width:min(760px, calc(100vw - 32px))">
@@ -85,7 +84,7 @@ async function openDocForm(type, { doc = null, preset = {} } = {}) {
   </form>`;
   dlg.style.width = 'min(800px, calc(100vw - 32px))';
   const form = $('form', dlg);
-  if (doc?.to) form.elements.to.value = holderValue(doc.to);
+  if (doc?.to && form.elements.to) form.elements.to.value = holderValue(doc.to);
   if (preset.from && form.elements.from) form.elements.from.value = holderValue(preset.from);
   if (preset.to && form.elements.to) form.elements.to.value = holderValue(preset.to);
   const body = $('#lines', dlg);
@@ -115,8 +114,7 @@ async function openDocForm(type, { doc = null, preset = {} } = {}) {
   $('button[value=cancel]', dlg).onclick = () => dlg.close();
   const fill = $('#fillBook', dlg);
   if (fill) fill.onclick = act(async () => {
-    const h = parseHolderValue(form.elements.to.value);
-    const r = await erp('GET', `/stock?warehouseId=${h.warehouseId}`);
+    const r = await erp('GET', '/stock?home=1');
     lines.splice(0, lines.length, ...r.rows.map((x) => ({ productId: x.product_id, qty: x.qty, unitCost: '', expiresAt: '' })));
     if (!lines.length) lines.push({ productId: '', qty: '', unitCost: '', expiresAt: '' });
     draw();
@@ -131,9 +129,11 @@ async function openDocForm(type, { doc = null, preset = {} } = {}) {
     const p = { type, lines: clean, note: f.note.value || null };
     if (f.from) p.from = parseHolderValue(f.from.value);
     if (f.to) p.to = f.to.value === 'auto' ? 'auto' : parseHolderValue(f.to.value);
+    else if (type === 'inventory') p.to = 'auto';
     if (f.date?.value) p.date = `${f.date.value}T08:00:00+05:00`;
     if (f.reasonId) p.reasonId = Number(f.reasonId.value);
-    if (f.chargeUserId?.value) p.chargeUserId = Number(f.chargeUserId.value);
+    if (f.chargeUserId?.value === 'company') p.chargeCompany = true;
+    else if (f.chargeUserId?.value) p.chargeUserId = Number(f.chargeUserId.value);
     if (f.mode) p.mode = f.mode.value;
     return p;
   };
@@ -463,10 +463,11 @@ const stockTabs = {
       ${list.map((w) => `<tr class="${w.active ? '' : 'voided'}"><td><b>${esc(w.name)}</b>${w.note ? `<div class="muted">${esc(w.note)}</div>` : ''}</td>
         <td>${esc(w.kind_label)}${w.is_stage ? ` <span class="muted">· ${esc(w.stage_type_label ?? '')}</span>` : ''}</td>
         <td>${w.keepers.map(keeperName).join(', ') || '<span class="muted">—</span>'}</td>
-        <td>${w.allow_negative ? '<span class="warn">Ruxsat</span>' : 'Yo\'q'}</td><td>${w.warn_negative ? 'Ha' : 'Yo\'q'}</td>
+        <td>${can('stock.manage') && w.active ? `<label style="flex-direction:row;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" data-neg="${w.id}" ${w.allow_negative ? 'checked' : ''} style="width:auto"> ${w.allow_negative ? '<span class="warn">Ruxsat</span>' : 'Yo\'q'}</label>` : w.allow_negative ? '<span class="warn">Ruxsat</span>' : 'Yo\'q'}</td>
+        <td>${can('stock.manage') && w.active ? `<label style="flex-direction:row;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" data-warn="${w.id}" ${w.warn_negative ? 'checked' : ''} style="width:auto"> ${w.warn_negative ? 'Ha' : 'Yo\'q'}</label>` : w.warn_negative ? 'Ha' : 'Yo\'q'}</td>
         <td>${w.is_stage ? '<a href="#prod-stages">Bosqichlar →</a>' : can('stock.manage') ? `<button class="ghost small" data-edit="${w.id}">Tahrirlash</button>${w.active ? '' : ` <button class="ghost small danger" data-delwh="${w.id}">O'chirish</button>`}` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Ombor yo\'q</td></tr>'}
       </tbody></table></div>
-      <p class="muted">Manfiy qoldiq: mahsulot hali kirim bo'lmasdan berilishi mumkinmi. Ruxsat bo'lsa, keyingi kirim kamomadni yopadi; narx farqi "Tannarx farqi" xarajatiga yoziladi.</p>`;
+      <p class="muted">Manfiy qoldiq: mahsulot hali kirim bo'lmasdan berilishi mumkinmi (bosqichlar ham — belgini istalgan payt bosib yoqish / o'chirish mumkin). Ruxsat bo'lsa, keyingi kirim kamomadni yopadi; narx farqi "Tannarx farqi" xarajatiga yoziladi.</p>`;
     $('#milkWh', box).onchange = act(async (e) => { if (e.target.value) { await erp('PUT', '/settings/milk-warehouse', { warehouseId: Number(e.target.value) }); flash('Saqlandi'); } });
     const edit = (w = null) => {
       const dlg = $('#dlg');
@@ -494,6 +495,17 @@ const stockTabs = {
       dlg.showModal();
     };
     $('#newWh', box)?.addEventListener('click', () => edit());
+    // the negative-stock switches work for every warehouse and stage, any time
+    $$('[data-neg]', box).forEach((c) => { c.onchange = act(async () => {
+      const w = list.find((x) => x.id === Number(c.dataset.neg));
+      await erp('PATCH', `/warehouses/${w.id}`, { allowNegative: c.checked });
+      flash(`${w.name}: manfiy qoldiq ${c.checked ? 'yoqildi' : "o'chirildi"}`); erpMeta = null; route();
+    }); });
+    $$('[data-warn]', box).forEach((c) => { c.onchange = act(async () => {
+      const w = list.find((x) => x.id === Number(c.dataset.warn));
+      await erp('PATCH', `/warehouses/${w.id}`, { warnNegative: c.checked });
+      flash(`${w.name}: ogohlantirish ${c.checked ? 'yoqildi' : "o'chirildi"}`); erpMeta = null; route();
+    }); });
     $$('[data-edit]', box).forEach((b) => { b.onclick = () => edit(list.find((w) => w.id === Number(b.dataset.edit))); });
     // a nofaol, empty warehouse can be deleted (one with history is only hidden; old documents keep its name)
     $$('[data-delwh]', box).forEach((b) => { b.onclick = act(async () => {

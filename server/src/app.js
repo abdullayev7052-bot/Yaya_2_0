@@ -15,6 +15,7 @@ import financeRoutes from './routes/finance.js';
 import kioskRoutes from './routes/kiosk.js';
 import reportsRoutes from './routes/reports.js';
 import { createRateLimiter } from './ratelimit.js';
+import { addCompression } from './compress.js';
 
 const ADMIN_DIR = fileURLToPath(new URL('../../admin', import.meta.url));
 // Web build of the mobile app (same code as the APK), used to test from a laptop.
@@ -27,6 +28,7 @@ export function buildApp({ db, jwtSecret, logger = false, rateLimit = true }) {
   // Behind Railway's proxy: trust it so rate limiting sees real client IPs.
   const app = Fastify({ logger, trustProxy: true, bodyLimit: 2 * 1024 * 1024 });
   app.register(fastifyJwt, { secret: jwtSecret });
+  addCompression(app);
 
   // Coarse flood protection for the whole API (login has its own stricter guard).
   const limiter = createRateLimiter({ max: 600, windowMs: 60_000 });
@@ -67,7 +69,13 @@ export function buildApp({ db, jwtSecret, logger = false, rateLimit = true }) {
   app.register(reportsRoutes, { prefix: '/api/erp/reports', db });
   app.register(fastifyStatic, { root: ADMIN_DIR, prefix: '/admin/' });
   if (existsSync(WEBAPP_DIR)) {
-    app.register(fastifyStatic, { root: WEBAPP_DIR, prefix: '/app/', decorateReply: false });
+    // the app's bundles and assets carry a hash in their name: kept for a year; the page
+    // itself and the service worker are always asked again
+    app.register(fastifyStatic, { root: WEBAPP_DIR, prefix: '/app/', decorateReply: false, cacheControl: false,
+      setHeaders: (res, path) => {
+        const p = path.split('\\').join('/');
+        res.setHeader('Cache-Control', p.includes('/_expo/') || p.includes('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache');
+      } });
   }
   if (existsSync(DESKTOP_DIR)) {
     app.register(fastifyStatic, { root: DESKTOP_DIR, prefix: '/desktop/', decorateReply: false, cacheControl: false,

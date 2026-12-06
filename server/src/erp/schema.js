@@ -484,6 +484,13 @@ CREATE TABLE IF NOT EXISTS kiosks (
   last_seen_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- The secrets of the devices paired to a monoblock with its permanent code (several
+-- computers may use the same code; unpairing removes them all). Only SHA-256 is kept.
+CREATE TABLE IF NOT EXISTS kiosk_tokens (
+  token_hash TEXT PRIMARY KEY,
+  kiosk_id INTEGER NOT NULL REFERENCES kiosks(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 -- Who may sign in on a monoblock (none listed = everyone with a PIN).
 CREATE TABLE IF NOT EXISTS kiosk_users (
   kiosk_id INTEGER NOT NULL REFERENCES kiosks(id) ON DELETE CASCADE,
@@ -805,7 +812,7 @@ export const STAGE_SEED = [
 export const SHAPES = { round: 'Dumaloq', rect: 'To\'rtburchak', other: 'Boshqa' };
 
 const SEED_UNITS = [['kg', 'kg', 3], ['gramm', 'g', 0], ['litr', 'l', 3], ['dona', 'dona', 0]];
-const SEED_REASONS = [['Singan', 'company'], ['Yo\'qolgan', 'company'], ['To\'kilgan (xodim aybi)', 'staff'], ['Muddati o\'tgan', 'company'], ['Boshqa', 'company']];
+const SEED_REASONS = [['Singan', 'company'], ['Yo\'qolgan', 'company'], ['To\'kilgan', 'staff'], ['Muddati o\'tgan', 'company'], ['Boshqa', 'company']];
 
 export function setupErp(db, addColumn) {
   migratePnlLines(db);
@@ -1057,6 +1064,9 @@ export function seedErp(db) {
     const ins = db.prepare('INSERT INTO stock_reasons (name, charge, sort) VALUES (?, ?, ?)');
     SEED_REASONS.forEach(([n, ch], i) => ins.run(n, ch, i));
   }
+  // the seeded "To'kilgan (xodim aybi)" is just "To'kilgan": who pays (a person or the
+  // company) is chosen on the write-off itself
+  db.prepare("UPDATE stock_reasons SET name = 'To''kilgan' WHERE name = 'To''kilgan (xodim aybi)'").run();
   if (!db.prepare('SELECT 1 FROM payment_methods LIMIT 1').get()) {
     const ins = db.prepare('INSERT INTO payment_methods (name, sort) VALUES (?, ?)');
     ['Naqd', 'Karta', "O'tkazma"].forEach((n, i) => ins.run(n, i));

@@ -1,5 +1,5 @@
 import { Component, useCallback, useEffect, useState } from 'react';
-import { AppState, Pressable, Text, View } from 'react-native';
+import { AppState, Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as api from './src/api';
@@ -35,6 +35,12 @@ class ErrorBoundary extends Component {
 
 // Apply the signed-in user's saved night-mode preference before the first paint.
 api.applySavedTheme();
+
+// Web (the desktop Yaya.exe, the browser tester): the service worker keeps the app and the
+// last answers on the device, so it opens and works with no internet and fast on a slow one.
+if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.serviceWorker && globalThis.location?.pathname?.startsWith('/app')) {
+  navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(() => { /* not over https / blocked: works online only */ });
+}
 
 export default function App() {
   const [themeTick, setThemeTick] = useState(0);

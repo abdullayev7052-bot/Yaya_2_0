@@ -9,7 +9,7 @@ import {
   salesOverview, salesSettings, saveAgentSettings, saveRegion, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
 } from '../erp/sales.js';
 import { listVisits, saveVisit } from '../erp/visits.js';
-import { cancelPosDoc, listPersons, listPosDocs, personDetail, posDoc, posProducts, posReceipt, posReturn, posSale, savePerson } from '../erp/pos.js';
+import { cancelPosDoc, listPersons, listPosDocs, personDetail, posDoc, posProducts, posReceipt, posReturn, posSale, posView, posViewProducts, savePerson, savePosView } from '../erp/pos.js';
 import { orderVsSale, returnsReport, salesReport, shopAnalytics, shopDebts, shopStatement } from '../erp/salesReports.js';
 import { AGENT_KINDS, agentStatement, agentWriteoff, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
 import { agentBoard, cancelOrder, listOrders, orderDetail, orderTotals, saveOrder } from '../erp/orders.js';
@@ -271,6 +271,14 @@ export default async function salesRoutes(app, { db }) {
   const posSees = (req, d) => posAll(req) || (has(req, 'sales.pos_own') && d.created_by_id === req.me.id);
   app.get('/pos/products', need(...POS), async (req) => posProducts(db, { personId: Number(req.query.personId) || null, any: has(req, 'sales.pos_any') }));
   app.get('/pos/persons', need(...POS), async (req) => listPersons(db, { q: req.query.q }));
+  // the till's look (Savdo sozlamalari → Savdo oynasi): every till reads it, sales.manage changes it
+  app.get('/pos/view', need(...POS, ...VIEW), async () => posView(db));
+  app.get('/pos-view', need(...VIEW), async () => ({ view: posView(db), products: posViewProducts(db) }));
+  app.put('/pos-view', need('sales.manage'), async (req, reply) => run(reply, () => {
+    const v = savePosView(db, req.body ?? {});
+    log(req, 'sales.pos_view', { layout: v.layout, size: v.size, ordered: v.order.length });
+    return v;
+  }));
   // "Mijozlar": the customers of the till (the panel and the monoblock)
   const CUST = [...POS, ...VIEW];
   app.get('/customers', need(...CUST), async (req) => listPersons(db, { q: req.query.q, all: req.query.all === '1', limit: 1000 }));
