@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Idish / xomashyoni ham sotish ("Sotuvda mavjud"), 2026-12-06
+- Admin panel → Ombor → Mahsulotlar: turi **Idish / tara**, **Xomashyo**, Asosiy xomashyo, Etiketka yoki Boshqa bo'lgan mahsulot kartasida **"Sotuvda mavjud"** belgisi (masalan Bo'sh paqir 4 kg, 8 kg). Ro'yxatda "sotuvda" belgisi bilan ko'rinadi.
+- Belgilansa, mahsulot **Savdo → Narx turlari → Narxlash** ro'yxatiga tushadi; u yerda narx qo'yib "Sotuvda mavjud"ni yoqsangiz — Oddiy sotuvda, agentga yuklamada, do'konga sotuvda va qaytarishlarda chiqadi (o'z omboridan, masalan Idish omboridan olinadi va qaytariladi).
+- Tayyor, yarim tayyor va qayta ishlangan mahsulotlar avvalgidek o'zi sotuvda.
+
 ## Narxlash: boshqa narx turi bilan to'ldirish, 2026-12-06
 - Admin panel → Savdo → Narx turi (yangi yoki mavjud): "Mahsulotlar" tepasida **"Boshqa narx turi bilan to'ldirish"** ro'yxati. Tanlangan narx turining narxlari va "Sotuvda mavjud" belgilari maydonlarga qo'yiladi (unda narxi yo'q mahsulotlar o'zgarmaydi); keraklisini o'zgartirib **Saqlash** bosiladi.
 

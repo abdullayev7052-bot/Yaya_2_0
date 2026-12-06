@@ -599,7 +599,7 @@ const stockTabs = {
       ${shown.map((x) => `<tr class="${x.active ? '' : 'voided'}"><td><b>${esc(x.name)}</b>${x.category ? `<div class="muted">${esc(x.category)}</div>` : ''}${x.sku ? ` <span class="muted">${esc(x.sku)}</span>` : ''}</td><td>${esc(x.kind_label)}</td><td class="muted">${esc(homeOf(x.kind) ?? (x.kind === 'semi' ? 'bosqichda' : '—'))}</td><td>${esc(x.unit)}</td>
         <td class="num">${x.netto_g ?? ''}</td><td class="num">${x.brutto_g ?? ''}</td><td>${x.volume != null ? `${fmtNum(x.volume, 4)} ${esc(x.volume_unit ?? '')}` : ''}</td>
         <td>${esc(m.shapes[x.shape] ?? '')}</td><td class="num">${x.shelf_life_hours ?? ''}</td>
-        <td>${x.has_variants ? list.filter((c) => c.parent_id === x.id).map((c) => `<span class="badge">${esc(c.variant)}</span>`).join(' ') : ''}${x.as_raw ? ' <span class="badge" title="Xomashyo sifatida ham ishlatiladi">xomashyo</span>' : ''}${x.kind === 'finished' && can('prod.manage') ? ` <button class="ghost small" data-tex="${x.id}">Tex karta</button>` : ''}</td>
+        <td>${x.has_variants ? list.filter((c) => c.parent_id === x.id).map((c) => `<span class="badge">${esc(c.variant)}</span>`).join(' ') : ''}${x.as_raw ? ' <span class="badge" title="Xomashyo sifatida ham ishlatiladi">xomashyo</span>' : ''}${x.for_sale && SALE_KINDS.includes(x.kind) ? ' <span class="badge" title="Sotuvda mavjud (Narxlash)">sotuvda</span>' : ''}${x.kind === 'finished' && can('prod.manage') ? ` <button class="ghost small" data-tex="${x.id}">Tex karta</button>` : ''}</td>
         <td>${can('catalog.manage') && x.kind !== 'milk' ? `<button class="ghost small" data-edit="${x.id}">Tahrirlash</button> <button class="ghost small danger" data-del="${x.id}" title="Butunlay o'chirish (omborda qoldig'i bo'lmasa)">🗑</button>` : x.kind === 'milk' ? '<span class="muted" title="Sut yig\'ish bo\'limida tahrirlanadi">Sut yig\'ish</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="11" class="muted">Mahsulot yo\'q</td></tr>'}
       </tbody></table></div>
       <p class="muted">Sut yig'uvchilar olib keladigan sut (Yog'li / Yog'siz sut) bu yerda va tarkib, ishlab chiqarish, hujjatlarda ko'rinmaydi —
@@ -628,6 +628,7 @@ const stockTabs = {
         { name: 'sku', label: 'Artikul', value: x?.sku }, { name: 'barcode', label: 'Shtrix-kod', value: x?.barcode },
         { name: 'category', label: 'Turkum', type: 'select', options: [['', '— tanlanmagan —'], ...cats.map((c) => [c, c]), ['__new', '+ Yangi turkum...']], value: x?.category ?? '' },
         { name: 'asRaw', label: 'Xomashyo — tayyor / yarim tayyor mahsulot boshqa ishlab chiqarishda xomashyo sifatida ham ishlatiladi', type: 'checkbox', value: !!x?.as_raw },
+        { name: 'forSale', label: "Sotuvda mavjud — bu mahsulot ham sotiladi (Narxlash bo'limiga tushadi; u yerda narx qo'yib, \"Sotuvda mavjud\"ni yoqing)", type: 'checkbox', value: !!x?.for_sale },
         { name: 'box_qty', label: '📦 Yashikdagi soni — 1 yashikda nechta (savdo uchun)', type: 'number', step: '1', min: 2, value: x?.box_qty, placeholder: "Bo'sh — yashik bilan sotilmaydi",
           hint: `O'lchov birligi emas! 1 yashikka shu mahsulotdan nechta ${x?.unit || 'birlik'} sig'adi (masalan 11). Savdo sozlamalarida "Quti turi bilan ishlash" yoqilganda Sotuv, Yuklama va Buyurtmalarda yashik bilan kiritiladi: 5 yashik → 55.` },
         ...(x ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: !!x.active }] : []),
@@ -637,6 +638,7 @@ const stockTabs = {
         if (body.category === '__new') body.category = ($('#dlg [name=newCat]')?.value || '').trim();
         if (body.category === '') body.category = null;
         for (const k of ['netto_g', 'brutto_g', 'volume', 'shelf_life_hours', 'box_qty']) body[k] = d[k] === '' ? null : Number(d[k]);
+        if (!SALE_KINDS.includes(body.kind)) delete body.forSale; // finished goods are on sale anyway
         delete body.addVariants;
         if (!x && !body.hasVariants) delete body.variants;
         await (x ? erp('PATCH', `/products/${x.id}`, body) : erp('POST', '/products', body));
@@ -654,6 +656,11 @@ const stockTabs = {
       sel.closest('label').append(hint);
       sel.addEventListener('change', show);
       show();
+      // "Sotuvda mavjud" only for idish / xomashyo kinds
+      const fs = $('#dlg input[name=forSale]')?.closest('label');
+      const showSale = () => { if (fs) fs.hidden = !SALE_KINDS.includes(sel.value); };
+      sel.addEventListener('change', showSale);
+      showSale();
       // "+ Yangi turkum..." opens a field for its name
       const cat = $('#dlg select[name=category]');
       if (cat) {
@@ -804,6 +811,11 @@ const stockTabs = {
 };
 
 // ------------------------------------------------------------------ pages
+// "Sotuvda mavjud" on a product card: an idish / xomashyo (e.g. an empty 4 kg pail) can be sold too —
+// it then shows in Narxlash, and with a price there in Oddiy sotuv, agent sales and returns
+// (finished, semi and recycled goods are on sale anyway).
+const SALE_KINDS = ['pack', 'raw', 'main_raw', 'label', 'other'];
+
 views.stock = async (v) => {
   const tab = hashParams().get('tab') || 'qoldiq';
   v.innerHTML = `${tabsHtml(tab === 'karta' ? 'qoldiq' : tab)}<div id="stockBox"><p class="muted">Yuklanmoqda...</p></div>`;
