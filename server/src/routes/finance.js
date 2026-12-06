@@ -211,7 +211,13 @@ export default async function financeRoutes(app, { db }) {
     log(req, 'finance.cash_type_delete', { id: Number(req.params.id), ...r });
     return r;
   }));
-  app.get('/cash/parties', need(), async (req, reply) => run(reply, () => roleParties(db, String(req.query.role || ''), { q: req.query.q, limit: req.query.limit })));
+  // a till customer's balance only with 5.8 (or a manager's / balances right): Kirim is still allowed
+  app.get('/cash/parties', need(), async (req, reply) => run(reply, () => {
+    const role = String(req.query.role || '');
+    const list = roleParties(db, role, { q: req.query.q, limit: req.query.limit });
+    const sees = ['sales.pos_balance', 'sales.manage', 'sales.view', 'balances.customers', 'finance.view'].some((k) => req.me.perms.has(k));
+    return role === 'person' && !sees ? list.map(({ balance: _b, ...x }) => x) : list;
+  }));
   // Oddiy savdo: which cashbox takes the cash (Savdo sozlamalari).
   app.get('/pos-cashbox', guard('finance.cash', 'finance.view', 'sales.manage', 'sales.view'), async () => ({
     cashboxId: posCashbox(db),

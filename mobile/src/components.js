@@ -579,7 +579,7 @@ export const FORM = { width: '100%', maxWidth: 760, alignSelf: 'center' };
 // whose card has a box size (box — sent by the server only while the mode is on). value /
 // onChange carry the total as a string, as a plain quantity field does: 5 yashik + 3 → "58".
 const r3q = (n) => Math.round(n * 1000) / 1000;
-export function BoxQty({ box, value, onChange, width = 62 }) {
+export function BoxQty({ box, value, onChange, width = 62, focusKey = 0 }) {
   const tot = toNumber(value || 0) || 0;
   const split = (t) => { const f = Math.floor(t / box + 1e-9); const r = r3q(t - f * box); return [f ? String(f) : '', r ? String(r) : '']; };
   const [yd, setYd] = useState(() => split(tot));
@@ -595,13 +595,16 @@ export function BoxQty({ box, value, onChange, width = 62 }) {
     const t = sum(n);
     onChange(t ? String(t) : '');
   };
+  // focusKey changes (the product picked again on the left): the dona field is focused and selected
+  const donaRef = useRef(null);
+  useEffect(() => { if (focusKey) setTimeout(() => donaRef.current?.focus?.(), 80); }, [focusKey]);
   const field = { paddingVertical: 6, fontSize: 18, textAlign: 'center', width };
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       <TextInput style={[s.input, field]} keyboardType="number-pad" selectTextOnFocus value={yd[0]} placeholder="0" placeholderTextColor={C.placeholder}
         {...kioskField(yd[0], (v) => set(0, v), { fresh: true })} accessibilityLabel="Yashik" />
       <Text style={[s.muted, { fontSize: 14 }]}>yashik +</Text>
-      <TextInput style={[s.input, field]} keyboardType="decimal-pad" selectTextOnFocus value={yd[1]} placeholder="0" placeholderTextColor={C.placeholder}
+      <TextInput ref={donaRef} style={[s.input, field]} keyboardType="decimal-pad" selectTextOnFocus value={yd[1]} placeholder="0" placeholderTextColor={C.placeholder}
         {...kioskField(yd[1], (v) => set(1, v), { fresh: true })} accessibilityLabel="Dona" />
       <Text style={[s.text, { fontWeight: '700', minWidth: 44 }]}>{tot ? `= ${r3q(tot)}` : ''}</Text>
     </View>

@@ -35,6 +35,11 @@ export function PosHistory({ tick, onReturn, onDone }) {
     } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
   };
   const goReturn = () => onReturn({ person: d.person ? { ...d.person, balance: null } : null, lines: d.lines.map((l) => ({ productId: l.product_id, qty: l.qty })) });
+  // 5.9 Tahrirlash: the till opens with this receipt's goods (at its prices) and customer
+  const canEdit = d && d.status === 'posted' && api.can(d.type === 'sale' ? 'sales.pos' : 'sales.pos_return')
+    && (api.can('sales.pos_all') || (api.can('sales.pos_edit_own') && d.created_by_id === api.me()?.id));
+  const goEdit = () => onReturn({ edit: { id: d.id, label: d.label, type: d.type, kind: d.kind }, person: d.person ? { ...d.person, balance: null } : null,
+    lines: d.lines.map((l) => ({ productId: l.product_id, qty: l.qty, price: l.price })) });
 
   const list = (
     <View style={{ flex: wide ? 1.6 : undefined, gap: 10 }}>
@@ -91,6 +96,7 @@ export function PosHistory({ tick, onReturn, onDone }) {
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 4 }}>
         <Text style={[s.h2, { textAlign: 'center' }]}>{d.type === 'sale' ? 'Sotuv cheki' : `Qaytarish (${d.kind === 'expired' ? "muddati o'tgan" : 'toza'})`} {d.label}</Text>
         {d.status === 'cancelled' && <Text style={[s.err, { textAlign: 'center' }]}>BEKOR QILINGAN — {d.cancel_reason}</Text>}
+        {!!d.edited_from && <Text style={[s.muted, { textAlign: 'center' }]}>{d.edited_from.label} o'rniga (tahrirlangan)</Text>}
         <Row k="Sotuvchi" v={d.seller ?? ''} />
         <Row k="Mijoz" v={d.person?.name ?? '—'} />
         {!!d.person?.phone && <Row k="Telefon" v={d.person.phone} />}
@@ -116,6 +122,7 @@ export function PosHistory({ tick, onReturn, onDone }) {
       {d.status === 'posted' && (api.can('sales.pos_all') || (api.can('sales.pos_cancel_own') && d.created_by_id === api.me()?.id)) && <Btn title="Bekor qilish" kind="danger" disabled={busy} onPress={() => setCancel('')} />}
       <View style={{ flexDirection: 'row', gap: 8 }}>
         {d.type === 'sale' && d.status === 'posted' && api.can('sales.pos_return') && <Btn title="Qaytarish" kind="ghost" style={{ flex: 1 }} onPress={goReturn} />}
+        {canEdit && <Btn title="Tahrirlash" kind="ghost" style={{ flex: 1 }} onPress={goEdit} />}
         <Btn title="Chop etish" style={{ flex: 1 }} onPress={print} />
       </View>
     </View>

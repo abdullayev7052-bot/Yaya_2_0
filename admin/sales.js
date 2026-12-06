@@ -691,6 +691,9 @@ async function posViewCard(box, manage) {
         <div><b>Katak hajmi</b><div class="row" style="margin-top:6px;flex-wrap:wrap">${SIZES.map(([k, t]) => `<label style="flex-direction:row;align-items:center;gap:6px"><input type="radio" name="pvSize" value="${k}" ${cur.size === k ? 'checked' : ''} ${manage ? '' : 'disabled'} style="width:auto"> ${t}</label>`).join('')}</div>
           <label style="flex-direction:row;align-items:center;gap:8px;margin-top:10px"><input type="checkbox" id="pvPhotos" ${cur.photos ? 'checked' : ''} ${manage ? '' : 'disabled'} style="width:auto"> Rasmlar ko'rinsin</label>
           <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="pvStock" ${cur.stock ? 'checked' : ''} ${manage ? '' : 'disabled'} style="width:auto"> Qoldiq ko'rinsin</label>
+          <label style="flex-direction:row;align-items:center;gap:8px;margin-top:10px"><input type="checkbox" id="pvPrS" ${cur.printSale !== false ? 'checked' : ''} ${manage ? '' : 'disabled'} style="width:auto"> Sotishdan keyin chek avtomatik chiqsin</label>
+          <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="pvPrR" ${cur.printReturn !== false ? 'checked' : ''} ${manage ? '' : 'disabled'} style="width:auto"> Qaytarishdan keyin chek avtomatik chiqsin</label>
+          <p class="muted" style="margin:4px 0 0">O'chirilsa chek o'zi chiqmaydi; savat tepasidagi 🖨 yoki Savdolar → Chop etish bilan chiqariladi.</p>
           <div class="muted" style="margin-top:10px">Namuna:</div><div style="margin-top:4px">${prev()}</div></div>
       </div>
       <h3 style="margin:16px 0 4px">Mahsulotlar tartibi</h3>
@@ -709,6 +712,8 @@ async function posViewCard(box, manage) {
     box.querySelectorAll('[name=pvSize]').forEach((r) => { r.onchange = () => { cur.size = r.value; draw(); }; });
     $('#pvPhotos', box).onchange = (e) => { cur.photos = e.target.checked; draw(); };
     $('#pvStock', box).onchange = (e) => { cur.stock = e.target.checked; };
+    $('#pvPrS', box).onchange = (e) => { cur.printSale = e.target.checked; };
+    $('#pvPrR', box).onchange = (e) => { cur.printReturn = e.target.checked; };
     $('#pvAbc', box).onclick = () => { list.sort((a, b) => a.name.localeCompare(b.name)); draw(); };
     box.querySelectorAll('[data-pv]').forEach((b) => { b.onclick = () => {
       const i = Number(b.dataset.i); const [p] = list.splice(i, 1);

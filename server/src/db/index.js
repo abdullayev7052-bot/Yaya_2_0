@@ -382,6 +382,24 @@ export function grantPosAny(db) {
   return n;
 }
 
+// 5.8 "Oddiy savdoda mijoz balansini ko'rish" (2026-12-06): on once for everyone (and every
+// template) with 5.1 or 5.2, so nobody loses the balance until it is switched off.
+export function grantPosBalance(db) {
+  if (db.prepare("SELECT 1 FROM settings WHERE key = 'perm_pos_balance_v1'").get()) return 0;
+  let n = 0;
+  const add = (list) => { const s = new Set(JSON.parse(list || '[]')); if (!(s.has('sales.pos') || s.has('sales.pos_return')) || s.has('sales.pos_balance')) return null; s.add('sales.pos_balance'); return JSON.stringify([...s]); };
+  for (const u of db.prepare('SELECT id, permissions FROM users WHERE permissions IS NOT NULL').all()) {
+    const next = add(u.permissions);
+    if (next) { db.prepare('UPDATE users SET permissions = ? WHERE id = ?').run(next, u.id); n += 1; }
+  }
+  for (const r of db.prepare("SELECT id, permissions FROM roles WHERE COALESCE(code, '') <> 'admin'").all()) {
+    const next = add(r.permissions);
+    if (next) db.prepare('UPDATE roles SET permissions = ? WHERE id = ?').run(next, r.id);
+  }
+  db.prepare("INSERT INTO settings (key, value) VALUES ('perm_pos_balance_v1', '1') ON CONFLICT(key) DO NOTHING").run();
+  return n;
+}
+
 // 4.12 "Yaroqsizga o'tkazish" (2026-12-06): on once for everyone with 4.7 Hisobdan chiqarish who
 // is a full keeper of a Tayyor mahsulot ombori (also after a restore); it can be switched off later.
 export function grantExpire(db) {
@@ -570,6 +588,7 @@ export function openDb(file) {
   splitPermissions(db);
   grantPosAny(db);
   grantExpire(db);
+  grantPosBalance(db);
   db.pragma(`user_version = ${SCHEMA_VERSION}`);
   return db;
 }

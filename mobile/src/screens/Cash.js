@@ -267,7 +267,7 @@ export function TxForm({ dir, overview, cashboxId, preset = null, onBack, onDone
               style={[s.input, { justifyContent: 'center', minHeight: 50 }, preset?.party && { opacity: 0.7 }]}>
               <Text style={party ? s.text : { color: C.placeholder, fontSize: 17 }}>{party ? party.name : 'Tanlang'}</Text>
             </Pressable>
-            {!!party && (
+            {!!party && party.balance != null && (
               <Text style={s.muted}>Balans: <Text style={{ color: signColor(party.balance), fontWeight: '700' }}>{signed(party.balance)}</Text>
                 {a > 0 ? <Text> → <Text style={{ color: signColor(party.balance + (dir === 'in' ? -a : a)), fontWeight: '700' }}>{signed(party.balance + (dir === 'in' ? -a : a))}</Text></Text> : null}
 </Text>
@@ -288,7 +288,7 @@ export function TxForm({ dir, overview, cashboxId, preset = null, onBack, onDone
       <PickSheet visible={pick === 'type'} title="To'lov turi" onClose={() => setPick(null)} onPick={(x) => pickType(x.t)}
         items={types.map((t) => ({ key: t.id, label: t.name, sub: t.role ? t.role_label : 'Boshqa', on: t.id === typeId, t }))} />
       <PickSheet visible={pick === 'party'} title={type?.role_label ?? ''} onClose={() => setPick(null)} onPick={(x) => { setParty(x.p); setPick(null); }}
-        items={(parties ?? []).map((p) => ({ key: p.id, label: p.name, sub: `${p.phone ?? ''}  balans: ${signed(p.balance)}`, on: p.id === party?.id, p }))} />
+        items={(parties ?? []).map((p) => ({ key: p.id, label: p.name, sub: `${p.phone ?? ''}${p.balance != null ? `  balans: ${signed(p.balance)}` : ''}`, on: p.id === party?.id, p }))} />
     </View>
   );
 }

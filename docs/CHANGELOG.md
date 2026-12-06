@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Desktop savdo: miqdorga sakrash, chekni oldindan chiqarish, tahrirlash, balans ruxsati, internetsiz qidiruv, 2026-12-06
+- **Mahsulot tanlash** (keng ekran / monoblok): chapdan mahsulot bosilsa savatda o'sha qatorga o'tadi, qator belgilanadi va miqdor maydoni tanlangan holda ochiladi (yashikli mahsulotda "Dona"); yozilgan son eskisini almashtiradi, keyingi mahsulot tanlansa avvalgisi saqlanadi. Telefonda avvalgidek +1.
+- **5.8 "Oddiy savdoda mijoz balansini ko'rish"** (yangi ruxsat, hozircha savdo ruxsati bor hammaga yoqilgan): o'chirilsa sotuvchi mijozga sotadi, qaytaradi, Kirim oladi, lekin qarz / balansni hech qayerda ko'rmaydi (server javobidan ham olib tashlanadi). Chop etilgan chekda balans qoladi.
+- **Internetsiz qidiruv**: mijozlar va mahsulotlar (har narx turidagi narxi bilan) qurilmada saqlanadi; internet bo'lmasa qidiruv shu ro'yxatdan ishlaydi.
+- **🖨 Chek chiqarish** savat tepasida: Sotish / Qaytarishdan oldin savatdagi chekni chiqaradi ("Dastlabki chek", hech narsa saqlanmaydi). Admin → Savdo sozlamalari: "Sotishdan keyin chek avtomatik chiqsin" va "Qaytarishdan keyin ..." — o'chirilsa yakunda chek o'zi chiqmaydi.
+- **5.9 Tahrirlash** (yangi ruxsat — o'z chekini; 5.5 bilan hammaning chekini): Savdolar → chek → Tahrirlash savdo oynasini o'sha mahsulot, miqdor va mijoz bilan ochadi ("✎ S-4 tahrirlanmoqda"). Yakunlanganda bitta qadamda eski chek bekor bo'ladi (ombor, kassa, mijoz balansi qaytariladi), yangisi yoziladi; to'lov qaytadan kiritiladi, kassa minusga tushmasligi tekshiriladi. Eski mahsulotlar eski narxida, yangi qo'shilgani joriy narxda. Chekda "S-4 o'rniga (tahrirlangan)", eskisida "Tahrirlandi → S-5". Internet kerak.
+
 ## Android ilova 2.11.0 (23): xonadon tarixida sotuvlar; Profilda monoblok PIN yo'q, 2026-12-06
 - **Balanslar → Xonadonlar → xonadon** (buxgalter, 7.8): xonadon bizdan mahsulot ham olsa (kontragent kartasida "Mijoz"), uning sotuv va qaytarishlari to'lovlar bilan bir ro'yxatda:
   "Mahsulot sotildi S-4" — har mahsulot (miqdor × narx = summa), "Hisobdan" (qarzga) yoki "To'landi: Naqd / Karta", kim va qachon, bekor qilingani chizilgan.

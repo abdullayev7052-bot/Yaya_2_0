@@ -46,7 +46,7 @@ export function Customers({ tick, onDone }) {
             <Text style={[s.text, { fontWeight: '700' }]}>{x.name}</Text>
             <Text style={s.muted}>{x.phone || '—'}{x.last_at ? ` · oxirgi xarid ${fmtDT(x.last_at)}` : ''}</Text>
           </View>
-          <Text style={{ fontWeight: '700', color: x.balance > 0 ? C.err : C.text }}>{fmtMoney(x.balance)}</Text>
+          {x.balance != null && <Text style={{ fontWeight: '700', color: x.balance > 0 ? C.err : C.text }}>{fmtMoney(x.balance)}</Text>}
           {canTake && <Btn title="Pul olish" kind="ghost" onPress={() => openTake(x)} />}
         </Pressable>
       ))}
@@ -61,7 +61,7 @@ export function Customers({ tick, onDone }) {
           <Btn title="Tahrirlash" kind="ghost" onPress={() => setForm({ id: d.id, name: d.name, phone: d.phone ?? '', note: d.note ?? '' })} />
         </View>
         {!!d.phone && <Text style={s.muted}>{d.phone}</Text>}
-        <Text style={s.text}>Balans: <Text style={{ fontWeight: '700', color: d.balance > 0 ? C.err : C.text }}>{fmtMoney(d.balance)}</Text> so'm</Text>
+        {d.balance != null && <Text style={s.text}>Balans: <Text style={{ fontWeight: '700', color: d.balance > 0 ? C.err : C.text }}>{fmtMoney(d.balance)}</Text> so'm</Text>}
         <Text style={s.muted}>Xaridlar {fmtMoney(d.totals.sales)} · qaytarishlar {fmtMoney(d.totals.returns)}</Text>
       </View>
       {d.docs.map((x) => (

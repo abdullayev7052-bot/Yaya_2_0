@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { StockError, addIn, cancelDocTx, getDoc, lastUnitCost, nextNumber, pnl, productBalance, r2, r3, takeOut } from './stock.js';
 import { returnsWarehouse } from './evening.js';
 import { posReceiptHtml } from './loads.js';
-import { priceFor, priceableProducts, pricesFor } from './prices.js';
+import { priceFor, priceTypeFor, priceableProducts, pricesFor } from './prices.js';
 import { memberChanged, pickCounterparty } from './counterparties.js';
 import { getSetting, setSetting } from '../settings.js';
 import { saleWarehouse } from './production.js';
@@ -36,7 +36,7 @@ export function listPersons(db, { q, limit = 50, all = false } = {}) {
   return db.prepare(`SELECT id, name, phone, note, active, created_at, cp_id,
       (SELECT MAX(d.doc_date) FROM docs d WHERE d.person_id = persons.id AND d.source = 'pos' AND d.status = 'posted') AS last_at
     FROM persons WHERE ${where.join(' AND ')} ORDER BY active DESC, name LIMIT ?`).all(...args, limit)
-    .map((p) => ({ ...p, balance: personBalance(db, p.id) }));
+    .map((p) => ({ ...p, balance: personBalance(db, p.id), price_type_id: priceTypeFor(db, { personId: p.id })?.id ?? null }));
 }
 export function savePerson(db, id, b) {
   const name = String(b?.name ?? '').trim().slice(0, 120);
@@ -105,7 +105,7 @@ function pickPlace(db, productId, qty, any) {
 // whether photos / stock show. Kept as one JSON setting.
 export const POS_LAYOUTS = ['grid', 'list', 'rows'];
 export const POS_SIZES = ['s', 'm', 'l', 'xl'];
-const VIEW_DEFAULT = { layout: 'grid', size: 'm', photos: true, stock: true, order: [] };
+const VIEW_DEFAULT = { layout: 'grid', size: 'm', photos: true, stock: true, order: [], printSale: true, printReturn: true };
 export function posView(db) {
   let v = {};
   try { v = JSON.parse(getSetting(db, 'pos_view') || '{}') ?? {}; } catch { v = {}; }
@@ -114,6 +114,9 @@ export function posView(db) {
     size: POS_SIZES.includes(v.size) ? v.size : VIEW_DEFAULT.size,
     photos: v.photos !== false,
     stock: v.stock !== false,
+    // the receipt prints by itself after Sotish / Qaytarish (Savdo sozlamalari → Savdo oynasi)
+    printSale: v.printSale !== false,
+    printReturn: v.printReturn !== false,
     order: Array.isArray(v.order) ? v.order.map(Number).filter((x) => Number.isInteger(x) && x > 0) : [],
   };
 }
@@ -126,6 +129,8 @@ export function savePosView(db, b = {}) {
     size: b.size ?? cur.size,
     photos: b.photos === undefined ? cur.photos : !!b.photos,
     stock: b.stock === undefined ? cur.stock : !!b.stock,
+    printSale: b.printSale === undefined ? cur.printSale : !!b.printSale,
+    printReturn: b.printReturn === undefined ? cur.printReturn : !!b.printReturn,
     order: Array.isArray(b.order) ? [...new Set(b.order.map(Number).filter((x) => Number.isInteger(x) && x > 0))] : cur.order,
   };
   setSetting(db, 'pos_view', JSON.stringify(next));
@@ -139,15 +144,25 @@ export function posOrdered(db, list) {
 // Savdo sozlamalari: every product the till may show, in the till's order
 export const posViewProducts = (db) => posOrdered(db, priceableProducts(db)).map((p) => ({ id: p.id, name: p.name, unit: p.unit, photo: p.photo, kind: p.kind }));
 
-export function posProducts(db, { personId = null, any = false } = {}) {
+export function posProducts(db, { personId = null, any = false, allTypes = false } = {}) {
   const prices = pricesFor(db, personId ? { personId: Number(personId) } : {});
-  return posOrdered(db, priceableProducts(db)).filter((p) => prices.has(p.id))
+  // with allTypes: also each product's price in every active price type ({ typeId: price }), and the
+  // products on sale only in some type — so the till can price any buyer with no internet
+  const byType = new Map();
+  if (allTypes) {
+    for (const r of db.prepare(`SELECT i.price_type_id t, i.product_id p, i.price FROM price_type_items i JOIN price_types pt ON pt.id = i.price_type_id
+      WHERE pt.active = 1 AND i.on_sale = 1 AND i.price IS NOT NULL`).all()) {
+      if (!byType.has(r.p)) byType.set(r.p, {});
+      byType.get(r.p)[r.t] = r.price;
+    }
+  }
+  return posOrdered(db, priceableProducts(db)).filter((p) => prices.has(p.id) || byType.has(p.id))
     .map((p) => {
       const home = saleWarehouse(db, p.id);
       const places = salePlaces(db, p.id, any);
       const stock = r3(places.reduce((a, w) => a + Math.max(0, productBalance(db, { warehouseId: w }, p.id)), 0));
       // a product with no warehouse of its own is offered only while some place holds it
-      return { ...p, price: prices.get(p.id), stock, has_warehouse: !!home || stock > 0 };
+      return { ...p, price: prices.get(p.id) ?? null, ...(allTypes ? { prices: byType.get(p.id) ?? {} } : {}), stock, has_warehouse: !!home || stock > 0 };
     }).filter((p) => p.has_warehouse);
 }
 
@@ -202,13 +217,13 @@ const personOf = (db, id) => {
 };
 
 // ---------------------------------------------------------------- sale
-export function posSale(db, b, { actor, userId, any = false }) {
+export function posSale(db, b, { actor, userId, any = false, keepPrices = null }) {
   const uuid = String(b?.uuid || randomUUID()).slice(0, 80);
   const ex = db.prepare('SELECT id FROM docs WHERE uuid = ?').get(uuid);
   if (ex) return posDoc(db, ex.id);
   const person = personOf(db, b.personId);
   const lines = cleanLines(db, b.lines).map((l) => {
-    const price = posPrice(db, l.p.id, person?.id);
+    const price = keepPrices?.get(l.p.id) ?? posPrice(db, l.p.id, person?.id);
     if (price == null) fail(`"${l.p.name}": bu mijozga sotuvda yo'q yoki narx belgilanmagan (Savdo → Narxlar)`);
     const wh = pickPlace(db, l.p.id, l.qty, any);
     if (!wh) fail(`"${l.p.name}": ${any ? "hech bir omborda qoldig'i yo'q" : "o'z ombori yo'q — boshqa ombordan sotish uchun 5.7 ruxsati kerak"}`);
@@ -251,7 +266,7 @@ const lastSoldPlace = (db, productId) => {
     WHERE d.source = 'pos' AND d.type = 'sale' AND d.status = 'posted' AND l.product_id = ? ORDER BY d.id DESC LIMIT 1`).get(productId)?.meta;
   return J(m).warehouseId ?? null;
 };
-export function posReturn(db, b, { actor, userId }) {
+export function posReturn(db, b, { actor, userId, keepPrices = null }) {
   const uuid = String(b?.uuid || randomUUID()).slice(0, 80);
   const ex = db.prepare('SELECT id FROM docs WHERE uuid = ?').get(uuid);
   if (ex) return posDoc(db, ex.id);
@@ -259,7 +274,7 @@ export function posReturn(db, b, { actor, userId }) {
   const kind = b.kind === 'expired' ? 'expired' : b.kind === 'clean' ? 'clean' : fail('Qaytarish turini tanlang: Toza yoki Muddati o\'tgan');
   const ret = returnsWarehouse(db);
   const lines = cleanLines(db, b.lines).map((l) => {
-    const price = posPrice(db, l.p.id, person?.id);
+    const price = keepPrices?.get(l.p.id) ?? posPrice(db, l.p.id, person?.id);
     if (price == null) fail(`"${l.p.name}": narx belgilanmagan`);
     const wh = kind === 'clean' ? (saleWarehouse(db, l.p.id) ?? lastSoldPlace(db, l.p.id)) : ret;
     if (!wh) fail(`"${l.p.name}": qaytadigan ombor topilmadi`);
@@ -313,7 +328,58 @@ export function posDoc(db, id) {
   return { id: d.id, type: d.type, label: `${d.type === 'sale' ? 'S' : 'Q'}-${d.number}`, number: d.number, status: d.status, doc_date: d.doc_date, created_by: d.created_by, created_by_id: d.created_by_id,
     seller: d.created_by_id ? db.prepare('SELECT COALESCE(name, login) n FROM users WHERE id = ?').get(d.created_by_id)?.n : null,
     cancelled_by: d.cancelled_by, cancelled_at: d.cancelled_at, cancel_reason: d.cancel_reason,
-    person, total: m.total ?? 0, payments: m.payments ?? null, refunds: m.refunds ?? null, kind: m.kind ?? null, balance_before: m.balance_before, balance_after: m.balance_after, lines };
+    person, total: m.total ?? 0, payments: m.payments ?? null, refunds: m.refunds ?? null, kind: m.kind ?? null, balance_before: m.balance_before, balance_after: m.balance_after, lines,
+    edited_from: m.edited_from ?? null, edited_to: m.edited_to ?? null };
+}
+
+// "Tahrirlash" (5.9): the receipt is made again — the old one is cancelled (stock, cash, the
+// customer's balance and profit all go back, as if it never happened) and the new one is made in
+// the same step; if the new one cannot be made, nothing changes. Products of the old receipt keep
+// its prices; the money is entered again (payments / refunds). Cash is checked on the net result.
+export function editPosDoc(db, id, b, { actor, userId, any = false }) {
+  const uuid = String(b?.uuid || randomUUID()).slice(0, 80);
+  const ex = db.prepare('SELECT id FROM docs WHERE uuid = ?').get(uuid);
+  if (ex) return posDoc(db, ex.id);
+  const old = getDoc(db, id);
+  if (!old || old.source !== 'pos') fail('Hujjat topilmadi');
+  if (old.status !== 'posted') fail('Bu chek allaqachon bekor qilingan');
+  const oldDoc = posDoc(db, id);
+  const keepPrices = new Map(oldDoc.lines.map((l) => [l.product_id, l.price]));
+  return db.transaction(() => {
+    cancelDocTx(db, old, actor, 'Tahrirlandi');
+    const body = { ...b, uuid, note: undefined };
+    const d = old.type === 'sale'
+      ? posSale(db, body, { actor, userId, any, keepPrices })
+      : posReturn(db, { ...body, kind: b.kind ?? oldDoc.kind }, { actor, userId, keepPrices });
+    // no cashbox may end below zero (the old money went back, the new came in)
+    for (const e of db.prepare('SELECT DISTINCT cashbox_id FROM cash_entries WHERE doc_id IN (?, ?)').all(id, d.id)) {
+      if (cashBal(db, e.cashbox_id) < -0.005) fail(`Kassada yetarli pul yo'q (${cashBal(db, e.cashbox_id)})`);
+    }
+    const setMeta = (docId, patchObj) => {
+      const m = J(db.prepare('SELECT meta FROM docs WHERE id = ?').get(docId).meta);
+      db.prepare('UPDATE docs SET meta = ? WHERE id = ?').run(JSON.stringify({ ...m, ...patchObj }), docId);
+    };
+    db.prepare('UPDATE docs SET cancel_reason = ? WHERE id = ?').run(`Tahrirlandi → ${d.label}`, id);
+    setMeta(id, { edited_to: { id: d.id, label: d.label } });
+    setMeta(d.id, { edited_from: { id, label: oldDoc.label } });
+    return posDoc(db, d.id);
+  })();
+}
+
+// "Chek" before Sotish / Qaytarish: the cart as it stands (no number, nothing saved)
+export function posPreviewReceipt(db, b, sellerName) {
+  const person = b?.personId ? db.prepare('SELECT id, name, phone FROM persons WHERE id = ?').get(Number(b.personId)) : null;
+  const ret = b?.type === 'return';
+  const items = cleanLines(db, b?.lines).map((l) => {
+    const price = posPrice(db, l.p.id, person?.id) ?? 0;
+    return { productId: l.p.id, name: l.p.name, qty: l.qty, price, sum: r2(l.qty * price) };
+  });
+  const total = r2(items.reduce((a, x) => a + x.sum, 0));
+  return posReceiptHtml(db, {
+    title: ret ? 'Qaytarish (dastlabki chek)' : 'Dastlabki chek', number: '—', day: new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10),
+    agent: sellerName, agentLabel: 'Sotuvchi', vehicle: null, shop: person ? { name: person.name, phone: person.phone } : { name: 'Mijoz' }, shopLabel: 'Mijoz',
+    items, total,
+  });
 }
 // The sales history of the monoblock (ordinary sales only — agents' sales are not here).
 export function listPosDocs(db, { type = 'sale', q, from, to, userId = null, limit = 300 } = {}) {

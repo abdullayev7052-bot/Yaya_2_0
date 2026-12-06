@@ -17,6 +17,18 @@ import { printHtml } from './Loading';
 // Ruxsatlar 5.1 sotish / 5.2 qaytarish — one, the other or both
 export const canPos = () => api.canAny('sales.pos', 'sales.pos_return');
 export const canPosHistory = () => api.canAny('sales.pos_own', 'sales.pos_all');
+// 5.8: the customer's balance (the server leaves it out for a seller without it)
+export const seesBalance = () => api.canAny('sales.pos_balance', 'sales.manage', 'sales.view', 'balances.customers', 'finance.view');
+// Every customer and every product with each price type's price, kept on this device so the
+// till finds a customer and prices them with no internet.
+const PERSONS_ALL = '/api/erp/sales/pos/persons?all=1';
+const PRODUCTS_ALL = '/api/erp/sales/pos/products?all=1';
+const digits = (v) => String(v ?? '').replace(/\D/g, '');
+const offlinePersons = async (q) => {
+  const all = await api.cachedGet(PERSONS_ALL);
+  const d = digits(q);
+  return all.filter((p) => !q || textMatch(p.name, q) || (d.length >= 2 && digits(p.phone).includes(d))).slice(0, 50);
+};
 const r2 = (n) => Math.round(n * 100) / 100;
 const METHODS = [['cash', 'Naqd'], ['card', 'Karta'], ['bank', 'Bank'], ['debt', 'Qarzdorlik']];
 
@@ -27,7 +39,11 @@ function CustomerPicker({ visible, onPick, onClose }) {
   const [adding, setAdding] = useState(null);
   useEffect(() => {
     if (!visible) return undefined;
-    const t = setTimeout(() => { api.erp('GET', `/sales/pos/persons?q=${encodeURIComponent(q)}`).then(setList).catch(() => {}); }, 250);
+    // online: the server's answer; no internet: the customers kept on this device
+    const t = setTimeout(() => {
+      api.erp('GET', `/sales/pos/persons?q=${encodeURIComponent(q)}`).then(setList)
+        .catch(() => offlinePersons(q).then(setList).catch(() => {}));
+    }, 250);
     return () => clearTimeout(t);
   }, [q, visible]);
   useEffect(() => { if (visible) { setQ(''); setAdding(null); } }, [visible]);
@@ -59,7 +75,7 @@ function CustomerPicker({ visible, onPick, onClose }) {
               {list.map((p) => (
                 <Pressable key={p.id} onPress={() => onPick(p)} style={{ paddingVertical: 12, borderBottomWidth: 1, borderColor: C.line, flexDirection: 'row' }}>
                   <View style={{ flex: 1 }}><Text style={s.text}>{p.name}</Text>{!!p.phone && <Text style={s.muted}>{p.phone}</Text>}</View>
-                  <Text style={{ color: p.balance > 0 ? C.err : C.muted, fontWeight: '700' }}>{fmtMoney(p.balance)}</Text>
+                  {p.balance != null && seesBalance() && <Text style={{ color: p.balance > 0 ? C.err : C.muted, fontWeight: '700' }}>{fmtMoney(p.balance)}</Text>}
                 </Pressable>
               ))}
               {!list.length && <Text style={[s.muted, { padding: 12 }]}>Topilmadi. "+ Yangi" bilan qo'shing.</Text>}
@@ -191,17 +207,32 @@ export function Pos({ onDone, preset, onPresetUsed }) {
   const draft = useRef(loadDraft()).current;
   const [person, setPerson] = useState(draft.person ?? null);
   // prices follow the buyer: their price type, or "Tanlanmagan mijozlar" without one (kept for offline use)
-  const { data: products, err, load } = useLoad(() => api.cachedGet(`/api/erp/sales/pos/products${person?.id ? `?personId=${person.id}` : ''}`), [person?.id]);
+  const { data: products, err, load } = useLoad(async () => {
+    try { return await api.cachedGet(`/api/erp/sales/pos/products${person?.id ? `?personId=${person.id}` : ''}`); } catch (e) {
+      if (!e.offline) throw e;
+      const all = await api.cachedGet(PRODUCTS_ALL);
+      const t = person?.price_type_id;
+      return all.map((p) => ({ ...p, price: person ? (t ? p.prices?.[t] ?? null : p.price) : p.price })).filter((p) => p.price != null);
+    }
+  }, [person?.id]);
+  // keep the offline lists fresh while there is internet
+  useEffect(() => { api.cachedGet(PRODUCTS_ALL).catch(() => {}); api.cachedGet(PERSONS_ALL).catch(() => {}); }, []);
   const [view, setView] = useState(() => ({ ...VIEW_DEFAULT, ...(api.getLocal('posView') ?? {}) }));
   useEffect(() => { api.cachedGet('/api/erp/sales/pos/view').then((v) => { setView({ ...VIEW_DEFAULT, ...v }); api.setLocal('posView', v); }).catch(() => {}); }, []);
   const [pane, setPane] = useState({ w: 0, h: 0 }); // the product area, for the tiles per row
   const [q, setQ] = useState('');
-  const [cart, setCart] = useState(draft.cart ?? []); // { productId, qty }
-  useEffect(() => { api.setLocal(draftKey(), cart.length || person ? { cart, person } : null); }, [cart, person]);
+  const [cart, setCart] = useState(draft.cart ?? []); // { productId, qty, price? } (price: kept from an edited receipt)
+  // "Tahrirlash" (5.9): the receipt being made again — { id, label, type, kind }
+  const [editing, setEditing] = useState(draft.editing ?? null);
+  useEffect(() => { api.setLocal(draftKey(), cart.length || person || editing ? { cart, person, editing } : null); }, [cart, person, editing]);
+  const cartRef = useRef(null);
+  const lineY = useRef({}); // productId → its y in the cart
+  const scrollTo = (pid) => { const y = lineY.current[pid]; if (y != null) cartRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true }); };
   const [picker, setPicker] = useState(false);
   const [pay, setPay] = useState(false);
   const [ret, setRet] = useState(null); // null | { kind }
   const [editQty, setEditQty] = useState(null);
+  const [pickTick, setPickTick] = useState(0); // each pick on the left (focuses a box product's dona field)
   const [qtyDraft, setQtyDraft] = useState(''); // what is typed in the cart's quantity field
   const [busy, setBusy] = useState(false);
   const [cartOpen, setCartOpen] = useState(false); // phone: the cart opens over the product list
@@ -213,33 +244,62 @@ export function Pos({ onDone, preset, onPresetUsed }) {
   useEffect(() => {
     if (!preset) return;
     setCart(preset.lines);
+    setEditing(preset.edit ?? null);
     if (preset.person) {
       setPerson(preset.person);
       api.erp('GET', `/sales/pos/persons?q=${encodeURIComponent(preset.person.name)}`).then((l) => { const p = l.find((x) => x.id === preset.person.id); if (p) setPerson(p); }).catch(() => {});
     } else setPerson(null);
-    setRet({ kind: null });
+    if (!preset.edit) setRet({ kind: null }); // a return from the history asks Toza / Muddati o'tgan
     onPresetUsed?.();
   }, [preset]);
   const list = (products ?? []).filter((p) => !q || textMatch(p.name, q));
-  const lines = cart.filter((c) => P[c.productId]).map((c) => ({ ...c, p: P[c.productId], sum: r2(c.qty * (P[c.productId].price ?? 0)) }));
+  const priceOf = (c) => c.price ?? P[c.productId]?.price ?? 0;
+  const lines = cart.filter((c) => P[c.productId]).map((c) => ({ ...c, p: P[c.productId], unit: priceOf(c), sum: r2(c.qty * priceOf(c)) }));
   const total = r2(lines.reduce((a, l) => a + l.sum, 0));
   const count = lines.reduce((a, l) => a + l.qty, 0);
   const add = (p) => {
     if (p.price == null) { notify('Narx yo\'q', `"${p.name}" uchun narx belgilanmagan (Savdo → Narxlar)`); return; }
-    setCart((c) => (c.some((x) => x.productId === p.id) ? c.map((x) => (x.productId === p.id ? { ...x, qty: x.qty + 1 } : x)) : [...c, { productId: p.id, qty: 1 }]));
+    const inCart = cart.find((x) => x.productId === p.id);
+    if (wide) {
+      // desktop / monoblock: pick → the cart scrolls to that product and its quantity is selected,
+      // so the number typed (keyboard or the on-screen keypad) replaces it; picking the next product
+      // keeps this one and asks the next quantity
+      if (!inCart) setCart((c) => [...c, { productId: p.id, qty: 1 }]);
+      setQtyDraft(String(inCart?.qty ?? 1));
+      setEditQty(p.id);
+      setPickTick((t) => t + 1);
+      setTimeout(() => scrollTo(p.id), 60);
+      return;
+    }
+    setCart((c) => (inCart ? c.map((x) => (x.productId === p.id ? { ...x, qty: x.qty + 1 } : x)) : [...c, { productId: p.id, qty: 1 }]));
   };
   const setQty = (pid, qty) => setCart((c) => (qty > 0 ? c.map((x) => (x.productId === pid ? { ...x, qty } : x)) : c.filter((x) => x.productId !== pid)));
   const finish = async (path, body, msg) => {
     setBusy(true);
     try {
-      const d = await api.send('POST', `/api/erp/sales/pos/${path}`, { uuid: randomUUID(), personId: person?.id ?? null, lines: lines.map((l) => ({ productId: l.productId, qty: l.qty })), ...body }, msg);
-      setPay(false); setRet(null); setCart([]); setPerson(null); setCartOpen(false);
+      const payload = { uuid: randomUUID(), personId: person?.id ?? null, lines: lines.map((l) => ({ productId: l.productId, qty: l.qty })), ...body };
+      // Tahrirlash: the old receipt is cancelled and this one made in one step (needs internet)
+      const d = editing ? await api.erp('POST', `/sales/pos/docs/${editing.id}/edit`, payload)
+        : await api.send('POST', `/api/erp/sales/pos/${path}`, payload, msg);
+      const was = editing;
+      setPay(false); setRet(null); setCart([]); setPerson(null); setCartOpen(false); setEditing(null); setEditQty(null);
       if (d.queued) { onDone("Internet yo'q — navbatga qo'yildi, internet chiqqanda yuboriladi (chek keyin)"); return; }
-      try { printHtml((await api.erp('GET', `/sales/pos/receipt/${d.id}`)).html); } catch { /* the sale is saved; printing is optional */ }
-      onDone(`${msg} ${d.label}: ${fmtMoney(d.total)}`);
+      // Savdo sozlamalari → Savdo oynasi: print by itself after Sotish / Qaytarish (or not)
+      if (path === 'sale' ? view.printSale !== false : view.printReturn !== false) {
+        try { printHtml((await api.erp('GET', `/sales/pos/receipt/${d.id}`)).html); } catch { /* the sale is saved; printing is optional */ }
+      }
+      onDone(was ? `${was.label} tahrirlandi → ${d.label}: ${fmtMoney(d.total)}` : `${msg} ${d.label}: ${fmtMoney(d.total)}`);
       load();
     } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
   };
+  // the cart's receipt before Sotish / Qaytarish (the print window shows it)
+  const printCart = async () => {
+    if (!lines.length) return;
+    try {
+      printHtml((await api.erp('POST', '/sales/pos/receipt-preview', { personId: person?.id ?? null, type: editing?.type === 'return' ? 'return' : 'sale', lines: lines.map((l) => ({ productId: l.productId, qty: l.qty })) })).html);
+    } catch (e) { notify('Chek', e.offline ? "Internet yo'q — dastlabki chekni chiqarib bo'lmaydi" : e.message); }
+  };
+  const seeBal = seesBalance();
 
   const tiles = (() => {
     const t = TILE[view.size];
@@ -281,23 +341,33 @@ export function Pos({ onDone, preset, onPresetUsed }) {
           <Icon d={ICONS.accountPlus} size={26} color={C.accent} />
         </Pressable>}
       </View>
-      {!!person && <Text style={s.text}>Balans: <Text style={{ fontWeight: '700', color: person.balance > 0 ? C.err : C.text }}>{fmtMoney(person.balance)}</Text></Text>}
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      {!!person && seeBal && person.balance != null && <Text style={s.text}>Balans: <Text style={{ fontWeight: '700', color: person.balance > 0 ? C.err : C.text }}>{fmtMoney(person.balance)}</Text></Text>}
+      {!!editing && (
+        <View style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, backgroundColor: C.accentSoft, borderColor: C.accent }]}>
+          <Text style={[s.text, { flex: 1, fontWeight: '700' }]}>✎ {editing.label} tahrirlanmoqda — yakunlansa eski chek bekor bo'ladi</Text>
+          <Pressable onPress={() => { setEditing(null); setCart([]); setPerson(null); }} hitSlop={8}><Text style={{ color: C.err, fontWeight: '700' }}>Bekor</Text></Pressable>
+        </View>
+      )}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
         <Text style={[s.label, { flex: 1 }]}>Savat · {lines.length}</Text>
+        <Pressable onPress={printCart} disabled={!lines.length} hitSlop={8} accessibilityLabel="Chek chiqarish" style={{ opacity: lines.length ? 1 : 0.35 }}>
+          <Text style={{ fontSize: 22 }}>🖨</Text>
+        </Pressable>
         {!!lines.length && <Pressable onPress={() => setCart([])}><Text style={{ color: C.err, fontWeight: '600' }}>🗑 Tozalash</Text></Pressable>}
       </View>
-      <ScrollView style={{ flex: 1, minHeight: 120 }} contentContainerStyle={{ gap: 8 }} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={cartRef} style={{ flex: 1, minHeight: 120 }} contentContainerStyle={{ gap: 8 }} keyboardShouldPersistTaps="handled">
         {lines.map((l) => (
-          <View key={l.productId} style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }]}>
+          <View key={l.productId} onLayout={(e) => { lineY.current[l.productId] = e.nativeEvent.layout.y; if (editQty === l.productId) scrollTo(l.productId); }}
+            style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, editQty === l.productId && { borderColor: C.accent, borderWidth: 2 }]}>
             <Photo photo={l.p.photo} size={44} radius={10}><Text style={{ fontSize: 17, fontWeight: '800', color: C.accent }}>{l.p.name.slice(0, 1).toUpperCase()}</Text></Photo>
             <View style={{ flex: 1 }}>
               <Text style={[s.text, { fontWeight: '600' }]} numberOfLines={1}>{l.p.name}</Text>
-              <Text style={s.muted}>{fmtMoney(l.p.price)} so'm</Text>
+              <Text style={s.muted}>{fmtMoney(l.unit)} so'm</Text>
               <Text style={[s.text, { fontWeight: '700' }]}>{fmtMoney(l.sum)} so'm</Text>
               {/* a product sold by the box: yashik + dona (emptying never removes it — the bin does) */}
               {!!l.p.box && (
                 <View style={{ marginTop: 6, gap: 2 }}>
-                  <BoxQty box={l.p.box} value={String(l.qty)} onChange={(v) => { const n = toNumber(v || 0); if (n > 0) setQty(l.productId, n); }} />
+                  <BoxQty box={l.p.box} focusKey={editQty === l.productId ? pickTick : 0} value={String(l.qty)} onChange={(v) => { const n = toNumber(v || 0); if (n > 0) setQty(l.productId, n); }} />
                   <Text style={[s.muted, { fontSize: 13 }]}>📦 1 yashikda {l.p.box} {l.p.unit}</Text>
                 </View>
               )}
@@ -324,8 +394,9 @@ export function Pos({ onDone, preset, onPresetUsed }) {
         <View style={{ flexDirection: 'row' }}><Text style={[s.text, { flex: 1 }]}>Umumiy miqdor</Text><Text style={[s.text, { fontWeight: '700' }]}>{fmtQty(count)}</Text></View>
         <View style={{ flexDirection: 'row' }}><Text style={[s.h2, { flex: 1 }]}>Jami</Text><Text style={[s.h2, { fontWeight: '800', color: C.accent }]}>{fmtMoney(total)} so'm</Text></View>
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          {api.can('sales.pos_return') && <Btn title="Qaytarish" kind={api.can('sales.pos') ? 'ghost' : undefined} style={{ flex: 1 }} disabled={!lines.length || busy} onPress={() => setRet({ kind: null })} />}
-          {api.can('sales.pos') && <Btn title="Sotish" style={{ flex: 1 }} disabled={!lines.length || busy} onPress={() => setPay(true)} />}
+          {api.can('sales.pos_return') && editing?.type !== 'sale' && <Btn title={editing ? 'Qaytarish (tahrir)' : 'Qaytarish'} kind={api.can('sales.pos') && !editing ? 'ghost' : undefined} style={{ flex: 1 }} disabled={!lines.length || busy}
+            onPress={() => setRet({ kind: editing?.kind ?? null })} />}
+          {api.can('sales.pos') && editing?.type !== 'return' && <Btn title={editing ? 'Sotish (tahrir)' : 'Sotish'} style={{ flex: 1 }} disabled={!lines.length || busy} onPress={() => setPay(true)} />}
         </View>
       </View>
     </View>
@@ -367,7 +438,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
         <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={() => setRet(null)} />
         <View style={{ position: 'absolute', top: '25%', left: wide ? '25%' : 16, right: wide ? '25%' : 16, backgroundColor: C.card, borderRadius: 16, padding: 18, gap: 12 }}>
           <Text style={s.h2}>Qaytarish ({ret?.kind === 'expired' ? "muddati o'tgan" : 'toza'})</Text>
-          <Text style={s.muted}>Balans: {fmtMoney(person?.balance ?? 0)} → {fmtMoney(r2((person?.balance ?? 0) - total))}</Text>
+          {seeBal && person?.balance != null && <Text style={s.muted}>Balans: {fmtMoney(person.balance)} → {fmtMoney(r2(person.balance - total))}</Text>}
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Btn title="Orqaga" kind="ghost" style={{ flex: 1 }} onPress={() => setRet(null)} />
             <Btn title={busy ? '…' : 'Yakunlash'} style={{ flex: 1 }} disabled={busy} onPress={() => finish('return', { kind: ret.kind }, 'Qaytarish')} />

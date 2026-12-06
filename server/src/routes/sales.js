@@ -9,7 +9,7 @@ import {
   salesOverview, salesSettings, saveAgentSettings, saveRegion, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
 } from '../erp/sales.js';
 import { listVisits, saveVisit } from '../erp/visits.js';
-import { cancelPosDoc, listPersons, listPosDocs, personDetail, posDoc, posProducts, posReceipt, posReturn, posSale, posView, posViewProducts, savePerson, savePosView } from '../erp/pos.js';
+import { cancelPosDoc, editPosDoc, listPersons, listPosDocs, personDetail, posDoc, posPreviewReceipt, posProducts, posReceipt, posReturn, posSale, posView, posViewProducts, savePerson, savePosView } from '../erp/pos.js';
 import { orderVsSale, returnsReport, salesReport, shopAnalytics, shopDebts, shopStatement } from '../erp/salesReports.js';
 import { AGENT_KINDS, agentStatement, agentWriteoff, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
 import { agentBoard, cancelOrder, listOrders, orderDetail, orderTotals, saveOrder } from '../erp/orders.js';
@@ -269,8 +269,18 @@ export default async function salesRoutes(app, { db }) {
   const POS = ['sales.pos', 'sales.pos_return', 'sales.pos_own', 'sales.pos_all', 'sales.manage'];
   const posAll = (req) => has(req, 'sales.pos_all') || has(req, 'sales.manage');
   const posSees = (req, d) => posAll(req) || (has(req, 'sales.pos_own') && d.created_by_id === req.me.id);
-  app.get('/pos/products', need(...POS), async (req) => posProducts(db, { personId: Number(req.query.personId) || null, any: has(req, 'sales.pos_any') }));
-  app.get('/pos/persons', need(...POS), async (req) => listPersons(db, { q: req.query.q }));
+  // 5.8: without it a seller sells to / takes back from a customer but never sees what they owe
+  // (managers and the balances rights still do); the printed receipt keeps the balance
+  const seesBal = (req) => ['sales.pos_balance', 'sales.manage', 'sales.view', 'balances.customers', 'finance.view'].some((k) => has(req, k));
+  const BAL_KEYS = new Set(['balance', 'balance_before', 'balance_after', 'opening_balance']);
+  const noBal = (req, x) => {
+    if (seesBal(req)) return x;
+    const strip = (v) => (Array.isArray(v) ? v.map(strip) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !BAL_KEYS.has(k)).map(([k, y]) => [k, strip(y)])) : v);
+    return strip(x);
+  };
+  app.get('/pos/products', need(...POS), async (req) => posProducts(db, { personId: Number(req.query.personId) || null, any: has(req, 'sales.pos_any'), allTypes: req.query.all === '1' }));
+  // ?all=1: every active customer (the till keeps it to find a customer with no internet)
+  app.get('/pos/persons', need(...POS), async (req) => noBal(req, listPersons(db, { q: req.query.q, limit: req.query.all === '1' ? 5000 : 50 })));
   // the till's look (Savdo sozlamalari → Savdo oynasi): every till reads it, sales.manage changes it
   app.get('/pos/view', need(...POS, ...VIEW), async () => posView(db));
   app.get('/pos-view', need(...VIEW), async () => ({ view: posView(db), products: posViewProducts(db) }));
@@ -281,8 +291,8 @@ export default async function salesRoutes(app, { db }) {
   }));
   // "Mijozlar": the customers of the till (the panel and the monoblock)
   const CUST = [...POS, ...VIEW];
-  app.get('/customers', need(...CUST), async (req) => listPersons(db, { q: req.query.q, all: req.query.all === '1', limit: 1000 }));
-  app.get('/customers/:id', need(...CUST), async (req, reply) => personDetail(db, Number(req.params.id)) ?? reply.code(404).send({ error: 'Topilmadi' }));
+  app.get('/customers', need(...CUST), async (req) => noBal(req, listPersons(db, { q: req.query.q, all: req.query.all === '1', limit: 1000 })));
+  app.get('/customers/:id', need(...CUST), async (req, reply) => { const d = personDetail(db, Number(req.params.id)); return d ? noBal(req, d) : reply.code(404).send({ error: 'Topilmadi' }); });
   app.post('/customers', need(...POS, 'sales.manage'), async (req, reply) => run(reply, () => {
     const id = savePerson(db, null, req.body ?? {});
     log(req, 'person.create', { id, name: req.body?.name });
@@ -296,22 +306,34 @@ export default async function salesRoutes(app, { db }) {
   app.post('/pos/persons', need(...POS), async (req, reply) => run(reply, () => {
     const id = savePerson(db, null, req.body ?? {});
     log(req, 'person.create', { id, name: req.body?.name });
-    return listPersons(db, { q: req.body?.name, limit: 500 }).find((p) => p.id === id);
+    return noBal(req, listPersons(db, { q: req.body?.name, limit: 500 }).find((p) => p.id === id));
   }));
   app.post('/pos/sale', need('sales.pos', 'sales.manage'), async (req, reply) => run(reply, () => {
     const d = posSale(db, req.body ?? {}, { actor: req.actor, userId: req.me.id, any: has(req, 'sales.pos_any') });
     log(req, 'pos.sale', { id: d.id, label: d.label, total: d.total, person: d.person?.name });
-    return d;
+    return noBal(req, d);
   }));
   app.post('/pos/return', need('sales.pos_return', 'sales.manage'), async (req, reply) => run(reply, () => {
     const d = posReturn(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
     log(req, 'pos.return', { id: d.id, label: d.label, total: d.total, kind: d.kind, person: d.person?.name });
-    return d;
+    return noBal(req, d);
   }));
   app.get('/pos/docs', need(...POS), async (req, reply) => {
     if (!posAll(req) && !has(req, 'sales.pos_own')) return reply.code(403).send({ error: "Ruxsat yo'q" });
-    return listPosDocs(db, { type: req.query.type, q: req.query.q, from: req.query.from, to: req.query.to, userId: posAll(req) ? null : req.me.id });
+    return noBal(req, listPosDocs(db, { type: req.query.type, q: req.query.q, from: req.query.from, to: req.query.to, userId: posAll(req) ? null : req.me.id }));
   });
+  // 5.9 Tahrirlash: one's own receipt (5.5 — anyone's); the old one is cancelled in the same step
+  app.post('/pos/docs/:id/edit', need(...POS), async (req, reply) => run(reply, () => {
+    const x = posDoc(db, Number(req.params.id));
+    if (!x) return reply.code(404).send({ error: 'Topilmadi' });
+    if (!posAll(req) && !(has(req, 'sales.pos_edit_own') && x.created_by_id === req.me.id)) return reply.code(403).send({ error: "Bu chekni tahrirlashga ruxsat yo'q" });
+    if (!has(req, x.type === 'sale' ? 'sales.pos' : 'sales.pos_return') && !has(req, 'sales.manage')) return reply.code(403).send({ error: "Ruxsat yo'q" });
+    const d = editPosDoc(db, x.id, req.body ?? {}, { actor: req.actor, userId: req.me.id, any: has(req, 'sales.pos_any') });
+    log(req, 'pos.edit', { from: x.label, to: d.label, total: d.total });
+    return noBal(req, d);
+  }));
+  // the receipt of the cart before Sotish / Qaytarish (nothing is saved)
+  app.post('/pos/receipt-preview', need(...POS), async (req, reply) => run(reply, () => ({ html: posPreviewReceipt(db, req.body ?? {}, req.me.name || req.me.login) })));
   app.post('/pos/docs/:id/cancel', need(...POS), async (req, reply) => run(reply, () => {
     const x = posDoc(db, Number(req.params.id));
     if (!x) return reply.code(404).send({ error: 'Topilmadi' });
@@ -323,7 +345,7 @@ export default async function salesRoutes(app, { db }) {
   app.get('/pos/docs/:id', need(...POS), async (req, reply) => {
     const d = posDoc(db, Number(req.params.id));
     if (!d) return reply.code(404).send({ error: 'Topilmadi' });
-    return posSees(req, d) ? d : reply.code(403).send({ error: "Ruxsat yo'q" });
+    return posSees(req, d) ? noBal(req, d) : reply.code(403).send({ error: "Ruxsat yo'q" });
   });
   // the receipt: right after a sale / return (its author) or from the history
   app.get('/pos/receipt/:id', need(...POS), async (req, reply) => run(reply, () => {
