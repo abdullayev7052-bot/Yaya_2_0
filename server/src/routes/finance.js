@@ -21,6 +21,7 @@ import {
   balanceSet, cancelBalanceSet, counterpartyBalances, createBalanceSet, listBalanceSets, roleBalances, setCandidates,
 } from '../erp/balances.js';
 import { notifyHousehold } from '../integrations.js';
+import { statement } from '../ledger.js';
 
 const today = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
 
@@ -230,6 +231,22 @@ export default async function financeRoutes(app, { db }) {
   app.get('/balances/role/:role', guard(...BAL), async (req, reply) => {
     if (!has(req, ROLE_BAL[req.params.role] ?? 'staff.manage')) return reply.code(403).send({ error: "Bu balanslarni ko'rishga ruxsat yo'q" });
     return run(reply, () => roleBalances(db, req.params.role, { q: req.query.q }));
+  });
+  // The app's Moliya for a balances right (7.8–7.11): one household's history (milk taken,
+  // payments, corrections — the running balance; + = we owe them) ...
+  app.get('/balances/household/:id', guard('debts.view'), async (req, reply) => {
+    const h = db.prepare('SELECT id, name, phone, active FROM suppliers WHERE id = ?').get(Number(req.params.id));
+    if (!h) return reply.code(404).send({ error: 'Topilmadi' });
+    const st = statement(db, h.id, { limit: 300 });
+    return { ...h, balance: st.balance, entries: st.entries };
+  });
+  // ... and every cashbox's movements of one day (today by default): amounts only, no
+  // cashbox balances. Finance rights see the same in Kassa.
+  app.get('/cash/day', guard(...BAL, 'finance.view'), async (req) => {
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(req.query.day ?? '') ? req.query.day : today();
+    const list = cashFeed(db, { from: day, to: day, limit: 1000 });
+    const sum = (d) => Math.round(list.filter((r) => r.dir === d && !r.cancelled).reduce((a, r) => a + r.amount, 0) * 100) / 100;
+    return { day, list, totals: { in: sum('in'), out: sum('out') } };
   });
   app.get('/balances/counterparties', guard('balances.vendors'), async (req) => counterpartyBalances(db, { q: req.query.q }));
   app.get('/balance-sets', guard(...BAL), async (req) => listBalanceSets(db, { from: req.query.from || null, to: req.query.to || null }));

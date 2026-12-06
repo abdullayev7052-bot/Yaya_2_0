@@ -67,3 +67,32 @@ test("Ko'rdim: an alert hidden once is not shown to that person again (others st
   assert.ok(!(await call(app, 'GET', '/api/erp/alerts/mine', b)).body.some((x) => x.id === a.id), 'gone after Ko\'rdim');
   assert.ok((await call(app, 'GET', '/api/erp/alerts', b)).body.some((x) => x.id === a.id), 'still open in the managers\' list');
 });
+
+test("The app's Moliya for a balances right: a household's history (7.8) and every cashbox's movements of the day, without cashbox balances", async () => {
+  const { login } = await import('./helpers.js');
+  const { app, db } = setup();
+  const b = await boss(app);
+  const mk = async (l, perms) => {
+    const r = await call(app, 'POST', '/api/admin/staff', b, { name: l, login: l, password: 'pass1234', permissions: perms });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return login(app, l, 'pass1234');
+  };
+  const bux = await mk('bux', ['debts.view']);
+  const none = await mk('none1', ['stock.transfer']);
+  // a payment to the household (from the boss) and an expense: both are today's movements
+  const pay = await call(app, 'POST', '/api/admin/payments', b, { supplierId: 1, amount: 15000, method: 'cash' });
+  assert.equal(pay.status, 200, JSON.stringify(pay.body));
+  const h = await call(app, 'GET', `${F}/balances/household/1`, bux);
+  assert.equal(h.status, 200, JSON.stringify(h.body));
+  assert.ok(h.body.entries.some((e) => e.kind === 'payment' && e.amount === 15000), 'the payment is in the history');
+  assert.equal(h.body.balance, supplierBalance(db, 1));
+  assert.equal((await call(app, 'GET', `${F}/balances/household/1`, none)).status, 403);
+  assert.equal((await call(app, 'GET', `${F}/balances/role/vendor`, bux)).status, 403, 'only the open groups');
+  const day = await call(app, 'GET', `${F}/cash/day`, bux);
+  assert.equal(day.status, 200, JSON.stringify(day.body));
+  assert.ok(day.body.list.some((r) => r.dir === 'out' && r.amount === 15000), "today's payment is listed");
+  assert.equal(day.body.totals.out, 15000);
+  assert.equal(day.body.list.some((r) => 'balance' in r), false, 'no cashbox balances');
+  assert.equal((await call(app, 'GET', `${F}/cash/day`, none)).status, 403);
+  assert.equal((await call(app, 'GET', `${F}/cash`, bux)).status, 403, 'the Kassa itself stays closed');
+});

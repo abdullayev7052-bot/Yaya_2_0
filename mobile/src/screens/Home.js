@@ -18,6 +18,7 @@ import { Customers } from './Customers';
 import { Oxliq, canOxliq, loadOxliqPlaces } from './Oxliq';
 import { Reprocess, canReprocess, loadReprocessStages } from './Reprocess';
 import { Cash, TxDetail, TxForm, canCash, loadCash } from './Cash';
+import { Balances, CashDay, canBalances, canCashDay } from './Balances';
 import { Icon, QuickPanel } from '../QuickPanel';
 import { ICONS } from '../icons';
 import * as store from '../db';
@@ -54,7 +55,12 @@ const SECTIONS = [
   { key: 'agent', no: 6, name: 'Agent', sub: "do'konlar, yuklama", screens: [
     ['agent', "Do'konlar", () => AGENT_APP && canAgent(), "do'konlar"], ['loading', 'Yuklama', () => AGENT_APP && canLoad(), 'yuklama'],
   ] },
-  { key: 'cash', no: 7, name: 'Moliya', sub: 'kassa: kirim, chiqim', screens: [['cash', 'Kassa', canCash, 'kassa: kirim, chiqim']] },
+  // Moliya: the Kassa (cashbox rights), the open balances (7.8–7.11) and, for a balances
+  // right without 7.4, every cashbox's movements of the day (amounts, no balances)
+  { key: 'cash', no: 7, name: 'Moliya', sub: 'kassa, balanslar, kirim-chiqim', screens: [
+    ['cash', 'Kassa', canCash, 'kassa: kirim, chiqim'], ['balances', 'Balanslar', canBalances, 'qarzdorlik va haqdorlik'],
+    ['cashDay', 'Kirim-chiqim', canCashDay, 'bugungi barcha kirim va chiqimlar'],
+  ] },
   { key: 'reports', no: 8, name: 'Hisobotlar', sub: 'kunlik ko\'rsatkichlar', screens: [['today', 'Kunlik', () => api.can('reports.view'), "kunlik ko'rsatkichlar"]] },
 ];
 // which section a "Bugun" task belongs to (for the counts on Bo'limlar)
@@ -386,6 +392,8 @@ export default function Home({ tick, refresh, onLogout }) {
     else if (screen === 'posHist') inner = <PosHistory tick={tick} onDone={(m) => { say(m); refresh(); }} onReturn={(p) => { setPosPreset(p); openSection('sales', 'pos'); }} />;
     else if (screen === 'reprocess') inner = <Reprocess tick={tick} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'cash') inner = <Cash tick={tick} onDone={(m) => { say(m); refresh(); }} />;
+    else if (screen === 'balances') inner = <Balances tick={tick} />;
+    else if (screen === 'cashDay') inner = <CashDay tick={tick} />;
     else if (screen === 'oxliq') inner = <Oxliq tick={tick} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'today') inner = <Today onShift={setShiftId} />;
     else if (screen === 'dashboard') inner = <Dashboard />;

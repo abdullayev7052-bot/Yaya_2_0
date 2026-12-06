@@ -2,6 +2,12 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Ilovada Moliya: balanslar va kunlik kirim-chiqim, 2026-12-06
+- Ilovaning **Moliya** bo'limida endi faqat Kassa emas, ruxsatga qarab yana ikki ekran bor:
+  - **Balanslar** (7.8–7.11): faqat ochiq guruhlar — Xonadonlar, Ta'minotchilar, Mijozlar, Agentlar, Xodimlar. Tepada bizga qarz / biz qarzmiz / umumiy balans, qidiruv va filtrlar, har birining balansi. Xonadonlarda olingan, to'langan va oxirgi to'lov; xonadon bosilsa — qarzlar va to'lovlar tarixi (har yozuvdan keyingi qoldiq bilan).
+  - **Kirim-chiqim**: barcha kassalarning bir kunlik (bugun, orqaga kunlar bo'yicha) kirim va chiqimlari summalari bilan; kassa qoldig'i ko'rinmaydi. Balans ruxsati bor, lekin 7.4 yo'q xodimga ko'rinadi (7.4 bor bo'lsa — bularni Kassada ko'radi).
+- Yangi ilova ekranlari keyingi APK bilan telefonlarga chiqadi.
+
 ## Yarim tayyor va qayta ishlangan mahsulotni sotish, 2026-12-06
 - **Narxlar**: tayyor va yarim tayyor (quyma) mahsulotdan tashqari **qayta ishlangan** mahsulotga ham narx qo'yib sotuvga chiqarish mumkin.
 - Yangi ruxsat **5.7 "Boshqa omborlardagi mahsulotni sotish"**: kassa mahsulotni avval o'z omboridan oladi, u yerda yo'q yoki yetmasa — butun miqdor bor boshqa ombor yoki bosqichdan avtomatik oladi (quyma bosqichdan to'g'ridan-to'g'ri sotiladi). Kassadagi qoldiq — hamma joylar yig'indisi.
