@@ -8,10 +8,11 @@ Set-Location $here
 $version = (Get-Content version.txt -Raw).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "version.txt: 1.2.3 ko'rinishida bo'lsin" }
 
-# the app icon: the Yaya logo at 16-256 px, PNG frames in one .ico
+# the app icon: the panel's Yaya logo (logo.png, the one in Sozlamalar) at 16-256 px, PNG frames in one .ico;
+# delete yaya.ico to make it again after logo.png changes
 if (-not (Test-Path yaya.ico)) {
   Add-Type -AssemblyName System.Drawing
-  $src = [System.Drawing.Image]::FromFile((Resolve-Path ..\mobile\assets\icon.png))
+  $src = [System.Drawing.Image]::FromFile((Resolve-Path logo.png))
   $frames = @()
   foreach ($n in 16, 24, 32, 48, 64, 128, 256) {
     $bmp = New-Object System.Drawing.Bitmap $n, $n
