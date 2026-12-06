@@ -297,8 +297,9 @@ export default async function financeRoutes(app, { db }) {
   cashOp('/vendor-payments', createVendorPayment, 'finance.vendors', 'finance.vendor_pay');
 
   // ---------------------------------------------------------------- payroll
-  app.get('/staff', guard('finance.payroll', 'finance.view'), async () => db.prepare(`SELECT u.id, u.login, COALESCE(u.name, u.login) AS name, u.salary, u.salary_day, u.salary_since, u.active, CASE WHEN r.code = 'admin' THEN COALESCE(u.position, 'Rahbar') ELSE COALESCE(u.position, '') END AS role
-    FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.is_test = 0 ORDER BY u.active DESC, name`).all().map((u) => ({ ...u, balance: staffBalance(db, u.id) })));
+  app.get('/staff', guard('finance.payroll', 'finance.view'), async () => db.prepare(`SELECT u.id, u.login, COALESCE(u.name, u.login) AS name, COALESCE(u.is_staff, 1) AS is_staff, u.salary, u.salary_day, u.salary_since, u.active, CASE WHEN r.code = 'admin' THEN COALESCE(u.position, 'Rahbar') ELSE COALESCE(u.position, '') END AS role
+    FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.is_test = 0 ORDER BY u.active DESC, name`).all().map((u) => ({ ...u, balance: staffBalance(db, u.id) }))
+    .filter((u) => u.is_staff !== 0 || Math.abs(u.balance) >= 0.01));
   app.get('/staff/:id', guard('finance.payroll', 'finance.view'), async (req, reply) => {
     const u = db.prepare('SELECT id, COALESCE(name, login) AS name, salary, salary_day, salary_since FROM users WHERE id = ?').get(Number(req.params.id));
     if (!u) return reply.code(404).send({ error: 'Topilmadi' });

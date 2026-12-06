@@ -45,7 +45,7 @@ export function normalizeLogin(v) {
 }
 
 export function loadUser(db, id) {
-  const u = db.prepare(`SELECT u.id, u.login, u.name, u.phone, u.photo, u.quick_panel, u.active, u.is_test, u.role_id, u.position, r.code AS role_code
+  const u = db.prepare(`SELECT u.id, u.login, u.name, u.phone, u.photo, u.quick_panel, u.active, u.is_test, u.role_id, u.position, COALESCE(u.no_login, 0) AS no_login, COALESCE(u.is_staff, 1) AS is_staff, r.code AS role_code
     FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.id = ?`).get(id);
   if (u) { u.perms = permsOf(db, u.id); u.owner = u.role_code === 'admin'; }
   return u;
@@ -53,7 +53,7 @@ export function loadUser(db, id) {
 
 // "role" is now only the position written on the person's card ("Texnolog").
 export const publicUser = (u) => ({
-  id: u.id, login: u.login, name: u.name, role: u.owner ? (u.position || 'Rahbar') : (u.position || ''), owner: !!u.owner, isTest: !!u.is_test, photo: u.photo ?? null, quick: readQuick(u.quick_panel), permissions: [...u.perms],
+  id: u.id, login: u.login, name: u.name, role: u.owner ? (u.position || 'Rahbar') : (u.position || ''), owner: !!u.owner, isStaff: u.is_staff !== 0, isTest: !!u.is_test, photo: u.photo ?? null, quick: readQuick(u.quick_panel), permissions: [...u.perms],
 });
 
 export function makeGuard(app, db) {
@@ -69,6 +69,7 @@ export function makeGuard(app, db) {
         const { uid, did, aud, rec, ksk } = req.user ?? {};
         const u = uid && loadUser(db, uid);
         if (!u || !u.active) return reply.code(401).send({ error: 'Hisobingiz o\'chirilgan yoki topilmadi' });
+        if (u.no_login && !rec) return reply.code(401).send({ error: "Bu hisob ilovaga kirmaydi (Foydalanuvchi belgisi olib tashlangan)" });
         if (ksk) {
           // Signed in on a shared monoblock with a PIN: the monoblock must still be active
           // and the person still allowed on it (no personal device slot is used).

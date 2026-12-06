@@ -84,7 +84,8 @@ export default async function erpRoutes(app, { db }) {
     units: db.prepare('SELECT * FROM units WHERE active = 1 ORDER BY id').all(),
     warehouses: db.prepare('SELECT id, name, kind, is_stage, stage_type FROM warehouses WHERE active = 1 ORDER BY is_stage, sort, name').all(),
     stageTypes: STAGE_TYPES,
-    staff: db.prepare('SELECT id, COALESCE(name, login) AS name FROM users WHERE active = 1 AND is_test = 0 ORDER BY name').all(),
+    // is_staff: only people of the company are offered for "kim bilan", "kim hisobiga"
+    staff: db.prepare('SELECT id, COALESCE(name, login) AS name, COALESCE(is_staff, 1) AS is_staff FROM users WHERE active = 1 AND is_test = 0 ORDER BY name').all(),
     reasons: db.prepare("SELECT id, name, charge FROM stock_reasons WHERE active = 1 AND section = 'warehouse' ORDER BY sort, id").all(),
     techReasons: db.prepare("SELECT id, name, COALESCE(effect, 'company') AS effect, limit_qty, limit_base FROM stock_reasons WHERE active = 1 AND section = 'tech' ORDER BY sort, id").all(),
     reasonSections: REASON_SECTIONS, reasonEffects: REASON_EFFECTS,

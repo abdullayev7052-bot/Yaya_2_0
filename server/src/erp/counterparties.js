@@ -62,9 +62,10 @@ function membersOf(db, cpId) {
   for (const p of db.prepare('SELECT id, name, phone, active FROM persons WHERE cp_id = ?').all(cpId)) out.push({ role: 'person', ...p, balance: personBalance(db, p.id) });
   for (const s of db.prepare('SELECT id, name, phone, active FROM suppliers WHERE cp_id = ?').all(cpId)) out.push({ role: 'household', ...s, balance: -r2(supplierBalance(db, s.id)) });
   for (const v of db.prepare('SELECT id, name, phone, active FROM vendors WHERE cp_id = ?').all(cpId)) out.push({ role: 'vendor', ...v, balance: -vendorBalance(db, v.id) });
-  for (const u of db.prepare('SELECT id, COALESCE(name, login) AS name, phone, active, is_test, role_id, COALESCE(no_login, 0) AS no_login FROM users WHERE cp_id = ?').all(cpId)) {
+  for (const u of db.prepare('SELECT id, COALESCE(name, login) AS name, phone, active, is_test, role_id, COALESCE(no_login, 0) AS no_login, COALESCE(is_staff, 1) AS is_staff FROM users WHERE cp_id = ?').all(cpId)) {
     if (isHidden(db, u)) continue;
     const role = agents.has(u.id) ? 'agent' : 'staff';
+    if (role === 'staff' && !u.is_staff && Math.abs(staffBalance(db, u.id)) < 0.01) continue; // a shared login, not a person
     // an agent's balance includes the cash they hold (their cashbox) and goods at their fault
     out.push({ role, id: u.id, name: u.name, phone: u.phone, active: u.active, no_login: !!u.no_login, balance: role === 'agent' ? agentTotal(db, u.id) : staffBalance(db, u.id) });
   }

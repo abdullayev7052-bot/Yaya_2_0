@@ -831,8 +831,16 @@ function cleanQtyLines(db, lines, what) {
 
 // Who did it: the people ticked (default: the person doing it); each must be active.
 function cleanWorkers(db, list, fallback) {
-  const workers = [...new Set((Array.isArray(list) && list.length ? list : [fallback]).map(Number))];
-  for (const w of workers) if (!db.prepare('SELECT 1 FROM users WHERE id = ? AND active = 1').get(w)) throw new StockError('Xodim topilmadi');
+  const given = Array.isArray(list) && list.length;
+  if (!given && db.prepare('SELECT COALESCE(is_staff, 1) s FROM users WHERE id = ?').get(fallback)?.s === 0) {
+    throw new StockError("Kim bilan qildingiz — ishni qilgan xodim(lar)ni tanlang");
+  }
+  const workers = [...new Set((given ? list : [fallback]).map(Number))];
+  for (const w of workers) {
+    const u = db.prepare('SELECT COALESCE(is_staff, 1) s FROM users WHERE id = ? AND active = 1').get(w);
+    if (!u) throw new StockError('Xodim topilmadi');
+    if (!u.s) throw new StockError("Faqat xodim belgilangan odamlarni tanlang");
+  }
   return workers;
 }
 

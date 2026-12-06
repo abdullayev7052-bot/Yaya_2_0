@@ -362,7 +362,7 @@ export default async function productionRoutes(app, { db }) {
   app.get('/reprocess/staff', need(), async (req, reply) => {
     if (!repStages(req).length) return deny(reply);
     const agents = new Set(agentIds(db));
-    return db.prepare('SELECT u.id, u.name FROM users u WHERE u.active = 1 ORDER BY u.name').all().filter((u) => !agents.has(u.id));
+    return db.prepare('SELECT u.id, u.name FROM users u WHERE u.active = 1 AND COALESCE(u.is_staff, 1) = 1 ORDER BY u.name').all().filter((u) => !agents.has(u.id));
   });
   app.get('/reprocess', need(), async (req, reply) => {
     if (!repAll(req) && !repStages(req).length) return deny(reply);

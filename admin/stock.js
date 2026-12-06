@@ -66,7 +66,7 @@ async function openDocForm(type, { doc = null, preset = {} } = {}) {
       <p class="muted" style="margin:0">Qabul qiluvchi tasdiqlamaguncha mahsulot topshiruvchida qoladi.</p>`;
     if (type === 'writeoff') return `<label>Qayerdan<select name="from" required>${holderOptions(m)}</select></label>
       <div class="row"><label>Sabab<select name="reasonId" required>${m.reasons.map((r) => `<option value="${r.id}" data-charge="${r.charge}">${esc(r.name)}${r.charge === 'staff' ? ' — xodim hisobiga' : ''}</option>`).join('')}</select></label>
-      <label>Kim hisobiga<select name="chargeUserId"><option value="">— avtomatik (sababga qarab) —</option><option value="company">Kompaniya</option>${m.staff.map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select></label></div>`;
+      <label>Kim hisobiga<select name="chargeUserId"><option value="">— avtomatik (sababga qarab) —</option><option value="company">Kompaniya</option>${m.staff.filter((u) => u.is_staff !== 0).map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select></label></div>`;
     return `<div class="row"><label>Turi<select name="mode">${optionsHtml([['partial', 'Qisman — faqat sanalganlar'], ['full', 'To\'liq — sanalmaganlar 0 bo\'ladi']], doc?.mode ?? 'partial')}</select></label></div>
       <p class="muted" style="margin:0">Ombor so'ralmaydi: har mahsulot o'z turiga biriktirilgan omborda sanaladi. Sanoq qoralama bo'lib saqlanadi. O'tkazishdan oldin farqlar ko'rsatiladi; kamomad bo'lsa kim hisobiga ekanligi so'raladi.</p>
       <button type="button" class="ghost small" id="fillBook" style="justify-self:start">Hisobdagi qoldiqni yuklash</button>`;

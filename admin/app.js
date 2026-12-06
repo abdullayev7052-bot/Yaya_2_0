@@ -976,8 +976,13 @@ const views = {
     const collects = (u) => u.permissions.includes('collect.shift');
     const shownItems = pi.items.filter((it) => !it.keys.includes('sales.agent'));
     const permCount = (u) => shownItems.filter((it) => it.keys.every((k) => u.permissions.includes(k))).length;
+    // Foydalanuvchi: signs in to the app (phone / desktop) with a login. Xodim: a person of the
+    // company — balance, payroll, "Kim bilan qildingiz". A shared login several people use is
+    // Foydalanuvchi only; a worker who never signs in is Xodim only; most are both.
     const form = (u = {}) => [
       { name: 'photo', label: 'Rasm', type: 'photo', value: u.photo ?? null },
+      { name: 'isUser', label: 'Foydalanuvchi — ilovaga (telefon / desktop) login va parol bilan kiradi', type: 'checkbox', value: u.id ? !u.no_login : true },
+      { name: 'isStaff', label: "Xodim — kompaniya xodimi: balansi yuritiladi, Xodimlar ro'yxatida va \"Kim bilan qildingiz\"da chiqadi", type: 'checkbox', value: u.id ? u.is_staff !== 0 : true },
       { name: 'name', label: 'Ism familiya', value: u.name, required: true },
       { name: 'position', label: 'Lavozimi (kartochkada ko\'rinadi)', value: u.position, placeholder: 'Texnolog' },
       { name: 'login', label: 'Login (telefon raqam yoki so\'z)', value: u.login, required: true, placeholder: '901234567' },
@@ -990,10 +995,26 @@ const views = {
       { name: 'kiosk', label: 'Monoblokdan foydalanadi (PIN bilan kiradi). Belgilanmasa — faqat telefondagi ilovada ishlaydi, PIN so\'ralmaydi', type: 'checkbox', value: !!u.kiosk },
     ];
     // an ordinary staff member: no login (only the balance, the salary later); a login can be given any time
-    const newForm = () => { const [photo, ...rest] = form(); return [photo, { name: 'noLogin', label: "Oddiy xodim — ilovaga kirmaydi (login va parol shart emas; faqat balansi yuritiladi)", type: 'checkbox', value: false }, ...rest]; };
+    const newForm = () => form();
+    // login / password only for a Foydalanuvchi; at least one of the two marks
+    const syncMarks = (u = null) => {
+      const f = $('#dlg form');
+      const sync = () => {
+        const user = f.elements.isUser.checked;
+        for (const n of ['login', 'password']) {
+          f.elements[n].closest('label').hidden = !user;
+          f.elements[n].required = user && (!u || (n === 'login' ? true : !!u.no_login));
+        }
+        if (!user && !f.elements.isStaff.checked) f.elements.isStaff.checked = true;
+      };
+      f.elements.isUser.onchange = sync;
+      f.elements.isStaff.onchange = () => { if (!f.elements.isStaff.checked && !f.elements.isUser.checked) f.elements.isUser.checked = true; sync(); };
+      sync();
+    };
     const toBody = (d, u = null) => {
       const { tpl, owner, ...rest } = d;
-      const body = { ...rest, password: d.password || undefined };
+      const body = { ...rest, password: d.password || undefined, isUser: !!d.isUser, isStaff: !!d.isStaff };
+      if (!d.isUser) { delete body.login; delete body.password; }
       if (!u) { if (owner) body.owner = true; else if (tpl) body.roleId = Number(tpl); else body.permissions = []; }
       else if (!!owner !== !!u.owner) { body.owner = !!owner; if (!owner) body.permissions = []; }
       return body;
@@ -1002,10 +1023,11 @@ const views = {
       <div class="card"><div class="row" style="justify-content:space-between"><h2>Xodimlar</h2><button id="add">+ Yangi xodim</button></div>
       <p class="muted">Rollar yo'q: har bir xodimga ruxsatlar alohida belgilanadi ("Ruxsatlar" tugmasi). Agentlar — <a href="#agents">Agent → Agentlar</a> bo'limida.</p>
       <div class="table-wrap"><table>
-        <tr><th>Ism</th><th>Login</th><th>Lavozimi</th><th class="num">Ruxsatlar</th><th class="num">Yashirilgan</th><th>Qurilmalar</th><th>Oxirgi faollik</th><th></th></tr>
+        <tr><th>Ism</th><th>Login</th><th>Turi</th><th>Lavozimi</th><th class="num">Ruxsatlar</th><th class="num">Yashirilgan</th><th>Qurilmalar</th><th>Oxirgi faollik</th><th></th></tr>
         ${rows.map((u) => `<tr ${u.active ? '' : 'class="muted"'}>
           <td>${esc(u.name)} ${u.is_test ? '<span class="badge test">test</span>' : ''}${u.kiosk ? ' <span class="badge" title="Monoblokdan foydalanadi">🖥</span>' : ''}${u.active ? '' : ' (o\'chirilgan)'}<div class="muted">${esc(u.phone)}</div></td>
-          <td>${u.no_login ? '<span class="muted">kirmaydi</span>' : `<code>${esc(u.login)}</code>`}</td><td>${esc(u.role_name)}</td>
+          <td>${u.no_login ? '<span class="muted">kirmaydi</span>' : `<code>${esc(u.login)}</code>`}</td>
+          <td style="white-space:nowrap">${u.no_login ? '' : '<span class="badge" title="Ilovaga kiradi">Foydalanuvchi</span> '}${u.is_staff !== 0 ? '<span class="badge sent" title="Kompaniya xodimi">Xodim</span>' : ''}</td><td>${esc(u.role_name)}</td>
           <td class="num">${u.owner ? '<b>Rahbar</b> — hammasi' : `${permCount(u)} / ${shownItems.length}`}</td>
           <td class="num">${collects(u) ? (u.hidden_count || 0) : '—'}</td>
           <td>${u.no_login ? '<span class="muted">—</span>' : `<a href="#devices?user=${u.id}">${u.devices_bound} / ${u.device_slots}</a>`}</td>
@@ -1021,11 +1043,9 @@ const views = {
     $('#add', v).onclick = () => {
       let cpId = () => null;
       openForm({ title: 'Yangi xodim', fields: newForm(), onSubmit: async (d) => { await api('POST', '/staff', { ...toBody(d), cpId: cpId() });
-        flash(d.noLogin ? "Oddiy xodim qo'shildi." : `Qo'shildi. Unga 1 ta qurilma joyi ochildi.${!d.owner ? ' Endi "Ruxsatlar" tugmasi bilan ruxsatlarini tekshiring.' : ''}`); } });
+        flash(!d.isUser ? "Xodim qo'shildi (ilovaga kirmaydi)." : `Qo'shildi. Unga 1 ta qurilma joyi ochildi.${!d.owner ? ' Endi "Ruxsatlar" tugmasi bilan ruxsatlarini tekshiring.' : ''}`); } });
       cpId = cpPicker('staff');
-      const f = $('#dlg form');
-      const sync = () => { for (const n of ['login', 'password']) { f.elements[n].required = !f.elements.noLogin.checked; f.elements[n].closest('label').hidden = f.elements.noLogin.checked; } };
-      f.elements.noLogin.onchange = sync; sync();
+      syncMarks();
     };
     $$('[data-edit]', v).forEach((b) => { b.onclick = () => {
       const u = rows.find((x) => String(x.id) === b.dataset.edit);
@@ -1033,8 +1053,8 @@ const views = {
         if (u.owner && !d.owner && !confirm(`${u.name || u.login} endi rahbar bo'lmaydi va ruxsatlari bo'sh qoladi — keyin "Ruxsatlar" orqali belgilaysiz. Davom etasizmi?`)) return;
         await api('PATCH', `/staff/${u.id}`, toBody(d, u)); flash('Saqlandi'); } });
       cpLock(u.cp_id);
-      if (u.no_login) { const f = $('#dlg form'); f.elements.login.required = false; f.elements.password.required = false;
-        f.querySelector('h2').insertAdjacentHTML('afterend', '<p class="muted">Hozir ilovaga kirmaydi. Login va parol bersangiz — kira oladi.</p>'); }
+      syncMarks(u);
+      if (u.no_login) $('#dlg form').querySelector('h2').insertAdjacentHTML('afterend', '<p class="muted">Hozir ilovaga kirmaydi. "Foydalanuvchi"ni belgilab login va parol bersangiz — kira oladi.</p>');
     }; });
     $$('[data-perms]', v).forEach((b) => { b.onclick = () => {
       const u = rows.find((x) => String(x.id) === b.dataset.perms);

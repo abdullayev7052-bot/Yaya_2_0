@@ -146,8 +146,10 @@ function roleRows(db, role) {
   if (role === 'vendor') return db.prepare('SELECT id, name, phone FROM vendors WHERE active = 1 ORDER BY name').all();
   if (role === 'household') return db.prepare('SELECT id, name, phone FROM suppliers WHERE active = 1 ORDER BY name').all();
   const agents = new Set(agentIds(db));
-  return db.prepare('SELECT id, COALESCE(name, login) AS name, phone, is_test, role_id FROM users WHERE active = 1 ORDER BY name').all()
-    .filter((u) => !isHidden(db, u) && (role === 'agent' ? agents.has(u.id) : !agents.has(u.id))).map(({ id, name, phone }) => ({ id, name, phone }));
+  // staff: only those marked "Xodim" (a shared login is nobody's balance), unless one still holds a balance
+  return db.prepare('SELECT id, COALESCE(name, login) AS name, phone, is_test, role_id, COALESCE(is_staff, 1) AS is_staff FROM users WHERE active = 1 ORDER BY name').all()
+    .filter((u) => !isHidden(db, u) && (role === 'agent' ? agents.has(u.id) : !agents.has(u.id) && (u.is_staff || Math.abs(staffBalance(db, u.id)) >= 0.01)))
+    .map(({ id, name, phone }) => ({ id, name, phone }));
 }
 export function roleParties(db, role, { q = '', limit = 50 } = {}) {
   if (!CASH_ROLES[role]) fail("Bo'lim noto'g'ri");

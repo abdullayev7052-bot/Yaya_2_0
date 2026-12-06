@@ -124,7 +124,7 @@ export default async function adminRoutes(app, { db }) {
   // Everyone with their own permission list (no roles): "owner" is the Rahbar, who
   // always has everything but the field jobs; "position" is just the title on the card.
   app.get('/staff', need('staff.manage'), async () => db.prepare(`
-    SELECT u.id, u.login, u.name, u.phone, u.photo, u.role_id, u.position, r.code = 'admin' AS owner, u.is_test, u.active, u.created_at, u.kiosk, u.pin_hash IS NOT NULL AS has_pin, COALESCE(u.no_login, 0) AS no_login, u.cp_id, u.quick_panel,
+    SELECT u.id, u.login, u.name, u.phone, u.photo, u.role_id, u.position, r.code = 'admin' AS owner, u.is_test, u.active, u.created_at, u.kiosk, u.pin_hash IS NOT NULL AS has_pin, COALESCE(u.no_login, 0) AS no_login, COALESCE(u.is_staff, 1) AS is_staff, u.cp_id, u.quick_panel,
       (SELECT COUNT(*) FROM employee_hidden_suppliers eh WHERE eh.employee_id = u.id) AS hidden_count,
       (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id) AS device_slots,
       (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id AND d.device_id IS NOT NULL) AS devices_bound,
@@ -141,6 +141,9 @@ export default async function adminRoutes(app, { db }) {
   app.post('/staff', need('staff.manage'), async (req, reply) => {
     const b = req.body ?? {};
     let cp = null;
+    // Foydalanuvchi (signs in to the app) and / or Xodim (a person of the company) — at least one
+    if (b.isUser === false) b.noLogin = true;
+    if (b.noLogin && b.isStaff === false) return bad(reply, 'Kamida bittasini belgilang: Foydalanuvchi yoki Xodim');
     // what the person may do: their own list, or a template's (roleId, older clients),
     // or everything (owner — the Rahbar)
     const owner = !!b.owner;
@@ -169,8 +172,9 @@ export default async function adminRoutes(app, { db }) {
       .run(login, str(b.name), str(b.phone, 30)?.replace(/[^\d+]/g, '') || null, bcrypt.hashSync(String(b.password), 10), owner ? adminRole() : null,
         owner ? null : JSON.stringify(perms), position, Number(!!b.isTest), Number(!!b.kiosk), cp?.id ?? null).lastInsertRowid);
     if (b.noLogin) db.prepare('UPDATE users SET no_login = 1 WHERE id = ?').run(id); else ensureDeviceSlots(db, id);
+    if (b.isStaff === false) db.prepare('UPDATE users SET is_staff = 0 WHERE id = ?').run(id);
     setPhoto(db, 'users', id, b.photo);
-    log(req, 'user.create', { id, login, name: b.name, owner, position, permissions: perms, noLogin: !!b.noLogin });
+    log(req, 'user.create', { id, login, name: b.name, owner, position, permissions: perms, noLogin: !!b.noLogin, isStaff: b.isStaff !== false });
     return { id };
   });
 
@@ -189,6 +193,10 @@ export default async function adminRoutes(app, { db }) {
       else { perms = cleanPerms(JSON.parse(t.permissions || '[]')); makeOwner = makeOwner ?? false; if (b.position == null) b.position = t.name; }
     }
     if (b.password && String(b.password).length < 6) return bad(reply, 'Parol kamida 6 belgi bo\'lsin');
+    const willUser = b.isUser == null ? !target.no_login : !!b.isUser;
+    const willStaff = b.isStaff == null ? target.is_staff !== 0 : !!b.isStaff;
+    if (!willUser && !willStaff) return bad(reply, 'Kamida bittasini belgilang: Foydalanuvchi yoki Xodim');
+    if (b.isUser === true && target.no_login && !(b.login && b.password)) return bad(reply, 'Ilovaga kirishi uchun login va parol bering');
     let login = null;
     if (b.login != null && b.login !== target.login) {
       login = normalizeLogin(b.login);
@@ -213,6 +221,10 @@ export default async function adminRoutes(app, { db }) {
     // a staff member / agent opened without a login gets one: they can sign in from now on
     if (target.no_login && login && b.password) db.prepare('UPDATE users SET no_login = 0 WHERE id = ?').run(id);
     if (target.no_login && (!login || !b.password) && (b.login || b.password)) return bad(reply, 'Kirish uchun login va parolni birga bering');
+    if (b.isStaff != null) db.prepare('UPDATE users SET is_staff = ? WHERE id = ?').run(Number(willStaff), id);
+    // no longer signs in: the login stays (it can be switched on again with a new password)
+    if (b.isUser === false && !target.no_login) db.prepare('UPDATE users SET no_login = 1, pin_hash = NULL, kiosk = 0 WHERE id = ?').run(id);
+    if (b.isUser === true && target.no_login) ensureDeviceSlots(db, id);
     memberChanged(db, 'staff', id);
     // Off the monoblock: the PIN goes too.
     if (b.kiosk != null) db.prepare(`UPDATE users SET kiosk = ?${b.kiosk ? '' : ', pin_hash = NULL'} WHERE id = ?`).run(Number(!!b.kiosk), id);

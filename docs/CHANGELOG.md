@@ -2,6 +2,17 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Xodimlar: "Foydalanuvchi" va "Xodim" belgilari, 2026-12-06
+- Panel → Xodimlar → qo'shish / tahrirlash formasida ikki belgi:
+  - **Foydalanuvchi** — ilovaga (telefon / desktop) login va parol bilan kiradi;
+  - **Xodim** — kompaniya xodimi: balansi yuritiladi, Xodimlar ro'yxatida va "Kim bilan qildingiz"da chiqadi.
+  - Kamida bittasi belgilangan bo'lishi shart. Ro'yxatda yangi "Turi" ustuni.
+- Umumiy login (masalan "quyuvchi" — bir nechta odam kiradi): faqat **Foydalanuvchi**. U Balanslar → Xodimlar, ish haqi, "Kim hisobiga" va "Kim bilan qildingiz" ro'yxatlarida chiqmaydi.
+  - Shunday login bilan ishlab chiqarishda "Kim bilan qildingiz"da hech kim oldindan belgilanmaydi — ishlagan odam o'zini va sheriklarini tanlaydi; tanlamasa saqlanmaydi.
+- Login yo'q ishchi: faqat **Xodim** (oldingi "Oddiy xodim — ilovaga kirmaydi").
+- "Foydalanuvchi" olib tashlansa — ochiq sessiyasi darhol to'xtaydi, PIN va monoblok o'chadi. Qayta yoqish uchun login va parol beriladi.
+- Belgisi olinib, lekin hali balansi (qarzi / haqi) bor odam balanslarda ko'rinib turadi — pul yashirinmaydi.
+
 ## Desktop va savdo oynasi: oflayn, tezlik, sozlamalar, 2026-12-06
 - **Savdo sozlamalari → Savdo oynasi** (panel): Oddiy savdoning chap tomonidagi mahsulot tanlash bo'limi hamma monoblok va telefonlarda bir xil:
   - ko'rinish: **Katak (plitka)**, **Ro'yxat (vertikal)** yoki **Gorizontal qatorlar** (yonma-yon, chapdan o'ngga aylanadi);

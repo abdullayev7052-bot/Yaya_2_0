@@ -37,19 +37,21 @@ function Num({ value, onChange, unit, width = 120, placeholder = '0' }) {
   );
 }
 
-// "Who did it with you?" — the person doing it is ticked; others can be added.
+// "Who did it with you?" — the person doing it is ticked; others can be added. A shared login
+// (Foydalanuvchi, not Xodim) is nobody: nothing is ticked and the people pick themselves.
+const myTeam = () => { const me = api.me(); return me && me.isStaff !== false ? [me.id] : []; };
 function Workers({ staff, team, setTeam }) {
   const me = api.me();
   return (
     <View style={[s.card, { gap: 8 }]}>
       <Text style={s.muted}>Kim bilan qildingiz?</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-        {(staff ?? []).map((u) => (
+        {(staff ?? []).filter((u) => u.is_staff !== 0).map((u) => (
           <Chip key={u.id} label={u.id === me?.id ? `${u.name} (men)` : u.name} on={team.includes(u.id)}
             onPress={() => setTeam(team.includes(u.id) ? (team.length > 1 ? team.filter((x) => x !== u.id) : team) : [...team, u.id])} />
         ))}
       </View>
-      <Text style={s.muted}>{team.length} kishi</Text>
+      <Text style={team.length ? s.muted : s.err}>{team.length ? `${team.length} kishi` : "Ishni kim qilganini tanlang"}</Text>
     </View>
   );
 }
@@ -434,7 +436,7 @@ export function TaskScreen({ id, onBack, onDone }) {
   useEffect(() => { if (count <= 0) return undefined; const id = setTimeout(() => setCount((c) => c - 1), 1000); return () => clearTimeout(id); }, [count]);
   const t = data?.t; const r = data?.r; const meta = data?.meta;
   const perUnit = r && PER_UNIT.has(r.kind);
-  const team = workers ?? [me?.id];
+  const team = workers ?? myTeam();
   const outCount = perUnit && t ? toNumber(out[t.product_id ?? r?.product_id] ?? String(t.factor)) : 0;
   // pouring / packing: containers and labels are as many as came out (washed ones kept)
   const inputs = useMemo(() => (t ? t.plan.map((l) => (perUnit && PACK.has(l.product_kind)
@@ -541,7 +543,7 @@ export function MoveScreen({ stage, item, onBack, onDone }) {
   const [lost, setLost] = useState('');
   const [workers, setWorkers] = useState(null);
   const [busy, setBusy] = useState(false);
-  const team = workers ?? [me?.id];
+  const team = workers ?? myTeam();
   const q = toNumber(qty || 0);
   const lq = toNumber(lost || 0);
   const more = q + lq > item.qty + 0.0005;

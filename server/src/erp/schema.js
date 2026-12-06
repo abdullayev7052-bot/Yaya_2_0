@@ -921,6 +921,10 @@ export function setupErp(db, addColumn) {
   for (const [c, d] of [['address', 'TEXT'], ['lat', 'REAL'], ['lng', 'REAL']]) addColumn('counterparties', c, d);
   // staff / agents opened from Kontragentlar have no login until one is given (Xodimlar / Agentlar)
   addColumn('users', 'no_login', 'INTEGER NOT NULL DEFAULT 0');
+  // "Xodim": a person of the company — their balance is kept, they show among the staff
+  // (Balanslar → Xodimlar, payroll, "Kim bilan qildingiz"). Off for a shared login several
+  // people use ("Foydalanuvchi" only): it signs in, but is nobody's balance.
+  addColumn('users', 'is_staff', 'INTEGER NOT NULL DEFAULT 1');
   setupCounterparties(db);
   migratePriceTypes(db);
   migratePrice2(db);

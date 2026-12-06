@@ -180,7 +180,7 @@ export function WriteoffForm({ onBack, onDone }) {
             <Text style={s.label}>Kim hisobiga?</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               <Chip label="Kompaniya" on={chargeUser === 'company'} onPress={() => setChargeUser('company')} />
-              {(meta?.staff ?? []).map((u) => <Chip key={u.id} label={u.name} on={u.id === chargeUser} onPress={() => setChargeUser(u.id)} />)}
+              {(meta?.staff ?? []).filter((u) => u.is_staff !== 0).map((u) => <Chip key={u.id} label={u.name} on={u.id === chargeUser} onPress={() => setChargeUser(u.id)} />)}
             </View>
           </>
         )}
