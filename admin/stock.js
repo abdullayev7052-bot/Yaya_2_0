@@ -50,11 +50,14 @@ async function openDocForm(type, { doc = null, preset = {} } = {}) {
   const dlg = $('#dlg');
   const t = { opening: 'Boshlang\'ich qoldiq', transfer: 'Topshirish', writeoff: 'Hisobdan chiqarish', inventory: 'Inventarizatsiya' }[type];
   const lines = (doc?.lines ?? preset.lines ?? []).filter((l) => !(type === 'inventory' && l.sort === 9999)).map((l) => ({
-    productId: l.product_id ?? l.productId, qty: l.qty, unitCost: l.unit_cost ?? l.unitCost ?? '', expiresAt: (l.expires_at ?? '').slice(0, 10),
+    productId: l.product_id ?? l.productId, qty: l.qty, unitCost: l.unit_cost ?? l.unitCost ?? '', expiresAt: (l.expires_at ?? '').slice(0, 10), pack: l.pack ?? 'without',
   }));
   if (!lines.length) lines.push({ productId: '', qty: '', unitCost: '', expiresAt: '' });
   const prodOpts = (sel) => `<option value="">— mahsulot —</option>${products.map((p) => `<option value="${p.id}" ${String(p.id) === String(sel) ? 'selected' : ''}>${esc(p.name)} (${esc(p.unit)})</option>`).join('')}`;
   const withCost = type === 'opening';
+  const withPack = type === 'writeoff';
+  // A piece product packed in a container (Tex karta pack): Idishsiz returns the jar and label washed.
+  const hasPack = (id) => { const p = products.find((x) => String(x.id) === String(id)); return p?.kind === 'finished' && !!p.pack_id; };
   const head = () => {
     if (type === 'opening') return `<label>Ombor<select name="to" required><option value="auto">Turiga qarab — har bir mahsulot o'z omboriga</option>${holderOptions(m, { staff: false })}</select></label>
       <label>Sana<input type="date" name="date" value="${todayLocal()}"></label>`;
@@ -72,7 +75,7 @@ async function openDocForm(type, { doc = null, preset = {} } = {}) {
   dlg.innerHTML = `<form method="dialog" style="width:min(760px, calc(100vw - 32px))">
     <h2>${esc(t)}${doc ? ` — ${esc(doc.label)}` : ''}</h2>
     ${head()}
-    <div class="table-wrap"><table><thead><tr><th>Mahsulot</th><th>${type === 'inventory' ? 'Sanalgan' : 'Miqdor'}</th>${withCost ? '<th>1 birlik tannarxi</th><th>Yaroqlilik</th>' : ''}<th></th></tr></thead><tbody id="lines"></tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>Mahsulot</th><th>${type === 'inventory' ? 'Sanalgan' : 'Miqdor'}</th>${withCost ? '<th>1 birlik tannarxi</th><th>Yaroqlilik</th>' : ''}${withPack ? '<th>Idish</th>' : ''}<th></th></tr></thead><tbody id="lines"></tbody></table></div>
     <button type="button" class="ghost small" id="addLine" style="justify-self:start">+ Qator</button>
     <label>Izoh<input name="note" value="${esc(doc?.note ?? '')}"></label>
     <p class="err" id="dlgErr"></p>
@@ -92,6 +95,7 @@ async function openDocForm(type, { doc = null, preset = {} } = {}) {
       <td><input data-k="qty" type="number" step="0.001" min="0" value="${esc(l.qty)}" style="width:110px"></td>
       ${withCost ? `<td><input data-k="unitCost" type="number" step="0.01" min="0" value="${esc(l.unitCost)}" style="width:120px"></td>
         <td><input data-k="expiresAt" type="date" value="${esc(l.expiresAt)}"></td>` : ''}
+      ${withPack ? `<td>${hasPack(l.productId) ? `<select data-k="pack">${optionsHtml([['without', 'Idishsiz (idish qaytadi)'], ['with', 'Idishi bilan']], l.pack)}</select>` : '<span class="muted">—</span>'}</td>` : ''}
       <td><button type="button" class="ghost small" data-del="${i}">✕</button></td></tr>`).join('');
   };
   draw();
@@ -99,7 +103,7 @@ async function openDocForm(type, { doc = null, preset = {} } = {}) {
     const tr = e.target.closest('tr'); const k = e.target.dataset.k;
     if (tr && k) lines[tr.dataset.i][k] = e.target.value;
   };
-  body.onchange = body.oninput;
+  body.onchange = (e) => { body.oninput(e); if (withPack && e.target.dataset.k === 'productId') draw(); };
   body.onclick = (e) => {
     const i = e.target.dataset.del;
     if (i == null) return;
@@ -107,7 +111,7 @@ async function openDocForm(type, { doc = null, preset = {} } = {}) {
     if (!lines.length) lines.push({ productId: '', qty: '', unitCost: '', expiresAt: '' });
     draw();
   };
-  $('#addLine', dlg).onclick = () => { lines.push({ productId: '', qty: '', unitCost: '', expiresAt: '' }); draw(); };
+  $('#addLine', dlg).onclick = () => { lines.push({ productId: '', qty: '', unitCost: '', expiresAt: '', pack: 'without' }); draw(); };
   $('button[value=cancel]', dlg).onclick = () => dlg.close();
   const fill = $('#fillBook', dlg);
   if (fill) fill.onclick = act(async () => {
@@ -122,6 +126,7 @@ async function openDocForm(type, { doc = null, preset = {} } = {}) {
     const clean = lines.filter((l) => l.productId).map((l) => ({
       productId: Number(l.productId), qty: Number(l.qty),
       ...(withCost ? { unitCost: l.unitCost === '' ? null : Number(l.unitCost), expiresAt: l.expiresAt || null } : {}),
+      ...(withPack ? { pack: hasPack(l.productId) ? (l.pack || 'without') : 'with' } : {}),
     }));
     const p = { type, lines: clean, note: f.note.value || null };
     if (f.from) p.from = parseHolderValue(f.from.value);

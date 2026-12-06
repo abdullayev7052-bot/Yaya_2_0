@@ -99,7 +99,9 @@ function DocDetail({ id, onBack, onDone }) {
             <Text style={s.text}>{d.from_name ?? '—'} → {d.to_name ?? '—'}</Text>
             <Text style={s.muted}>{fmtDT(d.doc_date)}{d.reason ? ` · ${d.reason}` : ''}</Text>
             {!!d.note && <Text style={s.muted}>{d.note}</Text>}
-            {d.lines.map((l) => <Text key={l.id} style={s.text}>• {l.product}: <Text style={{ fontWeight: '700' }}>{fmtQty(l.qty)} {l.unit}</Text></Text>)}
+            {/* a write-off: "Idishsiz" / "Idishi bilan", and the containers that came back */}
+            {d.lines.map((l) => <Text key={l.id} style={[s.text, l.back && { color: C.ok }]}>{l.back ? '↩' : '•'} {l.product}: <Text style={{ fontWeight: '700' }}>{fmtQty(l.qty)} {l.unit}</Text>
+              {l.back ? <Text style={s.muted}>  omborga qaytdi (yuvilgan)</Text> : l.pack ? <Text style={s.muted}>  {l.pack === 'without' ? 'idishsiz' : 'idishi bilan'}</Text> : null}</Text>)}
             {d.status === 'cancelled' && <Text style={{ color: C.err }}>Bekor qilingan{d.cancel_reason ? `: ${d.cancel_reason}` : ''}</Text>}
           </View>
         )}

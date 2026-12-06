@@ -421,7 +421,13 @@ export function createDoc(db, input, { actor, userId = null }) {
       if (!from.userId) throw new StockError('Qaysi xodim hisobiga yozilishini tanlang');
       doc.charge_user = from.userId;
     }
-    lines = cleanLines(db, input.lines);
+    // "Idishsiz": a piece product whose Tex karta has a container gives its container and
+    // label back (see postDoc); any other line (or an old client) is written off whole.
+    lines = cleanLines(db, input.lines).map((l, i) => {
+      const raw = input.lines[i];
+      const p = db.prepare('SELECT kind, pack_id FROM products WHERE id = ?').get(l.productId);
+      return { ...l, meta: raw?.pack === 'without' && p?.kind === 'finished' && p.pack_id ? { pack: 'without' } : raw?.pack === 'with' ? { pack: 'with' } : null };
+    });
   } else if (type === 'inventory') {
     if (!to?.warehouseId) throw new StockError('Omborni tanlang');
     doc.mode = input.mode === 'full' ? 'full' : 'partial';
@@ -526,7 +532,34 @@ function postDocTx(db, id, actor, opts = {}) {
     const from = fromOf(d);
     const reason = db.prepare('SELECT * FROM stock_reasons WHERE id = ?').get(d.reason_id);
     let total = 0;
-    for (const l of lines) total += takeOut(db, ctx, { productId: l.product_id, h: from, qty: l.qty, lineId: l.id }).reduce((a, t) => a + t.cost, 0);
+    const back = new Map(); // container / label → { qty, cost }
+    for (const l of lines) {
+      const cost = r2(takeOut(db, ctx, { productId: l.product_id, h: from, qty: l.qty, lineId: l.id }).reduce((a, t) => a + t.cost, 0));
+      if (meta(l.meta).pack !== 'without') { total += cost; continue; }
+      // as in Oxliq: the container and label go back "Yuvilgan" at their last purchase price
+      // (never more than the product's cost); only the rest is written off
+      const p = db.prepare('SELECT pack_id, label_id FROM products WHERE id = ?').get(l.product_id);
+      const parts = [p.pack_id, p.label_id].filter(Boolean).map((pid) => ({ pid, cost: r2(lastPurchaseCost(db, pid) * l.qty) }));
+      const sum = parts.reduce((a, x) => a + x.cost, 0);
+      const k = sum > cost && sum > 0 ? cost / sum : 1;
+      let kept = 0;
+      for (const x of parts) {
+        const c = r2(x.cost * k); kept += c;
+        const cur = back.get(x.pid) ?? { qty: 0, cost: 0 };
+        back.set(x.pid, { qty: r3(cur.qty + l.qty), cost: r2(cur.cost + c) });
+      }
+      total += r2(cost - kept);
+    }
+    let sort = lines.length;
+    for (const [pid, x] of back) {
+      const to = homeWarehouse(db, pid);
+      if (!to) throw new StockError(`${productName(db, pid)}: ombori yo'q — idishni qaytarib bo'lmaydi`);
+      const lid = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, unit_cost, meta, sort) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(d.id, pid, x.qty, r2(x.cost / x.qty), JSON.stringify({ role: 'back', to, status: 'washed' }), sort++).lastInsertRowid);
+      const lot = addIn(db, ctx, { productId: pid, h: { warehouseId: to }, qty: x.qty, cost: x.cost, lot: { unitCost: r2(x.cost / x.qty), seq: sort }, lineId: lid, kind: 'writeoff_back' });
+      db.prepare("UPDATE lots SET status = 'washed' WHERE id = ?").run(lot);
+    }
+    total = r2(total);
     if (d.charge_user) chargeStaff(db, ctx, d.charge_user, total, 'writeoff', reason?.name);
     else lossPnl(db, ctx, reason, 'warehouse', total, reason?.name);
   } else if (d.type === 'inventory') {
@@ -865,12 +898,13 @@ export function docDetail(db, id) {
       const m = meta(l.meta);
       const cost = db.prepare("SELECT ROUND(SUM(ABS(cost)), 2) AS c FROM stock_moves WHERE line_id = ? AND qty < 0 AND COALESCE(kind, '') NOT IN ('reversal','settle')").get(l.id)?.c
         ?? db.prepare("SELECT ROUND(SUM(cost), 2) AS c FROM stock_moves WHERE line_id = ? AND qty > 0 AND COALESCE(kind, '') NOT IN ('reversal','settle')").get(l.id)?.c;
-      return { id: l.id, product_id: l.product_id, product: l.product, unit: l.unit, qty: l.qty, unit_cost: l.unit_cost, expires_at: l.expires_at, book: m.book, diff: m.diff, suggest_cost: m.suggest_cost ?? null, last_cost: m.last_cost ?? null, cost: cost ?? null };
+      return { id: l.id, product_id: l.product_id, product: l.product, unit: l.unit, qty: l.qty, unit_cost: l.unit_cost, expires_at: l.expires_at, pack: m.pack ?? null, back: m.role === 'back', book: m.book, diff: m.diff, suggest_cost: m.suggest_cost ?? null, last_cost: m.last_cost ?? null, cost: cost ?? null };
     });
   return {
     ...summarize(db, d),
     lines,
-    total_cost: r2(lines.reduce((a, l) => a + (l.cost ?? 0), 0)),
+    // what was written off: the goods' cost less the containers / labels that came back
+    total_cost: r2(lines.reduce((a, l) => a + (l.back ? -1 : 1) * (l.cost ?? 0), 0)),
     reason: d.reason_id ? db.prepare('SELECT name FROM stock_reasons WHERE id = ?').get(d.reason_id)?.name : null,
     charge_user_name: d.charge_user ? holderName(db, { userId: d.charge_user }) : null,
     charges: (meta(d.meta).charges ?? []).map((c) => ({ ...c, name: holderName(db, { userId: c.userId }) })),
@@ -900,7 +934,9 @@ export function listDocs(db, { type, status, holder, from, to, limit = 300 } = {
   return rows.map((d) => ({
     ...summarize(db, d),
     lines: db.prepare('SELECT COUNT(*) AS n FROM doc_lines WHERE doc_id = ?').get(d.id).n,
+    // a write-off: less the containers / labels that came back ("Idishsiz")
     total_cost: r2(db.prepare("SELECT COALESCE(SUM(ABS(cost)), 0) AS c FROM stock_moves WHERE doc_id = ? AND qty < 0 AND COALESCE(kind, '') NOT IN ('reversal','settle')").get(d.id).c
+      - db.prepare("SELECT COALESCE(SUM(cost), 0) AS c FROM stock_moves WHERE doc_id = ? AND kind = 'writeoff_back'").get(d.id).c
       || db.prepare("SELECT COALESCE(SUM(cost), 0) AS c FROM stock_moves WHERE doc_id = ? AND qty > 0 AND COALESCE(kind, '') NOT IN ('reversal','settle')").get(d.id).c),
   }));
 }

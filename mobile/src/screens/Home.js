@@ -19,6 +19,7 @@ import { Oxliq, canOxliq, loadOxliqPlaces } from './Oxliq';
 import { Reprocess, canReprocess, loadReprocessStages } from './Reprocess';
 import { Cash, TxDetail, TxForm, canCash, loadCash } from './Cash';
 import { Balances, CashDay, canBalances, canCashDay } from './Balances';
+import { WriteoffForm } from './Writeoff';
 import { Icon, QuickPanel } from '../QuickPanel';
 import { ICONS } from '../icons';
 import * as store from '../db';
@@ -373,6 +374,7 @@ export default function Home({ tick, refresh, onLogout }) {
   else if (prodView?.screen === 'close') body = <CloseShift onBack={() => setProdView(null)} onDone={prodDone} />;
   else if (stockForm?.type === 'keep') body = <KeepForm onBack={() => setStockForm(null)} onDone={stockDone} />;
   else if (stockForm?.type === 'tosale') body = <ToSaleForm onBack={() => setStockForm(null)} onDone={stockDone} />;
+  else if (stockForm?.type === 'writeoff') body = <WriteoffForm onBack={() => setStockForm(null)} onDone={stockDone} />;
   else if (stockForm?.type === 'inventory') body = <InventoryForm docId={stockForm.docId} onBack={() => setStockForm(null)} onDone={stockDone} />;
   else if (stockForm) body = <StockForm type={stockForm.type} onBack={() => setStockForm(null)} onDone={stockDone} />;
   else if (payFor) body = <PaymentForm supplier={payFor} onBack={() => setPayFor(null)} onDone={(m) => { setPayFor(null); say(m); refresh(); }} />;

@@ -2,6 +2,15 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Hisobdan chiqarish qayta tuzildi: idishsiz / idishi bilan, 2026-12-06
+- Ilovada **Hisobdan chiqarish** Oddiy savdo kabi: chapda rasmli mahsulotlar va qoldig'i, tanlanganlari o'ngdagi **"Hisobdan chiqariladi"** ro'yxatiga o'tadi. Narx va tannarx ko'rinmaydi.
+  - Idishli dona mahsulot (Tex kartada idish bor) qatorining burchagida almashtirgich: **Idishsiz** (odatiy, yashil) / **Idishi bilan**.
+  - Pastda o'ngda sabablar (xodim aybi bo'lsa — kim hisobiga), izoh va **Yakunlash**. Telefonda ro'yxat "Ochish" bilan ochiladi.
+- **Idishsiz**: idish va etiketka Idish/Etiketka omboriga **yuvilgan** holda, oxirgi xarid narxida qaytadi (Oxliq qoidasi); faqat qolgan tannarx hisobdan chiqadi (sababda P&L belgisi bo'lsa — kompaniya xarajatiga). Xodim aybi bo'lsa — xodimga ham faqat shu idishsiz qism yoziladi.
+- **Idishi bilan**: butun tannarx hisobdan chiqadi (avvalgidek).
+- Hujjat tafsilotida qaytgan idish/etiketka yashil "↩ omborga qaytdi (yuvilgan)" qatori bilan ko'rinadi. Omborchi Ombor → Hujjatlardan (4.5) bekor qilsa, hammasi — idish qaytishi ham — orqaga qaytadi.
+- Panelning Hisobdan chiqarish formasida ham idishli mahsulot qatorida Idishsiz / Idishi bilan tanlovi bor. Eski ilova (tanlovsiz) yuborsa — butun tannarx hisobdan chiqadi.
+
 ## Ilovada Balanslar: xonadonga to'lov bir bosishda, 2026-12-06
 - Balanslar → Xonadonlar: har xonadon yonida balans, burchakda **To'lov** tugmasi (1.5 "Joyida xonadonga to'lov qilish" ruxsati bo'lsa).
   - Bosilganda xonadon tanlangan, kassa — **Asosiy kassa, naqd** (o'zgartirilmaydi); faqat summa yoziladi va saqlanadi.
