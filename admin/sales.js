@@ -329,6 +329,9 @@ views['price-type'] = async (v) => {
     ${t ? `<label style="display:flex;gap:8px;color:var(--text);margin-top:8px"><input type="checkbox" id="ptActive" ${t.active ? 'checked' : ''} ${edit ? '' : 'disabled'}> Faol</label>` : ''}</div>
     <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Mahsulotlar</h2>
       <input id="ptQ" placeholder="🔍 Mahsulot" style="max-width:260px"></div>
+      ${edit && r.list.some((x) => String(x.id) !== String(t?.id)) ? `<div class="row" style="align-items:center;gap:8px;margin:8px 0">
+        <span class="muted">Boshqa narx turi bilan to'ldirish:</span>
+        <select id="ptCopy" data-plain style="max-width:280px"><option value="">— tanlang —</option>${r.list.filter((x) => String(x.id) !== String(t?.id)).map((x) => `<option value="${x.id}">${esc(x.name)}${x.active ? '' : ' (nofaol)'}</option>`).join('')}</select></div>` : ''}
       <div class="table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">Narx</th><th style="text-align:center">Sotuvda mavjud</th></tr></thead><tbody id="ptRows">
       ${products.map((p) => `<tr data-pid="${p.id}" data-name="${esc(p.name.toLowerCase())}"><td><b>${esc(p.name)}</b> <span class="muted">/${esc(p.unit)}</span></td>
         <td class="num"><input class="num" type="number" min="0" step="any" data-price value="${p.price ?? ''}" placeholder="—" style="width:130px" ${edit ? '' : 'disabled'}></td>
@@ -355,6 +358,24 @@ views['price-type'] = async (v) => {
   $('#ptRows', v).oninput = (e) => { const tr = e.target.closest('tr'); if (tr) mark(tr); };
   $('#ptRows', v).onchange = $('#ptRows', v).oninput;
   if (!edit) return;
+  // "Boshqa narx turi bilan to'ldirish": the chosen type's prices and "Sotuvda mavjud" go into the
+  // fields (products it has no price for stay as they are); nothing is saved until "Saqlash".
+  $('#ptCopy', v)?.addEventListener('change', act(async (e) => {
+    const sel = e.target;
+    if (!sel.value) return;
+    const from = await salesApi('GET', `/price-types/${sel.value}`);
+    const byId = new Map(from.products.map((p) => [String(p.id), p]));
+    let n = 0;
+    $$('#ptRows [data-pid]', v).forEach((tr) => {
+      const p = byId.get(tr.dataset.pid);
+      if (!p || p.price == null) return;
+      $('[data-price]', tr).value = p.price;
+      $('[data-sale]', tr).checked = !!p.on_sale;
+      mark(tr); n += 1;
+    });
+    sel.value = '';
+    flash(`"${from.name}" narxlari qo'yildi: ${n} ta mahsulot. Keraklisini o'zgartirib, "Saqlash"ni bosing.`);
+  }));
   $('#ptSave', v).onclick = act(async () => {
     $('#ptErr', v).textContent = '';
     const items = $$('#ptRows [data-pid]', v).map((tr) => ({ productId: Number(tr.dataset.pid), price: $('[data-price]', tr).value === '' ? null : Number($('[data-price]', tr).value), onSale: $('[data-sale]', tr).checked }));

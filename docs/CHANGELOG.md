@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Narxlash: boshqa narx turi bilan to'ldirish, 2026-12-06
+- Admin panel → Savdo → Narx turi (yangi yoki mavjud): "Mahsulotlar" tepasida **"Boshqa narx turi bilan to'ldirish"** ro'yxati. Tanlangan narx turining narxlari va "Sotuvda mavjud" belgilari maydonlarga qo'yiladi (unda narxi yo'q mahsulotlar o'zgarmaydi); keraklisini o'zgartirib **Saqlash** bosiladi.
+
 ## Sut FIFO bo'yicha; Yaroqsizga o'tkazish qisman mas'ul joylardan ham, 2026-12-06
 - Texnolog smenasi: sut har doim Sut omboridan **FIFO** bo'yicha (eng eski tannarxdan) olinadi; yetmasa va omborda manfiyga ruxsat bo'lsa, manfiyga tushadi. Smenani yopishda tanlangan sut yig'ish smenalari endi faqat **"Qabul qilingan sut"** hisob-kitobi uchun — tannarxga ta'sir qilmaydi. Inventarizatsiya buni o'zgartirmaydi.
 - Yaroqsizga o'tkazish: omborchi endi nafaqat Tayyor mahsulot omboridan, balki qisman mas'ul bo'lgan omborlar va saqlash bosqichlaridan (masalan Sovuqxona) ham o'tkaza oladi ("Boshqa joyga o'tkazma" yoki bosqichda "Keyingi bosqichga o'tkazish" / "Oxliqqa berish" ruxsati bilan). Qisman joyda qoldiq ko'rsatilmaydi; yangi tayyor mahsuloti yo'q joy ro'yxatda chiqmaydi. Vozvrat omboridan — hech qachon.
