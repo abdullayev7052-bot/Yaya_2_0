@@ -312,7 +312,9 @@ export default async function erpRoutes(app, { db }) {
   // kind in one type at most) and has ONE warehouse (each warehouse in one type).
   // Products of those kinds go there; when a kind's warehouse changes, their stock
   // moves there at once.
-  const TYPE_KINDS = Object.keys(PRODUCT_KINDS).filter((k) => k !== 'milk' && k !== 'semi');
+  // "Yarim tayyor" too (2026-12-07): a type may give it a warehouse (opening stock, the till, returns);
+  // at stages and in the separator's raw warehouse it still lives where it is made
+  const TYPE_KINDS = Object.keys(PRODUCT_KINDS).filter((k) => k !== 'milk');
   const typeRow = (t) => {
     const kinds = JSON.parse(t.product_kinds || '[]');
     const w = t.warehouse_id ? db.prepare('SELECT id, name, active FROM warehouses WHERE id = ?').get(t.warehouse_id) : null;
@@ -360,6 +362,8 @@ export default async function erpRoutes(app, { db }) {
         const after = homesOf();
         for (const k of TYPE_KINDS) {
           if (before[k] === after[k] && !(after[k] == null && typeOfKind(db, k))) continue;
+          // semi-finished goods are not swept: the cream etc. waiting in the separator's warehouse stays there
+          if (k === 'semi') continue;
           for (const pr of db.prepare('SELECT id FROM products WHERE kind = ? AND has_variants = 0').all(k)) moved += moveToHome(db, pr.id, req.actor).length;
         }
       })();

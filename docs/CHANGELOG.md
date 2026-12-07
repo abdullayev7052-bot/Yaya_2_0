@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Ombor turlari: "Yarim tayyor" ham ombor oladi, 2026-12-07
+- Admin → Ombor → Ombor turlari: endi "Yarim tayyor (quyma)" mahsulot turini ham biror ombor turiga biriktirish mumkin. Shunda masalan "Mayizli tvorog KG" o'z omboriga ega bo'ladi: boshlang'ich qoldiq, qaytarish shu yerga tushadi, Oddiy savdoda qoldig'i bo'lmasa ham ko'rinadi.
+- Biriktirilganda mavjud yarim tayyor qoldiqlar avtomatik ko'chirilmaydi (separatordan chiqqan qaymoq xomashyo omborida, bosqichdagilar bosqichda qoladi) — ishlab chiqarish avvalgidek.
+
 ## Desktop savdo: miqdorga sakrash, chekni oldindan chiqarish, tahrirlash, balans ruxsati, internetsiz qidiruv, 2026-12-06
 - **Mahsulot tanlash** (keng ekran / monoblok): chapdan mahsulot bosilsa savatda o'sha qatorga o'tadi, qator belgilanadi va miqdor maydoni tanlangan holda ochiladi (yashikli mahsulotda "Dona"); yozilgan son eskisini almashtiradi, keyingi mahsulot tanlansa avvalgisi saqlanadi. Telefonda avvalgidek +1.
 - **5.8 "Oddiy savdoda mijoz balansini ko'rish"** (yangi ruxsat, hozircha savdo ruxsati bor hammaga yoqilgan): o'chirilsa sotuvchi mijozga sotadi, qaytaradi, Kirim oladi, lekin qarz / balansni hech qayerda ko'rmaydi (server javobidan ham olib tashlanadi). Chop etilgan chekda balans qoladi.
