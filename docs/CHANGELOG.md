@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Desktop: yangi versiya o'zi yangilanadi, 2026-12-07
+- Desktop (Yaya.exe) sahifani qurilmada saqlab ochadi; server 2.5 soniyada javob bermasa eski sahifa ochilib, saqlangan nusxa yangilanmay qolardi — shu sabab yangiliklar ko'rinmasdi. Endi serverning javobi kechiksa ham saqlangan nusxa yangilanadi.
+- Ilova har 3 daqiqada (va oyna qayta ochilganda) serverdagi versiyani tekshiradi: yangisi bo'lsa tepada "Yaya'ning yangi versiyasi tayyor — Yangilash" chiqadi (kirish / ismlar oynasida o'zi yangilanadi).
+
 ## Quyish: tanlangan quyma, sarf qo'lda, "Qoladi", yuvilgan idish = etiketka; savdoda narxni o'zgartirish (min / max), 2026-12-07
 - **Bugun → Boshlash** (quyuvchi): endi faqat o'sha bosqich va o'sha quymaning mahsulotlari ochiladi (tex kartada shu quyma tanlanganlar), masalan 5% → Qatiq 1L, Qatiq 5%, ... "← Barcha ishlar" bilan hammasi.
 - **Quyish oynasi**: sarflangan quyma maydoni bo'sh turadi (bosqichdagi qoldiq avtomatik yozilmaydi); dona kiritilganda xira tavsiya chiqadi, quyuvchi o'zi yozadi (yozilmaguncha Boshlash yopiq). Yozilganda "Bosqichda: 496 kg  Qoladi: 476".

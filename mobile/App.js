@@ -42,6 +42,45 @@ if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.servi
   navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(() => { /* not over https / blocked: works online only */ });
 }
 
+// Web (desktop Yaya.exe): a new version deployed while the app is open — or an old page kept by the
+// service worker — is noticed by comparing the page's bundle with the server's; then a bar offers
+// "Yangilash" (on the sign-in / name list screen it reloads by itself).
+const BUNDLE_RE = /index-[0-9a-f]+\.js/;
+const loadedBundle = () => { try { return [...document.scripts].map((x) => x.src.match(BUNDLE_RE)?.[0]).find(Boolean) ?? null; } catch { return null; } };
+function UpdateBar() {
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return undefined;
+    const mine = loadedBundle();
+    if (!mine) return undefined;
+    const check = async () => {
+      try {
+        const html = await (await fetch(`/app/?v=${Date.now()}`, { cache: 'no-store' })).text();
+        const srv = html.match(BUNDLE_RE)?.[0];
+        if (!srv || srv === mine) return;
+        if (!api.getSession()) { globalThis.location.reload(); return; }
+        setFresh(true);
+      } catch { /* no internet: next time */ }
+    };
+    check();
+    const t = setInterval(check, 3 * 60000);
+    const vis = () => { if (document.visibilityState === 'visible') check(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); };
+  }, []);
+  if (!fresh) return null;
+  const go = async () => {
+    try { const r = await navigator.serviceWorker?.getRegistration('/app/'); await r?.update(); } catch { /* reload anyway */ }
+    globalThis.location.reload();
+  };
+  return (
+    <Pressable onPress={go} style={{ backgroundColor: '#B45309', paddingVertical: 10, paddingHorizontal: 16, flexDirection: 'row', justifyContent: 'center', gap: 12 }}>
+      <Text style={{ color: '#fff', fontWeight: '600' }}>Yaya'ning yangi versiyasi tayyor</Text>
+      <Text style={{ color: '#fff', fontWeight: '800', textDecorationLine: 'underline' }}>Yangilash</Text>
+    </Pressable>
+  );
+}
+
 export default function App() {
   const [themeTick, setThemeTick] = useState(0);
   useEffect(() => onThemeChange(() => setThemeTick((t) => t + 1)), []);
@@ -50,6 +89,7 @@ export default function App() {
       <SafeAreaView style={s.screen} edges={['top', 'bottom']} key={themeTick}>
         <StatusBar style={isDark() ? 'light' : 'dark'} />
         <ErrorBoundary>
+          <UpdateBar />
           <Root />
         </ErrorBoundary>
       </SafeAreaView>

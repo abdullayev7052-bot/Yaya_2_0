@@ -31,12 +31,13 @@ const keyOf = (req, u) => `${req.url}${req.url.includes('?') ? '&' : '?'}__u=${u
 
 async function shell(req) {
   const c = await caches.open(SHELL);
+  // the page is kept fresh even when the server is slower than 2.5 s: the answer still lands in
+  // the cache when it comes (before, a slow server kept the old page — and an old version — forever)
+  const net = fetch(req, { cache: 'no-store' }).then((res) => { if (res.ok) c.put('/app/', res.clone()); return res; });
   try {
-    const res = await Promise.race([fetch(req), timeout(2500)]);
-    if (res.ok) c.put('/app/', res.clone());
-    return res;
+    return await Promise.race([net, timeout(2500)]);
   } catch {
-    return (await c.match('/app/')) || (await c.match(req)) || Response.error();
+    return (await c.match('/app/')) || (await c.match(req)) || (await net.catch(() => null)) || Response.error();
   }
 }
 async function cacheFirst(req, name) {
