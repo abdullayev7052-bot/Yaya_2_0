@@ -58,14 +58,17 @@ function Workers({ staff, team, setTeam }) {
 }
 
 // ---------------------------------------------------------------- my stages
-export function Production({ tick, onTask, onNew, onClose, onMove }) {
+export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove }) {
   const wide = useWindowDimensions().width >= 900;
   const { data, err, busy, load } = useLoad(() => prod('GET', '/board'), [tick]);
   // today's plan for a product (pourer)
   const planOf = (w) => (data?.plan?.pour ?? []).find((x) => x.product_id === w.product_id);
-  const stages = (data?.stages ?? []).filter((x) => x.code !== 'reprocess_ok' && x.code !== 'reprocess_bad');
+  // from Bugun → Boshlash: only that stage and the products of that one quyma (its Tex kartas)
+  const allStages = (data?.stages ?? []).filter((x) => x.code !== 'reprocess_ok' && x.code !== 'reprocess_bad');
+  const focused = focus && allStages.some((x) => x.id === focus.stageId) ? focus : null;
+  const stages = focused ? allStages.filter((x) => x.id === focused.stageId) : allStages;
   const sh = data?.shift;
-  const produce = stages.find((x) => x.code === 'produce');
+  const produce = focused ? null : stages.find((x) => x.code === 'produce');
   const sm = sh?.summary;
   const today = useToday();
   const [adding, setAdding] = useState(null); // the produce stage while "+ Qo'shish" is open
@@ -73,6 +76,7 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
   return (
     <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
       <Err err={err} />
+      {focused && <Btn title="← Barcha ishlar" kind="ghost" onPress={onAll} />}
       {data && !stages.length && (
         <View style={[s.card, { gap: 6 }]}>
           <Text style={s.h2}>Bosqich biriktirilmagan</Text>
@@ -141,7 +145,7 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
           </View>
         </View>
       )}
-      {(data?.tasks ?? []).map((t) => (
+      {(focused ? [] : data?.tasks ?? []).map((t) => (
         <Pressable key={t.id} onPress={() => onTask(t.id)} style={({ pressed }) => [s.card, { gap: 4, backgroundColor: C.warnSoft, borderColor: C.warnSoft }, pressed && { opacity: 0.6 }]}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <Text style={[s.text, { fontWeight: '700', flex: 1 }]}>{t.label} · {t.product ?? t.recipe ?? t.stage}</Text>
@@ -182,7 +186,7 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
               const k = w.waiting ? `${w.waiting.product_id}:${w.waiting.from}` : `x${w.product_id}`;
               (g[k] ??= { head: w.waiting, items: [] }).items.push(w);
               return g;
-            }, {})).map((grp, gi) => (
+            }, {})).filter((grp) => !focused || (grp.head && `${grp.head.product_id}:${grp.head.from}` === focused.key)).map((grp, gi) => (
               <View key={gi} style={{ borderTopWidth: 1, borderColor: C.line, paddingTop: 8, gap: 6 }}>
                 {grp.head ? <Text style={{ color: grp.head.qty > 0 ? C.ok : C.muted, fontWeight: '600' }}>{grp.head.product}: {fmtQty(grp.head.qty)} {grp.head.unit} — {grp.head.from_name}da</Text> : null}
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -209,7 +213,7 @@ export function Production({ tick, onTask, onNew, onClose, onMove }) {
               </Pressable>
             )) : <Text style={s.muted}>Oldingi bosqichda kutayotgan mahsulot yo'q</Text>
           )}
-          {!!st.contents.length && st.code !== 'produce' && (
+          {!focused && !!st.contents.length && st.code !== 'produce' && (
             <View style={{ borderTopWidth: 1, borderColor: C.line, paddingTop: 6 }}>
               <Text style={s.muted}>Shu bosqichda turibdi:</Text>
               {st.contents.map((c) => <Text key={c.product_id} style={{ color: c.qty < 0 ? C.err : C.text }}>{c.product}: {fmtQty(c.qty)} {c.unit}</Text>)}
@@ -275,10 +279,8 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
     const base = alt ?? l;
     const variant = base.variants?.find((v) => v.id === pid);
     const main = l.product_kind === 'main_raw';
-    // pouring: the quyma starts as everything the stage before holds
-    const semiDefault = perUnit && avail != null && products.find((x) => x.id === pid)?.kind === 'semi' ? String(avail) : null;
     const suggest = !sug ? null : main ? mainSuggest(l) : r3((alt?.qty ?? l.qty) * f);
-    const typed = o.qty ?? semiDefault ?? '';
+    const typed = o.qty ?? '';
     // containers / labels: how many are washed ("Yuvilgan"); the rest are new
     const pack = PACK.has(l.product_kind);
     const fixed = pack && perUnit; // pouring / packing: as many as the units, never typed
@@ -288,6 +290,19 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
     return { l, base, pid, main, name: variant?.name ?? base.product, unit: base.unit, variants: base.variants ?? [],
       typed, suggest, pack, fixed, semi, used, washed, washOpen: pack && o.washed != null };
   }) : [];
+  // a washed container comes with its label stuck on: "Yuvilgan" on one sets every container / label line
+  // (open, the number, ✕) the same way
+  const setWashed = (v) => setOver((o) => {
+    const n = { ...o };
+    for (const x of lines.filter((y) => y.pack)) {
+      const y = { ...(n[x.l.id] ?? {}) };
+      if (v === undefined) delete y.washed; else y.washed = v;
+      n[x.l.id] = y;
+    }
+    return n;
+  });
+  // pouring: the quyma used is typed by hand (the grey number is only a hint)
+  const semiMissing = perUnit && lines.some((x) => x.semi && x.typed === '');
   const found = search.trim().length >= 2 ? products.filter((x) => textMatch(x.name, search) && !lines.some((l) => l.pid === x.id) && !extra.some((e) => e.productId === x.id)).slice(0, 8) : [];
   const start = async () => {
     setBusy(true);
@@ -332,7 +347,11 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
                     <View style={{ flexShrink: 1 }}>
                       {x.pack && <PackBadge used={x.used} washed={x.washed} />}
                       <Text style={[s.text, x.main && { fontWeight: '700' }]}>{x.name}{x.main ? '  · asosiy' : ''}</Text>
-                      {perUnit && x.semi && avail != null && <Text style={{ color: C.accent, fontSize: 13 }}>Bosqichda: {fmtQty(avail)} {x.unit}</Text>}
+                      {perUnit && x.semi && avail != null && (
+                        <Text style={{ color: C.accent, fontSize: 13 }}>Bosqichda: {fmtQty(avail)} {x.unit}
+                          {x.typed !== '' && <Text style={{ color: r3(avail - x.used) < 0 ? C.err : C.warn, fontSize: 15 }}>{'    '}Qoladi: {fmtQty(r3(avail - x.used))}</Text>}
+                        </Text>
+                      )}
                     </View>
                     {(x.l.alts.length > 0 || x.variants.length > 0) && (
                       <View style={{ borderWidth: 1, borderColor: C.accent, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}>
@@ -348,11 +367,11 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
                 {x.pack && (x.washOpen ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <Text style={{ color: WASHED, flex: 1 }}>Yuvilganlari (qolgani Yangi):</Text>
-                    <Num value={over[x.l.id]?.washed ?? ''} unit={x.unit} onChange={(v) => setOver((o) => ({ ...o, [x.l.id]: { ...(o[x.l.id] ?? {}), washed: v } }))} />
-                    <Pressable onPress={() => setOver((o) => { const y = { ...(o[x.l.id] ?? {}) }; delete y.washed; return { ...o, [x.l.id]: y }; })}><Text style={{ color: C.err, fontSize: 18 }}>✕</Text></Pressable>
+                    <Num value={over[x.l.id]?.washed ?? ''} unit={x.unit} onChange={(v) => setWashed(v)} />
+                    <Pressable onPress={() => setWashed(undefined)}><Text style={{ color: C.err, fontSize: 18 }}>✕</Text></Pressable>
                   </View>
                 ) : (
-                  <Pressable onPress={() => setOver((o) => ({ ...o, [x.l.id]: { ...(o[x.l.id] ?? {}), washed: String(x.used || '') } }))}
+                  <Pressable onPress={() => setWashed(String(x.used || ''))}
                     style={{ alignSelf: 'flex-end', borderWidth: 1, borderColor: WASHED, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 }}>
                     <Text style={{ color: WASHED }}>⇄ Yuvilgan</Text>
                   </Pressable>
@@ -375,7 +394,8 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
                 </View>}
               </View>
             )}
-            <Btn title={busy ? '...' : 'Boshlash'} onPress={start} disabled={busy || !(f > 0)} />
+            {semiMissing && f > 0 && <Text style={{ color: C.warn }}>Sarflangan quyma miqdorini kiriting</Text>}
+            <Btn title={busy ? '...' : 'Boshlash'} onPress={start} disabled={busy || !(f > 0) || semiMissing} />
           </View>
         )}
         <PickSheet visible={!!altFor} title={altFor ? `${altFor.l.product} — o'rniga` : ''} placeholder="🔍  Xomashyo nomi"

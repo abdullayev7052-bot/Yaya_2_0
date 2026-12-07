@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { StockError, addIn, cancelDocTx, getDoc, lastUnitCost, nextNumber, pnl, productBalance, r2, r3, takeOut } from './stock.js';
 import { returnsWarehouse } from './evening.js';
 import { posReceiptHtml } from './loads.js';
-import { priceFor, priceTypeFor, priceableProducts, pricesFor } from './prices.js';
+import { priceEditRule, priceEditRules, priceFor, priceTypeFor, priceableProducts, pricesFor } from './prices.js';
 import { memberChanged, pickCounterparty } from './counterparties.js';
 import { getSetting, setSetting } from '../settings.js';
 import { saleWarehouse } from './production.js';
@@ -156,13 +156,22 @@ export function posProducts(db, { personId = null, any = false, allTypes = false
       byType.get(r.p)[r.t] = r.price;
     }
   }
+  const rules = priceEditRules(db, personId ? { personId: Number(personId) } : {});
+  const typeRules = new Map();
+  if (allTypes) {
+    for (const r of db.prepare(`SELECT i.price_type_id t, i.product_id p, i.min_price mn, i.max_price mx FROM price_type_items i JOIN price_types pt ON pt.id = i.price_type_id
+      WHERE pt.active = 1 AND pt.price_edit = 1 AND i.on_sale = 1 AND i.price IS NOT NULL`).all()) {
+      if (!typeRules.has(r.p)) typeRules.set(r.p, {});
+      typeRules.get(r.p)[r.t] = { min: r.mn ?? null, max: r.mx ?? null };
+    }
+  }
   return posOrdered(db, priceableProducts(db)).filter((p) => prices.has(p.id) || byType.has(p.id))
     .map((p) => {
       const home = saleWarehouse(db, p.id);
       const places = salePlaces(db, p.id, any);
       const stock = r3(places.reduce((a, w) => a + Math.max(0, productBalance(db, { warehouseId: w }, p.id)), 0));
       // a product with no warehouse of its own is offered only while some place holds it
-      return { ...p, price: prices.get(p.id) ?? null, ...(allTypes ? { prices: byType.get(p.id) ?? {} } : {}), stock, has_warehouse: !!home || stock > 0 };
+      return { ...p, price: prices.get(p.id) ?? null, edit: rules.get(p.id) ?? null, ...(allTypes ? { prices: byType.get(p.id) ?? {}, edits: typeRules.get(p.id) ?? {} } : {}), stock, has_warehouse: !!home || stock > 0 };
     }).filter((p) => p.has_warehouse);
 }
 
@@ -198,6 +207,7 @@ function cleanLines(db, lines) {
     if (!(q > 0)) fail(`"${p.name}": miqdor noto'g'ri`);
     const cur = m.get(p.id) ?? { p, qty: 0 };
     cur.qty = r3(cur.qty + q);
+    if (l.price !== undefined && l.price !== null && l.price !== '') cur.asked = Number(l.price);
     m.set(p.id, cur);
   }
   if (!m.size) fail("Savat bo'sh");
@@ -217,13 +227,26 @@ const personOf = (db, id) => {
 };
 
 // ---------------------------------------------------------------- sale
+// The price of a till line: the usual one (or the edited receipt's), or the price the seller typed —
+// only when the buyer's price type allows it ("Sotuvchi narxni o'zgartira oladi") and within its min / max.
+function linePrice(db, l, person, keepPrices) {
+  const base = keepPrices?.get(l.p.id) ?? posPrice(db, l.p.id, person?.id);
+  if (l.asked == null || base == null || Math.abs(l.asked - base) < 0.005) return base;
+  const a = r2(l.asked);
+  if (!(Number.isFinite(a) && a >= 0)) fail(`"${l.p.name}": narx noto'g'ri`);
+  const rule = priceEditRule(db, l.p.id, person ? { personId: person.id } : {});
+  if (!rule) fail(`"${l.p.name}": bu mijozning narx turida narxni o'zgartirib bo'lmaydi`);
+  if (rule.min != null && a < rule.min - 0.005) fail(`"${l.p.name}": narx ${rule.min} dan kam bo'lmaydi`);
+  if (rule.max != null && a > rule.max + 0.005) fail(`"${l.p.name}": narx ${rule.max} dan ko'p bo'lmaydi`);
+  return a;
+}
 export function posSale(db, b, { actor, userId, any = false, keepPrices = null }) {
   const uuid = String(b?.uuid || randomUUID()).slice(0, 80);
   const ex = db.prepare('SELECT id FROM docs WHERE uuid = ?').get(uuid);
   if (ex) return posDoc(db, ex.id);
   const person = personOf(db, b.personId);
   const lines = cleanLines(db, b.lines).map((l) => {
-    const price = keepPrices?.get(l.p.id) ?? posPrice(db, l.p.id, person?.id);
+    const price = linePrice(db, l, person, keepPrices);
     if (price == null) fail(`"${l.p.name}": bu mijozga sotuvda yo'q yoki narx belgilanmagan (Savdo → Narxlar)`);
     const wh = pickPlace(db, l.p.id, l.qty, any);
     if (!wh) fail(`"${l.p.name}": ${any ? "hech bir omborda qoldig'i yo'q" : "o'z ombori yo'q — boshqa ombordan sotish uchun 5.7 ruxsati kerak"}`);
@@ -274,7 +297,7 @@ export function posReturn(db, b, { actor, userId, keepPrices = null }) {
   const kind = b.kind === 'expired' ? 'expired' : b.kind === 'clean' ? 'clean' : fail('Qaytarish turini tanlang: Toza yoki Muddati o\'tgan');
   const ret = returnsWarehouse(db);
   const lines = cleanLines(db, b.lines).map((l) => {
-    const price = keepPrices?.get(l.p.id) ?? posPrice(db, l.p.id, person?.id);
+    const price = linePrice(db, l, person, keepPrices);
     if (price == null) fail(`"${l.p.name}": narx belgilanmagan`);
     const wh = kind === 'clean' ? (saleWarehouse(db, l.p.id) ?? lastSoldPlace(db, l.p.id)) : ret;
     if (!wh) fail(`"${l.p.name}": qaytadigan ombor topilmadi`);
@@ -371,7 +394,7 @@ export function posPreviewReceipt(db, b, sellerName) {
   const person = b?.personId ? db.prepare('SELECT id, name, phone FROM persons WHERE id = ?').get(Number(b.personId)) : null;
   const ret = b?.type === 'return';
   const items = cleanLines(db, b?.lines).map((l) => {
-    const price = posPrice(db, l.p.id, person?.id) ?? 0;
+    const price = l.asked != null && Number.isFinite(l.asked) ? r2(l.asked) : posPrice(db, l.p.id, person?.id) ?? 0;
     return { productId: l.p.id, name: l.p.name, qty: l.qty, price, sum: r2(l.qty * price) };
   });
   const total = r2(items.reduce((a, x) => a + x.sum, 0));

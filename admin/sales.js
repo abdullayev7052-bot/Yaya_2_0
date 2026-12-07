@@ -326,17 +326,21 @@ views['price-type'] = async (v) => {
       <label style="flex:2">Nomi<input id="ptName" value="${esc(t?.name ?? '')}" placeholder="Masalan: Agent narx (1-narx)" ${edit ? '' : 'disabled'}></label>
       <label>Kimlarga<select id="ptTarget" data-plain ${edit ? '' : 'disabled'}>${optionsHtml(Object.entries(r.targets), target)}</select></label>
       <div id="ptWho" style="flex:3;min-width:240px"></div></div>
-    ${t ? `<label style="display:flex;gap:8px;color:var(--text);margin-top:8px"><input type="checkbox" id="ptActive" ${t.active ? 'checked' : ''} ${edit ? '' : 'disabled'}> Faol</label>` : ''}</div>
+    ${t ? `<label style="display:flex;gap:8px;color:var(--text);margin-top:8px"><input type="checkbox" id="ptActive" ${t.active ? 'checked' : ''} ${edit ? '' : 'disabled'}> Faol</label>` : ''}
+    <label style="display:flex;gap:8px;color:var(--text);margin-top:8px"><input type="checkbox" id="ptEdit" ${t?.price_edit ? 'checked' : ''} ${edit ? '' : 'disabled'}> Sotuvchi narxni o'zgartira oladi (Oddiy savdo)</label>
+    <p class="muted" style="margin:2px 0 0 28px">Shu narx turidagi mijozga sotganda (yoki qaytarganda) sotuvchi savatdagi narxni o'zgartiradi — har mahsulot uchun Min / Max oralig'ida; bo'sh qolsa cheklovsiz.</p></div>
     <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Mahsulotlar</h2>
       <input id="ptQ" placeholder="🔍 Mahsulot" style="max-width:260px"></div>
       ${edit && r.list.some((x) => String(x.id) !== String(t?.id)) ? `<div class="row" style="align-items:center;gap:8px;margin:8px 0">
         <span class="muted">Boshqa narx turi bilan to'ldirish:</span>
         <select id="ptCopy" data-plain style="max-width:280px"><option value="">— tanlang —</option>${r.list.filter((x) => String(x.id) !== String(t?.id)).map((x) => `<option value="${x.id}">${esc(x.name)}${x.active ? '' : ' (nofaol)'}</option>`).join('')}</select></div>` : ''}
-      <div class="table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">Narx</th><th style="text-align:center">Sotuvda mavjud</th></tr></thead><tbody id="ptRows">
+      <div class="table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">Narx</th><th class="num pt-lim">Min</th><th class="num pt-lim">Max</th><th style="text-align:center">Sotuvda mavjud</th></tr></thead><tbody id="ptRows">
       ${products.map((p) => `<tr data-pid="${p.id}" data-name="${esc(p.name.toLowerCase())}"><td><b>${esc(p.name)}</b> <span class="muted">/${esc(p.unit)}</span></td>
         <td class="num"><input class="num" type="number" min="0" step="any" data-price value="${p.price ?? ''}" placeholder="—" style="width:130px" ${edit ? '' : 'disabled'}></td>
+        <td class="num pt-lim"><input class="num" type="number" min="0" step="any" data-min value="${p.min_price ?? ''}" placeholder="—" style="width:110px" ${edit ? '' : 'disabled'}></td>
+        <td class="num pt-lim"><input class="num" type="number" min="0" step="any" data-max value="${p.max_price ?? ''}" placeholder="—" style="width:110px" ${edit ? '' : 'disabled'}></td>
         <td style="text-align:center"><input type="checkbox" data-sale ${p.on_sale ? 'checked' : ''} ${edit ? '' : 'disabled'} style="width:20px;height:20px"></td></tr>`).join('')
-        || '<tr><td colspan="3" class="muted">Mahsulot yo\'q (Ombor → Mahsulotlar: tayyor / yarim tayyor)</td></tr>'}
+        || '<tr><td colspan="5" class="muted">Mahsulot yo\'q (Ombor → Mahsulotlar: tayyor / yarim tayyor)</td></tr>'}
       </tbody></table></div>
       <p class="err" id="ptErr"></p>
       ${edit ? `<div class="row"><button id="ptSave">Saqlash</button>${t ? '<button class="ghost danger" id="ptDel">O\'chirish</button>' : ''}</div>` : ''}</div>`;
@@ -351,6 +355,10 @@ views['price-type'] = async (v) => {
     $('#whoQ', v).oninput = (e) => { const q = e.target.value.trim().toLowerCase(); $$('#whoList [data-k]', v).forEach((l) => { l.hidden = q && !l.dataset.n.includes(q); }); };
   };
   drawWho();
+  // Min / Max columns only while "Sotuvchi narxni o'zgartira oladi" is ticked
+  const showLim = () => $$('.pt-lim', v).forEach((c) => { c.hidden = !$('#ptEdit', v).checked; });
+  showLim();
+  $('#ptEdit', v).onchange = showLim;
   $('#ptTarget', v).onchange = (e) => { target = e.target.value; chosen = new Set(); drawWho(); };
   $('#ptQ', v).oninput = (e) => { const q = e.target.value.trim().toLowerCase(); $$('#ptRows [data-pid]', v).forEach((tr) => { tr.hidden = q && !tr.dataset.name.includes(q); }); };
   // ticking "Sotuvda mavjud" needs a price: the field is marked until it has one
@@ -371,6 +379,8 @@ views['price-type'] = async (v) => {
       if (!p || p.price == null) return;
       $('[data-price]', tr).value = p.price;
       $('[data-sale]', tr).checked = !!p.on_sale;
+      $('[data-min]', tr).value = p.min_price ?? '';
+      $('[data-max]', tr).value = p.max_price ?? '';
       mark(tr); n += 1;
     });
     sel.value = '';
@@ -378,10 +388,12 @@ views['price-type'] = async (v) => {
   }));
   $('#ptSave', v).onclick = act(async () => {
     $('#ptErr', v).textContent = '';
-    const items = $$('#ptRows [data-pid]', v).map((tr) => ({ productId: Number(tr.dataset.pid), price: $('[data-price]', tr).value === '' ? null : Number($('[data-price]', tr).value), onSale: $('[data-sale]', tr).checked }));
+    const num = (el) => (el.value === '' ? null : Number(el.value));
+    const items = $$('#ptRows [data-pid]', v).map((tr) => ({ productId: Number(tr.dataset.pid), price: num($('[data-price]', tr)), onSale: $('[data-sale]', tr).checked,
+      minPrice: num($('[data-min]', tr)), maxPrice: num($('[data-max]', tr)) }));
     const miss = items.find((x) => x.onSale && x.price == null);
     if (miss) { $$('#ptRows [data-pid]', v).forEach(mark); $('#ptErr', v).textContent = "Sotuvda mavjud mahsulotga narx qo'yish majburiy"; return; }
-    const body = { name: $('#ptName', v).value, target, targets: [...chosen], items, ...(t ? { active: $('#ptActive', v).checked } : {}) };
+    const body = { name: $('#ptName', v).value, target, targets: [...chosen], items, priceEdit: $('#ptEdit', v).checked, ...(t ? { active: $('#ptActive', v).checked } : {}) };
     const saved = await salesApi(t ? 'PUT' : 'POST', t ? `/price-types/${t.id}` : '/price-types', body);
     flash('Narxlar saqlandi');
     if (!t) setHash('price-type', { id: saved.id });

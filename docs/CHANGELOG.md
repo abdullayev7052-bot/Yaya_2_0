@@ -2,6 +2,12 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Quyish: tanlangan quyma, sarf qo'lda, "Qoladi", yuvilgan idish = etiketka; savdoda narxni o'zgartirish (min / max), 2026-12-07
+- **Bugun → Boshlash** (quyuvchi): endi faqat o'sha bosqich va o'sha quymaning mahsulotlari ochiladi (tex kartada shu quyma tanlanganlar), masalan 5% → Qatiq 1L, Qatiq 5%, ... "← Barcha ishlar" bilan hammasi.
+- **Quyish oynasi**: sarflangan quyma maydoni bo'sh turadi (bosqichdagi qoldiq avtomatik yozilmaydi); dona kiritilganda xira tavsiya chiqadi, quyuvchi o'zi yozadi (yozilmaguncha Boshlash yopiq). Yozilganda "Bosqichda: 496 kg  Qoladi: 476".
+- **Yuvilgan idish va etiketka** birga: birida "⇄ Yuvilgan" bosilsa yoki soni o'zgartirilsa, ikkinchisi ham o'sha songa o'zgaradi (✕ ham ikkalasini yopadi).
+- **Narx turi → "Sotuvchi narxni o'zgartira oladi (Oddiy savdo)"**: belgilansa har mahsulotga Min / Max ustunlari chiqadi. Shu narx turidagi mijozga sotganda / qaytarganda savatdagi narx (✎) bosilib o'zgartiriladi — Min / Max oralig'ida, bo'sh qolsa cheklovsiz. Server ham tekshiradi; mijoz almashsa o'zgartirilgan narx qaytadi. "Boshqa narx turi bilan to'ldirish" Min / Max'ni ham ko'chiradi.
+
 ## Ombor turlari: "Yarim tayyor" ham ombor oladi, 2026-12-07
 - Admin → Ombor → Ombor turlari: endi "Yarim tayyor (quyma)" mahsulot turini ham biror ombor turiga biriktirish mumkin. Shunda masalan "Mayizli tvorog KG" o'z omboriga ega bo'ladi: boshlang'ich qoldiq, qaytarish shu yerga tushadi, Oddiy savdoda qoldig'i bo'lmasa ham ko'rinadi.
 - Biriktirilganda mavjud yarim tayyor qoldiqlar avtomatik ko'chirilmaydi (separatordan chiqqan qaymoq xomashyo omborida, bosqichdagilar bosqichda qoladi) — ishlab chiqarish avvalgidek.

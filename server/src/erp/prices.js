@@ -59,7 +59,8 @@ export function priceTypeDetail(db, id) {
   if (!t) return null;
   const items = new Map(db.prepare('SELECT * FROM price_type_items WHERE price_type_id = ?').all(id).map((i) => [i.product_id, i]));
   return { ...t, targets_label: targetLabels(db, t),
-    products: priceableProducts(db).map((p) => ({ ...p, price: items.get(p.id)?.price ?? null, on_sale: !!items.get(p.id)?.on_sale })) };
+    products: priceableProducts(db).map((p) => ({ ...p, price: items.get(p.id)?.price ?? null, on_sale: !!items.get(p.id)?.on_sale,
+      min_price: items.get(p.id)?.min_price ?? null, max_price: items.get(p.id)?.max_price ?? null })) };
 }
 // What can be chosen in "who is it for": the groups, and every counterparty card.
 export function priceTargetOptions(db) {
@@ -84,6 +85,7 @@ export function savePriceType(db, id, b, actor) {
   if (target !== 'default' && !targets.length) fail(target === 'layer' ? 'Turkumni tanlang' : 'Kontragentlarni tanlang');
   for (const k of targets) if (!validKey(db, k) || (target === 'layer') !== (PRICE_LAYERS[k] != null)) fail("Kimlarga — noto'g'ri tanlov");
   const active = b.active == null ? 1 : Number(!!b.active);
+  const priceEdit = Number(!!b.priceEdit);
   // one price type per buyer / group, and one default
   if (active) {
     for (const o of db.prepare('SELECT * FROM price_types WHERE active = 1 AND id <> ?').all(id ?? 0).map(typeRow)) {
@@ -103,22 +105,27 @@ export function savePriceType(db, id, b, actor) {
       if (price != null && !(Number.isFinite(price) && price >= 0)) fail(`"${p.name}": narx noto'g'ri`);
       const onSale = !!it.onSale;
       if (onSale && price == null) fail(`"${p.name}": sotuvda mavjud — narxini kiriting`);
-      clean.push({ pid, price: price == null ? null : r2(price), onSale });
+      const lim = (v) => (v === '' || v == null ? null : Number(v));
+      const min = lim(it.minPrice);
+      const max = lim(it.maxPrice);
+      for (const v of [min, max]) if (v != null && !(Number.isFinite(v) && v >= 0)) fail(`"${p.name}": min / max narx noto'g'ri`);
+      if (min != null && max != null && min > max) fail(`"${p.name}": min narx max narxdan katta`);
+      clean.push({ pid, price: price == null ? null : r2(price), onSale, min: min == null ? null : r2(min), max: max == null ? null : r2(max) });
     }
   }
   return db.transaction(() => {
     let tid = id;
     if (id) {
       if (!db.prepare('SELECT 1 FROM price_types WHERE id = ?').get(id)) fail('Narx turi topilmadi');
-      db.prepare("UPDATE price_types SET name = ?, target = ?, targets = ?, active = ?, updated_at = datetime('now'), updated_by = ? WHERE id = ?")
-        .run(name, target, JSON.stringify(targets), active, actor ?? null, id);
+      db.prepare("UPDATE price_types SET name = ?, target = ?, targets = ?, active = ?, price_edit = ?, updated_at = datetime('now'), updated_by = ? WHERE id = ?")
+        .run(name, target, JSON.stringify(targets), active, b.priceEdit == null ? db.prepare('SELECT price_edit FROM price_types WHERE id = ?').get(id).price_edit : priceEdit, actor ?? null, id);
     } else {
-      tid = Number(db.prepare('INSERT INTO price_types (name, target, targets, active, sort, updated_by) VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM price_types), ?)')
-        .run(name, target, JSON.stringify(targets), active, actor ?? null).lastInsertRowid);
+      tid = Number(db.prepare('INSERT INTO price_types (name, target, targets, active, price_edit, sort, updated_by) VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM price_types), ?)')
+        .run(name, target, JSON.stringify(targets), active, priceEdit, actor ?? null).lastInsertRowid);
     }
-    const up = db.prepare(`INSERT INTO price_type_items (price_type_id, product_id, price, on_sale) VALUES (?, ?, ?, ?)
-      ON CONFLICT (price_type_id, product_id) DO UPDATE SET price = excluded.price, on_sale = excluded.on_sale`);
-    for (const c of clean) up.run(tid, c.pid, c.price, Number(c.onSale));
+    const up = db.prepare(`INSERT INTO price_type_items (price_type_id, product_id, price, on_sale, min_price, max_price) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (price_type_id, product_id) DO UPDATE SET price = excluded.price, on_sale = excluded.on_sale, min_price = excluded.min_price, max_price = excluded.max_price`);
+    for (const c of clean) up.run(tid, c.pid, c.price, Number(c.onSale), c.min, c.max);
     return tid;
   })();
 }
@@ -160,6 +167,21 @@ export function priceFor(db, productId, buyer = {}) {
   if (!t) return null;
   const it = db.prepare('SELECT price, on_sale FROM price_type_items WHERE price_type_id = ? AND product_id = ?').get(t.id, productId);
   return it?.on_sale && it.price != null ? { price: it.price, scope: `pt:${t.id}`, priceTypeId: t.id } : null;
+}
+// Oddiy savdo: may the seller change this product's price for this buyer, and within what
+// (null bounds = no limit)? null when the buyer's price type does not allow it.
+export function priceEditRule(db, productId, buyer = {}) {
+  const t = priceTypeFor(db, buyer);
+  if (!t?.price_edit) return null;
+  const it = db.prepare('SELECT price, on_sale, min_price, max_price FROM price_type_items WHERE price_type_id = ? AND product_id = ?').get(t.id, productId);
+  return it?.on_sale && it.price != null ? { min: it.min_price ?? null, max: it.max_price ?? null } : null;
+}
+// every product's rule for a buyer: Map productId → { min, max }
+export function priceEditRules(db, buyer = {}) {
+  const t = priceTypeFor(db, buyer);
+  if (!t?.price_edit) return new Map();
+  return new Map(db.prepare('SELECT product_id, min_price, max_price FROM price_type_items WHERE price_type_id = ? AND on_sale = 1 AND price IS NOT NULL').all(t.id)
+    .map((r) => [r.product_id, { min: r.min_price ?? null, max: r.max_price ?? null }]));
 }
 // Everything on sale for a buyer: Map productId → price.
 export function pricesFor(db, buyer = {}) {

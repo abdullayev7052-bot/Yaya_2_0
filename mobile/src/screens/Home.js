@@ -310,7 +310,9 @@ export default function Home({ tick, refresh, onLogout }) {
   const [payFor, setPayFor] = useState(null);
   const [stockForm, setStockForm] = useState(null); // { type, docId }
   const [quickCash, setQuickCash] = useState(null); // { dir, preset } from the Tezkor panel
-  const [prodView, setProdView] = useState(null); // { screen: 'new' | 'task' | 'close' | 'move', ... }
+  const [prodFocus, setProdFocus] = useState(null); // Bugun → Boshlash: only that quyma's products ({ stageId, key })
+  const [prodView, setProdView] = useState(null);
+  useEffect(() => { if (tab !== 'sections' || section !== 'prod') setProdFocus(null); }, [tab, section]); // { screen: 'new' | 'task' | 'close' | 'move', ... }
   const [orderShop, setOrderShop] = useState(null);
   const [visitShop, setVisitShop] = useState(null);
   const [agentWo, setAgentWo] = useState(false);
@@ -340,7 +342,7 @@ export default function Home({ tick, refresh, onLogout }) {
   const stockDone = (m) => { setStockForm(null); say(m); refresh(); };
   const prodDone = (m) => { setProdView(null); say(m); refresh(); };
   const openSection = (key, screen) => {
-    setTab('sections'); setSection(key);
+    setTab('sections'); setSection(key); setProdFocus(null);
     if (screen) setScreens((x) => ({ ...x, [key]: screen }));
   };
   const onQuick = (k) => {
@@ -355,7 +357,7 @@ export default function Home({ tick, refresh, onLogout }) {
     if (t.go === 'shift') setShiftId(t.id);
     else if (t.go === 'kirim') setKirimKey(t.id);
     else if (t.go === 'stock') openSection('stock', 'stock');
-    else if (t.go === 'prod') openSection('prod', 'prod');
+    else if (t.go === 'prod') { openSection('prod', 'prod'); if (t.focus) setProdFocus({ stageId: t.stageId, key: t.focus }); }
   };
 
   const sec = section && sections.find((x) => x.key === section);
@@ -403,7 +405,7 @@ export default function Home({ tick, refresh, onLogout }) {
     else if (screen === 'today') inner = <Today onShift={setShiftId} />;
     else if (screen === 'dashboard') inner = <Dashboard />;
     else if (screen === 'shifts') inner = <Shifts onShift={setShiftId} tick={tick} />;
-    else if (screen === 'prod') inner = <Production tick={tick} onNew={(x) => setProdView({ screen: 'new', ...x })} onMove={(x) => setProdView({ screen: 'move', ...x })} onTask={(id) => setProdView({ screen: 'task', id })} onClose={() => setProdView({ screen: 'close' })} />;
+    else if (screen === 'prod') inner = <Production tick={tick} focus={prodFocus} onAll={() => setProdFocus(null)} onNew={(x) => setProdView({ screen: 'new', ...x })} onMove={(x) => setProdView({ screen: 'move', ...x })} onTask={(id) => setProdView({ screen: 'task', id })} onClose={() => setProdView({ screen: 'close' })} />;
     else if (screen === 'stock') inner = <Stock tick={tick} onForm={(type, docId) => setStockForm({ type, docId })} />;
     else if (screen === 'mypays') inner = <MyPayments />;
     else if (screen === 'prodLog') inner = <ProdJournal tick={tick} onTask={(id) => setProdView({ screen: 'task', id })} />;

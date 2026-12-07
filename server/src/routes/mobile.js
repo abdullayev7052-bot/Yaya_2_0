@@ -125,7 +125,7 @@ export default async function mobileRoutes(app, { db }) {
       }
       for (const [k, g] of groups) {
         const what = g.items.slice(0, 3).join(', ') + (g.items.length > 3 ? ` va yana ${g.items.length - 3} ta` : '');
-        tasks.push({ key: `stage-${st.id}-${k}`, title: `${g.head.product}: ${fq(g.head.qty)} ${g.head.unit}`, sub: `${st.name} · ${g.head.from_name}da kutmoqda → ${what}`, action: 'Boshlash', go: 'prod' });
+        tasks.push({ key: `stage-${st.id}-${k}`, title: `${g.head.product}: ${fq(g.head.qty)} ${g.head.unit}`, sub: `${st.name} · ${g.head.from_name}da kutmoqda → ${what}`, action: 'Boshlash', go: 'prod', stageId: st.id, focus: k });
       }
     }
     // Kassa: a Kirim waiting for this person (full keeper of that cashbox) to accept it

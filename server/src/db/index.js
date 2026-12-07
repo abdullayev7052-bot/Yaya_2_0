@@ -560,6 +560,10 @@ export function openDb(file) {
   addColumn('shifts', 'reopened_at', 'TEXT');
   // No roles (2026-12-04): each person's own permission list and the position on their card.
   addColumn('users', 'permissions', 'TEXT');
+  // Narx turi: "Sotuvchi narxni o'zgartira oladi" + each product's min / max (2026-12-07)
+  addColumn('price_types', 'price_edit', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('price_type_items', 'min_price', 'REAL');
+  addColumn('price_type_items', 'max_price', 'REAL');
   addColumn('users', 'position', 'TEXT');
   addColumn('users', 'photo', 'TEXT');
   addColumn('users', 'quick_panel', 'TEXT'); // Tezkor panel: [{ key, emoji }] (quick.js) // key of the photo in files (img:<key>)

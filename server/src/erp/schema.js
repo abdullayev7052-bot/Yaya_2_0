@@ -681,6 +681,7 @@ CREATE TABLE IF NOT EXISTS price_types (
   targets TEXT NOT NULL DEFAULT '[]',
   sort INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,
+  price_edit INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_by TEXT
@@ -691,6 +692,8 @@ CREATE TABLE IF NOT EXISTS price_type_items (
   product_id INTEGER NOT NULL REFERENCES products(id),
   price REAL,
   on_sale INTEGER NOT NULL DEFAULT 0,
+  min_price REAL,
+  max_price REAL,
   PRIMARY KEY (price_type_id, product_id)
 );
 -- Kontragentlar (counterparties.js): one card for a person who is several of

@@ -212,7 +212,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
       if (!e.offline) throw e;
       const all = await api.cachedGet(PRODUCTS_ALL);
       const t = person?.price_type_id;
-      return all.map((p) => ({ ...p, price: person ? (t ? p.prices?.[t] ?? null : p.price) : p.price })).filter((p) => p.price != null);
+      return all.map((p) => ({ ...p, price: person ? (t ? p.prices?.[t] ?? null : p.price) : p.price, edit: person ? (t ? p.edits?.[t] ?? null : p.edit) : p.edit })).filter((p) => p.price != null);
     }
   }, [person?.id]);
   // keep the offline lists fresh while there is internet
@@ -254,6 +254,25 @@ export function Pos({ onDone, preset, onPresetUsed }) {
   }, [preset]);
   const list = (products ?? []).filter((p) => !q || textMatch(p.name, q));
   const priceOf = (c) => c.price ?? P[c.productId]?.price ?? 0;
+  // a price the seller typed (the buyer's price type allows it) goes when the buyer changes
+  const lastPerson = useRef(person?.id ?? null);
+  useEffect(() => {
+    if (lastPerson.current === (person?.id ?? null)) return;
+    lastPerson.current = person?.id ?? null;
+    setCart((c) => c.map(({ custom, ...x }) => (custom ? (({ price, ...y }) => y)(x) : x)));
+  }, [person?.id]);
+  const [priceFor, setPriceFor] = useState(null); // the line whose price is being typed
+  const [priceDraft, setPriceDraft] = useState('');
+  const savePrice = (l) => {
+    setPriceFor(null);
+    if (priceDraft === '') return;
+    const v = toNumber(priceDraft);
+    const e = l.p.edit ?? {};
+    if (!(v >= 0)) return;
+    if (e.min != null && v < e.min) { notify('Narx', `${l.p.name}: ${fmtMoney(e.min)} so'mdan kam bo'lmaydi`); return; }
+    if (e.max != null && v > e.max) { notify('Narx', `${l.p.name}: ${fmtMoney(e.max)} so'mdan ko'p bo'lmaydi`); return; }
+    setCart((c) => c.map((x) => (x.productId === l.productId ? { ...x, price: v, custom: true } : x)));
+  };
   const lines = cart.filter((c) => P[c.productId]).map((c) => ({ ...c, p: P[c.productId], unit: priceOf(c), sum: r2(c.qty * priceOf(c)) }));
   const total = r2(lines.reduce((a, l) => a + l.sum, 0));
   const count = lines.reduce((a, l) => a + l.qty, 0);
@@ -277,7 +296,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
   const finish = async (path, body, msg) => {
     setBusy(true);
     try {
-      const payload = { uuid: randomUUID(), personId: person?.id ?? null, lines: lines.map((l) => ({ productId: l.productId, qty: l.qty })), ...body };
+      const payload = { uuid: randomUUID(), personId: person?.id ?? null, lines: lines.map((l) => ({ productId: l.productId, qty: l.qty, ...(l.price != null ? { price: l.unit } : {}) })), ...body };
       // Tahrirlash: the old receipt is cancelled and this one made in one step (needs internet)
       const d = editing ? await api.erp('POST', `/sales/pos/docs/${editing.id}/edit`, payload)
         : await api.send('POST', `/api/erp/sales/pos/${path}`, payload, msg);
@@ -296,7 +315,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
   const printCart = async () => {
     if (!lines.length) return;
     try {
-      printHtml((await api.erp('POST', '/sales/pos/receipt-preview', { personId: person?.id ?? null, type: editing?.type === 'return' ? 'return' : 'sale', lines: lines.map((l) => ({ productId: l.productId, qty: l.qty })) })).html);
+      printHtml((await api.erp('POST', '/sales/pos/receipt-preview', { personId: person?.id ?? null, type: editing?.type === 'return' ? 'return' : 'sale', lines: lines.map((l) => ({ productId: l.productId, qty: l.qty, ...(l.price != null ? { price: l.unit } : {}) })) })).html);
     } catch (e) { notify('Chek', e.offline ? "Internet yo'q — dastlabki chekni chiqarib bo'lmaydi" : e.message); }
   };
   const seeBal = seesBalance();
@@ -362,7 +381,18 @@ export function Pos({ onDone, preset, onPresetUsed }) {
             <Photo photo={l.p.photo} size={44} radius={10}><Text style={{ fontSize: 17, fontWeight: '800', color: C.accent }}>{l.p.name.slice(0, 1).toUpperCase()}</Text></Photo>
             <View style={{ flex: 1 }}>
               <Text style={[s.text, { fontWeight: '600' }]} numberOfLines={1}>{l.p.name}</Text>
-              <Text style={s.muted}>{fmtMoney(l.unit)} so'm</Text>
+              {/* the buyer's price type lets the seller change the price (within its min / max) */}
+              {priceFor === l.productId ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <TextInput autoFocus selectTextOnFocus style={[s.input, { width: 110, paddingVertical: 4 }]} keyboardType="decimal-pad" value={priceDraft}
+                    {...kioskField(priceDraft, setPriceDraft, { fresh: true })} onBlur={() => savePrice(l)} onSubmitEditing={() => savePrice(l)} />
+                  <Text style={s.muted}>so'm{l.p.edit?.min != null || l.p.edit?.max != null ? ` (${l.p.edit?.min != null ? fmtMoney(l.p.edit.min) : '…'} – ${l.p.edit?.max != null ? fmtMoney(l.p.edit.max) : '…'})` : ''}</Text>
+                </View>
+              ) : l.p.edit ? (
+                <Pressable onPress={() => { setPriceDraft(String(l.unit)); setPriceFor(l.productId); }} hitSlop={6}>
+                  <Text style={{ color: l.custom ? C.warn : C.accent, textDecorationLine: 'underline' }}>{fmtMoney(l.unit)} so'm ✎</Text>
+                </Pressable>
+              ) : <Text style={s.muted}>{fmtMoney(l.unit)} so'm</Text>}
               <Text style={[s.text, { fontWeight: '700' }]}>{fmtMoney(l.sum)} so'm</Text>
               {/* a product sold by the box: yashik + dona (emptying never removes it — the bin does) */}
               {!!l.p.box && (
