@@ -12,7 +12,7 @@ import { ensureReprocessStages } from './reprocess.js';
 import { setupCash } from './cash.js';
 import { migratePrice2, migratePriceTypes } from './prices.js';
 import { setupCounterparties } from './counterparties.js';
-import { mergeFinishedWarehouse, clearStageStock, snapshotKindPlaces } from './stock.js';
+import { mergeFinishedWarehouse, clearStageStock, snapshotKindPlaces, clearMayizliMinus } from './stock.js';
 
 export const ERP_SCHEMA = `
 CREATE TABLE IF NOT EXISTS units (
@@ -916,7 +916,7 @@ export function setupErp(db, addColumn) {
   migrateTexV2(db);
   ensureReprocessStages(db);
   migrateStageRates(db);
-  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").get()) { mergeFinishedWarehouse(db); snapshotKindPlaces(db); clearStageStock(db); }
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").get()) { mergeFinishedWarehouse(db); snapshotKindPlaces(db); clearStageStock(db); clearMayizliMinus(db); }
   // a person's layer for prices (Xodim / Ta'minotchi / Xonadon); old prices → price types
   addColumn('persons', 'layer', 'TEXT');
   for (const t of ['persons', 'users', 'vendors', 'suppliers']) addColumn(t, 'cp_id', 'INTEGER REFERENCES counterparties(id)');

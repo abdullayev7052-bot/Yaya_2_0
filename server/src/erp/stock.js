@@ -65,6 +65,7 @@ export const DOC_TYPES = {
   reprocess: { label: 'Qayta ishlash', prefix: 'QI' },
   cost_set: { label: "Tannarx o'zgarishi", prefix: 'TO' },
   prod_fix: { label: 'Ishlab chiqarish tuzatishi', prefix: 'IT' },
+  neg_clear: { label: "Minus qoldiqni tozalash", prefix: 'MQ' },
 };
 // Lot statuses: containers and labels come back "Yuvilgan" (washed) from Oxliq;
 // returned goods are "Muddati o'tgan".
@@ -953,6 +954,40 @@ export function clearStageStock(db) {
     }
   }
   setSetting(db, 'stage_stock_cleared', '1');
+}
+
+// A wrong minus at a place is wiped out at no cost (user request 2026-12-09): the balance goes to
+// zero by an entry of the same estimated cost the minus was taken at, so nothing reaches
+// Foyda-zarar and the goods already made from it keep their cost; its open links close.
+export function clearNegative(db, { warehouseId, productId, note = null, actor = 'system' }) {
+  return db.transaction(() => {
+    const bal = r3(productBalance(db, { warehouseId }, productId));
+    if (!(bal < -EPS)) return null;
+    const neg = db.prepare('SELECT ROUND(SUM(qty), 3) q, ROUND(SUM(cost), 2) c FROM stock_moves WHERE warehouse_id = ? AND product_id = ? AND lot_id IS NULL').get(warehouseId, productId);
+    const qty = -bal;
+    const cost = neg?.q < -EPS ? r2(-neg.c * Math.min(1, qty / -neg.q)) : r2(qty * lastUnitCost(db, productId));
+    const p = db.prepare('SELECT name FROM products WHERE id = ?').get(productId);
+    const id = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, to_wh, source, note, created_by, posted_by, posted_at)
+      VALUES (?, 'neg_clear', ?, 'posted', ?, ?, 'system', ?, ?, ?, ?)`).run(randomUUID(), nextNumber(db, 'neg_clear'), nowIso(), warehouseId,
+      note ?? `${p?.name ?? 'Mahsulot'}: minus qoldiq xarajatsiz tozalandi`, actor, actor, nowIso()).lastInsertRowid);
+    const ctx = { doc: getDoc(db, id), at: nowIso(), touched: new Set() };
+    const lid = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, sort) VALUES (?, ?, ?, 0)').run(id, productId, qty).lastInsertRowid);
+    insertMove(db, ctx, { lineId: lid, productId, lotId: null, h: { warehouseId }, qty, cost, kind: 'settle' });
+    const lots = db.prepare(`SELECT DISTINCT lot_id FROM neg_links WHERE warehouse_id = ? AND product_id = ? AND open_qty > ${EPS} AND lot_id IS NOT NULL`).all(warehouseId, productId).map((r) => r.lot_id);
+    db.prepare(`UPDATE neg_links SET open_qty = 0 WHERE warehouse_id = ? AND product_id = ? AND open_qty > ${EPS}`).run(warehouseId, productId);
+    for (const l of lots) if (!db.prepare(`SELECT 1 FROM neg_links WHERE lot_id = ? AND open_qty > ${EPS}`).get(l)) db.prepare('UPDATE lots SET provisional = 0 WHERE id = ?').run(l);
+    return { docId: id, qty, cost };
+  })();
+}
+// Once (2026-12-09): "Mayizli tvorog KG" stood below zero at a stage (poured from the stage
+// while it really came from a warehouse) — wiped out at no cost.
+export function clearMayizliMinus(db) {
+  if (getSetting(db, 'fix_mayizli_minus_v1')) return;
+  const rows = db.prepare(`SELECT m.warehouse_id, m.product_id FROM stock_moves m JOIN warehouses w ON w.id = m.warehouse_id JOIN products p ON p.id = m.product_id
+    WHERE w.is_stage = 1 AND p.kind = 'semi' AND lower(p.name) LIKE '%mayizli%tvorog%'
+    GROUP BY m.warehouse_id, m.product_id HAVING SUM(m.qty) < -${EPS}`).all();
+  for (const r of rows) clearNegative(db, { warehouseId: r.warehouse_id, productId: r.product_id });
+  setSetting(db, 'fix_mayizli_minus_v1', '1');
 }
 
 // The warehouse product all collected milk becomes ("Yog'li sut", a main raw material).

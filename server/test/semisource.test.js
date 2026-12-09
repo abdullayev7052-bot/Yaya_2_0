@@ -53,9 +53,40 @@ test('Quyish: a bought semi-finished product is taken from its warehouse, not th
   const cost = db.prepare("SELECT ROUND(-SUM(cost), 2) c FROM stock_moves WHERE product_id = ? AND warehouse_id = ? AND kind = 'consume'").get(tvorog, semiWh).c;
   assert.equal(cost, 2400000, 'taken at its purchase cost');
 
-  // 60 × 0.4 = 24 kg: no place has enough → the stage before goes below zero, as before
+  // 60 × 0.4 = 24 kg: nothing came from the stage before and the warehouse has only 20 →
+  // from the warehouse (below zero there), never a minus at the stage (2026-12-09)
   const t2 = await post(TP, '/api/erp/prod/tasks', { recipeId: pourId, units: 60 });
   await post(TP, `/api/erp/prod/tasks/${t2.id}/complete`, {}, 'pour 60');
-  assert.equal(bal(S.produce, tvorog), -24);
-  assert.equal(bal(semiWh, tvorog), 20);
+  assert.equal(bal(S.produce, tvorog), 0, 'the stage before stays at zero');
+  assert.equal(bal(semiWh, tvorog), -4);
+
+  // a quyma kept in Tayyor mahsulot ombori (Omborda qoldirish / bought there) is packed from there
+  const op = await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.finished }, lines: [{ productId: tvorog, qty: 10, unitCost: 30000 }] });
+  assert.ok(op.id);
+  const t3 = await post(TP, '/api/erp/prod/tasks', { recipeId: pourId, units: 20 });
+  await post(TP, `/api/erp/prod/tasks/${t3.id}/complete`, {}, 'pour 20');
+  assert.equal(bal(S.finished, tvorog), 2);
+  assert.equal(bal(S.produce, tvorog), 0);
+
+  // 10 × 0.4 = 4 kg, only 2 kg there: still from there (below zero), not the stage
+  db.prepare("UPDATE warehouses SET active = 0 WHERE id = ?").run(semiWh);
+  const t4 = await post(TP, '/api/erp/prod/tasks', { recipeId: pourId, units: 10 });
+  await post(TP, `/api/erp/prod/tasks/${t4.id}/complete`, {}, 'pour 10');
+  assert.equal(bal(S.finished, tvorog), -2);
+  assert.equal(bal(S.produce, tvorog), 0);
+  // with no place holding any, the stage before goes below zero, as before
+  const t5 = await post(TP, '/api/erp/prod/tasks', { recipeId: pourId, units: 5 });
+  await post(TP, `/api/erp/prod/tasks/${t5.id}/complete`, {}, 'pour 5');
+  assert.equal(bal(S.produce, tvorog), -2);
+
+  // a wrong minus at a stage is wiped out at no cost (nothing to Foyda-zarar)
+  const { clearNegative } = await import('../src/erp/stock.js');
+  const pnl0 = db.prepare('SELECT COALESCE(ROUND(SUM(amount), 2), 0) a FROM pnl_entries').get().a;
+  const r = clearNegative(db, { warehouseId: S.produce, productId: tvorog });
+  assert.equal(r.qty, 2);
+  assert.equal(bal(S.produce, tvorog), 0);
+  const val = db.prepare('SELECT ROUND(COALESCE(SUM(cost), 0), 2) c FROM stock_moves WHERE product_id = ? AND warehouse_id = ?').get(tvorog, S.produce).c;
+  assert.equal(val, 0, 'no value left at the stage');
+  assert.equal(db.prepare('SELECT COALESCE(ROUND(SUM(amount), 2), 0) a FROM pnl_entries').get().a, pnl0, 'no expense');
+  assert.equal(clearNegative(db, { warehouseId: S.produce, productId: tvorog }), null, 'nothing to clear twice');
 });

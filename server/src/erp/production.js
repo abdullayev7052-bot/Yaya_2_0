@@ -849,11 +849,22 @@ function inputSource(db, { t, r, productId, qty, status = null }) {
   // A semi-finished product (quyma) is sometimes bought or kept in a warehouse: when the stage
   // before cannot give it all, a warehouse that has enough gives it, instead of pushing the
   // stage below zero.
+  // 2026-12-09: when nothing came from the stage before (it holds none), a warehouse that holds
+  // it gives it — the one with enough, else the one with most (below zero there) — never a minus
+  // at the stage before.
   if (!store && p?.kind === 'semi') {
     const full = prevs.find((id) => bal(id) >= qty - EPS);
     if (full) return { h: { warehouseId: full }, allowNeg: true };
-    const w = storesOf(db, productId, t.user_id, bal).find((id) => !prevs.includes(id) && bal(id) >= qty - EPS);
+    // warehouses, and Tayyor mahsulot ombori (a quyma kept there by "Omborda qoldirish" or bought)
+    const fin = stageByCode(db, 'finished')?.id;
+    const stores = [...storesOf(db, productId, t.user_id, bal), ...(fin ? [fin] : [])].filter((id) => !prevs.includes(id) && id !== t.stage_id)
+      .sort((a, b) => (bal(b) > EPS) - (bal(a) > EPS));
+    const w = stores.find((id) => bal(id) >= qty - EPS);
     if (w) return { h: { warehouseId: w } };
+    if (!prevs.some((id) => bal(id) > EPS)) {
+      const most = stores.find((id) => bal(id) > EPS);
+      if (most) return { h: { warehouseId: most }, allowNeg: true };
+    }
   }
   // made by the stage before: from there, below zero if more is used (only what lives at stages)
   const prevHas = store ? null : prevs.find((id) => bal(id) > EPS) ?? (p?.kind === 'semi' ? prevs[0] : null);

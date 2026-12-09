@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Quyma ombordan olinadi (oldingi bosqichda yo'q bo'lsa), Mayizli tvorog minusi tozalandi, 2026-12-09
+- Quyish / Qadoqlash: tex karta bo'yicha oldingi bosqichda bu quyma umuman yo'q bo'lsa (u yerdan hech narsa o'tmagan), quyma omborda bori bo'lsa o'sha ombordan olinadi: avval yetarli bo'lgan ombordan, bo'lmasa eng ko'p turganidan (o'sha ombor minusga tushadi). Bosqich minusga tushmaydi. Tayyor mahsulot ombori ham manba ("Omborda qoldirish" bilan qoldirilgan yoki o'sha yerga sotib olingan quyma). Hech qayerda yo'q bo'lsa — avvalgidek oldingi bosqich minusga.
+- Bir martalik: bosqichdagi "Mayizli tvorog KG" minus qoldig'i xarajatsiz nolga tushirildi (Foyda-zararga hech narsa yozilmaydi; undan qadoqlangan mahsulot tannarxi o'zgarmaydi). Hujjat turi "MQ — Minus qoldiqni tozalash".
+
 ## Android ilova 2.12.0 (24): inventarizatsiya ombor va holat bo'yicha, Omborda qoldirish, Kassadan kassaga, 2026-12-09
 - Telefon ilovasiga 2026-12-07 – 12-09 dagi ilova o'zgarishlari kiradi: Tuzatish kartasi, tex karta ✕, Bugun → to'g'ridan-to'g'ri boshlash, "+ Qo'shish", qayta ishlash jami, summalar guruhlanadi; inventarizatsiyada ombor tanlash va har holat (Yangi / Yuvilgan / Muddati o'tgan) alohida qator; quyish oynasida "Omborda qoldirish" va sariq "Bosqichda"; Moliya → "⇄ Kassadan kassaga".
 
