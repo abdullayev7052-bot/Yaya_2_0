@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Bosqichda qolib ketgan qoldiqlar tozalandi, 2026-12-09
+- Bir martalik: Issiqxonadagi "Qatiq 5%" 1 dona va Sovuqxonadagi "Smetana 25%" −1 dona xarajatsiz nolga tushirildi — Foyda-zararga va boshqa hisob-kitoblarga hech narsa yozilmaydi (hujjat MQ — "Qoldiqni xarajatsiz tozalash").
+- Ichki: musbat qoldiqni ham xarajatsiz tozalash imkoni (o'z partiyalari bilan chiqadi).
+
 ## Kontragent profili, Kassa filtrlari, "Kim bajardi", 2026-12-09
 - Kontragentlar → kontragentni ochganda yangi **profil**: chapda ism, bo'limlari, balans, birinchi / oxirgi harakat, telefon, manzil, Tahrirlash / Joylashuv; o'ngda bo'limlar, hammasida bir xil sana oralig'i (30 kun / 90 kun / 1 yil / Hammasi):
   - **Dashboard**: har bo'lim (mijoz, ta'minotchi, xonadon) uchun oxirgi xarid / topshirish necha kun oldin, 90 kun ichida soni va summasi, davrdagi sotuv / qaytarish (xonadonda sut kg), o'rtacha; davrda kirim / chiqim, davr boshi va oxiridagi balans; 12 oylik grafik (savdo, kirim, chiqim).

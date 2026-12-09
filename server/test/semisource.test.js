@@ -89,4 +89,15 @@ test('Quyish: a bought semi-finished product is taken from its warehouse, not th
   assert.equal(val, 0, 'no value left at the stage');
   assert.equal(db.prepare('SELECT COALESCE(ROUND(SUM(amount), 2), 0) a FROM pnl_entries').get().a, pnl0, 'no expense');
   assert.equal(clearNegative(db, { warehouseId: S.produce, productId: tvorog }), null, 'nothing to clear twice');
+
+  // a leftover above zero at a stage is wiped out at no cost as well
+  const { clearLeftover } = await import('../src/erp/stock.js');
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.pour }, lines: [{ productId: tvorog, qty: 1, unitCost: 30000 }] });
+  assert.equal(bal(S.pour, tvorog), 1);
+  const pnl1 = db.prepare('SELECT COALESCE(ROUND(SUM(amount), 2), 0) a FROM pnl_entries').get().a;
+  assert.equal(clearLeftover(db, { warehouseId: S.pour, productId: tvorog }).qty, -1);
+  assert.equal(bal(S.pour, tvorog), 0);
+  assert.equal(db.prepare('SELECT ROUND(COALESCE(SUM(cost), 0), 2) c FROM stock_moves WHERE product_id = ? AND warehouse_id = ?').get(tvorog, S.pour).c, 0, 'no value left');
+  assert.equal(db.prepare('SELECT COALESCE(ROUND(SUM(amount), 2), 0) a FROM pnl_entries').get().a, pnl1, 'no expense');
+  assert.equal(clearLeftover(db, { warehouseId: S.pour, productId: tvorog }), null);
 });

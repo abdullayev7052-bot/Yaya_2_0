@@ -65,7 +65,7 @@ export const DOC_TYPES = {
   reprocess: { label: 'Qayta ishlash', prefix: 'QI' },
   cost_set: { label: "Tannarx o'zgarishi", prefix: 'TO' },
   prod_fix: { label: 'Ishlab chiqarish tuzatishi', prefix: 'IT' },
-  neg_clear: { label: "Minus qoldiqni tozalash", prefix: 'MQ' },
+  neg_clear: { label: "Qoldiqni xarajatsiz tozalash", prefix: 'MQ' },
 };
 // Lot statuses: containers and labels come back "Yuvilgan" (washed) from Oxliq;
 // returned goods are "Muddati o'tgan".
@@ -988,6 +988,38 @@ export function clearMayizliMinus(db) {
     GROUP BY m.warehouse_id, m.product_id HAVING SUM(m.qty) < -${EPS}`).all();
   for (const r of rows) clearNegative(db, { warehouseId: r.warehouse_id, productId: r.product_id });
   setSetting(db, 'fix_mayizli_minus_v1', '1');
+}
+
+// A wrong leftover at a place (above or below zero) is wiped out at no cost (user request
+// 2026-12-09): a minus as in clearNegative; a plus leaves by its own lots at their cost, and
+// nothing reaches Foyda-zarar or any other report (doc MQ).
+export function clearLeftover(db, { warehouseId, productId, note = null, actor = 'system' }) {
+  const bal = r3(productBalance(db, { warehouseId }, productId));
+  if (bal < -EPS) return clearNegative(db, { warehouseId, productId, note, actor });
+  if (!(bal > EPS)) return null;
+  return db.transaction(() => {
+    const p = db.prepare('SELECT name FROM products WHERE id = ?').get(productId);
+    const id = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, from_wh, source, note, created_by, posted_by, posted_at)
+      VALUES (?, 'neg_clear', ?, 'posted', ?, ?, 'system', ?, ?, ?, ?)`).run(randomUUID(), nextNumber(db, 'neg_clear'), nowIso(), warehouseId,
+      note ?? `${p?.name ?? 'Mahsulot'}: bosqichda qolib ketgan qoldiq xarajatsiz tozalandi`, actor, actor, nowIso()).lastInsertRowid);
+    const ctx = { doc: getDoc(db, id), at: nowIso(), touched: new Set() };
+    const lid = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, sort) VALUES (?, ?, ?, 0)').run(id, productId, bal).lastInsertRowid);
+    takeOut(db, ctx, { productId, h: { warehouseId }, qty: bal, lineId: lid, kind: 'settle', allowNeg: true });
+    return { docId: id, qty: -bal };
+  })();
+}
+// Once (2026-12-09): "Qatiq 5%" 1 dona left in Issiqxona and "Smetana 25%" -1 dona in
+// Sovuqxona — wiped out at no cost.
+export function clearStageLeftoversV1(db) {
+  if (getSetting(db, 'fix_stage_leftovers_v1')) return;
+  const pick = [['incubator', 'qatiq 5%'], ['cold', 'smetana 25%']];
+  for (const [code, name] of pick) {
+    for (const r of db.prepare(`SELECT m.warehouse_id, m.product_id FROM stock_moves m JOIN warehouses w ON w.id = m.warehouse_id JOIN products p ON p.id = m.product_id
+      WHERE w.is_stage = 1 AND w.stage_code = ? AND lower(trim(p.name)) = ? GROUP BY m.warehouse_id, m.product_id HAVING ABS(SUM(m.qty)) > ${EPS}`).all(code, name)) {
+      clearLeftover(db, { warehouseId: r.warehouse_id, productId: r.product_id });
+    }
+  }
+  setSetting(db, 'fix_stage_leftovers_v1', '1');
 }
 
 // The warehouse product all collected milk becomes ("Yog'li sut", a main raw material).
