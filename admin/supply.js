@@ -1,7 +1,7 @@
 'use strict';
 
-// "Ta'minot" section of the panel: purchases from suppliers (each product to its own
-// warehouse, FIFO lots, payments from any cashbox), returns to suppliers, and the
+// "Ta'minot" section of the panel: purchases from suppliers (the whole document to one
+// chosen warehouse, FIFO lots, payments from any cashbox), returns to suppliers, and the
 // suppliers (ta'minotchilar) with their balance. Talks to /api/erp/supply.
 // Loaded after finance.js (it takes over the old "Yetkazib beruvchilar" page).
 
@@ -59,7 +59,9 @@ views['supply-new'] = async (v) => {
   const type = q.get('type') === 'vendor_return' ? 'vendor_return' : 'purchase';
   const buy = type === 'purchase';
   let vendorId = q.get('vendorId') || '';
-  let meta = await supApi('GET', `/meta${vendorId ? `?vendorId=${vendorId}` : ''}`);
+  let whId = '';
+  const metaUrl = () => `/meta?${new URLSearchParams(Object.entries({ vendorId, warehouseId: whId }).filter(([, x]) => x))}`;
+  let meta = await supApi('GET', metaUrl());
   const lines = []; // { productId, qty, price }
   const pays = [];  // { cashboxId, methodId, amount }
   const cashMethod = meta.methods.find((m) => m.name === 'Naqd')?.id ?? meta.methods[0]?.id ?? '';
@@ -69,8 +71,9 @@ views['supply-new'] = async (v) => {
       <div class="row">
         <label>${buy ? 'Sana' : 'Vaqt'}<input type="datetime-local" id="date" value="${nowLocalInput()}" ${buy ? '' : 'disabled'}></label>
         <label style="flex:2">Ta'minotchi<select id="vend"><option value="">— tanlang —</option>${meta.vendors.map((x) => `<option value="${x.id}" ${String(x.id) === vendorId ? 'selected' : ''}>${esc(x.name)}${x.phone ? ` · ${esc(x.phone)}` : ''}</option>`).join('')}</select></label>
+        <label style="flex:2">${buy ? 'Qaysi omborga' : 'Qaysi ombordan'}<select id="wh"><option value="">— omborni tanlang —</option>${meta.warehouses.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join('')}</select></label>
         ${buy ? '' : '<label style="flex:2">Sabab<input id="reason" placeholder="masalan: singan, sifatsiz"></label>'}
-      </div></div>
+      </div><p class="muted" style="margin:6px 0 0">Bitta hujjat — bitta ombor: hamma mahsulot ${buy ? 'shu omborga kiradi' : 'shu ombordan chiqadi'}.</p></div>
     <div class="card"><div id="lines"></div>
       <label style="margin-top:8px">Mahsulot qo'shish<select id="addP"><option value="">— qidiring yoki tanlang —</option></select></label></div>
     ${buy ? '<div class="card"><h2>To\'lov</h2><div id="pays"></div><button class="ghost small" id="addPay" style="margin-top:8px">+ To\'lov qo\'shish</button><p class="muted" style="margin:6px 0 0">To\'lanmagan qismi ta\'minotchiga qarz bo\'lib yoziladi. Istalgan kassadan (agentlar kassasidan ham) to\'lash mumkin.</p></div>' : ''}
@@ -93,9 +96,9 @@ views['supply-new'] = async (v) => {
   };
   const drawLines = () => {
     const P = prod();
-    $('#lines', v).innerHTML = lines.length ? `<div class="table-wrap"><table><thead><tr><th>Nomi</th><th>Birlik</th><th class="num">Mavjud miqdori</th><th>Ombori</th><th class="num">Miqdor</th>
+    $('#lines', v).innerHTML = lines.length ? `<div class="table-wrap"><table><thead><tr><th>Nomi</th><th>Birlik</th><th class="num">${whId ? 'Shu omborda' : 'Mavjud miqdori'}</th><th class="num">Miqdor</th>
       <th class="num">${buy ? 'Kirim narxi' : 'Narx'}</th><th class="num">Jami</th><th></th></tr></thead><tbody>
-      ${lines.map((l, i) => { const p = P[l.productId]; return `<tr data-i="${i}"><td><b>${esc(p?.name ?? l.productId)}</b></td><td>${esc(p?.unit ?? '')}</td><td class="num">${fmtNum(p?.stock ?? 0, 3)}</td><td class="muted">${esc(p?.warehouse ?? '—')}</td>
+      ${lines.map((l, i) => { const p = P[l.productId]; return `<tr data-i="${i}"><td><b>${esc(p?.name ?? l.productId)}</b></td><td>${esc(p?.unit ?? '')}</td><td class="num">${fmtNum(p?.stock ?? 0, 3)}</td>
         <td class="num"><input data-k="qty" type="number" min="0" step="any" value="${esc(l.qty)}" style="width:100px"></td>
         <td class="num"><input data-k="price" type="number" min="0" step="any" value="${esc(l.price)}" style="width:110px">${p?.last_price != null ? `<div class="muted" style="font-size:12px">oxirgi: ${fmtMoney(p.last_price)}</div>` : ''}</td>
         <td class="num" data-sum="${i}">${fmtMoney((Number(l.qty) || 0) * (Number(l.price) || 0))}</td><td><button class="ghost small" data-del="${i}">✕</button></td></tr>`; }).join('')}</tbody></table></div>`
@@ -111,9 +114,10 @@ views['supply-new'] = async (v) => {
     drawSum();
   };
   drawLines(); drawPays();
+  $('#wh', v).onchange = act(async (e) => { whId = e.target.value; meta = await supApi('GET', metaUrl()); drawLines(); });
   $('#vend', v).onchange = act(async (e) => {
     vendorId = e.target.value;
-    meta = await supApi('GET', `/meta${vendorId ? `?vendorId=${vendorId}` : ''}`);
+    meta = await supApi('GET', metaUrl());
     if (!buy) for (const l of lines) { const p = prod()[l.productId]; if (p?.last_price != null && l.price === '') l.price = p.last_price; }
     drawLines();
   });
@@ -142,7 +146,8 @@ views['supply-new'] = async (v) => {
   $('#cancel', v).onclick = () => setHash(buy ? 'supply-purchases' : 'supply-returns', {});
   $('#save', v).onclick = act(async () => {
     $('#err', v).textContent = '';
-    const body = { uuid: crypto.randomUUID(), vendorId: Number(vendorId), note: $('#note', v).value || null,
+    if (!whId) { $('#err', v).textContent = 'Omborni tanlang'; return; }
+    const body = { uuid: crypto.randomUUID(), vendorId: Number(vendorId), warehouseId: Number(whId), note: $('#note', v).value || null,
       lines: lines.map((l) => ({ productId: l.productId, qty: Number(l.qty), price: l.price === '' ? null : Number(l.price) })) };
     if (buy) {
       body.date = new Date($('#date', v).value).toISOString();
@@ -163,7 +168,7 @@ views['supply-doc'] = async (v) => {
   v.innerHTML = `<p><a href="#${back[0]}">← ${back[1]}</a></p>
     <div class="card"><div class="row" style="justify-content:space-between"><h2>${esc(d.type_label)} ${esc(d.label)} ${supBadge(d.status)}</h2>
       ${supManage() && d.status === 'posted' ? '<button class="ghost danger" id="cancelDoc">Bekor qilish</button>' : ''}</div>
-      <p>Ta'minotchi: <a href="#vendor?id=${d.vendor_id}"><b>${esc(d.vendor ?? '')}</b></a> · ${fmtDate(d.doc_date)} · ${esc((d.created_by ?? '').replace(/^user:/, ''))}</p>
+      <p>Ta'minotchi: <a href="#vendor?id=${d.vendor_id}"><b>${esc(d.vendor ?? '')}</b></a>${d.warehouse ? ` · Ombor: <b>${esc(d.warehouse)}</b>` : ''} · ${fmtDate(d.doc_date)} · ${esc((d.created_by ?? '').replace(/^user:/, ''))}</p>
       ${d.reason ? `<p>Sabab: ${esc(d.reason)}</p>` : d.note ? `<p class="muted">${esc(d.note)}</p>` : ''}
       ${d.status === 'cancelled' ? `<p class="err">Bekor qilindi: ${esc(d.cancel_reason ?? '')} (${esc((d.cancelled_by ?? '').replace(/^user:/, ''))}, ${fmtDate(d.cancelled_at)})</p>` : ''}</div>
     ${d.lines.length ? `<div class="card table-wrap"><table><thead><tr><th>Mahsulot</th><th>Ombori</th><th class="num">Miqdor</th><th class="num">Narx</th><th class="num">Jami</th>${d.type === 'vendor_return' && costs() ? '<th class="num">Tannarx</th>' : ''}</tr></thead><tbody>

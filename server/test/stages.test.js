@@ -471,21 +471,17 @@ test('Reja: finished products per day; the technologist sees quyma kg, the poure
   void wh; void db;
 });
 
-test("each product has its own warehouse by kind: opening by kind, a new kind moves the stock; production takes from it", async () => {
+test("no standard warehouse: opening names its warehouse; a new kind moves nothing; production takes from where it is", async () => {
   const { app, db, b, T, post, wh, p, r } = await plant();
   const glue = await post(b, '/api/erp/products', { name: 'Yelim', kind: 'raw', unit: 'kg' });
   const lid = await post(b, '/api/erp/products', { name: 'Qopqoq', kind: 'pack', unit: 'dona' });
-  const d = await post(b, '/api/erp/docs', { type: 'opening', to: 'auto', lines: [{ productId: glue.id, qty: 5, unitCost: 100 }, { productId: lid.id, qty: 50, unitCost: 10 }] });
-  assert.equal(d.docs.length, 2, 'one document per warehouse');
-  assert.equal(bal(db, wh.store, glue.id).q, 5);
-  assert.equal(bal(db, wh.pack, lid.id).q, 50);
-  // semi-finished goods have no warehouse of their own
-  assert.equal((await call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: 'auto', lines: [{ productId: p.siyro, qty: 1, unitCost: 1 }] })).status, 400);
-  // the glue becomes packaging: its stock moves to the packaging warehouse at once, value kept
+  assert.equal((await call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: 'auto', lines: [{ productId: glue.id, qty: 5, unitCost: 100 }] })).status, 400, 'a warehouse must be chosen');
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: wh.store }, lines: [{ productId: glue.id, qty: 5, unitCost: 100 }, { productId: lid.id, qty: 50, unitCost: 10 }] });
+  assert.deepEqual([bal(db, wh.store, glue.id).q, bal(db, wh.store, lid.id).q, bal(db, wh.pack, lid.id).q], [5, 50, 0], 'any product in any warehouse');
+  // the glue becomes packaging: nothing moves, the stock stays where it is
   const ch = await call(app, 'PATCH', `/api/erp/products/${glue.id}`, b, { kind: 'pack' });
-  assert.equal(ch.body.moved, 1);
-  assert.equal(bal(db, wh.store, glue.id).q, 0);
-  assert.deepEqual(bal(db, wh.pack, glue.id), { q: 5, c: 500 });
+  assert.equal(ch.body.moved, 0);
+  assert.deepEqual(bal(db, wh.store, glue.id), { q: 5, c: 500 });
   // the technologist takes cream from the raw warehouse even without keeping it
   db.prepare('DELETE FROM warehouse_keepers WHERE warehouse_id = ?').run(wh.store);
   const t = await post(T.tech, '/api/erp/prod/tasks', { recipeId: r.r5.id, milkQty: 320 });
@@ -555,32 +551,12 @@ test('delete the current production work: pouring first (it used the quyma), the
   assert.equal((await call(app, 'POST', '/api/erp/prod/delete-active', T.tech, { stage: 'produce', password: 'pass1234' })).status, 403);
 });
 
-test('Ombor turlari: a type lists product kinds and has one warehouse; moving "Etiketka" to its own type moves its stock', async () => {
+test('"Ombor turlari" is gone: no API; labels go to the warehouse the document names', async () => {
   const { app, db, b, post, wh } = await plant();
+  assert.equal((await call(app, 'GET', '/api/erp/warehouse-types', b)).status, 404);
   const label = await post(b, '/api/erp/products', { name: 'Etiketka 5%', kind: 'label', unit: 'dona' });
-  await post(b, '/api/erp/docs', { type: 'opening', to: 'auto', lines: [{ productId: label.id, qty: 300, unitCost: 20 }] });
-  assert.equal(bal(db, wh.pack, label.id).q, 300, 'labels start with packaging');
-  const { types } = (await call(app, 'GET', '/api/erp/warehouse-types', b)).body;
-  const packType = types.find((t) => t.product_kinds.includes('label'));
-  assert.equal(packType.warehouse_id, wh.pack);
-  // a kind can be in one type only
-  assert.equal((await call(app, 'POST', '/api/erp/warehouse-types', b, { name: 'Etiketka ombori', productKinds: ['label'], warehouseId: 'new' })).status, 400);
-  // a warehouse serves one type only
-  await call(app, 'PATCH', `/api/erp/warehouse-types/${packType.id}`, b, { productKinds: ['pack'] });
-  assert.equal((await call(app, 'POST', '/api/erp/warehouse-types', b, { name: 'Etiketka ombori', productKinds: ['label'], warehouseId: wh.pack })).status, 400);
-  // its own type with a new warehouse: the labels move there at once
-  const r = await post(b, '/api/erp/warehouse-types', { name: 'Etiketka ombori', productKinds: ['label'], warehouseId: 'new' });
-  assert.equal(r.moved, 1);
-  const lw = r.type.warehouse_id;
-  assert.equal(db.prepare('SELECT name FROM warehouses WHERE id = ?').get(lw).name, 'Etiketka ombori');
-  assert.equal(bal(db, wh.pack, label.id).q, 0);
-  assert.deepEqual(bal(db, lw, label.id), { q: 300, c: 6000 });
-  // a new label product goes there too
-  const l2 = await post(b, '/api/erp/products', { name: 'Etiketka 10%', kind: 'label', unit: 'dona' });
-  await post(b, '/api/erp/docs', { type: 'opening', to: 'auto', lines: [{ productId: l2.id, qty: 10, unitCost: 20 }] });
-  assert.equal(bal(db, lw, l2.id).q, 10);
-  // a type with kinds cannot be deleted; an empty one can
-  assert.equal((await call(app, 'DELETE', `/api/erp/warehouse-types/${r.id}`, b)).status, 400);
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: wh.store }, lines: [{ productId: label.id, qty: 300, unitCost: 20 }] });
+  assert.deepEqual([bal(db, wh.store, label.id).q, bal(db, wh.pack, label.id).q], [300, 0]);
 });
 
 test("Sotuvga o'tkazish: the technologist sends whole / skim milk straight to the finished-goods warehouse; the close report counts it; skim needs the cream", async () => {

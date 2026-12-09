@@ -22,8 +22,7 @@ test('Quyish: a bought semi-finished product is taken from its warehouse, not th
 
   const W = async (body) => (await post(b, '/api/erp/warehouses', body)).id;
   const pack = await W({ name: 'Idish ombori', kind: 'pack', keepers: [u.keep, u.pour] });
-  const semiWh = (await post(b, '/api/erp/warehouse-types', { name: 'Yarim tayyor', productKinds: ['semi'], warehouseId: 'new' }, 'semi type')).type.warehouse_id;
-  assert.ok(semiWh);
+  const semiWh = await W({ name: 'Yarim tayyor', kind: 'general' }); // any warehouse (no standard one)
   const S = Object.fromEntries((await ok(call(app, 'GET', '/api/erp/prod/stages', b), 'stages')).map((x) => [x.code, x.id]));
   for (const [code, list] of Object.entries({ produce: [u.tech], pour: [u.pour], finished: [u.keep] })) await ok(call(app, 'PUT', `/api/erp/prod/stages/${S[code]}`, b, { keepers: list }), code);
   grant(db, u.pour, 'prod.incubator');

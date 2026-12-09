@@ -292,28 +292,36 @@ export function InventoryForm({ docId, onBack, onDone }) {
   const [preview, setPreview] = useState(null);
   const [saved, setSaved] = useState(docId ?? null);
   const [busy, setBusy] = useState(false);
-  // No warehouse is asked: every product is counted in its own kind's warehouse, so the book
-  // is what the warehouses this person keeps hold.
-  const warehouses = data ? data.mine.warehouses : [];
-  const whId = 'auto';
-  const book = (() => {
-    const by = new Map();
-    for (const w of warehouses) for (const r of w.rows ?? []) if (!by.has(r.product_id)) by.set(r.product_id, r);
-    return [...by.values()];
-  })();
-  // Counted values: from the saved draft, else empty (the person types what they see).
-  const cnt = counts ?? Object.fromEntries((data?.doc?.lines ?? []).map((l) => [l.product_id, String(l.qty)]));
-  const listed = [...book.map((r) => ({ id: r.product_id, name: r.product, unit: r.unit })),
+  // One warehouse per count (2026-12-09): the places this person keeps that can be counted
+  // (warehouses, the Tayyor mahsulot and Vozvrat ombori — not production stages).
+  const countable = new Set((data?.meta?.warehouses ?? []).filter((w) => w.count).map((w) => w.id));
+  const warehouses = data ? data.mine.warehouses.filter((w) => countable.has(w.id)) : [];
+  const [pick, setPick] = useState(null);
+  const whId = data?.doc?.to?.warehouseId ?? pick ?? (warehouses.length === 1 ? warehouses[0].id : null);
+  // what each product may be counted as there: Yangi / Yuvilgan / Muddati o'tgan
+  const [stMap, setStMap] = useState({});
+  useEffect(() => {
+    if (!whId) return;
+    api.erp('GET', `/statuses?warehouseId=${whId}`).then((r) => setStMap(r.statuses)).catch(() => setStMap({}));
+  }, [whId]);
+  const ST = data?.meta?.lotStatuses ?? { new: 'Yangi', washed: 'Yuvilgan', expired: "Muddati o'tgan" };
+  const sts = (pid) => stMap[pid] ?? ['new'];
+  const book = (warehouses.find((w) => w.id === whId)?.rows ?? []);
+  // Counted values: from the saved draft, else empty (the person types what they see). One row per product and status.
+  const cnt = counts ?? Object.fromEntries((data?.doc?.lines ?? []).map((l) => [`${l.product_id}:${l.status ?? 'new'}`, String(l.qty)]));
+  const rowsOf = (p) => sts(p.id).map((st) => ({ ...p, st, key: `${p.id}:${st}` }));
+  const base = [...book.map((r) => ({ id: r.product_id, name: r.product, unit: r.unit })),
     ...extra.filter((p) => !book.some((r) => r.product_id === p.id))];
-  for (const l of data?.doc?.lines ?? []) if (!listed.some((x) => x.id === l.product_id)) listed.push({ id: l.product_id, name: l.product, unit: l.unit });
-  const lines = listed.filter((p) => cnt[p.id] !== undefined && cnt[p.id] !== '').map((p) => ({ productId: p.id, qty: toNumber(cnt[p.id]) }));
-  const matches = query ? (data?.products ?? []).filter((p) => textMatch(p.name, query) && !listed.some((x) => x.id === p.id)).slice(0, 8) : [];
+  for (const l of data?.doc?.lines ?? []) if (!base.some((x) => x.id === l.product_id)) base.push({ id: l.product_id, name: l.product, unit: l.unit });
+  const listed = base.flatMap(rowsOf);
+  const lines = listed.filter((p) => cnt[p.key] !== undefined && cnt[p.key] !== '').map((p) => ({ productId: p.id, qty: toNumber(cnt[p.key]), status: p.st }));
+  const matches = query ? (data?.products ?? []).filter((p) => textMatch(p.name, query) && !base.some((x) => x.id === p.id)).slice(0, 8) : [];
 
   const save = async () => {
     const body = { lines, mode: 'partial' };
     if (saved) await api.erp('PUT', `/docs/${saved}`, body);
     else {
-      const d = await api.erp('POST', '/docs', { type: 'inventory', uuid: randomUUID(), to: 'auto', ...body }, { idempotent: true });
+      const d = await api.erp('POST', '/docs', { type: 'inventory', uuid: randomUUID(), to: { warehouseId: whId }, ...body }, { idempotent: true });
       setSaved(d.id);
       return d.id;
     }
@@ -343,7 +351,7 @@ export function InventoryForm({ docId, onBack, onDone }) {
             {!preview.lines.length && <Text style={s.text}>Farq yo'q — hisob va sanoq bir xil.</Text>}
             {preview.lines.map((l) => (
               <View key={l.id} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, borderBottomWidth: 1, borderColor: C.line }}>
-                <View style={{ flex: 1 }}><Text style={s.text}>{l.product}</Text><Text style={{ fontSize: 13, color: C.muted }}>Hisobda {fmtQty(l.book)} · sanaldi {fmtQty(l.qty)}</Text></View>
+                <View style={{ flex: 1 }}><Text style={s.text}>{l.product}{l.status && l.status !== 'new' ? ` · ${l.status_label ?? l.status}` : ''}</Text><Text style={{ fontSize: 13, color: C.muted }}>Hisobda {fmtQty(l.book)} · sanaldi {fmtQty(l.qty)}</Text></View>
                 <Text style={{ fontSize: 18, fontWeight: '700', color: l.diff < 0 ? C.err : C.ok }}>{l.diff > 0 ? '+' : ''}{fmtQty(l.diff)} {l.unit}</Text>
               </View>
             ))}
@@ -360,13 +368,24 @@ export function InventoryForm({ docId, onBack, onDone }) {
       <Header title="Inventarizatsiya" onBack={onBack} />
       <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <Err err={err} />
-        <View style={[s.card, { gap: 2 }]}>
-          <Text style={[s.muted, { fontSize: 13, marginBottom: 4 }]}>Har mahsulot o'z turidagi omborda sanaladi.</Text>
-          {!listed.length && <Text style={s.muted}>Omborda hisobda mahsulot yo'q. Pastdan qo'shing.</Text>}
-          {listed.map((p) => (
-            <QtyRow key={p.id} name={p.name} unit={p.unit} value={cnt[p.id] ?? ''} onChange={(v) => setCounts({ ...cnt, [p.id]: v })} />
-          ))}
-        </View>
+        {warehouses.length > 1 && !saved && (
+          <View style={[s.card, { gap: 8 }]}>
+            <Text style={s.muted}>Qaysi omborni sanaysiz?</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {warehouses.map((w) => <Chip key={w.id} label={w.name} on={whId === w.id} onPress={() => { setPick(w.id); setCounts(null); setExtra([]); }} />)}
+            </View>
+          </View>
+        )}
+        {!warehouses.length && <Text style={{ color: C.warn }}>Sizga sanaladigan ombor biriktirilmagan.</Text>}
+        {!!whId && (
+          <View style={[s.card, { gap: 2 }]}>
+            <Text style={[s.muted, { fontSize: 13, marginBottom: 4 }]}>{warehouses.find((w) => w.id === whId)?.name}: har holatini alohida kiriting (yangi / yuvilgan / muddati o'tgan).</Text>
+            {!listed.length && <Text style={s.muted}>Omborda hisobda mahsulot yo'q. Pastdan qo'shing.</Text>}
+            {listed.map((p) => (
+              <QtyRow key={p.key} name={p.name} hint={sts(p.id).length > 1 || p.st !== 'new' ? ST[p.st] : null} unit={p.unit} value={cnt[p.key] ?? ''} onChange={(v) => setCounts({ ...cnt, [p.key]: v })} />
+            ))}
+          </View>
+        )}
         <View style={[s.card, { gap: 8 }]}>
           <Text style={s.muted}>Hisobda yo'q mahsulot topildimi?</Text>
           <SearchBar value={query} onChange={setQuery} placeholder="🔍  Mahsulot nomi" />

@@ -2,16 +2,16 @@
 // finished goods sold by weight, e.g. tvorog) from suppliers (ta'minotchilar) —
 // everything except milk (collected milk comes from households; the main raw milk
 // is not bought here).
-// - Xarid: each line goes to its product's own warehouse ("Ombor turlari") as a new
+// - Xarid: the whole document goes to ONE warehouse chosen for it (2026-12-09), each line a new
 //   lot at the price paid, so costs follow FIFO. The supplier's balance grows by the
 //   total (positive = we owe them); payments (any cashbox, several of them) lower it.
-// - Qaytarish (to the supplier): goods leave their warehouse (FIFO lots, at cost);
+// - Qaytarish (to the supplier): goods leave the warehouse chosen for it (FIFO lots, at cost);
 //   the supplier's balance drops by qty × price (price = the last purchase price
 //   from this supplier, editable); the difference goes to profit and loss.
 // - Both can be cancelled: an exact reversal (stock back / out, payments back to
 //   their cashboxes, balances restored) — refused if the goods were already used.
 import { randomUUID } from 'node:crypto';
-import { StockError, addIn, cancelDocTx, getDoc, homeWarehouse, nextNumber, pnl, r2, r3, takeOut } from './stock.js';
+import { StockError, addIn, cancelDocTx, getDoc, isCountPlace, nextNumber, pnl, r2, r3, takeOut } from './stock.js';
 import { vendorBalance } from './finance.js';
 
 const fail = (msg) => { throw new StockError(msg); };
@@ -20,15 +20,16 @@ const J = (v) => { try { return v ? JSON.parse(v) : {}; } catch { return {}; } }
 const NOT_BOUGHT = ['milk', 'main_raw'];
 
 // what can be bought / returned: everything but milk, with the stock on hand
-export function supplyProducts(db, vendorId) {
+// warehouseId: the stock shown is that warehouse's (else all ordinary warehouses together)
+export function supplyProducts(db, vendorId, warehouseId = null) {
   const rows = db.prepare(`SELECT p.id, p.name, p.unit, p.kind FROM products p WHERE p.active = 1 AND p.has_variants = 0
     AND p.kind NOT IN (${NOT_BOUGHT.map(() => '?').join(',')}) ORDER BY p.name`).all(...NOT_BOUGHT);
-  const stock = new Map(db.prepare(`SELECT m.product_id, ROUND(SUM(m.qty), 3) q FROM stock_moves m JOIN warehouses w ON w.id = m.warehouse_id
-    WHERE w.is_stage = 0 AND w.kind <> 'vehicle' GROUP BY m.product_id`).all().map((r) => [r.product_id, r.q]));
+  const stock = new Map((warehouseId
+    ? db.prepare('SELECT product_id, ROUND(SUM(qty), 3) q FROM stock_moves WHERE warehouse_id = ? GROUP BY product_id').all(warehouseId)
+    : db.prepare(`SELECT m.product_id, ROUND(SUM(m.qty), 3) q FROM stock_moves m JOIN warehouses w ON w.id = m.warehouse_id
+    WHERE w.is_stage = 0 AND w.kind <> 'vehicle' GROUP BY m.product_id`).all()).map((r) => [r.product_id, r.q]));
   const last = vendorId ? lastPrices(db, vendorId) : {};
-  // only what has a warehouse of its own (semi-finished goods live on the stages)
-  return rows.map((p) => ({ ...p, stock: stock.get(p.id) ?? 0, last_price: last[p.id] ?? null,
-    warehouse: db.prepare('SELECT name FROM warehouses WHERE id = ?').get(homeWarehouse(db, p.id))?.name ?? null })).filter((p) => p.warehouse);
+  return rows.map((p) => ({ ...p, stock: stock.get(p.id) ?? 0, last_price: last[p.id] ?? null }));
 }
 // The last price paid to this supplier for each product.
 export function lastPrices(db, vendorId) {
@@ -38,9 +39,9 @@ export function lastPrices(db, vendorId) {
   return out;
 }
 
-function newDoc(db, type, { uuid, actor, userId, note, vendorId, date }) {
-  const id = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, vendor_id, source, note, created_by, created_by_id)
-    VALUES (?, ?, ?, 'draft', ?, ?, 'supply', ?, ?, ?)`).run(uuid, type, nextNumber(db, type), date ?? nowIso(), vendorId, note ? String(note).slice(0, 500) : null, actor, userId).lastInsertRowid);
+function newDoc(db, type, { uuid, actor, userId, note, vendorId, date, toWh = null, fromWh = null }) {
+  const id = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, vendor_id, source, note, created_by, created_by_id, to_wh, from_wh)
+    VALUES (?, ?, ?, 'draft', ?, ?, 'supply', ?, ?, ?, ?, ?)`).run(uuid, type, nextNumber(db, type), date ?? nowIso(), vendorId, note ? String(note).slice(0, 500) : null, actor, userId, toWh, fromWh).lastInsertRowid);
   const doc = getDoc(db, id);
   return { doc, ctx: { doc, at: nowIso(), touched: new Set() } };
 }
@@ -61,6 +62,16 @@ function productOf(db, id, i) {
   if (p.has_variants) fail(`"${p.name}": variantini tanlang`);
   return p;
 }
+// Where a purchase / return may go: ordinary warehouses and the Tayyor mahsulot ombori.
+export const supplyWarehouses = (db) => db.prepare("SELECT id, name, is_stage FROM warehouses WHERE active = 1 AND COALESCE(deleted, 0) = 0 AND kind <> 'vehicle' AND (is_stage = 0 OR stage_code = 'finished') ORDER BY is_stage, sort, name").all();
+// The one warehouse of a purchase / return: an ordinary warehouse or the Tayyor mahsulot ombori
+// (never a production stage, a vehicle or the Vozvrat ombori).
+function docWarehouse(db, id) {
+  const w = Number(id);
+  if (!w) fail('Omborni tanlang');
+  if (!isCountPlace(db, w) || db.prepare("SELECT 1 FROM warehouses WHERE id = ? AND stage_code = 'returns'").get(w)) fail("Bu joyga xarid qilinmaydi — omborni tanlang");
+  return w;
+}
 const dateOf = (v) => (v && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
 
 // ---------------------------------------------------------------- purchase
@@ -69,13 +80,12 @@ export function createSupplyPurchase(db, b, { actor, userId }) {
   const ex = db.prepare('SELECT * FROM docs WHERE uuid = ?').get(uuid);
   if (ex) return purchaseDetail(db, ex.id);
   const v = vendorOf(db, b.vendorId);
+  const wh = docWarehouse(db, b.warehouseId);
   const lines = (Array.isArray(b.lines) ? b.lines : []).map((l, i) => {
     const p = productOf(db, l.productId, i);
     const qty = r3(Number(l.qty)); const price = Number(l.price);
     if (!(qty > 0)) fail(`"${p.name}": miqdor noto'g'ri`);
     if (!(price >= 0)) fail(`"${p.name}": narx noto'g'ri`);
-    const wh = homeWarehouse(db, p.id);
-    if (!wh) fail(`"${p.name}": bu turdagi mahsulotning ombori yo'q (Ombor → Ombor turlari)`);
     return { p, qty, price: r2(price), wh };
   });
   if (!lines.length) fail('Kamida bitta mahsulot kiriting');
@@ -89,7 +99,7 @@ export function createSupplyPurchase(db, b, { actor, userId }) {
     x.box = box.name;
   }
   return db.transaction(() => {
-    const { doc, ctx } = newDoc(db, 'purchase', { uuid, actor, userId, note: b.note, vendorId: v.id, date: dateOf(b.date) });
+    const { doc, ctx } = newDoc(db, 'purchase', { uuid, actor, userId, note: b.note, vendorId: v.id, date: dateOf(b.date), toWh: wh });
     const before = vendorBalance(db, v.id);
     let total = 0;
     lines.forEach((l, i) => {
@@ -120,19 +130,18 @@ export function createVendorReturn(db, b, { actor, userId }) {
   const reason = String(b.reason ?? '').trim().slice(0, 300);
   if (!reason) fail('Sababini yozing');
   const last = lastPrices(db, v.id);
+  const wh = docWarehouse(db, b.warehouseId);
   const lines = (Array.isArray(b.lines) ? b.lines : []).map((l, i) => {
     const p = productOf(db, l.productId, i);
     const qty = r3(Number(l.qty));
     const price = l.price == null || l.price === '' ? last[p.id] : Number(l.price);
     if (!(qty > 0)) fail(`"${p.name}": miqdor noto'g'ri`);
     if (!(price >= 0)) fail(`"${p.name}": narxini yozing`);
-    const wh = homeWarehouse(db, p.id);
-    if (!wh) fail(`"${p.name}": ombori yo'q`);
     return { p, qty, price: r2(price), wh };
   });
   if (!lines.length) fail('Kamida bitta mahsulot kiriting');
   return db.transaction(() => {
-    const { doc, ctx } = newDoc(db, 'vendor_return', { uuid, actor, userId, note: reason, vendorId: v.id, date: dateOf(b.date) });
+    const { doc, ctx } = newDoc(db, 'vendor_return', { uuid, actor, userId, note: reason, vendorId: v.id, date: dateOf(b.date), fromWh: wh });
     const before = vendorBalance(db, v.id);
     let total = 0; let cost = 0;
     lines.forEach((l, i) => {
@@ -167,7 +176,7 @@ export function purchaseDetail(db, id) {
   const v = d.vendor_id ? db.prepare('SELECT id, name, phone FROM vendors WHERE id = ?').get(d.vendor_id) : null;
   return { id: d.id, type: d.type, type_label: LABEL[d.type][1], label: `${LABEL[d.type][0]}-${d.number}`, number: d.number, status: d.status, doc_date: d.doc_date,
     note: d.note, created_by: d.created_by, vendor_id: d.vendor_id, vendor: v?.name ?? m.vendor ?? null, cancelled_by: d.cancelled_by, cancelled_at: d.cancelled_at,
-    cancel_reason: d.cancel_reason, total: m.total ?? m.amount ?? 0, paid: m.paid ?? 0, debt: m.debt ?? null, cost: m.cost, reason: m.reason, payments: m.payments ?? [],
+    cancel_reason: d.cancel_reason, warehouse_id: d.to_wh ?? d.from_wh ?? null, warehouse: (d.to_wh ?? d.from_wh) ? db.prepare('SELECT name FROM warehouses WHERE id = ?').get(d.to_wh ?? d.from_wh)?.name : null, total: m.total ?? m.amount ?? 0, paid: m.paid ?? 0, debt: m.debt ?? null, cost: m.cost, reason: m.reason, payments: m.payments ?? [],
     balance_before: m.balance_before, balance_after: m.balance_after, lines, qty: r3(lines.reduce((a, l) => a + l.qty, 0)) };
 }
 export function listSupplyDocs(db, { type = 'purchase', from, to, vendorId, status, q } = {}) {

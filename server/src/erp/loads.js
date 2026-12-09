@@ -6,9 +6,9 @@
 // rejection the storekeeper fixes it and sends a new load.
 //
 // A load is one transfer document per source warehouse (each product's own
-// warehouse, "Ombor turlari"); its status follows its documents.
+// warehouse — where it really is); its status follows its documents.
 import { randomUUID } from 'node:crypto';
-import { StockError, cancelDocTx, createDoc, getDoc, homeWarehouse, postDoc, productBalance, r3, rejectDoc } from './stock.js';
+import { StockError, cancelDocTx, createDoc, getDoc, placeOf, postDoc, productBalance, r3, rejectDoc } from './stock.js';
 import { getSetting, setSetting } from '../settings.js';
 import { priceFor, shopBalance } from './sales.js';
 import { boxOf, boxText } from './box.js';
@@ -59,7 +59,7 @@ export function loadingSheet(db, { day, agentId }) {
   }
   const bx = boxOf(db);
   const totals = [...tot.values()].map((t) => {
-    const wh = homeWarehouse(db, t.product_id);
+    const wh = placeOf(db, t.product_id);
     return { ...t, box: bx(db.prepare('SELECT box_qty FROM products WHERE id = ?').get(t.product_id)?.box_qty), loaded: loaded.get(t.product_id) ?? 0, left: r3(Math.max(0, t.order_qty - (loaded.get(t.product_id) ?? 0))),
       warehouse_id: wh, stock: wh ? r3(productBalance(db, { warehouseId: wh }, t.product_id)) : null };
   }).sort((a, b) => a.product.localeCompare(b.product));
@@ -139,8 +139,8 @@ export function sendLoad(db, input, { actor, userId }) {
   const groups = new Map();
   const short = [];
   for (const l of lines.values()) {
-    const wh = Number(b.fromWarehouseId) || homeWarehouse(db, l.productId);
-    if (!wh) fail(`"${l.name}": ombori yo'q (Ombor turlari)`);
+    const wh = Number(b.fromWarehouseId) || placeOf(db, l.productId);
+    if (!wh) fail(`"${l.name}": qaysi ombordan olinishi topilmadi`);
     const qty = r3(l.orderQty + l.reserveQty);
     const allowNeg = db.prepare('SELECT allow_negative FROM warehouses WHERE id = ?').get(wh)?.allow_negative;
     const have = productBalance(db, { warehouseId: wh }, l.productId);

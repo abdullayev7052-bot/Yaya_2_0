@@ -11,7 +11,7 @@
 // The agent's balance (party_type 'agent') is apart from the cashbox and wages and
 // is not shown with today's work; only a writeoff at the agent's fault changes it.
 import { randomUUID } from 'node:crypto';
-import { StockError, createDoc, getDoc, homeWarehouse, nextNumber, pnl, postDoc, reasonLine, lossPnl, r3, rejectDoc, takeOut } from './stock.js';
+import { StockError, createDoc, getDoc, placeOf, nextNumber, pnl, postDoc, reasonLine, lossPnl, r3, rejectDoc, takeOut } from './stock.js';
 import { stageByCode } from './stages.js';
 import { ensureAgentCashbox } from './sales.js';
 
@@ -71,8 +71,8 @@ export function sendReturn(db, input, { actor, userId }) {
   for (const [kind, wh] of [['clean', v.warehouse_id], ['expired', v.expired_warehouse_id]]) {
     for (const r of stockRows(db, wh)) {
       if (r.qty < 0) fail(`"${r.product}": mashinada manfiy qoldiq — omborchiga ayting`);
-      const to = kind === 'clean' ? homeWarehouse(db, r.product_id) : ret;
-      if (!to) fail(`"${r.product}": qaytadigan ombor topilmadi (${kind === 'clean' ? 'Ombor turlari' : 'Vozvrat ombori'})`);
+      const to = kind === 'clean' ? placeOf(db, r.product_id) : ret;
+      if (!to) fail(`"${r.product}": qaytadigan ombor topilmadi (${kind === 'clean' ? 'Tayyor mahsulot ombori' : 'Vozvrat ombori'})`);
       const k = `${wh}>${to}`;
       if (!groups.has(k)) groups.set(k, { from: wh, to, lines: [] });
       groups.get(k).lines.push({ productId: r.product_id, qty: r.qty });
@@ -215,7 +215,7 @@ export function eveningSheet(db, { agentId, day }) {
   const ret = returnsWarehouse(db);
   return {
     day: d, agent, vehicle: v ? { id: v.id, name: v.name, plate: v.plate } : null,
-    clean: stockRows(db, v?.warehouse_id).map((r) => ({ ...r, status: 'new', to: db.prepare('SELECT name FROM warehouses WHERE id = ?').get(homeWarehouse(db, r.product_id))?.name ?? null })),
+    clean: stockRows(db, v?.warehouse_id).map((r) => ({ ...r, status: 'new', to: db.prepare('SELECT name FROM warehouses WHERE id = ?').get(placeOf(db, r.product_id))?.name ?? null })),
     expired: stockRows(db, v?.expired_warehouse_id).map((r) => ({ ...r, status: 'expired', to: db.prepare('SELECT name FROM warehouses WHERE id = ?').get(ret)?.name ?? null })),
     day_figures: { loaded: r3(loaded), visits: done.n ?? 0, skipped: visits.find((x) => x.status === 'skipped')?.n ?? 0, sale: r2(done.sale ?? 0), returns: r2(done.ret ?? 0),
       cash: r2(done.cash ?? 0), card: r2(done.card ?? 0), bank: r2(done.bank ?? 0),

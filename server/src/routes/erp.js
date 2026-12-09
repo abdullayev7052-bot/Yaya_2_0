@@ -11,7 +11,7 @@ import { ImageError, setPhoto } from '../images.js';
 import { cancelCostSet, costInfo, createCostSet, listCostSets } from '../erp/costset.js';
 import { PRODUCT_KINDS, REASON_EFFECTS, REASON_SECTIONS, SHAPES, STAGE_TYPES, WAREHOUSE_KINDS } from '../erp/schema.js';
 import {
-  DOC_TYPES, StockError, addAlert, cancelDoc, createDoc, inventoryWarehouses, createOpeningByKind, docDetail, ensureWarehouseTypes, homeWarehouse, moveToHome, typeOfKind, inbox, inventoryPreview, listDocs, lotReport, receivedDocs, milkWarehouse, parseHolder, postDoc,
+  DOC_TYPES, StockError, addAlert, cancelDoc, createDoc, docDetail, isCountPlace, statusesAt, washedWarehouse, recycledWarehouse, LOT_STATUSES, inbox, inventoryPreview, listDocs, lotReport, receivedDocs, milkWarehouse, parseHolder, postDoc,
   rejectDoc, staffBalance, stockCard, stockReport, updateDraft,
 } from '../erp/stock.js';
 import { erpImport, erpTemplate, importKinds, templateFile } from '../erp/importer.js';
@@ -64,7 +64,9 @@ export default async function erpRoutes(app, { db }) {
     const errs = whIds.map((w) => chargedNotFull(w, charges));
     return errs.length && errs.every(Boolean) ? errs[0] : null;
   };
-  const invPlaces = (d, lines) => inventoryWarehouses(db, d, lines).map((w) => ({ warehouseId: w }));
+  // an inventory count has one warehouse (an old count without one: nobody but stock.manage)
+  const invWarehouses = (d) => (d?.to_wh ? [d.to_wh] : []);
+  const invPlaces = (d) => invWarehouses(d).map((w) => ({ warehouseId: w }));
   const chargedNotFull = (whId, charges) => {
     if (!whId || !Array.isArray(charges) || !charges.length) return null;
     const full = new Set(fullKeepersOf(db, whId).map((k) => k.id));
@@ -83,7 +85,10 @@ export default async function erpRoutes(app, { db }) {
     shapes: SHAPES,
     docTypes: Object.fromEntries(Object.entries(DOC_TYPES).map(([k, v]) => [k, v.label])),
     units: db.prepare('SELECT * FROM units WHERE active = 1 ORDER BY id').all(),
-    warehouses: db.prepare('SELECT id, name, kind, is_stage, stage_type FROM warehouses WHERE active = 1 ORDER BY is_stage, sort, name').all(),
+    // count = an inventory / Xarid / Ko'chirish may use it (ordinary warehouses, Tayyor mahsulot and Vozvrat ombori)
+    warehouses: db.prepare('SELECT id, name, kind, is_stage, stage_type, stage_code FROM warehouses WHERE active = 1 ORDER BY is_stage, sort, name').all()
+      .map((w) => ({ ...w, count: isCountPlace(db, w.id) })),
+    lotStatuses: LOT_STATUSES,
     stageTypes: STAGE_TYPES,
     // is_staff: only people of the company are offered for "kim bilan", "kim hisobiga"
     staff: db.prepare('SELECT id, COALESCE(name, login) AS name, COALESCE(is_staff, 1) AS is_staff FROM users WHERE active = 1 AND is_test = 0 ORDER BY name').all(),
@@ -94,7 +99,17 @@ export default async function erpRoutes(app, { db }) {
     // partly responsible: [{id, actions}] — they may act there but not see the stock
     myPartial: partialWarehouses(db, req.me.id),
     milkWarehouseId: Number(getSetting(db, 'erp_milk_warehouse')) || null,
+    washedWarehouseId: washedWarehouse(db),
+    recycledWarehouseId: recycledWarehouse(db),
   }));
+  // The statuses a product may be counted / moved in at a warehouse (Yangi / Yuvilgan / Muddati o'tgan).
+  app.get('/statuses', need(), async (req, reply) => {
+    const w = Number(req.query.warehouseId);
+    if (!w || !isCountPlace(db, w)) return bad(reply, 'Omborni tanlang');
+    const out = {};
+    for (const p of db.prepare("SELECT id, kind FROM products WHERE kind <> 'milk'").all()) out[p.id] = statusesAt(db, w, p.kind);
+    return { statuses: out, labels: LOT_STATUSES };
+  });
 
   // The panel's home: the whole chain at a glance (each block only with its permission).
   app.get('/overview', need(), async (req, reply) => {
@@ -250,15 +265,8 @@ export default async function erpRoutes(app, { db }) {
       }
     })();
     log(req, 'products.update', { id: p.id, name: d.name ?? p.name });
-    // A new kind means a new place: its stock moves to that kind's warehouse now.
-    let moved = 0;
-    if (d.kind !== undefined && d.kind !== p.kind) {
-      const ids = p.has_variants ? db.prepare('SELECT id FROM products WHERE parent_id = ?').all(p.id).map((x) => x.id) : [p.id];
-      try {
-        for (const id of ids) moved += moveToHome(db, id, req.actor).length;
-      } catch (e) { return stockErr(reply, e); }
-      if (moved) log(req, 'products.moved_home', { id: p.id, docs: moved });
-    }
+    // A new kind moves nothing: the stock stays where it is (no standard warehouse since 2026-12-09).
+    const moved = 0;
     if ((d.kind ?? p.kind) === 'finished') resyncProduct(db, p.id); // netto weight → its pouring / packing
     return { ok: true, moved };
   });
@@ -304,86 +312,6 @@ export default async function erpRoutes(app, { db }) {
       db.prepare(`DELETE FROM products WHERE id IN ${inList}`).run(...ids);
     })();
     log(req, 'products.delete', { id: p.id, name: p.name, variants: ids.length - 1 });
-    return { ok: true };
-  });
-
-  // ---------------------------------------------------------------- "Ombor turlari"
-  // Which product kinds live in which warehouse: a type lists product kinds (each
-  // kind in one type at most) and has ONE warehouse (each warehouse in one type).
-  // Products of those kinds go there; when a kind's warehouse changes, their stock
-  // moves there at once.
-  // "Yarim tayyor" too (2026-12-07): a type may give it a warehouse (opening stock, the till, returns);
-  // at stages and in the separator's raw warehouse it still lives where it is made
-  const TYPE_KINDS = Object.keys(PRODUCT_KINDS).filter((k) => k !== 'milk');
-  const typeRow = (t) => {
-    const kinds = JSON.parse(t.product_kinds || '[]');
-    const w = t.warehouse_id ? db.prepare('SELECT id, name, active FROM warehouses WHERE id = ?').get(t.warehouse_id) : null;
-    return { id: t.id, name: t.name, sort: t.sort, product_kinds: kinds, kind_labels: kinds.map((k) => PRODUCT_KINDS[k] ?? k), warehouse_id: w?.id ?? null, warehouse: w?.name ?? null,
-      products: kinds.length ? db.prepare(`SELECT COUNT(*) n FROM products WHERE kind IN (${kinds.map(() => '?').join(',')})`).get(...kinds).n : 0 };
-  };
-  const listTypes = () => { ensureWarehouseTypes(db); return db.prepare('SELECT * FROM warehouse_types ORDER BY sort, id').all().map(typeRow); };
-  app.get('/warehouse-types', need(), async () => ({ types: listTypes(), kinds: Object.fromEntries(TYPE_KINDS.map((k) => [k, PRODUCT_KINDS[k]])) }));
-  const homesOf = () => Object.fromEntries(TYPE_KINDS.map((k) => [k, typeOfKind(db, k)?.warehouse_id ?? null]));
-  const saveType = (req, reply, t) => {
-    const b = req.body ?? {};
-    const name = str(b.name ?? t?.name, 80);
-    if (!name) return bad(reply, 'Nomi shart');
-    if (db.prepare('SELECT 1 FROM warehouse_types WHERE lower(name) = lower(?) AND id <> ?').get(name, t?.id ?? 0)) return bad(reply, 'Bunday nomli tur bor');
-    const kinds = [...new Set(Array.isArray(b.productKinds) ? b.productKinds.map(String) : JSON.parse(t?.product_kinds || '[]'))];
-    const badKind = kinds.find((k) => !TYPE_KINDS.includes(k));
-    if (badKind) return bad(reply, `Mahsulot turi noto'g'ri: ${badKind}`);
-    for (const k of kinds) {
-      const other = db.prepare('SELECT name, product_kinds FROM warehouse_types WHERE id <> ?').all(t?.id ?? 0).find((x) => JSON.parse(x.product_kinds || '[]').includes(k));
-      if (other) return bad(reply, `"${PRODUCT_KINDS[k]}" allaqachon "${other.name}" turida`);
-    }
-    // the warehouse: an existing one (serving no other type), or "new" — one named after the type
-    let wid = b.warehouseId === undefined ? t?.warehouse_id ?? null : b.warehouseId === 'new' ? 'new' : (Number(b.warehouseId) || null);
-    if (wid && wid !== 'new') {
-      if (!db.prepare("SELECT 1 FROM warehouses WHERE id = ? AND active = 1 AND kind <> 'vehicle'").get(wid)) return bad(reply, 'Ombor topilmadi (mashina ombor turiga biriktirilmaydi)');
-      const other = db.prepare('SELECT name FROM warehouse_types WHERE warehouse_id = ? AND id <> ?').get(wid, t?.id ?? 0);
-      if (other) return bad(reply, `Bu ombor "${other.name}" turiga biriktirilgan — bitta omborga bitta tur`);
-    }
-    const before = homesOf();
-    let id;
-    let moved = 0;
-    try {
-      db.transaction(() => {
-        if (wid === 'new') wid = Number(db.prepare("INSERT INTO warehouses (name, kind) VALUES (?, 'general')").run(
-          db.prepare('SELECT 1 FROM warehouses WHERE name = ?').get(name) ? `${name} (yangi)` : name).lastInsertRowid);
-        if (t) {
-          db.prepare('UPDATE warehouse_types SET name = ?, product_kinds = ?, warehouse_id = ? WHERE id = ?').run(name, JSON.stringify(kinds), wid, t.id);
-          id = t.id;
-        } else {
-          id = Number(db.prepare('INSERT INTO warehouse_types (name, product_kinds, warehouse_id, sort) VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM warehouse_types))')
-            .run(name, JSON.stringify(kinds), wid).lastInsertRowid);
-        }
-        // collected milk goes where the main raw material lives
-        if (kinds.includes('main_raw') && wid) setSetting(db, 'erp_milk_warehouse', wid);
-        const after = homesOf();
-        for (const k of TYPE_KINDS) {
-          if (before[k] === after[k] && !(after[k] == null && typeOfKind(db, k))) continue;
-          // semi-finished goods are not swept: the cream etc. waiting in the separator's warehouse stays there
-          if (k === 'semi') continue;
-          for (const pr of db.prepare('SELECT id FROM products WHERE kind = ? AND has_variants = 0').all(k)) moved += moveToHome(db, pr.id, req.actor).length;
-        }
-      })();
-    } catch (e) { return stockErr(reply, e); }
-    log(req, t ? 'warehouse_type.update' : 'warehouse_type.create', { id, name, kinds, warehouseId: wid, moved });
-    return { id, moved, type: listTypes().find((x) => x.id === id) };
-  };
-  app.post('/warehouse-types', need('stock.manage'), async (req, reply) => saveType(req, reply, null));
-  app.patch('/warehouse-types/:id', need('stock.manage'), async (req, reply) => {
-    const t = db.prepare('SELECT * FROM warehouse_types WHERE id = ?').get(Number(req.params.id));
-    if (!t) return reply.code(404).send({ error: 'Topilmadi' });
-    return saveType(req, reply, t);
-  });
-  app.delete('/warehouse-types/:id', need('stock.manage'), async (req, reply) => {
-    const t = db.prepare('SELECT * FROM warehouse_types WHERE id = ?').get(Number(req.params.id));
-    if (!t) return reply.code(404).send({ error: 'Topilmadi' });
-    const kinds = JSON.parse(t.product_kinds || '[]');
-    if (kinds.length) return bad(reply, `Avval mahsulot turlarini boshqa turga o'tkazing: ${kinds.map((k) => PRODUCT_KINDS[k] ?? k).join(', ')}`);
-    db.prepare('DELETE FROM warehouse_types WHERE id = ?').run(t.id);
-    log(req, 'warehouse_type.delete', { id: t.id, name: t.name });
     return { ok: true };
   });
 
@@ -434,8 +362,8 @@ export default async function erpRoutes(app, { db }) {
     if (w.is_stage) return bad(reply, "Bosqichni o'chirib bo'lmaydi — u ishlab chiqarish zanjirining qismi");
     if (db.prepare('SELECT 1 FROM stock_moves WHERE warehouse_id = ? GROUP BY product_id HAVING ABS(SUM(qty)) > 0.0005 LIMIT 1').get(w.id)) return bad(reply, "Omborda mahsulot bor — o'chirib bo'lmaydi");
     if (w.kind === 'vehicle' || db.prepare('SELECT 1 FROM vehicles WHERE warehouse_id = ? OR expired_warehouse_id = ?').get(w.id, w.id)) return bad(reply, "Bu ombor agent mashinasiga bog'langan — o'chirib bo'lmaydi");
-    const type = db.prepare('SELECT name FROM warehouse_types WHERE warehouse_id = ?').get(w.id);
-    if (type) return bad(reply, `Bu ombor "${type.name}" ombor turining asosiy ombori — avval turini boshqa omborga bog'lang`);
+    if (Number(getSetting(db, 'erp_recycled_wh')) === w.id) return bad(reply, "Bu ombor \"Qayta ishlangan mahsulot ombori\" (sozlamada) — avval boshqasini tanlang");
+    if (Number(getSetting(db, 'erp_washed_wh')) === w.id) return bad(reply, "Bu ombor \"Yuvilgan idishlar ombori\" (sozlamada) — avval boshqasini tanlang");
     if (Number(getSetting(db, 'erp_milk_warehouse')) === w.id) return bad(reply, "Bu ombor sut qabul qilinadigan ombor (sozlamada) — avval boshqasini tanlang");
     const used = db.prepare(`SELECT
         EXISTS (SELECT 1 FROM stock_moves WHERE warehouse_id = @id) OR EXISTS (SELECT 1 FROM docs WHERE from_wh = @id OR to_wh = @id)
@@ -454,12 +382,22 @@ export default async function erpRoutes(app, { db }) {
     const id = Number(req.body?.warehouseId);
     if (!db.prepare('SELECT 1 FROM warehouses WHERE id = ? AND active = 1').get(id)) return bad(reply, 'Ombor topilmadi');
     setSetting(db, 'erp_milk_warehouse', id);
-    // the type that holds the main raw material follows
-    const t = typeOfKind(db, 'main_raw');
-    if (t && t.warehouse_id !== id && !db.prepare('SELECT 1 FROM warehouse_types WHERE warehouse_id = ? AND id <> ?').get(id, t.id)) {
-      db.prepare('UPDATE warehouse_types SET warehouse_id = ? WHERE id = ?').run(id, t.id);
-    }
     return { ok: true, warehouseId: milkWarehouse(db) };
+  });
+  // Where washed containers and labels go (Oxliq, Qayta ishlash, "Idishsiz" write-offs).
+  app.put('/settings/washed-warehouse', need('stock.manage'), async (req, reply) => {
+    const id = Number(req.body?.warehouseId);
+    if (!db.prepare("SELECT 1 FROM warehouses WHERE id = ? AND active = 1 AND is_stage = 0 AND kind NOT IN ('vehicle', 'expired')").get(id)) return bad(reply, 'Omborni tanlang (bosqich yoki mashina emas)');
+    setSetting(db, 'erp_washed_wh', id);
+    log(req, 'settings.washed_warehouse', { warehouseId: id });
+    return { ok: true, warehouseId: washedWarehouse(db) };
+  });
+  app.put('/settings/recycled-warehouse', need('stock.manage'), async (req, reply) => {
+    const id = Number(req.body?.warehouseId);
+    if (!db.prepare("SELECT 1 FROM warehouses WHERE id = ? AND active = 1 AND is_stage = 0 AND kind NOT IN ('vehicle', 'expired')").get(id)) return bad(reply, 'Omborni tanlang (bosqich yoki mashina emas)');
+    setSetting(db, 'erp_recycled_wh', id);
+    log(req, 'settings.recycled_warehouse', { warehouseId: id });
+    return { ok: true, warehouseId: recycledWarehouse(db) };
   });
 
   // ---------------------------------------------------------------- reasons
@@ -553,8 +491,6 @@ export default async function erpRoutes(app, { db }) {
     if (h && !canSee(req, h)) return reply.code(403).send({ error: 'Bu joy qoldig\'ini ko\'rishga ruxsatingiz yo\'q' });
     let rows = stockReport(db, { holder: h, productId: Number(req.query.productId) || null, kind: req.query.kind || null });
     if (!h && !has(req, 'stock.view_all')) rows = rows.filter((r) => canSee(req, r.holder));
-    // home=1: only what lies in each product's own warehouse (the book of an inventory count)
-    if (req.query.home === '1') rows = rows.filter((r) => r.holder?.warehouseId && r.holder.warehouseId === homeWarehouse(db, r.product_id));
     const totals = { cost: rows.reduce((a, r) => a + r.cost, 0) };
     return { rows, totals };
   });
@@ -697,21 +633,23 @@ export default async function erpRoutes(app, { db }) {
       const from = parseHolder(db, b.from);
       if (from && !canActFor(req, from, b.type === 'writeoff' ? 'writeoff' : 'transfer_out')) return reply.code(403).send({ error: 'Bu joy nomidan ishlay olmaysiz' });
     }
+    // "Ko'chirish" (warehouse → warehouse at once): admin panel, stock.manage only
+    if (b.type === 'transfer' && b.direct === true && !has(req, 'stock.manage')) return reply.code(403).send({ error: "Ko'chirish uchun ruxsat yo'q" });
     if (b.type === 'inventory') {
-      const to = parseHolder(db, b.to);
-      const places = to ? [to] : invPlaces(null, Array.isArray(b.lines) ? b.lines : []);
+      let to = parseHolder(db, b.to);
+      // an old app sends no warehouse ("auto"): the one warehouse this person keeps, if just one
+      if (!to && (b.to === 'auto' || b.to == null)) {
+        const mine = keeperOf(req.me.id).filter((w) => isCountPlace(db, w));
+        if (mine.length === 1) { to = { warehouseId: mine[0] }; b.to = to; }
+      }
+      if (!to?.warehouseId) return bad(reply, "Omborni tanlang (ilovani yangilang)");
+      const places = [to];
       if (places.some((p) => !canActFor(req, p, 'inventory'))) return reply.code(403).send({ error: 'Bu omborda inventarizatsiya qila olmaysiz' });
       if (b.charges !== undefined && !has(req, 'stock.costs')) return reply.code(403).send({ error: "Kamomadni taqsimlash uchun ruxsat yo'q" });
       const wrong = chargedNotFullAny(places.map((p) => p.warehouseId), b.charges);
       if (wrong) return bad(reply, wrong);
     }
     try {
-      // Opening stock "by kind": every line goes to its product's own warehouse.
-      if (b.type === 'opening' && (b.to === 'auto' || b.to?.auto)) {
-        const docs = createOpeningByKind(db, b, { actor: req.actor, userId: req.me.id });
-        for (const d of docs) log(req, 'doc.opening', { id: d.id, number: d.number, status: d.status });
-        return { ...docDetail(db, docs[0].id), docs: docs.map((d) => ({ id: d.id, number: d.number })) };
-      }
       const d = createDoc(db, b, { actor: req.actor, userId: req.me.id });
       log(req, `doc.${d.type}`, { id: d.id, number: d.number, status: d.status });
       return docDetail(db, d.id);
@@ -733,7 +671,7 @@ export default async function erpRoutes(app, { db }) {
     const perm = TYPE_PERM[d.type];
     if (!perm || !has(req, perm)) return reply.code(403).send({ error: 'Ruxsat yo\'q' });
     if (d.type === 'inventory' && invPlaces(d).some((p) => !canActFor(req, p, 'inventory'))) return reply.code(403).send({ error: 'Ruxsat yo\'q' });
-    const wrongCharge = d.type === 'inventory' ? chargedNotFullAny(inventoryWarehouses(db, d), req.body?.charges) : null;
+    const wrongCharge = d.type === 'inventory' ? chargedNotFullAny(invWarehouses(d), req.body?.charges) : null;
     if (wrongCharge) return bad(reply, wrongCharge);
     // Who pays an inventory shortage (company / staff / split) is decided with the sums,
     // so only someone who sees costs decides it; others save the count as a draft.
@@ -748,7 +686,7 @@ export default async function erpRoutes(app, { db }) {
       // A storekeeper's count with a shortage waits for a manager: tell them once.
       if (e instanceof StockError && e.details?.needDecision
         && !db.prepare("SELECT 1 FROM alerts WHERE doc_id = ? AND type = 'stock.shortage' AND resolved_at IS NULL").get(d.id)) {
-        addAlert(db, 'stock.shortage', `INV-${d.number}: inventarizatsiyada kamomad — kim hisobiga ekanini hal qilib o'tkazing`, { warehouseId: d.to_wh ?? inventoryWarehouses(db, d)[0] ?? null }, d.id);
+        addAlert(db, 'stock.shortage', `INV-${d.number}: inventarizatsiyada kamomad — kim hisobiga ekanini hal qilib o'tkazing`, { warehouseId: d.to_wh ?? null }, d.id);
       }
       return stockErr(reply, e);
     }

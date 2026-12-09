@@ -32,7 +32,7 @@
 //   Out of range → the task / shift waits for a manager's approval.
 import { randomUUID } from 'node:crypto';
 import {
-  StockError, addAlert, addIn, allowNegative, cancelDocTx, createDoc, chargeStaff, getDoc, holderName, homeWarehouse, insertMove, linkNegative, milkWarehouse, nextNumber, pnl,
+  StockError, addAlert, addIn, allowNegative, cancelDocTx, createDoc, chargeStaff, getDoc, holderName, placeOf, STORE_PLACE, insertMove, linkNegative, milkWarehouse, nextNumber, pnl,
   negativeAlerts, productBalance, r2, r3, rawMilkProduct, revalueLot, takeOut, statusBalance, STORE_KINDS, reasonLine, lossPnl } from './stock.js';
 import { getStage, keptWarehouses, prevStage, productMap, stageByCode, texRecipe } from './stages.js';
 
@@ -497,7 +497,7 @@ export function saleWarehouse(db, productId) {
     const fin = stageByCode(db, 'finished')?.id;
     if (fin) return fin;
   }
-  return homeWarehouse(db, productId);
+  return placeOf(db, productId);
 }
 
 // "Sotuvga o'tkazish" (technologist, open shift): whole or skim milk goes straight to the
@@ -514,7 +514,7 @@ export function shiftToSale(db, body, { actor, userId }) {
     if (!p) throw new StockError("Yog'li yoki yog'siz sutni tanlang");
     const qty = r3(Number(body?.qty));
     if (!(qty > 0)) throw new StockError('Miqdorni kiriting');
-    const to = stageByCode(db, 'finished')?.id ?? homeWarehouse(db, db.prepare("SELECT id FROM products WHERE kind = 'finished' LIMIT 1").get()?.id);
+    const to = stageByCode(db, 'finished')?.id;
     if (!to) throw new StockError('Tayyor mahsulot ombori topilmadi');
     const sum = shiftSummary(db, s);
     let from; let allowNeg = false;
@@ -767,6 +767,13 @@ export function outputRange(db, r, inputs) {
   return { min: min == null ? null : r3(min * scale), max: max == null ? null : r3(max * scale), scale: r3(scale), rule: rule ? (rule.name || rule.products.join(' + ')) : null };
 }
 
+// Ordinary warehouses for a material: those that hold it, the worker's own first, then by how much.
+function storesOf(db, productId, userId, bal) {
+  const kept = new Set(keptWarehouses(db, userId));
+  return db.prepare(`SELECT w.id FROM warehouses w WHERE ${STORE_PLACE} ORDER BY w.sort, w.id`).all().map((w) => ({ id: w.id, q: bal(w.id), k: kept.has(w.id) ? 1 : 0 }))
+    .sort((a, b) => (b.q > EPS) - (a.q > EPS) || b.k - a.k || b.q - a.q).map((x) => x.id);
+}
+
 // Where an input comes from, in order: the previous stage on the map (of the input
 // itself, then of what the recipe makes), the raw-milk warehouse for milk, the
 // warehouses the worker keeps, then the stage's own warehouse. The first with enough is used; with not enough
@@ -776,8 +783,9 @@ export function outputRange(db, r, inputs) {
 //  - milk: the milk warehouse (and the shift's separation);
 //  - the product the stage before made (quyma for pouring...): that stage — using
 //    more than it holds takes it below zero there;
-//  - raw materials, containers, labels: their own warehouse (Ombor turlari), or
-//    another warehouse the worker keeps that has enough — never the stage itself;
+//  - raw materials, containers, labels: any warehouse that has enough (the worker's own
+//    first), else the one holding most — never the stage itself (no standard warehouse
+//    since 2026-12-09);
 //  - what lives at stages (quyma, Oxliq, cream...): the stage before, else this stage.
 function inputSource(db, { t, r, productId, qty, status = null }) {
   const bal = (id) => (status ? statusBalance(db, { warehouseId: id }, productId, status) : productBalance(db, { warehouseId: id }, productId));
@@ -795,25 +803,25 @@ function inputSource(db, { t, r, productId, qty, status = null }) {
     return { h: { warehouseId: list.find((id) => bal(id) > EPS) ?? list[0] } };
   }
   if (t.shift_id && sepProducts(db).has(productId) && bal(sepWarehouse(db, t.user_id)) >= qty - EPS) return { h: { warehouseId: sepWarehouse(db, t.user_id) } };
-  const home = homeWarehouse(db, productId);
-  const ownHome = STORE_KINDS.has(p?.kind) && home && !isStage(home);
-  // A semi-finished product (quyma) is sometimes bought or kept in a warehouse (Ombor turlari →
-  // Yarim tayyor): when the stage before cannot give it all, a warehouse — its own, or one
-  // the worker keeps — that has enough gives it, instead of pushing the stage below zero.
-  if (!ownHome && p?.kind === 'semi') {
+  const store = STORE_KINDS.has(p?.kind);
+  // A semi-finished product (quyma) is sometimes bought or kept in a warehouse: when the stage
+  // before cannot give it all, a warehouse that has enough gives it, instead of pushing the
+  // stage below zero.
+  if (!store && p?.kind === 'semi') {
     const full = prevs.find((id) => bal(id) >= qty - EPS);
     if (full) return { h: { warehouseId: full }, allowNeg: true };
-    const store = (id) => { const w = id && db.prepare('SELECT kind, active, is_stage FROM warehouses WHERE id = ?').get(id); return !!w && !!w.active && !w.is_stage && w.kind !== 'vehicle'; };
-    const stores = [...new Set([home, ...keptWarehouses(db, t.user_id)])].filter((w) => store(w) && !prevs.includes(w));
-    for (const w of stores) if (bal(w) >= qty - EPS) return { h: { warehouseId: w } };
+    const w = storesOf(db, productId, t.user_id, bal).find((id) => !prevs.includes(id) && bal(id) >= qty - EPS);
+    if (w) return { h: { warehouseId: w } };
   }
   // made by the stage before: from there, below zero if more is used (only what lives at stages)
-  const prevHas = ownHome ? null : prevs.find((id) => bal(id) > EPS) ?? (p?.kind === 'semi' ? prevs[0] : null);
+  const prevHas = store ? null : prevs.find((id) => bal(id) > EPS) ?? (p?.kind === 'semi' ? prevs[0] : null);
   if (prevHas) return { h: { warehouseId: prevHas }, allowNeg: true };
-  if (ownHome) {
-    if (bal(home) >= qty - EPS) return { h: { warehouseId: home } };
-    for (const w of keptWarehouses(db, t.user_id)) if (w !== home && !isStage(w) && bal(w) >= qty - EPS) return { h: { warehouseId: w } };
-    return { h: { warehouseId: home } };
+  if (store) {
+    const list = storesOf(db, productId, t.user_id, bal);
+    const full = list.find((id) => bal(id) >= qty - EPS);
+    if (full) return { h: { warehouseId: full } };
+    const most = list.find((id) => bal(id) > EPS) ?? placeOf(db, productId) ?? list[0];
+    if (most) return { h: { warehouseId: most } };
   }
   // lives at stages (or has no warehouse of its own): the warehouses the worker keeps, then this stage
   const list = [...new Set([...keptWarehouses(db, t.user_id).filter((w) => !isStage(w)), t.stage_id])];
@@ -829,7 +837,7 @@ function resolveVariant(db, t, r, l) {
   if (!p?.has_variants) return l;
   const vs = variantsOf(db, p.id).map((v) => {
     const prevs = [prevStage(db, v.id, t.stage_id)].filter(Boolean);
-    const places = [...prevs, homeWarehouse(db, v.id), ...keptWarehouses(db, t.user_id)].filter(Boolean);
+    const places = [...prevs, ...db.prepare(`SELECT w.id FROM warehouses w WHERE ${STORE_PLACE}`).all().map((w) => w.id), ...keptWarehouses(db, t.user_id)].filter(Boolean);
     return { id: v.id, q: Math.max(0, ...places.map((w) => productBalance(db, { warehouseId: w }, v.id))) };
   }).sort((a, b) => b.q - a.q);
   if (!vs.length || !(vs[0].q > EPS)) throw new StockError(`${p.name}: variantini tanlang (omborda hech bir varianti yo'q)`);
@@ -1013,7 +1021,7 @@ function outputPlace(db, t, r, o) {
     if (pack) return { warehouseId: pack.id };
   }
   // something with a warehouse of its own (a raw material, a container...) never stays at a stage
-  const home = STORE_KINDS.has(product(db, o.productId)?.kind) ? homeWarehouse(db, o.productId) : null;
+  const home = STORE_KINDS.has(product(db, o.productId)?.kind) ? placeOf(db, o.productId) : null;
   if (home && !db.prepare('SELECT is_stage FROM warehouses WHERE id = ?').get(home)?.is_stage) return { warehouseId: home };
   return { warehouseId: t.stage_id };
 }
@@ -1501,7 +1509,7 @@ function fixPlaces(db, productId, startWh) {
   const map = productMap(db, productId).filter((s) => !['returns', 'reprocess_ok', 'reprocess_bad'].includes(s.code)).map((s) => s.id);
   const i = map.indexOf(startWh);
   const places = i >= 0 ? map.slice(i) : [startWh];
-  const home = homeWarehouse(db, productId);
+  const home = placeOf(db, productId);
   if (home && !places.includes(home)) places.push(home);
   return places;
 }
@@ -1572,7 +1580,7 @@ export function correctTask(db, taskId, { qty, note }, { actor, userId }) {
       packs.forEach((x, i) => {
         const per = made > 0 ? x.q / made : 1;
         const pq = r3(per * n);
-        const wh = fromOf(x.product_id) ?? homeWarehouse(db, x.product_id);
+        const wh = fromOf(x.product_id) ?? placeOf(db, x.product_id);
         if (!(pq > EPS) || !wh) return;
         const line = Number(ins.run(docId, x.product_id, pq, JSON.stringify({ role: d > 0 ? 'out' : 'in', [d > 0 ? 'to' : 'from']: wh }), 10 + i).lastInsertRowid);
         if (d > 0) {

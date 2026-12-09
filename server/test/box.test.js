@@ -9,9 +9,7 @@ test('Yashikdagi soni: a whole number ≥ 2 on the card; offered only with "Quti
   const { app } = setup();
   const b = await boss(app);
   const ok = async (p, what) => { const r = await p; assert.ok(r.status === 200, `${what}: ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
-  const fin = (await ok(call(app, 'POST', `${E}/warehouses`, b, { name: 'Tayyor', kind: 'finished' }), 'wh')).id;
-  const ft = (await ok(call(app, 'GET', `${E}/warehouse-types`, b), 'types')).types.find((t) => t.product_kinds.includes('finished'));
-  await ok(call(app, 'PATCH', `${E}/warehouse-types/${ft.id}`, b, { warehouseId: fin }), 'type wh');
+  const fin = (await ok(call(app, 'GET', `${E}/warehouses`, b), 'whs')).find((w) => w.stage_code === 'finished').id; // finished goods: the Tayyor mahsulot ombori
 
   assert.equal((await call(app, 'POST', `${E}/products`, b, { name: 'X', kind: 'finished', unit: 'dona', box_qty: 1 })).status, 400, 'a box of 1 is no box');
   assert.equal((await call(app, 'POST', `${E}/products`, b, { name: 'X', kind: 'finished', unit: 'dona', box_qty: 2.5 })).status, 400, 'whole numbers only');

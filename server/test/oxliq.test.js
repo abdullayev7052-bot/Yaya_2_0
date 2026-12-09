@@ -18,8 +18,7 @@ async function base() {
   const K = await login(app, 'keep', 'pass1234');
   const W = async (body) => (await post(b, '/api/erp/warehouses', body)).id;
   const wh = { fin: await W({ name: 'Tayyor mahsulot ombori', kind: 'finished' }), pack: await W({ name: 'Idish ombori', kind: 'pack' }) };
-  const types = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types;
-  await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${types.find((t) => t.product_kinds.includes('pack')).id}`, b, { warehouseId: wh.pack }), 'pack type');
+  await ok(call(app, 'PUT', '/api/erp/settings/washed-warehouse', b, { warehouseId: wh.pack }), 'washed wh');
   const P = async (body) => (await post(b, '/api/erp/products', body)).id;
   const p = {
     jar: await P({ name: 'V idish 400 g', kind: 'pack', unit: 'dona' }),
@@ -160,7 +159,7 @@ test('Oxliq from a keep stage (Sovuqxona): finished goods there can be given too
   assert.equal((await call(app, 'POST', '/api/erp/oxliq', b, { warehouseId: S.returns, lines: [{ productId: p.qatiq, qty: 1 }] })).status, 400, 'not from the returns stage');
 });
 
-test('Oxliq from a "general" warehouse that Ombor turlari made for finished goods (as in the live data)', async () => {
+test('Oxliq from a "general" warehouse holding finished goods (as in the live data)', async () => {
   const { app, b, ok, post, p, bal } = await base();
   await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { stages: [], packId: p.jar, labelId: p.label }), 'tex');
   const gen = (await post(b, '/api/erp/warehouses', { name: 'Tayyor mahsulot ombori (4)', kind: 'general' })).id;
@@ -181,9 +180,7 @@ test('one "Tayyor mahsulot ombori": the second one Ombor turlari made merges int
   const { mergeFinishedWarehouse } = await import('../src/erp/stock.js');
   // as in the live data: the finished type points to a "general" warehouse with stock and a keeper
   const old = (await post(b, '/api/erp/warehouses', { name: 'Tayyor mahsulot ombori (4)', kind: 'general', keepers: [keep] })).id;
-  const types = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types;
-  const fin = types.find((t) => t.product_kinds.includes('finished'));
-  db.prepare('UPDATE warehouse_types SET warehouse_id = ? WHERE id = ?').run(old, fin.id);
+  const fin = { id: Number(db.prepare("INSERT INTO warehouse_types (name, product_kinds, warehouse_id) VALUES ('Tayyor mahsulot ombori', '[\"finished\"]', ?)").run(old).lastInsertRowid) };
   await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: old }, lines: [{ productId: p.qatiq, qty: 2, unitCost: 2700 }, { productId: p.smetana, qty: 3, unitCost: 4500 }] });
   db.prepare("DELETE FROM settings WHERE key = 'finished_merged'").run();
   mergeFinishedWarehouse(db);
@@ -293,8 +290,9 @@ const r2 = (n) => Math.round(n * 100) / 100;
 
 test('price types at the till: a chosen customer has their own price; nobody — the default one; Mijozlar', async () => {
   const { app, db, b, ok, post, wh, p } = await base();
-  const ft = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types.find((t) => t.product_kinds.includes('finished'));
-  await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${ft.id}`, b, { warehouseId: wh.fin }), 'type wh');
+  // the till sells finished goods from the Tayyor mahsulot ombori
+  const fin = db.prepare("SELECT id FROM warehouses WHERE stage_code = 'finished'").get().id;
+  await post(b, '/api/erp/docs', { type: 'transfer', direct: true, from: { warehouseId: wh.fin }, to: { warehouseId: fin }, lines: [{ productId: p.qatiq, qty: 2 }] });
   await post(b, '/api/erp/sales/price-types', { name: 'Chakana', target: 'default', items: [{ productId: p.qatiq, price: 8000, onSale: true }, { productId: p.smetana, price: 12000, onSale: true }] });
   const per = await post(b, '/api/erp/sales/customers', { name: 'Ali', phone: '901112299', layer: 'staff' });
   assert.equal(per.layer, undefined, 'no "who" at the till');
@@ -331,9 +329,9 @@ test('materials come from their own warehouses, never the stage; more quyma than
   assert.equal(bal(S.pour, p.qatiq).q, 10);
 });
 
-test('stages hold no labels / containers: a few left at the stage before are not touched, all come from their own warehouse', async () => {
+test('stages hold no labels / containers: a few left at the stage before are not touched, all come from the warehouse that has them', async () => {
   const { app, db, b, ok, post, p, S, bal } = await base();
-  const { homeWarehouse } = await import('../src/erp/stock.js');
+  const { placeOf: homeWarehouse } = await import('../src/erp/stock.js');
   await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { stages: [{ stageId: S.produce }, { stageId: S.pour, fillId: p.siyro }], packId: p.jar, labelId: p.label }), 'map');
   await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.produce }, lines: [{ productId: p.siyro, qty: 5, unitCost: 10000 }, { productId: p.label, qty: 3, unitCost: 260 }] });
   const home = homeWarehouse(db, p.label);
@@ -346,7 +344,7 @@ test('stages hold no labels / containers: a few left at the stage before are not
 
 test('once: labels left at a stage go to their own warehouse, a minus there is filled from it', async () => {
   const { app, db, b, post, p, S, bal } = await base();
-  const { homeWarehouse, clearStageStock } = await import('../src/erp/stock.js');
+  const { placeOf: homeWarehouse, clearStageStock } = await import('../src/erp/stock.js');
   const home = homeWarehouse(db, p.label);
   await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.produce }, lines: [{ productId: p.label, qty: 4, unitCost: 260 }, { productId: p.siyro, qty: 2, unitCost: 9000 }] });
   await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.pour }, lines: [{ productId: p.jar, qty: 1, unitCost: 800 }] });

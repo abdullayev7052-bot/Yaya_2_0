@@ -10,12 +10,7 @@ test('a pack product marked for sale is priced, sold in the till and returned', 
   const { app, db } = setup();
   const b = await boss(app);
   const ok = async (p, what) => { const r = await p; assert.ok(r.status === 200, `${what}: ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
-  const fin = (await ok(call(app, 'POST', '/api/erp/warehouses', b, { name: 'Tayyor', kind: 'finished' }), 'wh')).id;
   const packWh = (await ok(call(app, 'POST', '/api/erp/warehouses', b, { name: 'Idish ombori', kind: 'pack' }), 'pack wh')).id;
-  const types = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types;
-  await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${types.find((t) => t.product_kinds.includes('finished')).id}`, b, { warehouseId: fin }), 'fin type');
-  const pt = types.find((t) => t.product_kinds.includes('pack'));
-  if (pt) await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${pt.id}`, b, { warehouseId: packWh }), 'pack type');
   const pail = (await ok(call(app, 'POST', '/api/erp/products', b, { name: "Bo'sh paqir 4 kg", kind: 'pack', unit: 'dona' }), 'pail')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: packWh }, lines: [{ productId: pail, qty: 30, unitCost: 3000 }] }), 'opening');
   await ok(putPrice(app, b, pail, 'r', 1), 'make the type'); // creates the retail type (refused product ignored or set)
@@ -50,8 +45,6 @@ test('a pack product marked for sale goes on an agent load, is sold to a shop an
   const a1 = add('ag1', 'agent'); add('keep', 'storekeeper');
   const TA = await login(app, 'ag1', 'pass1234'); const TK = await login(app, 'keep', 'pass1234');
   const packWh = (await ok(call(app, 'POST', '/api/erp/warehouses', b, { name: 'Idish ombori', kind: 'pack' }), 'pack wh')).id;
-  const pt = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types.find((t) => t.product_kinds.includes('pack'));
-  await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${pt.id}`, b, { warehouseId: packWh }), 'pack type');
   const pail = (await ok(call(app, 'POST', '/api/erp/products', b, { name: "Bo'sh paqir 8 kg", kind: 'pack', unit: 'dona', forSale: true }), 'pail')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: packWh }, lines: [{ productId: pail, qty: 50, unitCost: 4000 }] }), 'opening');
   await ok(putPrice(app, b, pail, 'base', 7000), 'price');

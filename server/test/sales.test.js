@@ -56,10 +56,8 @@ test('vehicles: one agent per vehicle, history kept, agent keeps its warehouse',
   const wh = db.prepare('SELECT * FROM warehouses WHERE id = ?').get(d.warehouse_id);
   assert.equal(wh.kind, 'vehicle');
   assert.deepEqual(db.prepare('SELECT user_id FROM warehouse_keepers WHERE warehouse_id = ?').all(wh.id).map((x) => x.user_id), [a2]);
-  // a vehicle cannot be a warehouse type's warehouse
-  const types = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types;
-  const r = await call(app, 'PATCH', `/api/erp/warehouse-types/${types[0].id}`, b, { warehouseId: wh.id });
-  assert.equal(r.status, 400);
+  // a vehicle is never the "Yuvilgan idishlar ombori"
+  assert.equal((await call(app, 'PUT', '/api/erp/settings/washed-warehouse', b, { warehouseId: wh.id })).status, 400);
 });
 
 test('shops: create, assign, import from Excel, prices by scope', async () => {
@@ -218,10 +216,8 @@ test('loading: sheet, send with reserve, agent accepts or rejects, receipts', as
   const { app, db, add, b, ok } = await base();
   const a1 = add('ag1', 'agent', 'Ali'); add('keep', 'storekeeper', 'Aziz');
   const TA = await login(app, 'ag1', 'pass1234'); const TK = await login(app, 'keep', 'pass1234');
-  const fin = (await ok(call(app, 'POST', '/api/erp/warehouses', b, { name: 'Tayyor mahsulot ombori', kind: 'finished' }), 'wh')).id;
-  const types = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types;
-  const ft = types.find((t) => t.product_kinds.includes('finished'));
-  await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${ft.id}`, b, { warehouseId: fin }), 'type wh');
+  const fin = (await ok(call(app, 'GET', '/api/erp/warehouses', b), 'whs')).find((w) => w.stage_code === 'finished').id; // finished goods: the Tayyor mahsulot ombori
+  await ok(call(app, 'PATCH', `/api/erp/warehouses/${fin}`, b, { allowNegative: false }), 'no minus'); // as the old separate warehouse
   const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq 400', kind: 'finished', unit: 'dona' }), 'p1')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: [{ productId: p1, qty: 100, unitCost: 5000 }] }), 'opening');
   await ok(putPrice(app, b, p1, 'base', 9000), 'price');
@@ -276,9 +272,8 @@ test('visits: returns limited by the last sale, sale only from order + reserve, 
   const { app, db, add, b, ok } = await base();
   const a1 = add('ag1', 'agent', 'Ali'); add('keep', 'storekeeper', 'Aziz');
   const TA = await login(app, 'ag1', 'pass1234'); const TK = await login(app, 'keep', 'pass1234');
-  const fin = (await ok(call(app, 'POST', '/api/erp/warehouses', b, { name: 'Tayyor', kind: 'finished' }), 'wh')).id;
-  const ft = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types.find((t) => t.product_kinds.includes('finished'));
-  await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${ft.id}`, b, { warehouseId: fin }), 'type wh');
+  const fin = (await ok(call(app, 'GET', '/api/erp/warehouses', b), 'whs')).find((w) => w.stage_code === 'finished').id; // finished goods: the Tayyor mahsulot ombori
+  await ok(call(app, 'PATCH', `/api/erp/warehouses/${fin}`, b, { allowNegative: false }), 'no minus'); // as the old separate warehouse
   const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq', kind: 'finished', unit: 'dona' }), 'p1')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: [{ productId: p1, qty: 100, unitCost: 5000 }] }), 'opening');
   await ok(putPrice(app, b, p1, 'base', 9000), 'price');
@@ -341,9 +336,8 @@ test('evening: the agent sends the vehicle back and the cash; storekeeper / cash
   const { app, db, add, b, ok } = await base();
   const a1 = add('ag1', 'agent', 'Ali'); add('keep', 'storekeeper', 'Aziz');
   const TA = await login(app, 'ag1', 'pass1234'); const TK = await login(app, 'keep', 'pass1234');
-  const fin = (await ok(call(app, 'POST', '/api/erp/warehouses', b, { name: 'Tayyor', kind: 'finished' }), 'wh')).id;
-  const ft = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types.find((t) => t.product_kinds.includes('finished'));
-  await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${ft.id}`, b, { warehouseId: fin }), 'type wh');
+  const fin = (await ok(call(app, 'GET', '/api/erp/warehouses', b), 'whs')).find((w) => w.stage_code === 'finished').id; // finished goods: the Tayyor mahsulot ombori
+  await ok(call(app, 'PATCH', `/api/erp/warehouses/${fin}`, b, { allowNegative: false }), 'no minus'); // as the old separate warehouse
   const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq', kind: 'finished', unit: 'dona' }), 'p1')).id;
   const p2 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Smetana', kind: 'finished', unit: 'dona' }), 'p2')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: [{ productId: p1, qty: 100, unitCost: 5000 }, { productId: p2, qty: 100, unitCost: 8000 }] }), 'opening');
@@ -414,9 +408,8 @@ test('reports: order vs sale, sales by agent / shop / product, debts per agent, 
   const { app, db, add, b, ok } = await base();
   const a1 = add('ag1', 'agent', 'Ali'); add('keep', 'storekeeper', 'Aziz'); add('man', 'manager', 'Menejer');
   const TA = await login(app, 'ag1', 'pass1234'); const TK = await login(app, 'keep', 'pass1234'); const TM = await login(app, 'man', 'pass1234');
-  const fin = (await ok(call(app, 'POST', '/api/erp/warehouses', b, { name: 'Tayyor', kind: 'finished' }), 'wh')).id;
-  const ft = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types.find((t) => t.product_kinds.includes('finished'));
-  await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${ft.id}`, b, { warehouseId: fin }), 'type wh');
+  const fin = (await ok(call(app, 'GET', '/api/erp/warehouses', b), 'whs')).find((w) => w.stage_code === 'finished').id; // finished goods: the Tayyor mahsulot ombori
+  await ok(call(app, 'PATCH', `/api/erp/warehouses/${fin}`, b, { allowNegative: false }), 'no minus'); // as the old separate warehouse
   const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq', kind: 'finished', unit: 'dona' }), 'p1')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: [{ productId: p1, qty: 100, unitCost: 5000 }] }), 'opening');
   await ok(putPrice(app, b, p1, 'base', 10000), 'price');

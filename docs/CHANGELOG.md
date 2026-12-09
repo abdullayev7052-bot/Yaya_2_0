@@ -2,6 +2,16 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Ombor turlari olib tashlandi: hujjatga bitta ombor, holat bo'yicha inventarizatsiya, Ko'chirish, 2026-12-09
+- **Ombor turlari** bo'limi va "mahsulotning standart ombori" tushunchasi olib tashlandi: istalgan mahsulot istalgan omborda turishi mumkin. Hozirgi qoldiqlar o'z joyida qoldi; hech narsa ko'chirilmadi; balanslar va ishbay haqi o'zgarmadi. Mahsulot turi o'zgartirilsa qoldig'i ko'chmaydi.
+- **Xarid / Ta'minotchiga qaytarish / Boshlang'ich qoldiq / Inventarizatsiya**: bitta hujjat — bitta ombor (avtomatik "turiga qarab" yo'q). Xarid oddiy omborga yoki Tayyor mahsulot omboriga (bosqich va Vozvrat emas).
+- **Inventarizatsiya holat bo'yicha**: har qatorda holat — idish va etiketka Yangi / Yuvilgan, tayyor mahsulot Yangi / Muddati o'tgan (Tayyor mahsulot omborida faqat Yangi, Vozvrat omborida faqat Muddati o'tgan). Har holat o'z qoldig'i bilan solishtiriladi (masalan Idish 5%: yangi 50, yuvilgan 20). Ortiqcha chiqsa shu holatda kiradi. Sanaladigan joylar: omborlar, Tayyor mahsulot va Vozvrat ombori (ishlab chiqarish bosqichlari emas).
+- **Ko'chirish** (admin panel, Qoldiqlar → "+ Ko'chirish", Ombor boshqaruvi ruxsati): ombordan omborga darhol, tannarx va holat o'zgarmaydi. Bosqichlarga ko'chirilmaydi. Muddati o'tgan mahsulot Tayyor mahsulot omboriga, tayyor mahsulot Vozvrat omboriga (va undan) ko'chirilmaydi — inventarizatsiyada ham.
+- Avtomatik joylar "mahsulot hozir qayerda bo'lsa" qoidasiga o'tdi: tayyor mahsulot — Tayyor mahsulot ombori (savdo, yuklama, toza qaytarish avvalgidek), sut — Sut ombori; xomashyo / idish / etiketka ishlab chiqarishda **qaysi omborda yetarli bo'lsa o'shandan** (avval ishchining omborlari), aks holda eng ko'p turgan joydan.
+- Omborlar → yangi sozlamalar: **"Yuvilgan idish / etiketka qaysi omborga kiradi"** (Oxliq, Qayta ishlash, Idishsiz hisobdan chiqarish) va **"Qayta ishlangan mahsulot qaysi omborga kiradi"** (omborda hali yo'q bo'lsa). Avvalgi Ombor turlaridagi omborlar boshlang'ich qiymat bo'lib o'tdi.
+- Mahsulotlar ro'yxatidan "Ombori" ustuni va filtri olib tashlandi.
+- Mobil ilova (APK kerak): inventarizatsiyada ombor tanlash (bir nechta bo'lsa) va har holat alohida qatorda. Eski ilova omborchida bitta ombor bo'lsa o'shani sanaydi.
+
 ## Yarim tayyor ombordan quyish, 2026-12-09
 - Quyish / Qadoqlash: yarim tayyor mahsulot (quyma, masalan sotib olingan Tvorog KG) oldingi bosqichda yetarli bo'lmasa, uning omboridan (Ombor turlari → Yarim tayyor) yoki ishchi mas'ul bo'lgan omborda yetarli bo'lsa o'sha yerdan olinadi — oldingi bosqich minusga tushmaydi. Hech qayerda yetarli bo'lmasa, avvalgidek oldingi bosqichdan (minusga).
 

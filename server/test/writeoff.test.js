@@ -12,8 +12,7 @@ async function base() {
   const post = (url, body, what) => ok(call(app, 'POST', url, b, body), what ?? url);
   const W = async (body) => (await post('/api/erp/warehouses', body)).id;
   const wh = { fin: await W({ name: 'Tayyor', kind: 'finished' }), pack: await W({ name: 'Idish ombori', kind: 'pack' }) };
-  const types = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types;
-  await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${types.find((t) => t.product_kinds.includes('pack')).id}`, b, { warehouseId: wh.pack }), 'pack type');
+  await ok(call(app, 'PUT', '/api/erp/settings/washed-warehouse', b, { warehouseId: wh.pack }), 'washed wh');
   const P = async (body) => (await post('/api/erp/products', body)).id;
   const p = {
     jar: await P({ name: 'V idish', kind: 'pack', unit: 'dona' }),

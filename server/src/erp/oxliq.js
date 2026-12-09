@@ -9,7 +9,7 @@
 // Cancelling reverses it exactly — refused once the Oxliq or the washed containers were used.
 import { randomUUID } from 'node:crypto';
 import { getSetting, setSetting } from '../settings.js';
-import { StockError, addIn, cancelDocTx, getDoc, homeWarehouse, lastPurchaseCost, nextNumber, r2, r3, statusBalance, takeOut } from './stock.js';
+import { StockError, addIn, cancelDocTx, getDoc, washedWarehouse, lastPurchaseCost, nextNumber, r2, r3, statusBalance, takeOut } from './stock.js';
 import { stageByCode } from './stages.js';
 
 const fail = (msg, details) => { throw new StockError(msg, details); };
@@ -28,12 +28,11 @@ export function oxliqProduct(db) {
 }
 
 // Where finished goods may be taken from: any warehouse (whatever its kind — the one
-// "Ombor turlari" made is "general") or a stage that keeps them (Sovuqxona, Qopqoq yopish,
+// once made for finished goods is "general") or a stage that keeps them (Sovuqxona, Qopqoq yopish,
 // Tayyor mahsulot ombori...) — not a vehicle, not the returns stage, not a changing stage.
 export const OXLIQ_PLACE = "active = 1 AND kind NOT IN ('vehicle', 'expired') AND COALESCE(stage_code, '') <> 'returns' AND (is_stage = 0 OR stage_type = 'keep')";
 // …shown when it holds finished goods, or is meant for them
-export const oxliqShown = (db, w) => w.kind === 'finished' || w.stage_code === 'finished' || finishedQty(db, w.id) > 0.0005
-  || !!db.prepare("SELECT 1 FROM warehouse_types WHERE warehouse_id = ? AND product_kinds LIKE '%\"finished\"%'").get(w.id);
+export const oxliqShown = (db, w) => w.kind === 'finished' || w.stage_code === 'finished' || finishedQty(db, w.id) > 0.0005;
 export const finishedQty = (db, whId) => db.prepare("SELECT COALESCE(SUM(m.qty), 0) q FROM stock_moves m JOIN products p ON p.id = m.product_id WHERE m.warehouse_id = ? AND p.kind = 'finished'").get(whId).q;
 
 // Where Oxliq goes: the technologist's (production) stage.
@@ -100,8 +99,8 @@ export function createOxliq(db, b, { actor, userId }) {
       total += r2(cost - kept); kg += l.kg;
     }
     for (const [pid, x] of back) {
-      const to = homeWarehouse(db, pid);
-      if (!to) fail(`${db.prepare('SELECT name FROM products WHERE id = ?').get(pid)?.name}: ombori yo'q`);
+      const to = washedWarehouse(db);
+      if (!to) fail("Sozlamalarda \"Yuvilgan idishlar ombori\" tanlanmagan");
       const lid = Number(insLine.run(id, pid, x.qty, r2(x.cost / x.qty), JSON.stringify({ role: 'out', to, status: 'washed' }), sort++).lastInsertRowid);
       const lot = addIn(db, ctx, { productId: pid, h: { warehouseId: to }, qty: x.qty, cost: x.cost, lot: { unitCost: r2(x.cost / x.qty), seq: sort }, lineId: lid, kind: 'oxliq' });
       db.prepare("UPDATE lots SET status = 'washed' WHERE id = ?").run(lot);

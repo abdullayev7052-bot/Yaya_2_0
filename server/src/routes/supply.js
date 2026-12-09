@@ -7,7 +7,7 @@ import { makeGuard } from '../auth.js';
 import { StockError } from '../erp/stock.js';
 import { createVendorPayment, saveVendor, statementOf, vendorBalance } from '../erp/finance.js';
 import {
-  cancelSupplyDoc, createSupplyPurchase, createVendorReturn, deleteSupplier, lastPrices, listSupplyDocs, listSuppliers, purchaseDetail, supplyProducts,
+  cancelSupplyDoc, createSupplyPurchase, createVendorReturn, deleteSupplier, lastPrices, listSupplyDocs, listSuppliers, purchaseDetail, supplyProducts, supplyWarehouses,
 } from '../erp/supply.js';
 
 export default async function supplyRoutes(app, { db }) {
@@ -28,7 +28,8 @@ export default async function supplyRoutes(app, { db }) {
 
   // what the forms need: products (with stock and last price), cashboxes (with money), methods
   app.get('/meta', need(...VIEW), async (req) => ({
-    products: supplyProducts(db, req.query.vendorId ? Number(req.query.vendorId) : null),
+    products: supplyProducts(db, req.query.vendorId ? Number(req.query.vendorId) : null, Number(req.query.warehouseId) || null),
+    warehouses: supplyWarehouses(db),
     cashboxes: db.prepare("SELECT id, name, kind FROM cashboxes WHERE active = 1 ORDER BY is_main DESC, CASE kind WHEN 'seh' THEN 1 WHEN 'agent' THEN 3 ELSE 2 END, name").all()
       .map((c) => ({ ...c, balance: Math.round(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ?').get(c.id).a * 100) / 100 })),
     methods: db.prepare('SELECT id, name FROM payment_methods WHERE active = 1 ORDER BY sort, id').all(),

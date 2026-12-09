@@ -10,9 +10,7 @@ test('Dashboard sales: sold − returned per product, returns by type, gross pro
   const { app, db } = setup();
   const b = await boss(app);
   const ok = async (p, what) => { const r = await p; assert.ok(r.status === 200, `${what}: ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
-  const fin = (await ok(call(app, 'POST', '/api/erp/warehouses', b, { name: 'Tayyor', kind: 'finished' }), 'wh')).id;
-  const ft = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types.find((t) => t.product_kinds.includes('finished'));
-  await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${ft.id}`, b, { warehouseId: fin }), 'type wh');
+  const fin = (await ok(call(app, 'GET', '/api/erp/warehouses', b), 'whs')).find((w) => w.stage_code === 'finished').id; // finished goods: the Tayyor mahsulot ombori
   const q = (await ok(call(app, 'POST', '/api/erp/products', b, { name: '1% Qatiq', kind: 'finished', unit: 'dona' }), 'p')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: [{ productId: q, qty: 50, unitCost: 6000 }] }), 'opening');
   await ok(putPrice(app, b, q, 'base', 10000), 'base');

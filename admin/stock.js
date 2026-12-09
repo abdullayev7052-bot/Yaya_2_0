@@ -14,7 +14,7 @@ const DOC_STATUS = {
 };
 const docBadge = (s) => `<span class="badge ${DOC_STATUS[s]?.[1] ?? ''}">${DOC_STATUS[s]?.[0] ?? esc(s)}</span>`;
 const STOCK_TABS = [
-  ['qoldiq', 'Qoldiqlar'], ['tannarx', 'Mahsulotlar tannarxi', 'stock.costs'], ['tannarxozgar', "Tannarxni o'zgartirish", 'stock.costs'], ['hujjat', 'Hujjatlar'], ['ombor', 'Omborlar'], ['turlar', 'Ombor turlari'], ['mahsulot', 'Mahsulotlar'],
+  ['qoldiq', 'Qoldiqlar'], ['tannarx', 'Mahsulotlar tannarxi', 'stock.costs'], ['tannarxozgar', "Tannarxni o'zgartirish", 'stock.costs'], ['hujjat', 'Hujjatlar'], ['ombor', 'Omborlar'], ['mahsulot', 'Mahsulotlar'],
   ['oxliq', 'Oxliq'], ['ogoh', 'Ogohlantirishlar'], ['sozlama', 'Sozlamalar'], ['import', 'Excel import'],
 ];
 
@@ -36,6 +36,11 @@ const holderOptions = (m, { empty = null } = {}) => [
   `<optgroup label="Omborlar">${m.warehouses.filter((w) => !w.is_stage).map((w) => `<option value="w:${w.id}">${esc(w.name)}</option>`).join('')}</optgroup>`,
   `<optgroup label="Bosqichlar">${m.warehouses.filter((w) => w.is_stage).map((w) => `<option value="w:${w.id}">${esc(w.name)}</option>`).join('')}</optgroup>`,
 ].join('');
+// Places an inventory count / Ko'chirish may use: warehouses plus the Tayyor mahsulot and Vozvrat ombori.
+const countOptions = (m, { empty = null } = {}) => [
+  ...(empty ? [`<option value="">${esc(empty)}</option>`] : []),
+  ...m.warehouses.filter((w) => w.count).map((w) => `<option value="w:${w.id}">${esc(w.name)}</option>`),
+].join('');
 const optionsHtml = (list, value) => list.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(value ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('');
 
 function tabsHtml(active) {
@@ -48,61 +53,97 @@ async function openDocForm(type, { doc = null, preset = {} } = {}) {
   const m = await loadMeta(true);
   const products = await erp('GET', '/products?stock=1');
   const dlg = $('#dlg');
-  const t = { opening: 'Boshlang\'ich qoldiq', transfer: 'Topshirish', writeoff: 'Hisobdan chiqarish', inventory: 'Inventarizatsiya' }[type];
+  const t = { opening: 'Boshlang\'ich qoldiq', transfer: 'Topshirish', move: "Ko'chirish", writeoff: 'Hisobdan chiqarish', inventory: 'Inventarizatsiya' }[type];
   const lines = (doc?.lines ?? preset.lines ?? []).filter((l) => !(type === 'inventory' && l.sort === 9999)).map((l) => ({
-    productId: l.product_id ?? l.productId, qty: l.qty, unitCost: l.unit_cost ?? l.unitCost ?? '', expiresAt: (l.expires_at ?? '').slice(0, 10), pack: l.pack ?? 'without',
+    productId: l.product_id ?? l.productId, qty: l.qty, unitCost: l.unit_cost ?? l.unitCost ?? '', expiresAt: (l.expires_at ?? '').slice(0, 10), pack: l.pack ?? 'without', status: l.status ?? '',
   }));
   if (!lines.length) lines.push({ productId: '', qty: '', unitCost: '', expiresAt: '' });
+  // Inventarizatsiya / Ko'chirish: each line has a status (Yangi / Yuvilgan / Muddati o'tgan), as the place allows
+  const withStatus = type === 'inventory' || type === 'move';
+  let stMap = {};
+  const ST_LABEL = m.lotStatuses ?? { new: 'Yangi', washed: 'Yuvilgan', expired: "Muddati o'tgan" };
+  const statusOf = (id) => stMap[id] ?? ['new'];
   const prodOpts = (sel) => `<option value="">— mahsulot —</option>${products.map((p) => `<option value="${p.id}" ${String(p.id) === String(sel) ? 'selected' : ''}>${esc(p.name)} (${esc(p.unit)})</option>`).join('')}`;
   const withCost = type === 'opening';
   const withPack = type === 'writeoff';
   // A piece product packed in a container (Tex karta pack): Idishsiz returns the jar and label washed.
   const hasPack = (id) => { const p = products.find((x) => String(x.id) === String(id)); return p?.kind === 'finished' && !!p.pack_id; };
   const head = () => {
-    if (type === 'opening') return `<label>Ombor<select name="to" required><option value="auto">Turiga qarab — har bir mahsulot o'z omboriga</option>${holderOptions(m, { staff: false })}</select></label>
+    if (type === 'opening') return `<label>Ombor<select name="to" required>${holderOptions(m, { empty: '— omborni tanlang —' })}</select></label>
       <label>Sana<input type="date" name="date" value="${todayLocal()}"></label>`;
+    if (type === 'move') return `<div class="row"><label>Qaysi ombordan<select name="from" required>${countOptions(m, { empty: '— tanlang —' })}</select></label>
+      <label>Qaysi omborga<select name="to" required>${countOptions(m, { empty: '— tanlang —' })}</select></label></div>
+      <p class="muted" style="margin:0">Darhol o'tadi, hech kim qabul qilmaydi. Tannarx va holat (yangi / yuvilgan / muddati o'tgan) o'zgarmaydi.
+        Bosqichlarga ko'chirilmaydi. Muddati o'tgan mahsulot Tayyor mahsulot omboriga, tayyor mahsulot Vozvrat omboriga (va undan) ko'chirilmaydi.</p>`;
     if (type === 'transfer') return `<div class="row"><label>Kimdan<select name="from" required>${holderOptions(m)}</select></label>
       <label>Kimga<select name="to" required>${holderOptions(m)}</select></label></div>
       <p class="muted" style="margin:0">Qabul qiluvchi tasdiqlamaguncha mahsulot topshiruvchida qoladi.</p>`;
     if (type === 'writeoff') return `<label>Qayerdan<select name="from" required>${holderOptions(m)}</select></label>
       <div class="row"><label>Sabab<select name="reasonId" required>${m.reasons.map((r) => `<option value="${r.id}" data-charge="${r.charge}">${esc(r.name)}${r.charge === 'staff' ? ' — xodim hisobiga' : ''}</option>`).join('')}</select></label>
       <label>Kim hisobiga<select name="chargeUserId"><option value="">— avtomatik (sababga qarab) —</option><option value="company">Kompaniya</option>${m.staff.filter((u) => u.is_staff !== 0).map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select></label></div>`;
-    return `<div class="row"><label>Turi<select name="mode">${optionsHtml([['partial', 'Qisman — faqat sanalganlar'], ['full', 'To\'liq — sanalmaganlar 0 bo\'ladi']], doc?.mode ?? 'partial')}</select></label></div>
-      <p class="muted" style="margin:0">Ombor so'ralmaydi: har mahsulot o'z turiga biriktirilgan omborda sanaladi. Sanoq qoralama bo'lib saqlanadi. O'tkazishdan oldin farqlar ko'rsatiladi; kamomad bo'lsa kim hisobiga ekanligi so'raladi.</p>
+    return `<div class="row"><label>Ombor<select name="to" required ${doc ? 'disabled' : ''}>${countOptions(m, { empty: '— omborni tanlang —' })}</select></label>
+      <label>Turi<select name="mode">${optionsHtml([['partial', 'Qisman — faqat sanalganlar'], ['full', 'To\'liq — sanalmaganlar 0 bo\'ladi']], doc?.mode ?? 'partial')}</select></label></div>
+      <p class="muted" style="margin:0">Bitta hujjat — bitta ombor. Har qatorda holatni tanlang: idish va etiketka — Yangi / Yuvilgan, tayyor mahsulot — Yangi / Muddati o'tgan
+        (Tayyor mahsulot omborida faqat Yangi, Vozvrat omborida faqat Muddati o'tgan). Bir mahsulotni har holati bilan alohida qatorda kiriting.
+        Sanoq qoralama bo'lib saqlanadi; o'tkazishdan oldin farqlar ko'rsatiladi, kamomad bo'lsa kim hisobiga ekanligi so'raladi.</p>
       <button type="button" class="ghost small" id="fillBook" style="justify-self:start">Hisobdagi qoldiqni yuklash</button>`;
   };
   dlg.innerHTML = `<form method="dialog" style="width:min(760px, calc(100vw - 32px))">
     <h2>${esc(t)}${doc ? ` — ${esc(doc.label)}` : ''}</h2>
     ${head()}
-    <div class="table-wrap"><table><thead><tr><th>Mahsulot</th><th>${type === 'inventory' ? 'Sanalgan' : 'Miqdor'}</th>${withCost ? '<th>1 birlik tannarxi</th><th>Yaroqlilik</th>' : ''}${withPack ? '<th>Idish</th>' : ''}<th></th></tr></thead><tbody id="lines"></tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>Mahsulot</th>${withStatus ? '<th>Holati</th>' : ''}<th>${type === 'inventory' ? 'Sanalgan' : 'Miqdor'}</th>${withCost ? '<th>1 birlik tannarxi</th><th>Yaroqlilik</th>' : ''}${withPack ? '<th>Idish</th>' : ''}<th></th></tr></thead><tbody id="lines"></tbody></table></div>
     <button type="button" class="ghost small" id="addLine" style="justify-self:start">+ Qator</button>
     <label>Izoh<input name="note" value="${esc(doc?.note ?? '')}"></label>
     <p class="err" id="dlgErr"></p>
     <div class="actions"><button type="button" class="ghost" value="cancel">Bekor</button>
       ${type === 'inventory' ? '<button type="button" class="ghost" id="saveDraft">Qoralama saqlash</button>' : ''}
-      <button value="ok">${type === 'transfer' ? 'Topshirish' : type === 'inventory' ? 'Farqlarni ko\'rish va o\'tkazish' : 'O\'tkazish'}</button></div>
+      <button value="ok">${type === 'transfer' ? 'Topshirish' : type === 'move' ? "Ko'chirish" : type === 'inventory' ? 'Farqlarni ko\'rish va o\'tkazish' : 'O\'tkazish'}</button></div>
   </form>`;
   dlg.style.width = 'min(800px, calc(100vw - 32px))';
   const form = $('form', dlg);
   if (doc?.to && form.elements.to) form.elements.to.value = holderValue(doc.to);
+  if (type === 'move') { if (form.elements.to) form.elements.to.value = ''; }
   if (preset.from && form.elements.from) form.elements.from.value = holderValue(preset.from);
   if (preset.to && form.elements.to) form.elements.to.value = holderValue(preset.to);
   const body = $('#lines', dlg);
   const draw = () => {
     body.innerHTML = lines.map((l, i) => `<tr data-i="${i}">
       <td><select data-k="productId" style="min-width:220px">${prodOpts(l.productId)}</select></td>
+      ${withStatus ? `<td>${!l.productId ? '<span class="muted">—</span>' : statusOf(l.productId).length > 1
+        ? `<select data-k="status">${optionsHtml(statusOf(l.productId).map((x) => [x, ST_LABEL[x]]), l.status || statusOf(l.productId)[0])}</select>`
+        : esc(ST_LABEL[statusOf(l.productId)[0]])}</td>` : ''}
       <td><input data-k="qty" type="number" step="0.001" min="0" value="${esc(l.qty)}" style="width:110px"></td>
       ${withCost ? `<td><input data-k="unitCost" type="number" step="0.01" min="0" value="${esc(l.unitCost)}" style="width:120px"></td>
         <td><input data-k="expiresAt" type="date" value="${esc(l.expiresAt)}"></td>` : ''}
       ${withPack ? `<td>${hasPack(l.productId) ? `<select data-k="pack">${optionsHtml([['without', 'Idishsiz (idish qaytadi)'], ['with', 'Idishi bilan']], l.pack)}</select>` : '<span class="muted">—</span>'}</td>` : ''}
       <td><button type="button" class="ghost small" data-del="${i}">✕</button></td></tr>`).join('');
   };
+  // the statuses allowed at the chosen place (inventory: its warehouse; Ko'chirish: where it comes from)
+  const stPlace = () => parseHolderValue((type === 'move' ? form.elements.from : form.elements.to)?.value)?.warehouseId;
+  const loadStatuses = async () => {
+    const w = stPlace();
+    stMap = w ? (await erp('GET', `/statuses?warehouseId=${w}`)).statuses : {};
+    for (const l of lines) if (l.productId && !statusOf(l.productId).includes(l.status)) l.status = statusOf(l.productId)[0];
+    draw();
+  };
+  if (withStatus) {
+    const el = type === 'move' ? form.elements.from : form.elements.to;
+    el.addEventListener('change', act(loadStatuses));
+    if (stPlace()) await loadStatuses();
+  }
   draw();
   body.oninput = (e) => {
     const tr = e.target.closest('tr'); const k = e.target.dataset.k;
     if (tr && k) lines[tr.dataset.i][k] = e.target.value;
   };
-  body.onchange = (e) => { body.oninput(e); if (withPack && e.target.dataset.k === 'productId') draw(); };
+  body.onchange = (e) => {
+    body.oninput(e);
+    if (e.target.dataset.k === 'productId') {
+      const l = lines[e.target.closest('tr').dataset.i];
+      if (withStatus) l.status = statusOf(l.productId)[0];
+      if (withPack || withStatus) draw();
+    }
+  };
   body.onclick = (e) => {
     const i = e.target.dataset.del;
     if (i == null) return;
@@ -114,8 +155,18 @@ async function openDocForm(type, { doc = null, preset = {} } = {}) {
   $('button[value=cancel]', dlg).onclick = () => dlg.close();
   const fill = $('#fillBook', dlg);
   if (fill) fill.onclick = act(async () => {
-    const r = await erp('GET', '/stock?home=1');
-    lines.splice(0, lines.length, ...r.rows.map((x) => ({ productId: x.product_id, qty: x.qty, unitCost: '', expiresAt: '' })));
+    const w = stPlace();
+    if (!w) throw new Error('Avval omborni tanlang');
+    const r = await erp('GET', `/stock?warehouseId=${w}`);
+    // one line per product and status, as the books have it
+    const out = [];
+    for (const x of r.rows) {
+      const allowed = statusOf(x.product_id);
+      if (allowed.length === 1) { out.push({ productId: x.product_id, qty: x.qty, status: allowed[0], unitCost: '', expiresAt: '' }); continue; }
+      const parts = { new: x.qty - (x.expired_qty ?? 0) - (x.washed_qty ?? 0), washed: x.washed_qty ?? 0, expired: x.expired_qty ?? 0 };
+      for (const st of allowed) if (Math.abs(parts[st]) > 0.0005 || st === allowed[0]) out.push({ productId: x.product_id, qty: Math.round(parts[st] * 1000) / 1000, status: st, unitCost: '', expiresAt: '' });
+    }
+    lines.splice(0, lines.length, ...out);
     if (!lines.length) lines.push({ productId: '', qty: '', unitCost: '', expiresAt: '' });
     draw();
   });
@@ -125,11 +176,11 @@ async function openDocForm(type, { doc = null, preset = {} } = {}) {
       productId: Number(l.productId), qty: Number(l.qty),
       ...(withCost ? { unitCost: l.unitCost === '' ? null : Number(l.unitCost), expiresAt: l.expiresAt || null } : {}),
       ...(withPack ? { pack: hasPack(l.productId) ? (l.pack || 'without') : 'with' } : {}),
+      ...(withStatus ? { status: l.status || statusOf(l.productId)[0] } : {}),
     }));
-    const p = { type, lines: clean, note: f.note.value || null };
+    const p = type === 'move' ? { type: 'transfer', direct: true, lines: clean, note: f.note.value || null } : { type, lines: clean, note: f.note.value || null };
     if (f.from) p.from = parseHolderValue(f.from.value);
-    if (f.to) p.to = f.to.value === 'auto' ? 'auto' : parseHolderValue(f.to.value);
-    else if (type === 'inventory') p.to = 'auto';
+    if (f.to) p.to = parseHolderValue(f.to.value);
     if (f.date?.value) p.date = `${f.date.value}T08:00:00+05:00`;
     if (f.reasonId) p.reasonId = Number(f.reasonId.value);
     if (f.chargeUserId?.value === 'company') p.chargeCompany = true;
@@ -158,7 +209,7 @@ async function openDocForm(type, { doc = null, preset = {} } = {}) {
       }
       const d = await erp('POST', '/docs', { ...payload(), uuid: crypto.randomUUID?.() });
       dlg.close();
-      flash(d.status === 'sent' ? `${d.label} yuborildi — qabul kutilmoqda` : `${d.label} o'tkazildi`);
+      flash(d.status === 'sent' ? `${d.label} yuborildi — qabul kutilmoqda` : type === 'move' ? `${d.label} ko'chirildi` : `${d.label} o'tkazildi`);
       setHash('stock-doc', { id: d.id });
     } catch (ex) { err(ex); }
   };
@@ -170,13 +221,14 @@ async function inventoryPost(id) {
   const pv = await erp('GET', `/docs/${id}/preview`);
   const dlg = $('#dlg');
   const m = await loadMeta();
-  const rows = pv.lines.map((l) => `<tr><td>${esc(l.product)}</td><td class="num">${fmtQty(l.book)}</td><td class="num">${fmtQty(l.qty)}</td>
+  const key = (l) => `${l.product_id}:${l.status ?? 'new'}`;
+  const rows = pv.lines.map((l) => `<tr><td>${esc(l.product)}${l.status && l.status !== 'new' ? ` <span class="muted">· ${esc(l.status_label ?? l.status)}</span>` : ''}</td><td class="num">${fmtQty(l.book)}</td><td class="num">${fmtQty(l.qty)}</td>
     <td class="num" style="color:${l.diff < 0 ? 'var(--err)' : 'var(--ok)'}">${l.diff > 0 ? '+' : ''}${fmtQty(l.diff)}</td>
     ${costs() ? `<td class="num">${l.diff > 0 ? `<div style="display:flex;gap:8px;align-items:center;justify-content:flex-end">
         <span class="muted" style="font-size:12px;text-align:right;line-height:1.3">${l.last_cost
-          ? `Oxirgi narx: <a href="#" data-last="${l.product_id}" data-v="${l.last_cost.cost}" title="Maydonga qo'yish"><b>${fmtNum(l.last_cost.cost, 2)}</b></a><br>${esc(l.last_cost.source)} · ${esc(l.last_cost.doc)} · ${esc(fmtDate(l.last_cost.at).slice(0, 10))}`
+          ? `Oxirgi narx: <a href="#" data-last="${key(l)}" data-v="${l.last_cost.cost}" title="Maydonga qo'yish"><b>${fmtNum(l.last_cost.cost, 2)}</b></a><br>${esc(l.last_cost.source)} · ${esc(l.last_cost.doc)} · ${esc(fmtDate(l.last_cost.at).slice(0, 10))}`
           : "Oxirgi narx: yo'q<br>(xarid / ishlab chiqarish bo'lmagan)"}</span>
-        <input data-sc="${l.product_id}" type="number" min="0" step="any" required placeholder="Tannarx" style="width:110px"></div>` : fmtMoney(-l.cost)}</td>` : ''}</tr>`).join('');
+        <input data-sc="${key(l)}" type="number" min="0" step="any" required placeholder="Tannarx" style="width:110px"></div>` : fmtMoney(-l.cost)}</td>` : ''}</tr>`).join('');
   const hasSurplus = pv.lines.some((l) => l.diff > 0);
   const loss = pv.loss ?? 0;
   const needSplit = costs() && loss > 0;
@@ -386,7 +438,7 @@ const stockTabs = {
         <label>Mahsulot turi<select id="kind"><option value="">Hammasi</option>${optionsHtml(Object.entries(m.productKinds), kind)}</select></label>
         <label>Status<select id="status" data-plain><option value="">Hammasi</option>${optionsHtml([['new', 'Yangi'], ['washed', 'Yuvilgan'], ['expired', "Muddati o'tgan"]], status)}</select></label>
         <div class="row" style="flex:2;justify-content:flex-end">
-          ${btn('writeoff', '+ Hisobdan chiqarish', 'stock.writeoff')} ${btn('inventory', '+ Inventarizatsiya', 'stock.inventory')}
+          ${btn('move', "+ Ko'chirish", 'stock.manage')} ${btn('writeoff', '+ Hisobdan chiqarish', 'stock.writeoff')} ${btn('inventory', '+ Inventarizatsiya', 'stock.inventory')}
         </div>
       </div>
       ${costs() ? `<div class="tiles"><div class="tile"><div class="k">Qoldiq qiymati (tannarxda)</div><div class="v">${fmtMoney(r.totals.cost)}</div><div class="s">${r.rows.length} ta qator</div></div></div>` : ''}
@@ -454,9 +506,12 @@ const stockTabs = {
   async ombor(box) {
     const [list, m] = await Promise.all([erp('GET', '/warehouses'), loadMeta(true)]);
     const staff = m.staff;
+    const storeWhs = list.filter((w) => w.active && !w.is_stage && !['vehicle', 'expired'].includes(w.kind));
     box.innerHTML = `
       <div class="row" style="margin-bottom:12px;justify-content:space-between">
-        <label style="max-width:360px">Smenadan qabul qilingan sut qaysi omborga kiradi<select id="milkWh"><option value="">— avtomatik —</option>${optionsHtml(list.filter((w) => w.active).map((w) => [w.id, w.name]), m.milkWarehouseId)}</select></label>
+        <label style="max-width:300px">Smenadan qabul qilingan sut qaysi omborga kiradi<select id="milkWh"><option value="">— avtomatik —</option>${optionsHtml(list.filter((w) => w.active).map((w) => [w.id, w.name]), m.milkWarehouseId)}</select></label>
+        <label style="max-width:300px">Yuvilgan idish / etiketka qaysi omborga kiradi (Oxliq, Qayta ishlash, Idishsiz)<select id="washedWh" ${can('stock.manage') ? '' : 'disabled'}><option value="">— tanlanmagan —</option>${optionsHtml(storeWhs.map((w) => [w.id, w.name]), m.washedWarehouseId)}</select></label>
+        <label style="max-width:300px">Qayta ishlangan mahsulot (omborda hali yo'q bo'lsa) qaysi omborga kiradi<select id="recycledWh" ${can('stock.manage') ? '' : 'disabled'}><option value="">— tanlanmagan —</option>${optionsHtml(storeWhs.map((w) => [w.id, w.name]), m.recycledWarehouseId)}</select></label>
         ${can('stock.manage') ? '<button id="newWh">+ Ombor</button>' : ''}
       </div>
       <div class="card table-wrap"><table><thead><tr><th>Nomi</th><th>Turi</th><th>Mas'ullar</th><th>Manfiy qoldiq</th><th>Ogohlantirish</th><th></th></tr></thead><tbody>
@@ -469,6 +524,8 @@ const stockTabs = {
       </tbody></table></div>
       <p class="muted">Manfiy qoldiq: mahsulot hali kirim bo'lmasdan berilishi mumkinmi (bosqichlar ham — belgini istalgan payt bosib yoqish / o'chirish mumkin). Ruxsat bo'lsa, keyingi kirim kamomadni yopadi; narx farqi "Tannarx farqi" xarajatiga yoziladi.</p>`;
     $('#milkWh', box).onchange = act(async (e) => { if (e.target.value) { await erp('PUT', '/settings/milk-warehouse', { warehouseId: Number(e.target.value) }); flash('Saqlandi'); } });
+    $('#washedWh', box).onchange = act(async (e) => { if (e.target.value) { await erp('PUT', '/settings/washed-warehouse', { warehouseId: Number(e.target.value) }); erpMeta = null; flash('Saqlandi'); } });
+    $('#recycledWh', box).onchange = act(async (e) => { if (e.target.value) { await erp('PUT', '/settings/recycled-warehouse', { warehouseId: Number(e.target.value) }); erpMeta = null; flash('Saqlandi'); } });
     const edit = (w = null) => {
       const dlg = $('#dlg');
       dlg.innerHTML = `<form method="dialog"><h2>${w ? 'Omborni tahrirlash' : 'Yangi ombor'}</h2>
@@ -517,86 +574,24 @@ const stockTabs = {
     }); });
   },
 
-  // "Ombor turlari": which product kinds live in which warehouse. One warehouse per
-  // type; a product goes to its kind's warehouse (and moves when that changes).
-  async turlar(box) {
-    const [{ types, kinds }, whs] = await Promise.all([erp('GET', '/warehouse-types'), erp('GET', '/warehouses')]);
-    const manage = can('stock.manage');
-    const free = Object.keys(kinds).filter((k) => !types.some((t) => t.product_kinds.includes(k)));
-    box.innerHTML = `
-      <div class="row" style="margin-bottom:12px;justify-content:space-between">
-        <p class="muted" style="margin:0;flex:1">Mahsulot ochilganda yoki turi o'zgartirilganda u o'z turidagi omborga tushadi (masalan "Etiketka" → Etiketka ombori).
-          Har bir turga bitta ombor biriktiriladi. Tur ombori o'zgarsa, mahsulotlar qoldig'i shu zahoti yangi omborga o'tadi.</p>
-        ${manage ? '<button id="newT">+ Ombor turi</button>' : ''}
-      </div>
-      <div class="card table-wrap"><table><thead><tr><th>Ombor turi</th><th>Mahsulot turlari</th><th>Ombori</th><th class="num">Mahsulotlar</th><th></th></tr></thead><tbody>
-      ${types.map((t) => `<tr><td><b>${esc(t.name)}</b></td><td>${t.kind_labels.map((k) => `<span class="badge">${esc(k)}</span>`).join(' ') || '<span class="muted">—</span>'}</td>
-        <td>${t.warehouse ? esc(t.warehouse) : '<span class="warn">biriktirilmagan — birinchi mahsulotda o\'zi yaratiladi</span>'}</td><td class="num">${t.products || ''}</td>
-        <td>${manage ? `<button class="ghost small" data-edit="${t.id}">Tahrirlash</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Ombor turi yo\'q</td></tr>'}
-      </tbody></table></div>
-      ${free.length ? `<p class="warn">Hech bir turga biriktirilmagan mahsulot turlari: ${free.map((k) => esc(kinds[k])).join(', ')} — ular o'z omboriga tushmaydi.</p>` : ''}
-      <p class="muted">"Yarim tayyor (quyma)" bosqichlarda turadi, shuning uchun bu ro'yxatda yo'q. Yig'uvchilar suti faqat Sut yig'ish bo'limida.</p>`;
-    const edit = (t = null) => {
-      const dlg = $('#dlg');
-      const taken = (k) => types.find((x) => x.id !== t?.id && x.product_kinds.includes(k));
-      const usedWh = (w) => types.find((x) => x.id !== t?.id && x.warehouse_id === w.id);
-      dlg.innerHTML = `<form method="dialog"><h2>${t ? 'Ombor turini tahrirlash' : 'Yangi ombor turi'}</h2>
-        <label>Nomi<input name="name" required value="${esc(t?.name ?? '')}" placeholder="masalan Etiketka ombori"></label>
-        <div><div class="muted" style="font-size:13px;margin-bottom:4px">Qaysi mahsulot turlari shu omborga tushadi</div>
-          <div class="checks">${Object.entries(kinds).map(([k, label]) => {
-            const o = taken(k);
-            return `<label title="${o ? esc(`Hozir: ${o.name}`) : ''}"><input type="checkbox" name="kind" value="${k}" ${t?.product_kinds.includes(k) ? 'checked' : ''}> ${esc(label)}${o ? ` <span class="muted">(${esc(o.name)})</span>` : ''}</label>`;
-          }).join('')}</div>
-          <p class="muted" style="margin:4px 0 0">Boshqa turdagi belgini tanlasangiz, avval o'sha turdan olib tashlang.</p></div>
-        <label>Ombori<select name="warehouseId" data-plain><option value="">— tanlanmagan —</option><option value="new">+ Shu nomda yangi ombor yaratish</option>
-          ${whs.filter((w) => w.active && w.kind !== 'vehicle').map((w) => { const u = usedWh(w); return `<option value="${w.id}" ${w.id === t?.warehouse_id ? 'selected' : ''} ${u ? 'disabled' : ''}>${esc(w.name)}${w.is_stage ? ' (bosqich)' : ''}${u ? ` — ${esc(u.name)}` : ''}</option>`; }).join('')}</select></label>
-        <p class="err" id="dlgErr"></p>
-        <div class="actions">${t ? '<button type="button" class="ghost danger" id="delT">O\'chirish</button>' : ''}<button type="button" class="ghost" value="cancel">Bekor</button><button value="ok">Saqlash</button></div></form>`;
-      const form = $('form', dlg);
-      $('button[value=cancel]', dlg).onclick = () => dlg.close();
-      $('#delT', dlg)?.addEventListener('click', async () => {
-        if (!confirm(`"${t.name}" turi o'chirilsinmi? (Ombor o'zi qoladi.)`)) return;
-        try { await erp('DELETE', `/warehouse-types/${t.id}`); dlg.close(); route(); } catch (ex) { $('#dlgErr').textContent = ex.message; }
-      });
-      form.onsubmit = async (e) => {
-        e.preventDefault();
-        const f = form.elements;
-        const body = { name: f.name.value, productKinds: $$('input[name=kind]:checked', form).map((x) => x.value), warehouseId: f.warehouseId.value || null };
-        try {
-          const r = await (t ? erp('PATCH', `/warehouse-types/${t.id}`, body) : erp('POST', '/warehouse-types', body));
-          dlg.close();
-          erpMeta = null;
-          flash(r.moved ? `Saqlandi. ${r.moved} ta hujjat bilan qoldiqlar yangi omborga o'tdi.` : 'Saqlandi');
-          route();
-        } catch (ex) { $('#dlgErr').textContent = ex.message; }
-      };
-      dlg.showModal();
-    };
-    $('#newT', box)?.addEventListener('click', () => edit());
-    $$('[data-edit]', box).forEach((b) => { b.onclick = () => edit(types.find((x) => x.id === Number(b.dataset.edit))); });
-  },
-
   async mahsulot(box) {
     const p = hashParams();
     const kind = p.get('kind') || '';
-    const [list, m, wt] = await Promise.all([erp('GET', `/products?active=all${kind ? `&kind=${kind}` : ''}`), loadMeta(), erp('GET', '/warehouse-types')]);
-    // where each product kind goes (Ombor turlari)
-    const homeOf = (k) => { const t = wt.types.find((x) => x.product_kinds.includes(k)); return t ? (t.warehouse ?? t.name) : null; };
+    const [list, m] = await Promise.all([erp('GET', `/products?active=all${kind ? `&kind=${kind}` : ''}`), loadMeta()]);
+    // no "standard warehouse" any more: a product lies wherever it is (Qoldiqlar shows where)
     const cats = [...new Set(list.map((x) => x.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-    const homes = [...new Set(list.map((x) => homeOf(x.kind)).filter(Boolean))].sort();
-    const fq = (p.get('q') || '').trim().toLowerCase(); const fcat = p.get('cat') || ''; const fhome = p.get('home') || '';
+    const fq = (p.get('q') || '').trim().toLowerCase(); const fcat = p.get('cat') || '';
     const shown = list.filter((x) => !x.parent_id && (!fq || x.name.toLowerCase().includes(fq) || String(x.sku ?? '').toLowerCase().includes(fq) || String(x.barcode ?? '').includes(fq))
-      && (!fcat || (fcat === '-' ? !x.category : x.category === fcat)) && (!fhome || homeOf(x.kind) === fhome));
+      && (!fcat || (fcat === '-' ? !x.category : x.category === fcat)));
     box.innerHTML = `
       <div class="row" style="margin-bottom:12px;justify-content:space-between;align-items:flex-end">
         <label style="flex:2;min-width:200px">Qidirish<input id="pq" value="${esc(p.get('q') || '')}" placeholder="Nomi, artikul yoki shtrix-kod"></label>
         <label>Turi<select id="kind" data-plain><option value="">Hammasi</option>${optionsHtml(Object.entries(m.productKinds), kind)}</select></label>
         <label>Turkum<select id="pcat" data-plain><option value="">Hammasi</option>${optionsHtml([...cats.map((c) => [c, c]), ['-', '— turkumsiz —']], fcat)}</select></label>
-        <label>Ombor<select id="phome" data-plain><option value="">Hammasi</option>${optionsHtml(homes.map((h) => [h, h]), fhome)}</select></label>
         <div class="row" style="flex:none">${can('catalog.manage') ? '<button class="ghost" id="impP">⬆ Excel\'dan import</button><button id="newP">+ Mahsulot</button>' : ''}</div>
       </div>
-      <div class="card table-wrap"><table><thead><tr><th>Nomi</th><th>Turi</th><th>Ombori</th><th>Birlik</th><th class="num">Netto, g</th><th class="num">Brutto, g</th><th>Hajm</th><th>Shakl</th><th class="num">Yaroqlilik, soat</th><th>Variantlar</th><th></th></tr></thead><tbody>
-      ${shown.map((x) => `<tr class="${x.active ? '' : 'voided'}"><td><b>${esc(x.name)}</b>${x.category ? `<div class="muted">${esc(x.category)}</div>` : ''}${x.sku ? ` <span class="muted">${esc(x.sku)}</span>` : ''}</td><td>${esc(x.kind_label)}</td><td class="muted">${esc(homeOf(x.kind) ?? (x.kind === 'semi' ? 'bosqichda' : '—'))}</td><td>${esc(x.unit)}</td>
+      <div class="card table-wrap"><table><thead><tr><th>Nomi</th><th>Turi</th><th>Birlik</th><th class="num">Netto, g</th><th class="num">Brutto, g</th><th>Hajm</th><th>Shakl</th><th class="num">Yaroqlilik, soat</th><th>Variantlar</th><th></th></tr></thead><tbody>
+      ${shown.map((x) => `<tr class="${x.active ? '' : 'voided'}"><td><b>${esc(x.name)}</b>${x.category ? `<div class="muted">${esc(x.category)}</div>` : ''}${x.sku ? ` <span class="muted">${esc(x.sku)}</span>` : ''}</td><td>${esc(x.kind_label)}</td><td>${esc(x.unit)}</td>
         <td class="num">${x.netto_g ?? ''}</td><td class="num">${x.brutto_g ?? ''}</td><td>${x.volume != null ? `${fmtNum(x.volume, 4)} ${esc(x.volume_unit ?? '')}` : ''}</td>
         <td>${esc(m.shapes[x.shape] ?? '')}</td><td class="num">${x.shelf_life_hours ?? ''}</td>
         <td>${x.has_variants ? list.filter((c) => c.parent_id === x.id).map((c) => `<span class="badge">${esc(c.variant)}</span>`).join(' ') : ''}${x.as_raw ? ' <span class="badge" title="Xomashyo sifatida ham ishlatiladi">xomashyo</span>' : ''}${x.for_sale && SALE_KINDS.includes(x.kind) ? ' <span class="badge" title="Sotuvda mavjud (Narxlash)">sotuvda</span>' : ''}${x.kind === 'finished' && can('prod.manage') ? ` <button class="ghost small" data-tex="${x.id}">Tex karta</button>` : ''}</td>
@@ -604,8 +599,8 @@ const stockTabs = {
       </tbody></table></div>
       <p class="muted">Sut yig'uvchilar olib keladigan sut (Yog'li / Yog'siz sut) bu yerda va tarkib, ishlab chiqarish, hujjatlarda ko'rinmaydi —
       u faqat Sut yig'ish bo'limida (xonadonlar, hisobotlar). Qabul qilingan sut omborga ("Sut ombori") bitta "Yog'li sut" bo'lib kiradi — u "Asosiy xomashyo".</p>`;
-    const goP = () => setHash('stock', { tab: 'mahsulot', kind: $('#kind', box).value, q: $('#pq', box).value, cat: $('#pcat', box).value, home: $('#phome', box).value });
-    $('#kind', box).onchange = goP; $('#pcat', box).onchange = goP; $('#phome', box).onchange = goP;
+    const goP = () => setHash('stock', { tab: 'mahsulot', kind: $('#kind', box).value, q: $('#pq', box).value, cat: $('#pcat', box).value });
+    $('#kind', box).onchange = goP; $('#pcat', box).onchange = goP;
     $('#pq', box).onchange = goP;
     $('#pq', box).onkeydown = (e) => { if (e.key === 'Enter') goP(); };
     const kinds = Object.entries(m.productKinds).filter(([k]) => k !== 'milk');
@@ -645,17 +640,10 @@ const stockTabs = {
         if (x && d.addVariants) await erp('POST', `/products/${x.id}/variants`, { variants: d.addVariants });
       },
     });
-    // under "Turi": which warehouse the product will go to
     const withHint = (x) => {
       edit(x);
       const sel = $('#dlg select[name=kind]');
       if (!sel) return;
-      const hint = document.createElement('span');
-      hint.className = 'muted';
-      const show = () => { const h = homeOf(sel.value); hint.textContent = h ? `→ Ombori: ${h}` : sel.value === 'semi' ? '→ bosqichlarda turadi' : "→ hech bir ombor turiga biriktirilmagan (Ombor turlari)"; };
-      sel.closest('label').append(hint);
-      sel.addEventListener('change', show);
-      show();
       // "Sotuvda mavjud" only for idish / xomashyo kinds
       const fs = $('#dlg input[name=forSale]')?.closest('label');
       const showSale = () => { if (fs) fs.hidden = !SALE_KINDS.includes(sel.value); };
@@ -852,7 +840,7 @@ views['stock-doc'] = async (v) => {
     ${d.charges?.length ? `<div class="card"><h2>Kamomad xodimlar hisobiga</h2><table><tbody>${d.charges.map((c) => `<tr><td>${esc(c.name)}</td>${costs() ? `<td class="num">${fmtMoney(c.amount)}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : ''}
     <div class="card table-wrap"><table><thead><tr><th>Mahsulot</th>${showBook ? '<th class="num">Hisobda</th><th class="num">Sanalgan</th><th class="num">Farq</th>' : '<th class="num">Miqdor</th>'}
       ${costs() ? '<th class="num">Summa</th>' : ''}</tr></thead><tbody>
-      ${d.lines.map((l) => `<tr><td>${esc(l.product)}</td>${showBook ? `<td class="num">${fmtQty(l.book)}</td><td class="num">${fmtQty(l.qty)}</td>
+      ${d.lines.map((l) => `<tr><td>${esc(l.product)}${l.status && l.status !== 'new' ? ` <span class="muted">· ${esc(l.status_label ?? l.status)}</span>` : ''}</td>${showBook ? `<td class="num">${fmtQty(l.book)}</td><td class="num">${fmtQty(l.qty)}</td>
         <td class="num" style="color:${(l.diff ?? 0) < 0 ? 'var(--err)' : (l.diff ?? 0) > 0 ? 'var(--ok)' : 'inherit'}">${(l.diff ?? 0) > 0 ? '+' : ''}${fmtQty(l.diff)}</td>` : `<td class="num">${fmtQty(l.qty)} ${esc(l.unit)}</td>`}
         ${costs() ? `<td class="num">${fmtMoney(l.cost)}</td>` : ''}</tr>`).join('')}
       ${costs() ? `<tr><td colspan="${showBook ? 4 : 2}"><b>Jami</b></td><td class="num"><b>${fmtMoney(d.total_cost)}</b></td></tr>` : ''}

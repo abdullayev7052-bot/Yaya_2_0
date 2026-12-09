@@ -12,7 +12,7 @@ import { ensureReprocessStages } from './reprocess.js';
 import { setupCash } from './cash.js';
 import { migratePrice2, migratePriceTypes } from './prices.js';
 import { setupCounterparties } from './counterparties.js';
-import { mergeFinishedWarehouse, clearStageStock } from './stock.js';
+import { mergeFinishedWarehouse, clearStageStock, snapshotKindPlaces } from './stock.js';
 
 export const ERP_SCHEMA = `
 CREATE TABLE IF NOT EXISTS units (
@@ -253,9 +253,8 @@ CREATE TABLE IF NOT EXISTS recipe_outputs (
 
 -- Piece rates of a recipe, per unit of output (e.g. "Quyish" 170 so'm per jar).
 -- Several workers on one task share it equally.
--- "Ombor turlari": which product kinds live in which warehouse. Each type lists
--- product kinds (a kind belongs to one type at most) and has ONE warehouse (a
--- warehouse serves one type at most). A product goes to its kind's warehouse.
+-- "Ombor turlari" (removed 2026-12-09): which product kinds used to live in which warehouse.
+-- Kept only for history / backups; read once into the 'erp_kind_places' setting.
 CREATE TABLE IF NOT EXISTS warehouse_types (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
@@ -917,7 +916,7 @@ export function setupErp(db, addColumn) {
   migrateTexV2(db);
   ensureReprocessStages(db);
   migrateStageRates(db);
-  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").get()) { mergeFinishedWarehouse(db); clearStageStock(db); }
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").get()) { mergeFinishedWarehouse(db); snapshotKindPlaces(db); clearStageStock(db); }
   // a person's layer for prices (Xodim / Ta'minotchi / Xonadon); old prices → price types
   addColumn('persons', 'layer', 'TEXT');
   for (const t of ['persons', 'users', 'vendors', 'suppliers']) addColumn(t, 'cp_id', 'INTEGER REFERENCES counterparties(id)');

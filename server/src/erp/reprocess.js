@@ -13,7 +13,7 @@
 //     member chosen — never onto the kg product, and the container's own price never moves.
 // Several products in one run are each costed apart. Cancelling reverses it exactly.
 import { randomUUID } from 'node:crypto';
-import { StockError, addIn, cancelDocTx, chargeStaff, getDoc, homeWarehouse, lastPurchaseCost, moveStock, nextNumber, pnl, productBalance, reasonLine, lossPnl, r2, r3, takeOut } from './stock.js';
+import { StockError, addIn, cancelDocTx, chargeStaff, getDoc, placeOf, recycledWarehouse, washedWarehouse, lastPurchaseCost, moveStock, nextNumber, pnl, productBalance, reasonLine, lossPnl, r2, r3, takeOut } from './stock.js';
 import { stageByCode } from './stages.js';
 
 const fail = (msg, details) => { throw new StockError(msg, details); };
@@ -45,9 +45,9 @@ const stageOf = (db, id) => {
 // What a product becomes at this stage (its Tex karta), and why it cannot be reprocessed.
 function plan(db, p, stageId) {
   const fill = db.prepare('SELECT f.id, f.name, f.unit FROM product_stages ps JOIN products f ON f.id = ps.fill_id WHERE ps.product_id = ? AND ps.stage_id = ?').get(p.id, stageId);
-  const to = fill ? homeWarehouse(db, fill.id) : null;
+  const to = fill ? placeOf(db, fill.id) ?? recycledWarehouse(db) : null;
   const why = !p.netto_g ? "netto og'irligi yozilmagan" : !fill ? 'Tex kartada qayta ishlangan mahsulot tanlanmagan'
-    : !to ? "Ombor turlarida \"Qayta ishlangan\" turi uchun ombor belgilanmagan" : null;
+    : !to ? "Sozlamalarda \"Qayta ishlangan mahsulot ombori\" tanlanmagan" : null;
   return { fill, to, why };
 }
 
@@ -153,7 +153,7 @@ export function finishReprocess(db, id, b, { actor }) {
         if (Math.abs(toldQty - missing) > EPS) fail(`"${name}": ${missing} ta ${part === 'pack' ? 'idish' : 'etiketka'} chiqmadi — sababini kiriting (jami ${missing})`);
         if (back > EPS) {
           const lid = Number(insLine.run(id, x.product_id, back, unit, JSON.stringify({ role: 'out', of: l.id, part, status: 'washed' }), sort++).lastInsertRowid);
-          const to = homeWarehouse(db, x.product_id) ?? fail(`${x.product}: ombori yo'q`);
+          const to = washedWarehouse(db) ?? fail('Sozlamalarda "Yuvilgan idishlar ombori" tanlanmagan');
           const lot = addIn(db, ctx, { productId: x.product_id, h: { warehouseId: to }, qty: back, cost: r2(unit * back), lot: { unitCost: unit, seq: sort }, lineId: lid, kind: 'reprocess' });
           db.prepare("UPDATE lots SET status = 'washed' WHERE id = ?").run(lot);
         }

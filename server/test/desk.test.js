@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { gunzipSync, brotliDecompressSync } from 'node:zlib';
 import { setup, call, boss } from './helpers.js';
 
-// Savdo oynasi sozlamalari, "To'kilgan" → Kompaniya, inventarizatsiya without a warehouse,
+// Savdo oynasi sozlamalari, "To'kilgan" → Kompaniya, inventarizatsiya by warehouse and status, Ko'chirish,
 // compression of answers.
 async function base() {
   const { app, db } = setup();
@@ -11,10 +11,9 @@ async function base() {
   const ok = async (p, what) => { const r = await p; assert.ok(r.status === 200, `${what}: ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
   const post = (url, body, what) => ok(call(app, 'POST', url, b, body), what ?? url);
   const W = async (body) => (await post('/api/erp/warehouses', body)).id;
-  const wh = { fin: await W({ name: 'Tayyor', kind: 'finished' }), pack: await W({ name: 'Idish ombori', kind: 'pack' }) };
-  const types = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types;
-  await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${types.find((t) => t.product_kinds.includes('pack')).id}`, b, { warehouseId: wh.pack }), 'pack type');
-  await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${types.find((t) => t.product_kinds.includes('finished')).id}`, b, { warehouseId: wh.fin }), 'fin type');
+  const wh = { fin: db.prepare("SELECT id FROM warehouses WHERE stage_code = 'finished'").get().id, pack: await W({ name: 'Idish ombori', kind: 'pack' }) };
+  db.prepare('UPDATE warehouses SET allow_negative = 0 WHERE id = ?').run(wh.fin); // as the old separate warehouse
+  await ok(call(app, 'PUT', '/api/erp/settings/washed-warehouse', b, { warehouseId: wh.pack }), 'washed wh');
   const P = async (body) => (await post('/api/erp/products', body)).id;
   const p = {
     jar: await P({ name: 'V idish', kind: 'pack', unit: 'dona' }),
@@ -59,22 +58,73 @@ test("staff reason 'To'kilgan': Kompaniya goes to the company, a person to that 
   assert.ok(Math.abs(staff()) === 3000);
 });
 
-test('inventory with no warehouse: each line is counted in its own product kind warehouse', async () => {
-  const { app, b, ok, post, wh, p, bal } = await base();
-  const d = await post('/api/erp/docs', { type: 'inventory', to: 'auto', lines: [{ productId: p.qatiq, qty: 18 }, { productId: p.jar, qty: 101 }] }, 'count');
+const washedQty = (db, w, pid) => db.prepare("SELECT COALESCE(ROUND(SUM(m.qty), 3), 0) q FROM stock_moves m JOIN lots l ON l.id = m.lot_id WHERE m.warehouse_id = ? AND m.product_id = ? AND l.status = 'washed'").get(w, pid).q;
+
+test("inventory: one warehouse per count; each line by status (Yangi / Yuvilgan / Muddati o'tgan)", async () => {
+  const { app, db, b, ok, post, wh, p, bal } = await base();
+  const parties = () => db.prepare('SELECT COUNT(*) n, COALESCE(SUM(amount), 0) a FROM party_entries').get();
+  const before = parties();
+  // no warehouse (an old app; the admin keeps none) → refused; a production stage is not counted
+  assert.equal((await call(app, 'POST', '/api/erp/docs', b, { type: 'inventory', to: 'auto', lines: [{ productId: p.qatiq, qty: 18 }] })).status, 400);
+  const pour = db.prepare("SELECT id FROM warehouses WHERE stage_code = 'pour'").get().id;
+  assert.equal((await call(app, 'POST', '/api/erp/docs', b, { type: 'inventory', to: { warehouseId: pour }, lines: [{ productId: p.jar, qty: 1 }] })).status, 400);
+  // Idish ombori: 100 new jars on the books; counted 95 new + 7 washed
+  const d = await post('/api/erp/docs', { type: 'inventory', to: { warehouseId: wh.pack }, lines: [{ productId: p.jar, qty: 95, status: 'new' }, { productId: p.jar, qty: 7, status: 'washed' }] }, 'count');
   assert.equal(d.status, 'draft');
-  assert.equal(d.to_name, "Har mahsulot o'z omborida");
+  assert.equal(d.to_name, 'Idish ombori');
+  assert.deepEqual(d.lines.map((l) => [l.status, l.qty]), [['new', 95], ['washed', 7]]);
   const pv = await ok(call(app, 'GET', `/api/erp/docs/${d.id}/preview`, b), 'preview');
-  assert.deepEqual(pv.lines.map((l) => [l.product_id, l.diff]).sort((x, y) => x[0] - y[0]), [[p.jar, 1], [p.qatiq, -2]].sort((x, y) => x[0] - y[0]));
-  await post(`/api/erp/docs/${d.id}/post`, { charges: [], surplusCosts: { [p.jar]: 800 } }, 'post');
-  assert.deepEqual([bal(wh.fin, p.qatiq), bal(wh.pack, p.jar), bal(wh.fin, p.ayron)], [18, 101, 10]);
-  // full mode: what was not counted in the counted warehouses becomes zero
-  const f = await post('/api/erp/docs', { type: 'inventory', to: 'auto', mode: 'full', lines: [{ productId: p.qatiq, qty: 18 }] }, 'full');
+  assert.deepEqual(pv.lines.map((l) => [l.status, l.book, l.diff]), [['new', 100, -5], ['washed', 0, 7]]);
+  await post(`/api/erp/docs/${d.id}/post`, { charges: [], surplusCosts: { [`${p.jar}:washed`]: 600 } }, 'post');
+  assert.deepEqual([bal(wh.pack, p.jar), washedQty(db, wh.pack, p.jar)], [102, 7]);
+  // the same product and status twice → refused
+  assert.equal((await call(app, 'POST', '/api/erp/docs', b, { type: 'inventory', to: { warehouseId: wh.pack }, lines: [{ productId: p.jar, qty: 1 }, { productId: p.jar, qty: 2, status: 'new' }] })).status, 400);
+  // a second count of washed ones only touches the washed ones
+  const w2 = await post('/api/erp/docs', { type: 'inventory', to: { warehouseId: wh.pack }, lines: [{ productId: p.jar, qty: 4, status: 'washed' }] }, 'washed count');
+  await post(`/api/erp/docs/${w2.id}/post`, { charges: [] }, 'post washed');
+  assert.deepEqual([bal(wh.pack, p.jar), washedQty(db, wh.pack, p.jar)], [99, 4]);
+  // Tayyor mahsulot ombori: finished goods only "Yangi"
+  assert.equal((await call(app, 'POST', '/api/erp/docs', b, { type: 'inventory', to: { warehouseId: wh.fin }, lines: [{ productId: p.qatiq, qty: 1, status: 'expired' }] })).status, 400);
+  // full mode there: what was not counted becomes zero; the jars elsewhere stay
+  const f = await post('/api/erp/docs', { type: 'inventory', to: { warehouseId: wh.fin }, mode: 'full', lines: [{ productId: p.qatiq, qty: 18 }] }, 'full');
   await post(`/api/erp/docs/${f.id}/post`, { charges: [] }, 'post full');
-  assert.deepEqual([bal(wh.fin, p.ayron), bal(wh.pack, p.jar)], [0, 101], 'only the counted warehouse');
-  // a product whose kind has no warehouse is refused
-  const loose = (await post('/api/erp/products', { name: 'Boshqa', kind: 'semi', unit: 'kg' })).id;
-  assert.equal((await call(app, 'POST', '/api/erp/docs', b, { type: 'inventory', to: 'auto', lines: [{ productId: loose, qty: 1 }] })).status, 400);
+  assert.deepEqual([bal(wh.fin, p.qatiq), bal(wh.fin, p.ayron), bal(wh.pack, p.jar)], [18, 0, 99]);
+  // Vozvrat ombori: finished goods only "Muddati o'tgan"; a surplus comes in as such
+  const ret = db.prepare("SELECT id FROM warehouses WHERE stage_code = 'returns'").get().id;
+  assert.equal((await call(app, 'POST', '/api/erp/docs', b, { type: 'inventory', to: { warehouseId: ret }, lines: [{ productId: p.qatiq, qty: 2, status: 'new' }] })).status, 400);
+  const r = await post('/api/erp/docs', { type: 'inventory', to: { warehouseId: ret }, lines: [{ productId: p.qatiq, qty: 2 }] }, 'returns count');
+  assert.equal(r.lines[0].status, 'expired');
+  await post(`/api/erp/docs/${r.id}/post`, { charges: [], surplusCosts: { [p.qatiq]: 1000 } }, 'post returns');
+  assert.equal(db.prepare("SELECT l.status FROM stock_moves m JOIN lots l ON l.id = m.lot_id WHERE m.warehouse_id = ? AND m.product_id = ? AND m.qty > 0 ORDER BY m.id DESC LIMIT 1").get(ret, p.qatiq).status, 'expired');
+  // no balance of anyone changed (the shortages went to the company)
+  assert.deepEqual(parties(), before);
+});
+
+test("Ko'chirish (admin): warehouse → warehouse at once, cost and status kept; stages, Vozvrat and expired-in-Tayyor refused", async () => {
+  const { app, db, b, ok, post, wh, p, bal } = await base();
+  const w2 = (await post('/api/erp/warehouses', { name: 'Ikkinchi ombor' })).id;
+  const cost = (w, pid) => db.prepare('SELECT COALESCE(ROUND(SUM(cost), 2), 0) c FROM stock_moves WHERE warehouse_id = ? AND product_id = ?').get(w, pid).c;
+  const d = await post('/api/erp/docs', { type: 'transfer', direct: true, from: { warehouseId: wh.pack }, to: { warehouseId: w2 }, lines: [{ productId: p.jar, qty: 30 }] }, 'move');
+  assert.equal(d.status, 'posted');
+  assert.equal(d.type_label, "Ko'chirish");
+  assert.deepEqual([bal(wh.pack, p.jar), bal(w2, p.jar), cost(w2, p.jar)], [70, 30, 24000]);
+  // a production stage is not a place to move to / from
+  const pour = db.prepare("SELECT id FROM warehouses WHERE stage_code = 'pour'").get().id;
+  assert.equal((await call(app, 'POST', '/api/erp/docs', b, { type: 'transfer', direct: true, from: { warehouseId: wh.pack }, to: { warehouseId: pour }, lines: [{ productId: p.jar, qty: 1 }] })).status, 400);
+  // finished goods: out of the Tayyor mahsulot ombori to another warehouse is fine, never into the Vozvrat ombori
+  const ret = db.prepare("SELECT id FROM warehouses WHERE stage_code = 'returns'").get().id;
+  assert.equal((await call(app, 'POST', '/api/erp/docs', b, { type: 'transfer', direct: true, from: { warehouseId: wh.fin }, to: { warehouseId: ret }, lines: [{ productId: p.qatiq, qty: 1 }] })).status, 400);
+  await post('/api/erp/docs', { type: 'transfer', direct: true, from: { warehouseId: wh.fin }, to: { warehouseId: w2 }, lines: [{ productId: p.qatiq, qty: 5 }] }, 'fin out');
+  assert.deepEqual([bal(wh.fin, p.qatiq), bal(w2, p.qatiq)], [15, 5]);
+  // expired goods in an ordinary warehouse may not go to the Tayyor mahsulot ombori
+  const c = await post('/api/erp/docs', { type: 'inventory', to: { warehouseId: w2 }, lines: [{ productId: p.qatiq, qty: 2, status: 'expired' }] }, 'expired count');
+  await post(`/api/erp/docs/${c.id}/post`, { charges: [], surplusCosts: { [`${p.qatiq}:expired`]: 1000 } }, 'post expired');
+  assert.equal((await call(app, 'POST', '/api/erp/docs', b, { type: 'transfer', direct: true, from: { warehouseId: w2 }, to: { warehouseId: wh.fin }, lines: [{ productId: p.qatiq, qty: 2, status: 'expired' }] })).status, 400);
+  // more than there is of a status → refused
+  assert.equal((await call(app, 'POST', '/api/erp/docs', b, { type: 'transfer', direct: true, from: { warehouseId: w2 }, to: { warehouseId: wh.pack }, lines: [{ productId: p.qatiq, qty: 3, status: 'expired' }] })).status, 400);
+  // the new ones go back; the expired stay
+  await post('/api/erp/docs', { type: 'transfer', direct: true, from: { warehouseId: w2 }, to: { warehouseId: wh.fin }, lines: [{ productId: p.qatiq, qty: 5, status: 'new' }] }, 'back');
+  assert.deepEqual([bal(wh.fin, p.qatiq), bal(w2, p.qatiq)], [20, 2]);
 });
 
 test('answers are compressed for clients that accept it', async () => {

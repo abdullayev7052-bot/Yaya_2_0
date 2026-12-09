@@ -15,8 +15,7 @@ async function base() {
   const post = (h, url, body, what) => ok(call(app, 'POST', url, h, body), what ?? url);
   const W = async (body) => (await post(b, '/api/erp/warehouses', body)).id;
   const wh = { pack: await W({ name: 'Idish ombori', kind: 'pack' }) };
-  const types = (await ok(call(app, 'GET', '/api/erp/warehouse-types', b), 'types')).types;
-  await ok(call(app, 'PATCH', `/api/erp/warehouse-types/${types.find((t) => t.product_kinds.includes('pack')).id}`, b, { warehouseId: wh.pack }), 'pack type');
+  await ok(call(app, 'PUT', '/api/erp/settings/washed-warehouse', b, { warehouseId: wh.pack }), 'washed wh');
   const P = async (body) => (await post(b, '/api/erp/products', body)).id;
   const p = {
     jar: await P({ name: '5% idish', kind: 'pack', unit: 'dona' }),
@@ -34,11 +33,10 @@ async function base() {
   await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.returns }, lines: [{ productId: p.qatiq, qty: 10, unitCost: 6000 }, { productId: p.ayran, qty: 5, unitCost: 9000 }] });
   const bal = (w, pid) => db.prepare('SELECT COALESCE(ROUND(SUM(qty), 3), 0) q, COALESCE(ROUND(SUM(cost), 2), 0) c FROM stock_moves WHERE warehouse_id = ? AND product_id = ?').get(w, pid);
   const washed = (w, pid) => db.prepare("SELECT COALESCE(ROUND(SUM(m.qty), 3), 0) q FROM stock_moves m JOIN lots l ON l.id = m.lot_id WHERE m.warehouse_id = ? AND m.product_id = ? AND l.status = 'washed'").get(w, pid).q;
-  // "Ombor turlari": the "Qayta ishlangan" kind gets its own (new) warehouse
+  // Sozlamalar → "Qayta ishlangan mahsulot ombori"
   const recHome = async () => {
-    await post(b, '/api/erp/warehouse-types', { name: 'Qayta ishlangan', productKinds: ['recycled'], warehouseId: 'new' }, 'rec type');
-    wh.rec = db.prepare("SELECT warehouse_id FROM warehouse_types WHERE product_kinds LIKE '%recycled%'").get().warehouse_id;
-    assert.ok(wh.rec);
+    wh.rec = (await post(b, '/api/erp/warehouses', { name: 'Qayta ishlangan', kind: 'recycle' })).id;
+    await ok(call(app, 'PUT', '/api/erp/settings/recycled-warehouse', b, { warehouseId: wh.rec }), 'rec wh');
   };
   return { app, db, b, ok, post, wh, p, S, bal, washed, recHome };
 }
@@ -61,7 +59,7 @@ test('Yaroqli qayta ishlash: 10 × qatiq → containers and labels back washed, 
 
   // no warehouse for "Qayta ishlangan" yet: shown but not ready
   let prods = await ok(call(app, 'GET', `/api/erp/prod/reprocess/products?stageId=${S.reprocess_ok}`, b), 'products');
-  assert.match(prods.find((x) => x.id === p.qatiq).why, /Ombor turlarida/);
+  assert.match(prods.find((x) => x.id === p.qatiq).why, /Qayta ishlangan mahsulot ombori/);
   await recHome();
   prods = await ok(call(app, 'GET', `/api/erp/prod/reprocess/products?stageId=${S.reprocess_ok}`, b), 'products 2');
   assert.deepEqual(prods.map((x) => [x.name, x.qty, x.ready, x.fill]), [['Ayron 1 l', 5, true, 'Suzma 5%'], ['Qatiq 5% 400 g', 10, true, 'Suzma 5%']]);
