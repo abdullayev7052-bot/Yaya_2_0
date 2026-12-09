@@ -39,7 +39,7 @@ export function Cash({ tick, onDone }) {
   const [dir, setDir] = useState('');
   const [days, setDays] = useState(7);
   const [open, setOpen] = useState(null); // a transaction key
-  const [form, setForm] = useState(null); // 'in' | 'out'
+  const [form, setForm] = useState(null); // 'in' | 'out' | 'move'
   const { data: o, err, busy, load } = useLoad(() => api.finApi('GET', '/cash'), [tick]);
   const qs = new URLSearchParams(Object.entries({ cashboxId: box ?? '', dir, from: addDays(todayLocal(), -(days - 1)), to: todayLocal() }).filter(([, x]) => x));
   const { data: feed, err: err2, load: reload } = useLoad(() => api.finApi('GET', `/cash/feed?${qs}`), [tick, box, dir, days]);
@@ -47,6 +47,7 @@ export function Cash({ tick, onDone }) {
   const reloadAll = () => { load(); reload(); reloadPend(); };
 
   if (open) return <TxDetail txKey={open} onBack={() => { setOpen(null); reloadAll(); }} onDone={(m) => { setOpen(null); reloadAll(); onDone(m); }} />;
+  if (form === 'move' && o?.move) return <MoveForm move={o.move} onBack={() => setForm(null)} onDone={(m) => { setForm(null); reloadAll(); onDone(m); }} />;
   if (form && o) return <TxForm dir={form} overview={o} cashboxId={box} onBack={() => setForm(null)} onDone={(m) => { setForm(null); reloadAll(); onDone(m); }} />;
 
   const boxes = o?.boxes ?? [];
@@ -76,6 +77,7 @@ export function Cash({ tick, onDone }) {
           {o.canOut !== false && <Btn title="− Chiqim" kind="danger" onPress={() => setForm('out')} style={{ flex: 1 }} />}
         </View>
       )}
+      {!!o?.move && <Btn title="⇄ Kassadan kassaga" kind="ghost" onPress={() => setForm('move')} />}
       {!!pend?.length && (
         <View style={[s.card, { gap: 8, borderColor: C.warn, backgroundColor: C.warnSoft }]}>
           <Text style={[s.text, { fontWeight: '700' }]}>Tasdiq kutayotgan kirimlar · {pend.length}</Text>
@@ -198,6 +200,61 @@ export function TxDetail({ txKey, onBack, onDone }) {
             <Err err={e2} />
           </>
         )}
+      </ScrollView>
+    </View>
+  );
+}
+
+// Kassadan kassaga (Ruxsatlar 7.13 / 7.5): from a cashbox this person keeps to any other
+// company cashbox. Only their own cashbox's balance is shown; the others are names.
+function MoveForm({ move, onBack, onDone }) {
+  const { data: methods } = useLoad(() => api.finApi('GET', '/methods'), []);
+  const ms = (methods ?? []).filter((m) => m.active);
+  const [fromId, setFromId] = useState(move.from[0]?.id ?? null);
+  const [toId, setToId] = useState(null);
+  const [methodId, setMethodId] = useState(null);
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const from = move.from.find((b) => b.id === fromId);
+  const to = move.to.filter((b) => b.id !== fromId);
+  const mId = methodId ?? ms[0]?.id ?? null;
+  const a = toNumber(amount || 0) || 0;
+  const mBal = from?.methods?.find((m) => m.id === mId)?.balance;
+  const save = async () => {
+    setErr('');
+    if (!toId) { setErr('Qaysi kassaga — tanlang'); return; }
+    if (!(a > 0)) { setErr('Summani kiriting'); return; }
+    setBusy(true);
+    try {
+      await api.finApi('POST', '/cash-moves', { uuid: randomUUID(), fromId, toId, methodId: mId, amount: a, note: note.trim() || null });
+      onDone(`${fmtMoney(a)} so'm ${move.to.find((b) => b.id === toId)?.name ?? ''}ga o'tkazildi`);
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <View style={{ flex: 1 }}>
+      <Header title="Kassadan kassaga" onBack={onBack} />
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
+        <Text style={s.muted}>Qaysi kassadan</Text>
+        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+          {move.from.map((b) => <Chip key={b.id} label={`${b.name} (${fmtMoney(b.balance)})`} on={fromId === b.id} onPress={() => { setFromId(b.id); if (toId === b.id) setToId(null); }} />)}
+        </View>
+        <Text style={s.muted}>Qaysi kassaga</Text>
+        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+          {to.map((b) => <Chip key={b.id} label={b.name} on={toId === b.id} onPress={() => setToId(b.id)} />)}
+        </View>
+        <Text style={s.muted}>To'lov usuli</Text>
+        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+          {ms.map((m) => <Chip key={m.id} label={m.name} on={mId === m.id} onPress={() => setMethodId(m.id)} />)}
+        </View>
+        {mBal != null && <Text style={s.muted}>{from.name}da shu usulda: {fmtMoney(mBal)} so'm</Text>}
+        <Text style={s.muted}>Summa</Text>
+        <TextInput style={[s.input, { fontSize: 22, textAlign: 'right' }]} keyboardType="decimal-pad" value={amount} placeholder="0" placeholderTextColor={C.placeholder}
+          {...kioskField(amount, setAmount, { money: true })} />
+        <TextInput style={s.input} value={note} placeholder="Izoh" placeholderTextColor={C.placeholder} onChangeText={setNote} />
+        <Err err={err} />
+        <Btn title={busy ? '…' : "O'tkazish"} disabled={busy || !fromId} onPress={save} />
       </ScrollView>
     </View>
   );

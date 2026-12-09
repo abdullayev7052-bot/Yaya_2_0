@@ -201,7 +201,7 @@ export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove 
                     const pl = planOf(w);
                     const left = pl ? Math.max(0, r3(pl.plan - pl.made)) : null;
                     return (
-                      <Pressable key={w.product_id} onPress={() => onNew({ stageId: st.id, recipeId: w.recipe_id, productId: w.product_id, productName: w.product, planUnits: left || null, planHint: data?.plan?.suggest !== false, avail: grp.head?.qty ?? null })}
+                      <Pressable key={w.product_id} onPress={() => onNew({ stageId: st.id, recipeId: w.recipe_id, productId: w.product_id, productName: w.product, planUnits: left || null, planHint: data?.plan?.suggest !== false, avail: grp.head?.qty ?? null, waiting: grp.head ? { productId: grp.head.product_id, from: grp.head.from } : null })}
                         style={({ pressed }) => [{ borderWidth: 1, borderColor: pl ? C.accent : C.line, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', gap: 6, alignItems: 'center' }, pressed && { opacity: 0.6 }]}>
                         <Text style={s.text}>{w.product}</Text>
                         {pl && <View style={{ backgroundColor: C.accent, borderRadius: 99, paddingHorizontal: 6 }}><Text style={{ color: C.accentText, fontSize: 12, fontWeight: '700' }}>{fmtQty(left)}</Text></View>}
@@ -252,7 +252,7 @@ function useToday() {
 }
 
 // ---------------------------------------------------------------- start a task at a 'change' stage
-export function NewTask({ stageId, recipeId, productId, productName, planKg, planUnits, planHint = true, avail, onBack, onDone }) {
+export function NewTask({ stageId, recipeId, productId, productName, planKg, planUnits, planHint = true, avail, waiting = null, onBack, onDone }) {
   // pouring a product: its Tex karta's container and label come in place of the recipe's
   const { data, err } = useLoad(() => Promise.all([prod('GET', `/recipes/${recipeId}${productId ? `?productId=${productId}` : ''}`), api.erp('GET', '/products?stock=1')]), [recipeId, productId]);
   const [r, products] = data ?? [null, []];
@@ -262,6 +262,10 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [altFor, setAltFor] = useState(null); // the line whose ⇄ list is open
+  // "Omborda qoldirish" (3.15): part of the waiting quyma goes to Tayyor mahsulot ombori by weight
+  const [keep, setKeep] = useState('');
+  const keepQty = toNumber(keep || 0) || 0;
+  const canKeep = !!waiting && api.can('prod.keep_store');
   const perUnit = r && PER_UNIT.has(r.kind);
   // what this stage holds right now (its keeper sees it): refreshed every 10 s
   const [stageStock, setStageStock] = useState({});
@@ -318,8 +322,20 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
   // pouring: the quyma used is typed by hand (the grey number is only a hint)
   const semiMissing = perUnit && lines.some((x) => x.semi && x.typed === '');
   const found = search.trim().length >= 2 ? products.filter((x) => textMatch(x.name, search) && !lines.some((l) => l.pid === x.id) && !extra.some((e) => e.productId === x.id)).slice(0, 8) : [];
+  const keepOnly = canKeep && !(f > 0) && keepQty > 0;
+  const sendKeep = () => api.send('POST', '/api/erp/prod/keep-store', { uuid: randomUUID(), stageId, productId: waiting.productId, fromId: waiting.from, qty: keepQty },
+    `Omborda qoldirish: ${fmtQty(keepQty)} kg`);
   const start = async () => {
     setBusy(true);
+    if (keepOnly) {
+      try {
+        const k = await sendKeep();
+        if (k.queued) notify("Navbatga qo'yildi", "Internet yo'q — internet chiqqanda o'zi yuboriladi.");
+        else notify('Omborda qoldirildi', `${fmtQty(keepQty)} kg Tayyor mahsulot omboriga o'tdi`);
+        onBack();
+      } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
+      return;
+    }
     try {
       const t = await api.send('POST', '/api/erp/prod/tasks', {
         uuid: randomUUID(), stageId, recipeId: r.id, ...(productId ? { productId } : {}),
@@ -328,6 +344,10 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
         lines: lines.map((x) => ({ lineId: x.l.id, productId: x.pid, ...(x.removed ? { qty: 0 } : x.typed !== '' ? { qty: toNumber(x.typed) } : x.main || !sug ? { qty: x.suggest ?? 0 } : {}), ...(x.washed > 0 ? { washed: x.washed } : {}) })),
         extra: extra.filter((e) => toNumber(e.qty || 0) > 0).map((e) => ({ productId: e.productId, qty: toNumber(e.qty) })),
       }, `Topshiriq boshlash: ${productName ?? r.name}`);
+      // the quyma not poured goes to Tayyor mahsulot ombori after the task took its share
+      if (canKeep && keepQty > 0) {
+        try { await sendKeep(); } catch (e) { notify('Omborda qoldirilmadi', e.message); }
+      }
       // no internet: it starts when the connection is back; then it shows in the list to finish
       if (t.queued) { notify('Navbatga qo\'yildi', "Internet yo'q — topshiriq internet chiqqanda o'zi ochiladi. Keyin uni ro'yxatdan topib yakunlaysiz (⏳ belgisida ko'rinadi)."); onBack(); return; }
       onDone(t.id);
@@ -366,11 +386,15 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
                     <View style={{ flexShrink: 1 }}>
                       {x.pack && <PackBadge used={x.used} washed={x.washed} />}
                       <Text style={[s.text, x.main && { fontWeight: '700' }]}>{x.name}{x.main ? '  · asosiy' : ''}</Text>
-                      {perUnit && x.semi && avail != null && (
-                        <Text style={{ color: C.accent, fontSize: 13 }}>Bosqichda: {fmtQty(avail)} {x.unit}
-                          {x.typed !== '' && <Text style={{ color: r3(avail - x.used) < 0 ? C.err : C.warn, fontSize: 15 }}>{'    '}Qoladi: {fmtQty(r3(avail - x.used))}</Text>}
-                        </Text>
-                      )}
+                      {perUnit && x.semi && avail != null && (() => {
+                        const keepHere = canKeep && x.pid === waiting.productId ? keepQty : 0;
+                        const left = r3(avail - x.used - keepHere);
+                        return (
+                          <Text style={{ color: STAGE_C, fontSize: 16, fontWeight: '800' }}>Bosqichda: {fmtQty(avail)} {x.unit}
+                            {(x.typed !== '' || keepHere > 0) && <Text style={{ color: left < 0 ? C.err : C.warn, fontSize: 15, fontWeight: '600' }}>{'    '}Qoladi: {fmtQty(left)}</Text>}
+                          </Text>
+                        );
+                      })()}
                     </View>
                     {(x.l.alts.length > 0 || x.variants.length > 0) && (
                       <View style={{ borderWidth: 1, borderColor: C.accent, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}>
@@ -387,6 +411,16 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
                     </Pressable>
                   )}
                 </View>
+                {perUnit && x.semi && canKeep && x.pid === waiting.productId && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: C.accent, fontSize: 15, fontWeight: '600' }}>Omborda qoldirish</Text>
+                      <Text style={{ color: C.muted, fontSize: 12 }}>kg holida Tayyor mahsulot omboriga — sotuvga tayyor</Text>
+                    </View>
+                    {avail > 0 && <Pressable onPress={() => setKeep(String(Math.max(0, r3(avail - x.used))))} hitSlop={6}><Text style={{ color: C.accent }}>Qolganini</Text></Pressable>}
+                    <Num value={keep} onChange={setKeep} unit={x.unit} placeholder="0" />
+                  </View>
+                )}
                 {!perUnit && x.semi && stageStock[x.pid] != null && <Text style={{ color: C.accent, fontSize: 13, textAlign: 'right' }}>Bosqichda hozir: {fmtQty(stageStock[x.pid])} {x.unit}</Text>}
                 {x.pack && (x.washOpen ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -419,7 +453,7 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
               </View>
             )}
             {semiMissing && f > 0 && <Text style={{ color: C.warn }}>Sarflangan quyma miqdorini kiriting</Text>}
-            <Btn title={busy ? '...' : 'Boshlash'} onPress={start} disabled={busy || !(f > 0) || semiMissing} />
+            <Btn title={busy ? '...' : keepOnly ? "Omborga o'tkazish" : 'Boshlash'} onPress={start} disabled={busy || (!keepOnly && (!(f > 0) || semiMissing))} />
           </View>
         )}
         <PickSheet visible={!!altFor} title={altFor ? `${altFor.l.product} — o'rniga` : ''} placeholder="🔍  Xomashyo nomi"
@@ -436,6 +470,7 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
 // Container / label status: Yangi (green) or Yuvilgan (blue), small, top right of the name.
 const PACK = new Set(['pack', 'label']);
 const NEW_C = '#16a34a';
+const STAGE_C = '#ca8a04'; // "Bosqichda: X kg" — yellow, bold
 const WASHED = '#2563eb';
 function PackBadge({ used, washed }) {
   const fresh = Math.max(0, (used || 0) - (washed || 0));

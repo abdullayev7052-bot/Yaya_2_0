@@ -87,13 +87,15 @@ export default async function financeRoutes(app, { db }) {
     return { ok: true };
   });
   cashOp('/cash-openings', createCashOpening, 'finance.cash', 'finance.cash_open');
-  // Moving money: finance.cash from any cashbox; a keeper from their own cashbox to the main one.
+  // Moving money: finance.cash from any cashbox; a keeper from their own cashbox to the main one;
+  // 7.13 (finance.move_own) from their own cashbox to any other company cashbox.
   app.post('/cash-moves', need(), async (req, reply) => {
     const b = req.body ?? {};
     if (!has(req, 'finance.cash')) {
       const own = canCash(db, req.me.id, Number(b.fromId), 'move_out');
-      const main = db.prepare('SELECT 1 FROM cashboxes WHERE id = ? AND is_main = 1').get(Number(b.toId));
-      if (!own || !main) return reply.code(403).send({ error: "Faqat o'z kassangizdan asosiy kassaga topshira olasiz" });
+      const to = db.prepare("SELECT is_main FROM cashboxes WHERE id = ? AND active = 1 AND COALESCE(kind, '') <> 'agent'").get(Number(b.toId));
+      if (!own || !to) return reply.code(403).send({ error: "Faqat o'z kassangizdan o'tkaza olasiz" });
+      if (!to.is_main && !has(req, 'finance.move_own')) return reply.code(403).send({ error: "Faqat o'z kassangizdan asosiy kassaga topshira olasiz" });
     }
     return run(reply, () => { const d = createCashMove(db, b, ctx(req)); log(req, 'finance.cash_move', { id: d.id, amount: b.amount }); return finDoc(db, d.id); });
   });
@@ -103,7 +105,7 @@ export default async function financeRoutes(app, { db }) {
   // cashbox they do not fully keep it waits for its keeper). 7.5 (any cashbox's
   // operations) no longer shows the others' money by itself.
   const fullCash = (req) => has(req, 'finance.view');
-  const myBoxes = (req) => (fullCash(req) ? null : new Set(has(req, 'finance.keeper') ? db.prepare('SELECT cashbox_id FROM cashbox_keepers WHERE user_id = ?').all(req.me.id).map((r) => r.cashbox_id) : []));
+  const myBoxes = (req) => (fullCash(req) ? null : new Set(has(req, 'finance.keeper') || has(req, 'finance.move_own') ? db.prepare('SELECT cashbox_id FROM cashbox_keepers WHERE user_id = ?').all(req.me.id).map((r) => r.cashbox_id) : []));
   const ownTx = (req) => has(req, 'finance.own') || has(req, 'finance.cash_in') || has(req, 'finance.cash');
   const noCash = (reply) => reply.code(403).send({ error: "Kassaga ruxsat yo'q" });
   const companyBoxes = () => db.prepare("SELECT id, name, is_main FROM cashboxes WHERE active = 1 AND COALESCE(kind, '') <> 'agent' ORDER BY is_main DESC, id").all();
@@ -114,7 +116,9 @@ export default async function financeRoutes(app, { db }) {
     // my: 'full' | 'partial' | null — the form picks a cashbox the person fully answers for
     const kinds = new Map(db.prepare("SELECT cashbox_id, COALESCE(kind, 'full') k FROM cashbox_keepers WHERE user_id = ?").all(req.me.id).map((r) => [r.cashbox_id, r.k]));
     const o = { ...o0, boxes: o0.boxes.map((b) => ({ ...b, my: kinds.get(b.id) ?? null })) };
-    if (!mine) return { ...o, canCreate: has(req, 'finance.cash'), canCancel: has(req, 'finance.cancel'), canTypes: has(req, 'finance.cash') };
+    const move = (from) => ({ from, to: companyBoxes().map((b) => ({ id: b.id, name: b.name, is_main: b.is_main })) });
+    if (!mine) return { ...o, canCreate: has(req, 'finance.cash'), canCancel: has(req, 'finance.cancel'), canTypes: has(req, 'finance.cash'),
+      move: has(req, 'finance.cash') ? move(o.boxes.map((b) => ({ id: b.id, name: b.name, balance: b.balance, methods: b.methods }))) : null };
     const boxes = o.boxes.filter((b) => mine.has(b.id));
     // where the form may put money: 7.5 — any cashbox; 7.1 — Kirim into any (waits unless a full keeper); else own
     const anyBox = has(req, 'finance.cash');
@@ -122,8 +126,10 @@ export default async function financeRoutes(app, { db }) {
       || canCash(db, req.me.id, b.id, dir === 'in' ? 'payment_in' : 'expense_out'))
       .map((b) => ({ ...b, my: kinds.get(b.id) ?? null, balance: mine.has(b.id) ? o.boxes.find((x) => x.id === b.id)?.balance ?? null : null }));
     const targets = { in: target('in'), out: target('out') };
+    // Kassadan kassaga (7.13 / 7.5): from a cashbox they keep (with move rights) to any other — names only
+    const fromBoxes = (has(req, 'finance.move_own') || anyBox) ? boxes.filter((b) => anyBox || canCash(db, req.me.id, b.id, 'move_out')) : [];
     return { ...o, boxes, own: !boxes.length, total: boxes.reduce((s, b) => s + b.balance, 0), methods: o.methods.map((m) => ({ ...m, balance: boxes.reduce((s, b) => s + (b.methods.find((x) => x.id === m.id)?.balance ?? 0), 0) })),
-      targets, canIn: targets.in.length > 0, canOut: targets.out.length > 0, canCreate: targets.in.length + targets.out.length > 0, canCancel: false, canTypes: false };
+      targets, move: fromBoxes.length ? move(fromBoxes.map((b) => ({ id: b.id, name: b.name, balance: b.balance, methods: b.methods }))) : null, canIn: targets.in.length > 0, canOut: targets.out.length > 0, canCreate: targets.in.length + targets.out.length > 0, canCancel: false, canTypes: false };
   });
   app.get('/cash/feed', need(), async (req, reply) => {
     const mine = myBoxes(req);

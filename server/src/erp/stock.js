@@ -46,6 +46,7 @@ export const DOC_TYPES = {
   cash_tx: { label: 'Kassa tranzaksiyasi', prefix: 'TR' },
   balance_set: { label: "Balanslarni o'rnatish", prefix: 'BO' },
   to_sale: { label: "Sotuvga o'tkazish", prefix: 'SG' },
+  keep_store: { label: 'Omborda qoldirish', prefix: 'OQ' },
   purchase: { label: 'Xarid (kirim)', prefix: 'XK' },
   vendor_pay: { label: "Ta'minotchiga to'lov", prefix: 'YT' },
   vendor_return: { label: "Ta'minotchiga qaytarish", prefix: 'VQ' },
@@ -1131,7 +1132,7 @@ export function originOf(d) {
   if (d.source === 'oxliq') return 'Oxliq';
   if (d.source === 'expire') return "Yaroqsizga o'tkazish";
   if (d.source === 'move') return "Ko'chirish";
-  if (['stage_move', 'production', 'shift_close', 'to_sale'].includes(d.type) || ['production', 'prod_shift'].includes(d.source)) return 'Ishlab chiqarish';
+  if (['stage_move', 'production', 'shift_close', 'to_sale', 'keep_store'].includes(d.type) || ['production', 'prod_shift'].includes(d.source)) return 'Ishlab chiqarish';
   if (d.type === 'transfer') return 'Topshirish';
   if (d.type === 'purchase') return 'Xarid';
   return DOC_TYPES[d.type]?.label ?? d.type;

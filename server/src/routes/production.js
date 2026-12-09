@@ -13,7 +13,7 @@ import { StockError } from '../erp/stock.js';
 import { TEX_STAGES, syncTexRecipes } from '../erp/tex.js';
 import {
   approvals, approveShift, approveTask, cancelTask, closeShift, correctTask, completeTask, createTask, deleteActiveWork, keepTask, listRecipes, listShifts, milkShifts, myShift, openShift,
-  recipeDetail, setShiftCream, shiftToSale, setShiftKeep, toSaleProducts, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, setPourLimit,
+  recipeDetail, setShiftCream, shiftToSale, keepToStore, setShiftKeep, toSaleProducts, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, setPourLimit,
 } from '../erp/production.js';
 import { getStage, isKeeper, keptWarehouses, prevStage, productMap, saveStage, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
 import { stripCosts } from './erp.js';
@@ -202,6 +202,12 @@ export default async function productionRoutes(app, { db }) {
   app.post('/to-sale', need(), async (req, reply) => run(reply, () => {
     const r = shiftToSale(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
     log(req, 'prod.shift.to_sale', { doc: r.doc.id, productId: req.body?.productId, qty: req.body?.qty });
+    return r;
+  }));
+  // "Omborda qoldirish" (3.15): part of a quyma waiting at a stage → Tayyor mahsulot ombori by weight
+  app.post('/keep-store', need('prod.keep_store'), async (req, reply) => run(reply, () => {
+    const r = keepToStore(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+    log(req, 'prod.keep_store', { doc: r.doc.id, productId: req.body?.productId, qty: req.body?.qty });
     return r;
   }));
   // "Omborda qoldirish": milk left in Sut ombori for the next shift

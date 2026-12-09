@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Omborda qoldirish (qadoqlash), kassadan kassaga (o'z kassasidan), 2026-12-09
+- **Qadoqlash / Quyish → "Omborda qoldirish"** (yangi ruxsat 3.15): bosqichda kutayotgan kg quymaning bir qismini idishga quymay, kg holida Tayyor mahsulot omboriga o'tkazish (tannarxi bilan; sotuvga tayyor — Oddiy savdoda sotiladi). Quyish oynasida quyma ostida maydon va "Qolganini" tugmasi; "Qoladi" shu miqdorni ham ayiradi. Faqat qadoqlash qilinmasa — tugma "Omborga o'tkazish". Bosqichdagidan ko'p qoldirib bo'lmaydi. Hujjat turi "OQ".
+- **Kassadan kassaga o'tkazma (o'z kassasidan)** (yangi ruxsat 7.13): o'zi mas'ul kassadan istalgan boshqa kassaga (Moliya → "⇄ Kassadan kassaga"). Boshqa kassalarning faqat nomi ko'rinadi, qoldig'i emas. Qisman mas'ul uchun kassada "Boshqa kassaga o'tkazma" amali belgilangan bo'lishi kerak. Ruxsatsiz mas'ul avvalgidek faqat Asosiy kassaga topshiradi.
+- Quyish oynasi: "Bosqichda: X kg" sariq rangda, kattaroq va qalin.
+
 ## Ombor turlari olib tashlandi: hujjatga bitta ombor, holat bo'yicha inventarizatsiya, Ko'chirish, 2026-12-09
 - **Ombor turlari** bo'limi va "mahsulotning standart ombori" tushunchasi olib tashlandi: istalgan mahsulot istalgan omborda turishi mumkin. Hozirgi qoldiqlar o'z joyida qoldi; hech narsa ko'chirilmadi; balanslar va ishbay haqi o'zgarmadi. Mahsulot turi o'zgartirilsa qoldig'i ko'chmaydi.
 - **Xarid / Ta'minotchiga qaytarish / Boshlang'ich qoldiq / Inventarizatsiya**: bitta hujjat — bitta ombor (avtomatik "turiga qarab" yo'q). Xarid oddiy omborga yoki Tayyor mahsulot omboriga (bosqich va Vozvrat emas).

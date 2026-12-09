@@ -376,7 +376,7 @@ export default function Home({ tick, refresh, onLogout }) {
             const w = items[0];
             const pl = (b?.plan?.pour ?? []).find((x) => x.product_id === w.product_id);
             const left = pl ? Math.max(0, Math.round((pl.plan - pl.made) * 1000) / 1000) : null;
-            setProdView({ screen: 'new', stageId: st.id, recipeId: w.recipe_id, productId: w.product_id, productName: w.product, planUnits: left || null, planHint: b?.plan?.suggest !== false, avail: w.waiting?.qty ?? null });
+            setProdView({ screen: 'new', stageId: st.id, recipeId: w.recipe_id, productId: w.product_id, productName: w.product, planUnits: left || null, planHint: b?.plan?.suggest !== false, avail: w.waiting?.qty ?? null, waiting: w.waiting ? { productId: w.waiting.product_id, from: w.waiting.from } : null });
           }
         }).catch(() => { /* no internet: the list opens as before */ });
       }
@@ -395,7 +395,7 @@ export default function Home({ tick, refresh, onLogout }) {
       onDone={(m, next) => { const id = visitShop; setVisitShop(null); say(m); refresh(); if (next) setOrderShop(id); }} />;
   } else if (orderShop) body = <AgentOrder shopId={orderShop} onBack={() => setOrderShop(null)} onDone={(m) => { setOrderShop(null); say(m); refresh(); }} />;
   else if (prodView?.screen === 'new') {
-    body = <NewTask stageId={prodView.stageId} recipeId={prodView.recipeId} productId={prodView.productId} productName={prodView.productName} planKg={prodView.planKg} planUnits={prodView.planUnits} planHint={prodView.planHint !== false} avail={prodView.avail} onBack={() => setProdView(null)} onDone={(id) => setProdView({ screen: 'task', id })} />;
+    body = <NewTask stageId={prodView.stageId} recipeId={prodView.recipeId} productId={prodView.productId} productName={prodView.productName} planKg={prodView.planKg} planUnits={prodView.planUnits} planHint={prodView.planHint !== false} avail={prodView.avail} waiting={prodView.waiting} onBack={() => setProdView(null)} onDone={(id) => setProdView({ screen: 'task', id })} />;
   } else if (prodView?.screen === 'move') body = <MoveScreen stage={prodView.stage} item={prodView.item} onBack={() => setProdView(null)} onDone={prodDone} />;
   else if (prodView?.screen === 'task') body = <TaskScreen id={prodView.id} onBack={() => { setProdView(null); refresh(); }} onDone={prodDone} />;
   else if (prodView?.screen === 'close') body = <CloseShift onBack={() => setProdView(null)} onDone={prodDone} />;

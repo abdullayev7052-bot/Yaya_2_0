@@ -544,7 +544,7 @@ export default async function erpRoutes(app, { db }) {
 
   // ---------------------------------------------------------------- documents
   // ?stock=1 (the app's Ombor → Hujjatlar): goods documents only, no money ones
-  const STOCK_DOCS = new Set(['opening', 'milk_in', 'transfer', 'inventory', 'writeoff', 'production', 'shift_close', 'stage_move', 'sale', 'return', 'to_sale', 'purchase', 'vendor_return']);
+  const STOCK_DOCS = new Set(['opening', 'milk_in', 'transfer', 'inventory', 'writeoff', 'production', 'shift_close', 'stage_move', 'sale', 'return', 'to_sale', 'keep_store', 'purchase', 'vendor_return']);
   app.get('/docs', need(), async (req, reply) => {
     const keep = (list) => (req.query.stock === '1' ? list.filter((d) => STOCK_DOCS.has(d.type)) : list);
     const h = holderQuery(req.query);

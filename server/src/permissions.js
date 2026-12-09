@@ -65,6 +65,7 @@ export const PERMISSIONS = [
   { key: 'prod.cap', group: 'Ishlab chiqarish', label: "Qopqoq yopuvchi: qopqoq yopish topshiriqlari (ishbay haq bilan)" },
   { key: 'prod.view', group: 'Ishlab chiqarish', label: "Barcha texnolog smenalari va topshiriqlarini ko'rish" },
   { key: 'prod.approve', group: 'Ishlab chiqarish', label: "Limitdan chiqqan topshiriq va smenani tasdiqlash yoki rad etish" },
+  { key: 'prod.keep_store', group: 'Ishlab chiqarish', label: "Omborda qoldirish: bosqichdagi kg quymaning bir qismini Tayyor mahsulot omboriga o'tkazish" },
   { key: 'prod.manage', group: 'Ishlab chiqarish', label: "Tarkiblar, separatsiya, yo'qotish sabablari va limitlarni sozlash" },
 
 
@@ -94,6 +95,7 @@ export const PERMISSIONS = [
   { key: 'finance.keeper', group: 'Moliya', label: "O'zi mas'ul kassa: qoldiq va shu kassaning kirim-chiqimlari" },
   { key: 'finance.view', group: 'Moliya', label: "Barcha kassalar (Asosiy kassa ham): qoldiq, kirim-chiqimlar va moliya hujjatlari" },
   { key: 'finance.cash', group: 'Moliya', label: "Kassa amallari istalgan kassada: kirim, chiqim, kassadan kassaga o'tkazma, boshlang'ich qoldiq" },
+  { key: 'finance.move_own', group: 'Moliya', label: "O'zi mas'ul kassadan boshqa kassaga o'tkazma (boshqa kassalarning qoldig'i ko'rinmaydi)" },
   { key: 'finance.cancel', group: 'Moliya', label: "Kassa kirim / chiqimini bekor qilish" },
   { key: 'finance.pnl', group: 'Moliya', label: "Foyda-zarar" },
   { key: 'balances.vendors', group: 'Moliya', label: "Balanslar: ta'minotchilar va kontragentlar" },
@@ -161,6 +163,7 @@ export const PERMISSION_ITEMS = [
   { no: '3.12', label: "Barcha smenalar va topshiriqlarni ko'rish", keys: ['prod.view'] },
   { no: '3.13', label: "Limitdan chiqqan ishni tasdiqlash / rad etish; istalgan ishni bekor qilish", keys: ['prod.approve'] },
   { no: '3.14', label: "Tex karta, tarkiblar, yo'qotish sabablari va limitlar", keys: ['prod.manage'] },
+  { no: '3.15', label: "Qadoqlash / Quyish: \"Omborda qoldirish\"", hint: "Bosqichda kutayotgan kg quymaning bir qismini idishga quymay, kg holida Tayyor mahsulot omboriga o'tkazadi (sotuvga tayyor)", keys: ['prod.keep_store'] },
   { no: '4.1', label: "Barcha omborlar qoldig'ini ko'rish", hint: "O'chirilsa — faqat o'zi mas'ul joylar", keys: ['stock.view_all'] },
   { no: '4.2', label: "Topshirish va qabul qilish", keys: ['stock.transfer'] },
   { no: '4.3', label: "Oxirgi qabul qilganlari", hint: "O'zi mas'ul omborga kirgan tayyor mahsulot: ishlab chiqarishdan, mijoz yoki agent qaytarishidan — tafsiloti bilan", keys: ['stock.received'] },
@@ -199,6 +202,7 @@ export const PERMISSION_ITEMS = [
   { no: '7.10', label: "Balanslar: mijozlar va agentlar", keys: ['balances.customers'] },
   { no: '7.11', label: "Balanslar: xodimlar", keys: ['balances.staff'] },
   { no: '7.12', label: "Oylik, bonus, jarima", hint: "Ish haqi ko'rinadi — faqat rahbar / buxgalter", keys: ['finance.payroll'] },
+  { no: '7.13', label: "Kassadan kassaga o'tkazma (o'z kassasidan)", hint: "Faqat o'zi mas'ul kassadan istalgan boshqa kassaga; boshqa kassalarning qoldig'i ko'rinmaydi", keys: ['finance.move_own'] },
   { no: '8.1', label: "Hisobotlar va kunlik ko'rsatkichlar", keys: ['reports.view'] },
   { no: '8.2', label: "Excel'ga yuklab olish", keys: ['reports.export'] },
   { no: '8.3', label: "Tannarx va summalarni ko'rish", hint: "Oddiy xodimlarga bermang: server summalarni umuman yubormaydi", keys: ['stock.costs'] },

@@ -546,6 +546,48 @@ export function shiftToSale(db, body, { actor, userId }) {
   })();
 }
 
+// "Omborda qoldirish" (Qadoqlash / Quyish, 3.15): part of a quyma (KG semi-finished product)
+// waiting at the stage before is not poured — it goes to Tayyor mahsulot ombori by weight,
+// at its cost, and is on sale from then on (2026-12-09). Never more than the stage holds.
+export function keepToStore(db, body, { actor, userId }) {
+  return db.transaction(() => {
+    const uuid = String(body?.uuid || randomUUID()).slice(0, 80);
+    const ex = db.prepare("SELECT id FROM docs WHERE uuid = ? AND type = 'keep_store'").get(uuid);
+    if (ex) return { doc: getDoc(db, ex.id) };
+    const p = product(db, Number(body?.productId));
+    if (!p || p.kind !== 'semi') throw new StockError('Quymani tanlang');
+    const from = Number(body?.fromId);
+    const src = db.prepare('SELECT id, name, is_stage FROM warehouses WHERE id = ? AND active = 1').get(from);
+    if (!src?.is_stage) throw new StockError('Quyma turgan bosqich topilmadi');
+    const to = stageByCode(db, 'finished')?.id;
+    if (!to) throw new StockError('Tayyor mahsulot ombori topilmadi');
+    if (to === from) throw new StockError("Bu mahsulot allaqachon Tayyor mahsulot omborida");
+    const qty = r3(Number(body?.qty));
+    if (!(qty > 0)) throw new StockError('Omborda qoldiriladigan miqdorni kiriting');
+    const have = productBalance(db, { warehouseId: from }, p.id);
+    if (qty > have + EPS) throw new StockError(`${p.name}: ${src.name}da ${r3(Math.max(0, have))} ${p.unit} bor — ko'pini qoldirib bo'lmaydi`);
+    const stage = Number(body?.stageId) || null;
+    const id = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, from_wh, to_wh, source, note, meta, created_by, created_by_id)
+      VALUES (?, 'keep_store', ?, 'draft', ?, ?, ?, 'production', ?, ?, ?, ?)`).run(uuid, nextNumber(db, 'keep_store'), nowIso(), from, to,
+      `Omborda qoldirish: ${p.name}`, JSON.stringify({ stage_id: stage }), actor, userId).lastInsertRowid);
+    const doc = getDoc(db, id);
+    const ctx = { doc, at: nowIso(), touched: new Set() };
+    const lid = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, meta, sort) VALUES (?, ?, ?, ?, 0)').run(id, p.id, qty, JSON.stringify({ from, to })).lastInsertRowid);
+    const taken = takeOut(db, ctx, { productId: p.id, h: { warehouseId: from }, qty, lineId: lid, kind: 'transfer' });
+    const cost = r2(taken.reduce((a, x) => a + x.cost, 0));
+    const lot = addIn(db, ctx, { productId: p.id, h: { warehouseId: to }, qty, cost, lineId: lid, kind: 'transfer',
+      lot: { unitCost: cost / qty, seq: 1, provisional: taken.some((x) => !x.lotId) ? 1 : 0 } });
+    const ins = db.prepare('INSERT INTO lot_sources (lot_id, source_lot_id, qty, doc_id) VALUES (?, ?, ?, ?)');
+    for (const x of taken) {
+      if (x.lotId) ins.run(lot, x.lotId, x.qty, id);
+      else linkNegative(db, ctx, x, lot);
+    }
+    db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ? WHERE id = ?").run(actor, nowIso(), id);
+    db.prepare('UPDATE products SET for_sale = 1 WHERE id = ?').run(p.id);
+    return { doc: getDoc(db, id), left: r3(productBalance(db, { warehouseId: from }, p.id)) };
+  })();
+}
+
 // Separation (before closing): the skim milk made is exactly the skim milk the shift
 // used (it was taken below zero); the cream is entered. Separation never loses
 // anything: the milk it takes = skim milk + cream. Posted at FIFO now; the shift
