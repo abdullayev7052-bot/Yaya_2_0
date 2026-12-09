@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Android ilova 2.12.0 (24): inventarizatsiya ombor va holat bo'yicha, Omborda qoldirish, Kassadan kassaga, 2026-12-09
+- Telefon ilovasiga 2026-12-07 – 12-09 dagi ilova o'zgarishlari kiradi: Tuzatish kartasi, tex karta ✕, Bugun → to'g'ridan-to'g'ri boshlash, "+ Qo'shish", qayta ishlash jami, summalar guruhlanadi; inventarizatsiyada ombor tanlash va har holat (Yangi / Yuvilgan / Muddati o'tgan) alohida qator; quyish oynasida "Omborda qoldirish" va sariq "Bosqichda"; Moliya → "⇄ Kassadan kassaga".
+
 ## Omborda qoldirish (qadoqlash), kassadan kassaga (o'z kassasidan), 2026-12-09
 - **Qadoqlash / Quyish → "Omborda qoldirish"** (yangi ruxsat 3.15): bosqichda kutayotgan kg quymaning bir qismini idishga quymay, kg holida Tayyor mahsulot omboriga o'tkazish (tannarxi bilan; sotuvga tayyor — Oddiy savdoda sotiladi). Quyish oynasida quyma ostida maydon va "Qolganini" tugmasi; "Qoladi" shu miqdorni ham ayiradi. Faqat qadoqlash qilinmasa — tugma "Omborga o'tkazish". Bosqichdagidan ko'p qoldirib bo'lmaydi. Hujjat turi "OQ".
 - **Kassadan kassaga o'tkazma (o'z kassasidan)** (yangi ruxsat 7.13): o'zi mas'ul kassadan istalgan boshqa kassaga (Moliya → "⇄ Kassadan kassaga"). Boshqa kassalarning faqat nomi ko'rinadi, qoldig'i emas. Qisman mas'ul uchun kassada "Boshqa kassaga o'tkazma" amali belgilangan bo'lishi kerak. Ruxsatsiz mas'ul avvalgidek faqat Asosiy kassaga topshiradi.
