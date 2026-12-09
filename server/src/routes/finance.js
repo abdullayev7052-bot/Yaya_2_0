@@ -13,7 +13,7 @@ import {
 } from '../erp/finance.js';
 
 import {
-  CASH_ROLES, acceptCashTx, defaultCashbox, mayAcceptKirim, pendingKirims, rejectCashTx, cancelCashSet, cancelCashTx, cashFeed, createCashSet, cashOverview, cashTxDetail, createCashTx, deleteCashType, listCashTypes, roleParties, saveCashType,
+  CASH_ROLES, acceptCashTx, defaultCashbox, mayAcceptKirim, pendingKirims, rejectCashTx, cancelCashSet, cancelCashTx, cashFeed, refineFeed, feedFacets, createCashSet, cashOverview, cashTxDetail, createCashTx, deleteCashType, listCashTypes, roleParties, saveCashType,
 } from '../erp/cash.js';
 import { setSetting } from '../settings.js';
 import { posCashbox } from '../erp/pos.js';
@@ -136,9 +136,14 @@ export default async function financeRoutes(app, { db }) {
     if (mine && !mine.size && !ownTx(req)) return noCash(reply);
     const cb = Number(req.query.cashboxId) || null;
     if (mine && cb && !mine.has(cb) && !ownTx(req)) return noCash(reply);
-    const list = cashFeed(db, { cashboxId: cb, dir: req.query.dir || null, from: req.query.from || null, to: req.query.to || null, typeId: req.query.typeId || null, limit: req.query.limit });
+    const Q = req.query;
+    const refine = { party: Q.party || null, role: Q.role || null, type: Q.type || null, method: Q.method || null, by: Q.by || null, q: Q.q || null };
+    const narrowed = Object.values(refine).some(Boolean) || Q.facets === '1';
+    const all = cashFeed(db, { cashboxId: cb, dir: Q.dir || null, from: Q.from || null, to: Q.to || null, typeId: Q.typeId || null, limit: narrowed ? 5000 : Q.limit });
     // a kept cashbox: all of it; elsewhere: only what this person did
-    return mine ? list.filter((r) => mine.has(r.cashbox_id) || (ownTx(req) && r.by === req.actor)) : list;
+    const list = mine ? all.filter((r) => mine.has(r.cashbox_id) || (ownTx(req) && r.by === req.actor)) : all;
+    const rows = refineFeed(list, refine).slice(0, Math.min(Number(Q.limit) || 500, 2000));
+    return Q.facets === '1' ? { rows, facets: feedFacets(list) } : rows;
   });
   const who = (req) => ({ userId: req.me.id, owner: !!req.me.owner });
   app.get('/cash/feed/:key', need(), async (req, reply) => {

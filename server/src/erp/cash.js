@@ -412,13 +412,30 @@ export function cashFeed(db, { cashboxId = null, dir = null, from = null, to = n
     FROM cash_entries e JOIN cashboxes cb ON cb.id = e.cashbox_id LEFT JOIN payment_methods pm ON pm.id = e.method_id
     WHERE ${where.join(' AND ')}
     GROUP BY COALESCE('d' || e.doc_id, 'p' || e.payment_id, 'e' || e.id), e.cashbox_id, e.method_id HAVING ${having}
-    ORDER BY at DESC, eid DESC LIMIT ?`).all(...args, Math.min(Number(limit) || 200, 1000));
+    ORDER BY at DESC, eid DESC LIMIT ?`).all(...args, Math.min(Number(limit) || 200, 5000));
   return rows.map((r) => {
     const x = describe(db, r);
     return { key: r.doc_id ? `d${r.doc_id}` : r.payment_id ? `p${r.payment_id}` : `e${r.eid}`, label: x.label, at: r.at, dir: r.amount > 0 ? 'in' : 'out', amount: Math.abs(r.amount),
       cashbox_id: r.cashbox_id, cashbox: r.cashbox, method: r.method ?? 'Naqd', type: x.type, party: x.party, role: x.role, role_label: x.role ? CASH_ROLES[x.role] : null,
       note: (x.d ? x.d.note : x.pay ? x.pay.note : r.note) ?? null, cancelled: x.cancelled, by: x.d?.created_by ?? x.pay?.created_by ?? null, by_name: actorName(db, x.d?.created_by ?? x.pay?.created_by) };
   });
+}
+// Kassa filters (2026-12-09): counterparty, its section, transaction type, payment method, who did it,
+// and a search over the visible text. Facets: what can be picked in the period's list.
+const low = (s) => String(s ?? '').toLocaleLowerCase('uz');
+export function refineFeed(list, { party = null, role = null, type = null, method = null, by = null, q = null } = {}) {
+  const words = low(q).split(/\s+/).filter(Boolean);
+  return list.filter((r) => (!party || r.party === party) && (!role || r.role === role) && (!type || r.type === type)
+    && (!method || r.method === method) && (!by || r.by === by)
+    && (!words.length || words.every((w) => low([r.label, r.type, r.party, r.role_label, r.note, r.by_name, r.cashbox, r.method, String(r.amount)].join(' ')).includes(w))));
+}
+export function feedFacets(list) {
+  const uniq = (xs) => [...new Set(xs.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uz'));
+  const people = new Map(); for (const r of list) if (r.by) people.set(r.by, r.by_name ?? r.by);
+  const roles = new Map(); for (const r of list) if (r.role) roles.set(r.role, r.role_label ?? r.role);
+  return { parties: uniq(list.map((r) => r.party)), types: uniq(list.map((r) => r.type)), methods: uniq(list.map((r) => r.method)),
+    people: [...people].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'uz')),
+    roles: [...roles].map(([id, name]) => ({ id, name })) };
 }
 // One transaction as a document: what, where, how, who, and the counterparty's balance
 // before / change / after (when known).

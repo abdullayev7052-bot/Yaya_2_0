@@ -36,9 +36,15 @@ const sideDialog = (dlg) => { dlg.classList.add('side'); dlg.addEventListener('c
 
 views.finance = async (v) => {
   const q = hashParams();
-  const f = { box: q.get('box') || '', dir: q.get('dir') || '', type: q.get('type') || '', from: q.get('from') || addDays(todayLocal(), -30), to: q.get('to') || todayLocal() };
-  const qs = new URLSearchParams(Object.entries({ cashboxId: f.box, dir: f.dir, typeId: f.type, from: f.from, to: f.to }).filter(([, x]) => x));
-  const [o, feed, tt, pend] = await Promise.all([finApi('GET', '/cash'), finApi('GET', `/cash/feed?${qs}`), finApi('GET', '/cash-types?all=1'), finApi('GET', '/cash/pending')]);
+  const f = Object.fromEntries(['box', 'dir', 'type', 'party', 'role', 'method', 'by', 'q'].map((k) => [k, q.get(k) || '']));
+  f.from = q.get('from') || addDays(todayLocal(), -30); f.to = q.get('to') || todayLocal();
+  const qs = new URLSearchParams(Object.entries({ cashboxId: f.box, dir: f.dir, type: f.type, party: f.party, role: f.role, method: f.method, by: f.by, q: f.q, from: f.from, to: f.to, facets: '1' }).filter(([, x]) => x));
+  const [o, fd, pend] = await Promise.all([finApi('GET', '/cash'), finApi('GET', `/cash/feed?${qs}`), finApi('GET', '/cash/pending')]);
+  const feed = fd.rows; const fc = fd.facets;
+  const opt = (list, cur) => list.map((x) => { const [val, txt] = typeof x === 'string' ? [x, x] : [x.id, x.name]; return `<option value="${esc(val)}" ${val === cur ? 'selected' : ''}>${esc(txt)}</option>`; }).join('');
+  const sumIn = feed.filter((r) => r.dir === 'in' && !r.cancelled).reduce((s, r) => s + r.amount, 0);
+  const sumOut = feed.filter((r) => r.dir === 'out' && !r.cancelled).reduce((s, r) => s + r.amount, 0);
+  const narrowed = ['type', 'party', 'role', 'method', 'by', 'q'].some((k) => f[k]);
   const go = (patch) => setHash('finance', { ...f, ...patch });
   const methodsLine = (ms) => ms.map((m) => `<span>${esc(m.name)}: <b>${fmtMoney(m.balance)}</b></span>`).join(' · ');
   v.innerHTML = `<div class="tiles">
@@ -57,9 +63,17 @@ views.finance = async (v) => {
       ${o.canTypes ? '<button data-k="move" class="ghost">⇄ Kassadan kassaga</button>' : ''}</div>` : ''}
     <div class="card"><div class="row" style="align-items:flex-end">
       <div class="presets">${[['', 'Hammasi'], ['in', 'Kirim'], ['out', 'Chiqim']].map(([k, t]) => `<button class="ghost small ${k === f.dir ? 'on' : ''}" data-dir="${k}">${t}</button>`).join('')}</div>
-      <label>To'lov turi<select id="ftype" data-plain><option value="">Hammasi</option>${tt.types.map((t) => `<option value="${t.id}" ${String(t.id) === f.type ? 'selected' : ''}>${t.direction === 'in' ? '+' : '−'} ${esc(t.name)}</option>`).join('')}</select></label>
       <label>Dan<input type="date" id="from" value="${f.from}"></label><label>Gacha<input type="date" id="to" value="${f.to}"></label>
-      ${o.canTypes ? '<a href="#cash-types" style="margin-left:auto">Tranzaksiya turlari →</a>' : ''}</div></div>
+      ${o.canTypes ? '<a href="#cash-types" style="margin-left:auto">Tranzaksiya turlari →</a>' : ''}</div>
+      <div class="row" style="align-items:flex-end;margin-top:8px">
+        <label style="flex:2;min-width:220px">Qidirish<input id="fq" type="search" value="${esc(f.q)}" placeholder="Hujjat, kontragent, izoh, summa, kim..."></label>
+        <label>Kontragent<select id="fparty" data-plain><option value="">Hammasi</option>${opt(fc.parties, f.party)}</select></label>
+        <label>Kim sifatida<select id="frole" data-plain><option value="">Hammasi</option>${opt(fc.roles, f.role)}</select></label>
+        <label>To'lov turi<select id="ftype" data-plain><option value="">Hammasi</option>${opt(fc.types, f.type)}</select></label>
+        <label>To'lov usuli<select id="fmethod" data-plain><option value="">Hammasi</option>${opt(fc.methods, f.method)}</select></label>
+        <label>Kim bajardi<select id="fby" data-plain><option value="">Hammasi</option>${opt(fc.people, f.by)}</select></label>
+        ${narrowed ? '<button class="ghost small" id="fclear">✕ Filtrlarni tozalash</button>' : ''}</div>
+      <p class="muted" style="margin:8px 0 0">${feed.length} ta harakat · Kirim: <b style="color:var(--ok)">+${fmtMoney(sumIn)}</b> · Chiqim: <b style="color:var(--err)">−${fmtMoney(sumOut)}</b> · Farq: <b>${fmtMoney(sumIn - sumOut)}</b> <span style="font-size:12px">(bekor qilinganlar jamiga kirmaydi)</span></p></div>
     <div class="card table-wrap"><table><thead><tr><th>Vaqt</th><th>Hujjat</th><th></th><th>To'lov turi</th><th>To'lov usuli</th><th>Kontragent</th><th>Kassa</th><th>Kim bajardi</th><th class="num">Summa</th></tr></thead><tbody>
       ${feed.map((r) => `<tr class="${r.cancelled ? 'voided' : ''}" data-tx="${esc(r.key)}" style="cursor:pointer"><td>${fmtDate(r.at)}</td><td>${esc(r.label)}</td><td>${dirBadge(r.dir)}</td>
         <td>${esc(r.type ?? '')}</td><td>${esc(r.method)}</td><td>${esc(r.party ?? '')}${r.role_label ? ` <span class="muted">(${esc(r.role_label)})</span>` : ''}</td><td class="muted">${esc(r.cashbox)}</td><td>${esc(r.by_name ?? '')}</td>
@@ -76,7 +90,9 @@ views.finance = async (v) => {
     ${o.canTypes ? `<p style="text-align:right"><a href="#cash-set${f.box ? `?box=${f.box}` : ''}" class="muted" style="font-size:13px">Kassa balansini o'rnatish →</a></p>` : ''}`;
   $$('[data-box]', v).forEach((t) => { t.onclick = () => go({ box: t.dataset.box }); });
   $$('[data-dir]', v).forEach((b) => { b.onclick = () => go({ dir: b.dataset.dir }); });
-  $('#ftype', v).onchange = (e) => go({ type: e.target.value });
+  for (const [id, k] of [['ftype', 'type'], ['fparty', 'party'], ['frole', 'role'], ['fmethod', 'method'], ['fby', 'by']]) $(`#${id}`, v).onchange = (e) => go({ [k]: e.target.value });
+  $('#fq', v).onchange = (e) => go({ q: e.target.value.trim() });
+  $('#fclear', v)?.addEventListener('click', () => go({ type: '', party: '', role: '', method: '', by: '', q: '' }));
   $('#from', v).onchange = (e) => go({ from: e.target.value });
   $('#to', v).onchange = (e) => go({ to: e.target.value });
   $$('[data-tx]', v).forEach((tr) => { tr.onclick = act(() => cashTxDialog(tr.dataset.tx)); });
