@@ -1,5 +1,6 @@
 // Sales API (Yaya 2.0, stage 11), under /api/erp/sales: shops and their types,
 // vehicles, agents, selling prices and the sales settings (part 11.1).
+import { counterpartyProfile } from '../erp/cpprofile.js';
 import { hideStock } from '../erp/keepers.js';
 import { audit } from '../db/index.js';
 import { makeGuard } from '../auth.js';
@@ -405,6 +406,7 @@ export default async function salesRoutes(app, { db }) {
   app.get('/counterparties', need(...CPV), async (req) => listCounterparties(db, { q: req.query.q, role: req.query.role, all: req.query.all === '1' }));
   app.get('/counterparties/:key', need(...CPV), async (req, reply) => counterpartyCard(db, req.params.key) ?? reply.code(404).send({ error: 'Topilmadi' }));
   app.get('/counterparties/:key/statement', need(...CPV), async (req, reply) => counterpartyStatement(db, req.params.key) ?? reply.code(404).send({ error: 'Topilmadi' }));
+  app.get('/counterparties/:key/profile', need(...CPV), async (req, reply) => counterpartyProfile(db, req.params.key, { from: req.query.from || null, to: req.query.to || null }) ?? reply.code(404).send({ error: 'Topilmadi' }));
   const CPM = ['sales.manage', 'staff.manage', 'suppliers.create', 'suppliers.edit'];
   app.post('/counterparties', need(...CPM), async (req, reply) => run(reply, () => {
     const key = createCounterparty(db, req.body ?? {}, req.actor);

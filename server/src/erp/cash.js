@@ -400,8 +400,14 @@ export function actorName(db, actor) {
   const u = db.prepare('SELECT name FROM users WHERE login = ?').get(login);
   return u?.name || login;
 }
-export function cashFeed(db, { cashboxId = null, dir = null, from = null, to = null, typeId = null, limit = 200 } = {}) {
+export function cashFeed(db, { cashboxId = null, dir = null, from = null, to = null, typeId = null, limit = 200, docIds = null, paymentIds = null } = {}) {
   const where = ["COALESCE(cb.kind, '') <> 'agent'", "COALESCE(e.kind, '') NOT IN ('reversal', 'household_void')"]; const args = [];
+  // only these documents / household payments (a counterparty's profile)
+  if (docIds || paymentIds) {
+    const d = (docIds ?? []).map(Number).filter(Boolean); const p = (paymentIds ?? []).map(Number).filter(Boolean);
+    if (!d.length && !p.length) return [];
+    where.push(`(${[d.length ? `e.doc_id IN (${d.join(',')})` : null, p.length ? `e.payment_id IN (${p.join(',')})` : null].filter(Boolean).join(' OR ')})`);
+  }
   if (cashboxId) { where.push('e.cashbox_id = ?'); args.push(Number(cashboxId)); }
   if (from) { where.push("date(e.at, '+5 hours') >= ?"); args.push(from); }
   if (to) { where.push("date(e.at, '+5 hours') <= ?"); args.push(to); }

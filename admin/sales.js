@@ -491,25 +491,148 @@ views.counterparties = async (v) => {
       { name: 'address', label: 'Manzil' }, { name: 'roles', label: 'Kim sifatida', type: 'checks', options: Object.entries(CP_ROLE), value: [] }],
     onSubmit: async (d) => { const c = await salesApi('POST', '/counterparties', d); setTimeout(() => setHash('counterparty', { key: c.key }), 0); } }));
 };
+// Kontragent profili: a left panel (who, contacts, balance, sections) and tabs — Dashboard,
+// Oldi-berdi (akt-sverka, each row opens into its products), Savdo tarixi, Mahsulotlar,
+// To'lovlar and the part of its own section (Oylik for staff). Every tab has the same period.
+const cpDay = (at) => (at ? fmtDate(at).slice(0, 10) : '');
+const cpMoney = (n, sign = '') => (n ? `${sign}${fmtMoney(n)}` : '');
+function cpCsv(name, head, rows) {
+  const cell = (x) => { const s = x == null ? '' : String(x); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const text = '﻿' + [head, ...rows].map((r) => r.map(cell).join(';')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })); a.download = `${name}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const cpLinesTable = (lines) => `<table style="margin:4px 0 8px;background:var(--bg)"><thead><tr><th>Mahsulot</th><th class="num">Miqdor</th><th class="num">Narxi</th><th class="num">Summa</th></tr></thead><tbody>
+  ${lines.map((l) => `<tr><td>${esc(l.name)}</td><td class="num">${fmtNum(l.qty, 3)} ${esc(l.unit ?? '')}</td><td class="num">${l.price == null ? '—' : fmtMoney(l.price)}</td><td class="num">${l.sum == null ? '—' : fmtMoney(l.sum)}</td></tr>`).join('')}</tbody></table>`;
 views.counterparty = async (v) => {
-  const key = hashParams().get('key');
-  const c = await salesApi('GET', `/counterparties/${encodeURIComponent(key)}/statement`);
+  const q = hashParams(); const key = q.get('key');
+  const f = { tab: q.get('tab') || 'dash', from: q.get('from') || addDays(todayLocal(), -90), to: q.get('to') || todayLocal() };
+  const c = await salesApi('GET', `/counterparties/${encodeURIComponent(key)}/profile?from=${f.from}&to=${f.to}`);
   const manage = cpManage();
   const missing = Object.keys(CP_ROLE).filter((r) => !c.roles.includes(r));
-  v.innerHTML = `<div class="card"><p><a href="#counterparties">← Kontragentlar</a></p>
-    <div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(c.name)}</h2>
-      ${manage ? '<div class="row" style="flex:none"><button class="ghost" id="map">📍 Joylashuv</button><button class="ghost" id="ed">Tahrirlash</button></div>' : ''}</div>
-    <p>${esc(c.phone ?? '')}${c.address ? ` · ${esc(c.address)}` : ''}${c.lat != null ? ` · <a href="https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lng}" target="_blank" rel="noopener">xaritada</a>` : ''}${c.note ? ` · ${esc(c.note)}` : ''}</p>
-    <p>Umumiy balans: <span style="font-size:20px">${cpBal(c.balance)}</span></p>
-    ${manage && missing.length ? `<div class="row" style="align-items:center"><span class="muted">Yana qo'shish:</span>${missing.map((r) => `<button class="ghost small" data-add="${r}">+ ${CP_ROLE[r]}</button>`).join('')}</div>` : ''}</div>
-    <div class="card table-wrap"><h2>Kim sifatida</h2><table><thead><tr><th>Bo'lim</th><th>Nomi</th><th class="num">Balans</th></tr></thead><tbody>
-    ${c.members.map((m) => `<tr class="${m.active ? '' : 'voided'}"><td><span class="badge">${esc(m.role_label)}</span>${m.no_login ? ' <span class="muted">ilovaga kirmaydi</span>' : ''}</td>
-      <td><a href="${cpLink(m)}">${esc(m.name)}</a></td><td class="num">${cpBal(m.balance)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Hali hech bir bo\'limda yo\'q</td></tr>'}
-    </tbody></table></div>
-    <div class="card table-wrap"><h2>Akt-sverka (hammasi birga)</h2><table><thead><tr><th>Sana</th><th>Kim sifatida</th><th>Nima</th><th>Hujjat</th><th class="num">Summa</th><th class="num">Balans</th></tr></thead><tbody>
-    ${c.entries.map((e) => `<tr><td>${e.at ? fmtDate(e.at) : '<span class="muted">boshida</span>'}</td><td><span class="badge">${esc(e.role_label)}</span></td><td>${esc(e.what ?? '')}</td>
-      <td class="muted">${esc(e.doc ?? '')}</td><td class="num">${fmtMoney(e.amount)}</td><td class="num">${cpBal(e.balance)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Hali oldi-berdi yo\'q</td></tr>'}
-    </tbody></table><p class="muted">Summa musbat — balans bizning foydamizga o'zgardi (u bizdan mahsulot oldi yoki biz unga to'ladik); manfiy — uning foydasiga (biz undan sut / mol oldik yoki u bizga to'ladi).</p></div>`;
+  const go = (patch) => setHash('counterparty', { key, ...f, ...patch });
+  const secs = Object.values(c.sections);
+  const TABS = [['dash', 'Dashboard'], ['akt', 'Oldi-berdi hisoboti'], ...(secs.length ? [['trade', 'Savdo tarixi'], ['prod', 'Mahsulotlar savdosi']] : []), ['pay', "To'lovlar"], ...(c.staff ? [['staff', 'Oylik va hisoblar']] : []), ['who', 'Kim sifatida']];
+  if (!TABS.some(([k]) => k === f.tab)) f.tab = 'dash';
+  const tradeWord = { person: ['Sotuv', 'Qaytarish', 'xarid'], vendor: ['Bizga sotgani', 'Unga qaytarilgan', 'yetkazib berish'], household: ['Sut qabuli', '', 'topshirish'] };
+  const tile = (k, val, s = '') => `<div class="tile"><div class="k">${k}</div><div class="v" style="font-size:20px">${val}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
+
+  const body = {
+    dash() {
+      const maxM = Math.max(1, ...c.months.map((m) => Math.max(Math.abs(m.trade), m.in, m.out)));
+      return `${secs.map((s) => `<h3 style="margin:4px 0 8px">${esc(s.role_label)}</h3><div class="tiles">
+          ${tile(`Oxirgi ${tradeWord[s.role]?.[2] ?? 'harakat'}`, s.days_since == null ? '—' : s.days_since === 0 ? 'Bugun' : `${s.days_since} kun oldin`, s.last ? cpDay(s.last) : '')}
+          ${tile('90 kun ichida', `${s.count90} ta`, fmtMoney(s.sum90))}
+          ${tile(`Davrda: ${tradeWord[s.role]?.[0] ?? 'Savdo'}`, fmtMoney(s.gross), `${s.count} ta${s.qty != null ? ` · ${fmtNum(s.qty, 1)} kg` : ''}`)}
+          ${s.role !== 'household' ? tile(`Davrda: ${tradeWord[s.role]?.[1]}`, fmtMoney(s.back), `${s.returns_count} ta`) : ''}
+          ${tile("O'rtacha", s.avg == null ? '—' : fmtMoney(s.avg), s.first ? `Birinchi: ${cpDay(s.first)}` : '')}
+        </div>`).join('')}
+        <h3 style="margin:12px 0 8px">Pul (davrda)</h3><div class="tiles">
+          ${tile('Bizga to\'ladi (kirim)', `<span style="color:var(--ok)">+${fmtMoney(c.paid_in)}</span>`)}${tile('Biz to\'ladik (chiqim)', `<span style="color:var(--err)">−${fmtMoney(c.paid_out)}</span>`)}
+          ${tile('Davr boshida', cpBal(c.akt.opening))}${tile('Davr oxirida', cpBal(c.akt.closing))}</div>
+        <div class="card"><h2 style="margin-top:0">Oyma-oy (12 oy)</h2>
+          <div style="display:flex;gap:6px;align-items:flex-end;height:160px;border-bottom:1px solid var(--line)">
+          ${c.months.map((m) => `<div style="flex:1;display:flex;gap:2px;align-items:flex-end;height:100%" title="${m.month}: savdo ${fmtMoney(m.trade)}, kirim ${fmtMoney(m.in)}, chiqim ${fmtMoney(m.out)}">
+            <div style="flex:1;background:var(--accent);height:${(Math.abs(m.trade) / maxM) * 100}%"></div><div style="flex:1;background:var(--ok);height:${(m.in / maxM) * 100}%"></div><div style="flex:1;background:var(--err);height:${(m.out / maxM) * 100}%"></div></div>`).join('')}
+          </div><div style="display:flex;gap:6px">${c.months.map((m) => `<div class="muted" style="flex:1;text-align:center;font-size:11px">${m.month.slice(5)}.${m.month.slice(2, 4)}</div>`).join('')}</div>
+          <p class="muted" style="margin-bottom:0"><span style="color:var(--accent)">■</span> savdo / sut · <span style="color:var(--ok)">■</span> kirim (u to'ladi) · <span style="color:var(--err)">■</span> chiqim (biz to'ladik). Ustun ustiga olib boring — summalar.</p></div>`;
+    },
+    akt() {
+      const a = c.akt;
+      return `<div class="card table-wrap"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Oldi-berdi hisoboti (akt-sverka)</h2><button class="ghost small" id="csv">⬇ Excel (CSV)</button></div>
+        <table><thead><tr><th>Vaqt</th><th>Amal</th><th>Izoh</th><th>Kim bajardi</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Balans</th></tr></thead><tbody>
+        <tr><td colspan="6"><b>${cpDay(f.from)} dagi balans</b></td><td class="num">${cpBal(a.opening)}</td></tr>
+        ${[...a.rows].reverse().map((r, i) => `<tr ${r.lines?.length ? `data-open="${i}" style="cursor:pointer"` : ''}><td>${fmtDate(r.at)}</td>
+          <td>${r.lines?.length ? '<span class="muted">▸</span> ' : ''}${esc(r.what)}${r.doc ? ` <span class="muted">${esc(r.doc)}</span>` : ''}${c.roles.length > 1 ? ` <span class="badge">${esc(r.role_label)}</span>` : ''}</td>
+          <td class="muted">${esc(r.note ?? '')}</td><td class="muted">${esc(r.by_name ?? '')}</td>
+          <td class="num" style="color:var(--ok)">${cpMoney(r.debit)}</td><td class="num" style="color:var(--err)">${cpMoney(r.credit)}</td><td class="num">${fmtMoney(r.balance)}</td></tr>
+          ${r.lines?.length ? `<tr data-lines="${i}" hidden><td></td><td colspan="6">${cpLinesTable(r.lines)}</td></tr>` : ''}`).join('') || '<tr><td colspan="7" class="muted">Bu davrda oldi-berdi yo\'q</td></tr>'}
+        <tr><td colspan="4"><b>Davr jami</b></td><td class="num"><b style="color:var(--ok)">${fmtMoney(a.debit)}</b></td><td class="num"><b style="color:var(--err)">${fmtMoney(a.credit)}</b></td><td></td></tr>
+        <tr><td colspan="6"><b>${cpDay(f.to)} dagi balans</b></td><td class="num">${cpBal(a.closing)}</td></tr></tbody></table>
+        <p class="muted">Debit — balans bizning foydamizga (u mahsulot oldi yoki biz unga to'ladik); Kredit — uning foydasiga (u to'ladi, biz undan sut / mahsulot oldik).
+          Mahsulotli qatorni bossangiz — mahsulotlari ochiladi. Kassada darhol to'langan sotuvning faqat qarzga qolgan qismi balansga yoziladi.
+          ${c.roles.includes('agent') && Math.abs(a.closing - c.balance) >= 1 && f.to >= todayLocal() ? ' Agentning umumiy balansiga uning qo\'lidagi naqd pul ham kiradi (Agent bo\'limida).' : ''}</p></div>`;
+    },
+    trade() {
+      return `<div class="card table-wrap"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Savdo tarixi</h2><button class="ghost small" id="csv">⬇ Excel (CSV)</button></div>
+        <table><thead><tr><th>№</th><th>Hujjat</th><th>Turi</th><th>Vaqt</th><th>Kim bajardi</th><th class="num">To'langan</th><th class="num">Qarzga</th><th class="num">Summa</th></tr></thead><tbody>
+        ${c.trades.map((t, i) => `<tr data-open="${i}" style="cursor:pointer"><td>${i + 1}</td><td><span class="muted">▸</span> ${esc(t.label)}</td>
+          <td><span class="badge ${t.sign < 0 ? 'warn' : ''}">${esc(t.type === 'sale' ? 'Sotuv' : t.type === 'return' ? 'Qaytarish' : t.type_label)}</span></td><td>${fmtDate(t.at)}</td><td class="muted">${esc(t.by_name ?? '')}</td>
+          <td class="num">${t.paid == null ? '' : fmtMoney(t.paid)}</td><td class="num">${t.debt == null ? '' : fmtMoney(t.debt)}</td>
+          <td class="num"><b>${t.sign < 0 ? '−' : ''}${fmtMoney(t.total)}</b></td></tr>
+          <tr data-lines="${i}" hidden><td></td><td colspan="7">${cpLinesTable(t.lines)}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">Bu davrda savdo yo\'q</td></tr>'}
+        </tbody></table></div>`;
+    },
+    prod() {
+      return `<div class="card table-wrap"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Mahsulotlar savdosi</h2><button class="ghost small" id="csv">⬇ Excel (CSV)</button></div>
+        <table><thead><tr><th>Mahsulot</th>${secs.length > 1 ? '<th>Kim sifatida</th>' : ''}<th class="num">Miqdor</th><th class="num">Qaytgan</th><th class="num">Sof miqdor</th><th class="num">O'rtacha narx</th><th class="num">Summa</th></tr></thead><tbody>
+        ${c.products.map((p) => `<tr><td>${esc(p.name)}</td>${secs.length > 1 ? `<td><span class="badge">${esc(p.role_label)}</span></td>` : ''}<td class="num">${fmtNum(p.qty, 3)} ${esc(p.unit ?? '')}</td>
+          <td class="num">${p.back ? fmtNum(p.back, 3) : ''}</td><td class="num"><b>${fmtNum(p.net, 3)}</b></td><td class="num">${p.avg == null ? '—' : fmtMoney(p.avg)}</td><td class="num"><b>${fmtMoney(p.sum)}</b></td></tr>`).join('')
+          || `<tr><td colspan="7" class="muted">Bu davrda mahsulot yo'q</td></tr>`}
+        </tbody></table></div>`;
+    },
+    pay() {
+      return `<div class="card table-wrap"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">To'lovlar</h2><button class="ghost small" id="csv">⬇ Excel (CSV)</button></div>
+        <p class="muted" style="margin-top:0">Kirim: <b style="color:var(--ok)">+${fmtMoney(c.paid_in)}</b> · Chiqim: <b style="color:var(--err)">−${fmtMoney(c.paid_out)}</b> <span style="font-size:12px">(bekor qilinganlar jamiga kirmaydi)</span></p>
+        <table><thead><tr><th>Vaqt</th><th>Hujjat</th><th></th><th>To'lov turi</th><th>To'lov usuli</th><th>Kassa</th><th>Kim bajardi</th><th>Izoh</th><th class="num">Summa</th></tr></thead><tbody>
+        ${c.payments.map((r) => `<tr class="${r.cancelled ? 'voided' : ''}"><td>${fmtDate(r.at)}</td><td>${esc(r.label)}</td><td><span class="badge ${r.dir === 'in' ? 'sent' : 'error'}">${r.dir === 'in' ? 'Kirim' : 'Chiqim'}</span></td>
+          <td>${esc(r.type ?? '')}</td><td>${esc(r.method)}</td><td class="muted">${esc(r.cashbox)}</td><td>${esc(r.by_name ?? '')}</td><td class="muted">${esc(r.note ?? '')}</td>
+          <td class="num"><b style="color:${r.dir === 'in' ? 'var(--ok)' : 'var(--err)'}">${r.dir === 'in' ? '+' : '−'}${fmtMoney(r.amount)}</b></td></tr>`).join('') || '<tr><td colspan="9" class="muted">Bu davrda to\'lov yo\'q</td></tr>'}
+        </tbody></table></div>`;
+    },
+    staff() {
+      return `<div class="card" style="max-width:520px"><h2 style="margin-top:0">Oylik va hisoblar (davrda)</h2><table><tbody>
+        ${c.staff.map((s) => `<tr><td>${esc(s.label)}</td><td class="num"><b>${fmtMoney(s.amount)}</b></td></tr>`).join('')}</tbody></table>
+        <p class="muted">Batafsil — Oldi-berdi hisobotida.</p></div>`;
+    },
+    who() {
+      return `<div class="card table-wrap"><h2 style="margin-top:0">Kim sifatida</h2><table><thead><tr><th>Bo'lim</th><th>Nomi</th><th class="num">Balans</th></tr></thead><tbody>
+        ${c.members.map((m) => `<tr class="${m.active ? '' : 'voided'}"><td><span class="badge">${esc(m.role_label)}</span>${m.no_login ? ' <span class="muted">ilovaga kirmaydi</span>' : ''}</td>
+          <td><a href="${cpLink(m)}">${esc(m.name)}</a></td><td class="num">${cpBal(m.balance)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Hali hech bir bo\'limda yo\'q</td></tr>'}
+        </tbody></table>
+        ${manage && missing.length ? `<div class="row" style="align-items:center;margin-top:8px"><span class="muted">Yana qo'shish:</span>${missing.map((r) => `<button class="ghost small" data-add="${r}">+ ${CP_ROLE[r]}</button>`).join('')}</div>` : ''}</div>`;
+    },
+  };
+  const s0 = secs[0];
+  v.innerHTML = `<p style="margin:0 0 8px"><a href="#counterparties">← Kontragentlar</a></p>
+    <div style="display:grid;grid-template-columns:minmax(220px,280px) 1fr;gap:12px;align-items:start" class="cp-grid">
+    <div class="card" style="margin:0;position:sticky;top:8px">
+      <h2 style="margin:0">${esc(c.name)}</h2>
+      <p style="margin:4px 0">${c.roles.map((r) => `<span class="badge">${esc(CP_ROLE[r])}</span>`).join(' ') || '<span class="muted">bo\'limsiz</span>'}</p>
+      <div class="tile" style="margin:8px 0"><div class="k">Balans</div><div class="v" style="font-size:22px">${fmtMoney(c.balance)}</div><div class="s">${Math.abs(c.balance) >= 0.5 ? (c.balance > 0 ? 'bizga qarz' : 'biz qarzdormiz') : 'hisob-kitob teng'}</div></div>
+      ${s0 ? `<table style="font-size:13px"><tbody><tr><td class="muted">Umumiy (davrda)</td><td class="num"><b>${fmtMoney(s0.net)}</b></td></tr><tr><td class="muted">Soni</td><td class="num">${s0.count}</td></tr>
+        <tr><td class="muted">Birinchi</td><td class="num">${cpDay(s0.first) || '—'}</td></tr><tr><td class="muted">Oxirgi</td><td class="num">${cpDay(s0.last) || '—'}</td></tr></tbody></table>` : ''}
+      <h3 style="margin:12px 0 4px">Tafsilotlar</h3>
+      <table style="font-size:13px"><tbody>
+        <tr><td class="muted">Telefon</td><td>${esc(c.phone ?? '—')}</td></tr>
+        <tr><td class="muted">Manzil</td><td>${esc(c.address ?? '—')}${c.lat != null ? ` · <a href="https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lng}" target="_blank" rel="noopener">xaritada</a>` : ''}</td></tr>
+        ${c.note ? `<tr><td class="muted">Izoh</td><td>${esc(c.note)}</td></tr>` : ''}
+        <tr><td class="muted">Birinchi harakat</td><td>${cpDay(c.first_at) || '—'}</td></tr><tr><td class="muted">Oxirgi harakat</td><td>${cpDay(c.last_at) || '—'}</td></tr></tbody></table>
+      ${manage ? '<div class="row" style="margin-top:10px"><button class="ghost small" id="map">📍 Joylashuv</button><button class="ghost small" id="ed">Tahrirlash</button></div>' : ''}
+    </div>
+    <div style="min-width:0">
+      <div class="card" style="margin-top:0"><div class="presets">${TABS.map(([k, t]) => `<button class="ghost small ${k === f.tab ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
+        ${f.tab === 'who' ? '' : `<div class="row" style="align-items:flex-end;margin-top:8px"><label>Dan<input type="date" id="from" value="${f.from}"></label><label>Gacha<input type="date" id="to" value="${f.to}"></label>
+          <div class="presets">${[[30, '30 kun'], [90, '90 kun'], [365, '1 yil']].map(([n, t]) => `<button class="ghost small" data-days="${n}">${t}</button>`).join('')}<button class="ghost small" data-days="all">Hammasi</button></div></div>`}</div>
+      ${body[f.tab]()}
+    </div></div>`;
+  $$('[data-tab]', v).forEach((b) => { b.onclick = () => go({ tab: b.dataset.tab }); });
+  $('#from', v)?.addEventListener('change', (e) => go({ from: e.target.value }));
+  $('#to', v)?.addEventListener('change', (e) => go({ to: e.target.value }));
+  $$('[data-days]', v).forEach((b) => { b.onclick = () => go({ from: b.dataset.days === 'all' ? '2000-01-01' : addDays(todayLocal(), -Number(b.dataset.days) + 1), to: todayLocal() }); });
+  $$('[data-open]', v).forEach((tr) => { tr.onclick = () => { const x = $(`[data-lines="${tr.dataset.open}"]`, v); x.hidden = !x.hidden; const s = $('span.muted', tr); if (s) s.textContent = x.hidden ? '▸' : '▾'; }; });
+  const nm = `${c.name} ${f.from}..${f.to}`;
+  $('#csv', v)?.addEventListener('click', () => {
+    if (f.tab === 'akt') cpCsv(`Akt-sverka ${nm}`, ['Vaqt', 'Amal', 'Hujjat', 'Kim sifatida', 'Izoh', 'Kim bajardi', 'Debit', 'Kredit', 'Balans'],
+      [['', `${f.from} dagi balans`, '', '', '', '', '', '', c.akt.opening], ...[...c.akt.rows].reverse().map((r) => [fmtDate(r.at), r.what, r.doc ?? '', r.role_label, r.note ?? '', r.by_name ?? '', r.debit || '', r.credit || '', r.balance]),
+        ['', 'Davr jami', '', '', '', '', c.akt.debit, c.akt.credit, ''], ['', `${f.to} dagi balans`, '', '', '', '', '', '', c.akt.closing]]);
+    if (f.tab === 'trade') cpCsv(`Savdo tarixi ${nm}`, ['Hujjat', 'Turi', 'Vaqt', 'Kim bajardi', 'Mahsulot', 'Miqdor', 'Birlik', 'Narxi', 'Summa'],
+      c.trades.flatMap((t) => t.lines.map((l) => [t.label, t.type_label, fmtDate(t.at), t.by_name ?? '', l.name, l.qty, l.unit ?? '', l.price ?? '', t.sign < 0 ? -(l.sum ?? 0) : l.sum ?? ''])));
+    if (f.tab === 'prod') cpCsv(`Mahsulotlar ${nm}`, ['Mahsulot', 'Kim sifatida', 'Miqdor', 'Qaytgan', 'Sof miqdor', 'Birlik', "O'rtacha narx", 'Summa'],
+      c.products.map((p) => [p.name, p.role_label, p.qty, p.back, p.net, p.unit ?? '', p.avg ?? '', p.sum]));
+    if (f.tab === 'pay') cpCsv(`To'lovlar ${nm}`, ['Vaqt', 'Hujjat', 'Kirim/Chiqim', "To'lov turi", "To'lov usuli", 'Kassa', 'Kim bajardi', 'Izoh', 'Summa', 'Holati'],
+      c.payments.map((r) => [fmtDate(r.at), r.label, r.dir === 'in' ? 'Kirim' : 'Chiqim', r.type ?? '', r.method, r.cashbox, r.by_name ?? '', r.note ?? '', r.dir === 'in' ? r.amount : -r.amount, r.cancelled ? 'Bekor qilingan' : '']));
+  });
   if (!manage) return;
   $('#ed', v).onclick = () => openForm({ title: 'Kontragentni tahrirlash',
     intro: '<p class="muted">O\'zgarish uning hamma bo\'limlariga (xonadon, mijoz, xodim...) birdan o\'tadi.</p>',

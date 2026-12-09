@@ -2,6 +2,18 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Kontragent profili, Kassa filtrlari, "Kim bajardi", 2026-12-09
+- Kontragentlar → kontragentni ochganda yangi **profil**: chapda ism, bo'limlari, balans, birinchi / oxirgi harakat, telefon, manzil, Tahrirlash / Joylashuv; o'ngda bo'limlar, hammasida bir xil sana oralig'i (30 kun / 90 kun / 1 yil / Hammasi):
+  - **Dashboard**: har bo'lim (mijoz, ta'minotchi, xonadon) uchun oxirgi xarid / topshirish necha kun oldin, 90 kun ichida soni va summasi, davrdagi sotuv / qaytarish (xonadonda sut kg), o'rtacha; davrda kirim / chiqim, davr boshi va oxiridagi balans; 12 oylik grafik (savdo, kirim, chiqim).
+  - **Oldi-berdi hisoboti** (akt-sverka): davr boshidagi balans, Vaqt | Amal | Izoh | Kim bajardi | Debit | Kredit | Balans, davr jami va oxirgi balans; mahsulotli qator bosilsa mahsulot, miqdor, narx, summa ochiladi. "Hisob faktura" yo'q — amal nomi Sotuv S-12, To'lov, Sut qabuli va h.k. Bekor qilingan hujjat (va uning qaytarilishi) ko'rsatilmaydi.
+  - **Savdo tarixi**: sotuv / qaytarish (ta'minotchida xarid / qaytarish, xonadonda sut qabuli), har biri ochilib mahsulotlari ko'rinadi; kassadagi sotuvda to'langan / qarzga qismi.
+  - **Mahsulotlar savdosi**: mahsulot bo'yicha miqdor, qaytgan, sof miqdor, o'rtacha narx, summa.
+  - **To'lovlar**: kassa orqali o'tgan pul — Kirim / Chiqim, to'lov turi, usuli, kassa, kim bajardi, izoh, jami.
+  - **Oylik va hisoblar** (xodimda), **Kim sifatida** (bo'limlari va qo'shish).
+  - Har ro'yxat "⬇ Excel (CSV)" bilan yuklab olinadi.
+- Moliya → Kassa: **qidiruv** (hujjat, kontragent, izoh, summa, kim) va filtrlar — Kontragent, Kim sifatida, To'lov turi (hamma turlar: oddiy savdo, xonadonga to'lov...), To'lov usuli, Kim bajardi; "✕ Filtrlarni tozalash"; ro'yxat tepasida soni, Kirim, Chiqim, Farq (bekor qilinganlarsiz).
+- Kassa: har harakatda **Kim bajardi** — login emas, xodim ismi (ro'yxatda ustun, tranzaksiya oynasida Kim bajardi / Qabul qildi / Kim bekor qildi, tasdiq kutayotganlarda Kim kiritdi).
+
 ## Bildirishnomalar: manfiy qoldiq faqat belgilangan xodimlarga, 2026-12-09
 - Omborlarda / bosqichlarda manfiy qoldiq bildirishnomasi endi hech kimga avtomatik bormaydi (ombor mas'uliga ham, monoblokka ham, rahbarga ham).
 - Admin → Ombor → **Bildirishnomalar** (Ombor boshqaruvi ruxsati): har mahsulot turi (Asosiy xomashyo, Xomashyo, Yarim tayyor, Idish / tara, Etiketka, Tayyor mahsulot, Qayta ishlangan, Boshqa) uchun bildirishnoma kimga borishini belgilash — "+ xodim qo'shish", ✕ bilan olib tashlash. Belgilanganlar uni ilovada (va monoblokda o'z nomi bilan kirganda) ko'radi.
