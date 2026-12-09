@@ -203,7 +203,7 @@ async function cashTxForm(dir, preset = {}) {
   const ms = methods.filter((m) => m.active);
   const st = { typeId: types[0]?.id ?? null, methodId: ms[0]?.id ?? null, party: null, list: [] };
   const presetType = preset.role ? types.find((t) => t.role === preset.role) : null;
-  const boxSel = preset.cashboxId || o.boxes.find((b) => b.my === 'full')?.id || o.boxes.find((b) => b.is_main)?.id || o.boxes[0]?.id;
+  const boxSel = preset.cashboxId || o.boxes.find((b) => b.id === o.defaultCashbox)?.id || o.boxes.find((b) => b.my === 'full')?.id || o.boxes.find((b) => b.is_main)?.id || o.boxes[0]?.id;
   const dlg = $('#dlg');
   sideDialog(dlg);
   dlg.innerHTML = `<form method="dialog"><h2>${dir === 'in' ? 'Yangi kirim' : 'Yangi chiqim'}</h2>

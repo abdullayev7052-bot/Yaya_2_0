@@ -12,7 +12,7 @@ import { makeGuard } from '../auth.js';
 import { StockError } from '../erp/stock.js';
 import { TEX_STAGES, syncTexRecipes } from '../erp/tex.js';
 import {
-  approvals, approveShift, approveTask, cancelTask, closeShift, completeTask, createTask, deleteActiveWork, keepTask, listRecipes, listShifts, milkShifts, myShift, openShift,
+  approvals, approveShift, approveTask, cancelTask, closeShift, correctTask, completeTask, createTask, deleteActiveWork, keepTask, listRecipes, listShifts, milkShifts, myShift, openShift,
   recipeDetail, setShiftCream, shiftToSale, setShiftKeep, toSaleProducts, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, setPourLimit,
 } from '../erp/production.js';
 import { getStage, isKeeper, keptWarehouses, prevStage, productMap, saveStage, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
@@ -309,6 +309,17 @@ export default async function productionRoutes(app, { db }) {
     return run(reply, () => {
       const r = cancelTask(db, t.id, req.actor, req.body?.reason);
       log(req, 'prod.task.cancel', { id: t.id, reason: req.body?.reason });
+      return r;
+    });
+  });
+  // Tuzatish: a finished pouring / packing task or stage move with a wrong count — its author, or the leader (3.13)
+  app.post('/tasks/:id/correct', need(), async (req, reply) => {
+    const t = taskOf(req.params.id);
+    if (!t) return reply.code(404).send({ error: 'Topilmadi' });
+    if (t.user_id !== req.me.id && !has(req, 'prod.approve')) return deny(reply);
+    return run(reply, () => {
+      const r = correctTask(db, t.id, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+      log(req, 'prod.task.correct', { id: t.id, qty: req.body?.qty, note: req.body?.note });
       return r;
     });
   });

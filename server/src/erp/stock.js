@@ -63,6 +63,7 @@ export const DOC_TYPES = {
   oxliq: { label: 'Oxliq', prefix: 'OX' },
   reprocess: { label: 'Qayta ishlash', prefix: 'QI' },
   cost_set: { label: "Tannarx o'zgarishi", prefix: 'TO' },
+  prod_fix: { label: 'Ishlab chiqarish tuzatishi', prefix: 'IT' },
 };
 // Lot statuses: containers and labels come back "Yuvilgan" (washed) from Oxliq;
 // returned goods are "Muddati o'tgan".
@@ -169,6 +170,7 @@ export const PNL_LINES = {
   reprocess_loss: ['expense', "Qayta ishlashda yo'qotilgan tannarx"],
   container_loss: ['expense', "Idish yo'qotilishi"],
   production_loss: ['expense', "Ishlab chiqarishdagi yo'qotish"],
+  prod_fix: ['expense', 'Ishlab chiqarish tuzatishi'],
   salary: ['expense', 'Ish haqi (oklad)'],
   bonus: ['expense', 'Bonuslar'],
   fines: ['income', 'Xodimlardan jarimalar'],

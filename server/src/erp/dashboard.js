@@ -207,7 +207,7 @@ export function dashSales(db, { from, to }) {
 // Buckets: every entry falls in exactly one, so the net equals the Foyda-zarar report.
 const BUCKET_OF = {
   sales_revenue: 'revenue', cogs: 'cogs',
-  production_loss: 'losses', reprocess_loss: 'losses', container_loss: 'losses', stock_loss: 'losses', cash_shortage: 'losses',
+  production_loss: 'losses', prod_fix: 'losses', reprocess_loss: 'losses', container_loss: 'losses', stock_loss: 'losses', cash_shortage: 'losses',
   writeoff: 'writeoffs', cost_variance: 'costloss', cost_set: 'costloss',
 };
 export const PNL_BUCKETS = {

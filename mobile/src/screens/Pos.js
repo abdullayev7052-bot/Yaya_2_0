@@ -116,7 +116,7 @@ function PayModal({ visible, title, total, allowDebt, onClose, onFinish, busy, e
             <View style={[s.card, { flex: 1 }]}><Text style={s.muted}>Jami</Text><Text style={[s.h2]}>{fmtMoney(total)}</Text></View>
             <View style={[s.card, { flex: 1 }]}><Text style={s.muted}>Qoldiq</Text><Text style={[s.h2, { color: left > 0 ? C.err : C.ok }]}>{fmtMoney(left)}</Text></View>
           </View>
-          <TextInput style={[s.input, { fontSize: 20 }]} keyboardType="decimal-pad" value={amount} {...kioskField(amount, setAmount)} placeholder="Summa" placeholderTextColor={C.placeholder} />
+          <TextInput style={[s.input, { fontSize: 20 }]} keyboardType="decimal-pad" {...kioskField(amount, setAmount, { money: true })} placeholder="Summa" placeholderTextColor={C.placeholder} />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
             {METHODS.filter(([m]) => m !== 'debt' || allowDebt !== undefined).map(([m, t]) => (
               <Pressable key={m} disabled={left <= 0 || (m === 'debt' && !allowDebt)} onPress={() => add(m)}
@@ -224,6 +224,8 @@ export function Pos({ onDone, preset, onPresetUsed }) {
   const [cart, setCart] = useState(draft.cart ?? []); // { productId, qty, price? } (price: kept from an edited receipt)
   // "Tahrirlash" (5.9): the receipt being made again — { id, label, type, kind }
   const [editing, setEditing] = useState(draft.editing ?? null);
+  // the seller picks / clears the customer by hand: an edited receipt follows only that
+  const choosePerson = (p) => { setPerson(p); setEditing((e) => (e ? { ...e, personId: p?.id ?? null, personName: p?.name ?? null } : e)); };
   useEffect(() => { api.setLocal(draftKey(), cart.length || person || editing ? { cart, person, editing } : null); }, [cart, person, editing]);
   const cartRef = useRef(null);
   const lineY = useRef({}); // productId → its y in the cart
@@ -252,6 +254,11 @@ export function Pos({ onDone, preset, onPresetUsed }) {
     if (!preset.edit) setRet({ kind: null }); // a return from the history asks Toza / Muddati o'tgan
     onPresetUsed?.();
   }, [preset]);
+  // an edited receipt shows its own customer: anything else in the field (a leftover) is put right
+  useEffect(() => {
+    if (!editing || !('personId' in editing) || (person?.id ?? null) === editing.personId) return;
+    setPerson(editing.personId ? { id: editing.personId, name: editing.personName, balance: null } : null);
+  }, [editing, person?.id]);
   const list = (products ?? []).filter((p) => !q || textMatch(p.name, q));
   const priceOf = (c) => c.price ?? P[c.productId]?.price ?? 0;
   // a price the seller typed (the buyer's price type allows it) goes when the buyer changes
@@ -296,7 +303,9 @@ export function Pos({ onDone, preset, onPresetUsed }) {
   const finish = async (path, body, msg) => {
     setBusy(true);
     try {
-      const payload = { uuid: randomUUID(), personId: person?.id ?? null, lines: lines.map((l) => ({ productId: l.productId, qty: l.qty, ...(l.price != null ? { price: l.unit } : {}) })), ...body };
+      // Tahrirlash: the receipt's own customer (or the one the seller chose by hand) — never a leftover
+      const personId = editing && 'personId' in editing ? editing.personId : person?.id ?? null;
+      const payload = { uuid: randomUUID(), personId, lines: lines.map((l) => ({ productId: l.productId, qty: l.qty, ...(l.price != null ? { price: l.unit } : {}) })), ...body };
       // Tahrirlash: the old receipt is cancelled and this one made in one step (needs internet)
       const d = editing ? await api.erp('POST', `/sales/pos/docs/${editing.id}/edit`, payload)
         : await api.send('POST', `/api/erp/sales/pos/${path}`, payload, msg);
@@ -355,7 +364,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
         <Pressable onPress={() => setPicker(true)} style={[s.input, { flex: 1, justifyContent: 'center' }]}>
           <Text style={{ fontSize: 17, color: person ? C.text : C.muted }}>{person ? person.name : '🔍  Mijoz (ixtiyoriy)'}</Text>
         </Pressable>
-        {person ? <Btn title="✕" kind="ghost" onPress={() => setPerson(null)} /> : <Pressable onPress={() => setPicker(true)} accessibilityLabel="Mijoz tanlash"
+        {person ? <Btn title="✕" kind="ghost" onPress={() => choosePerson(null)} /> : <Pressable onPress={() => setPicker(true)} accessibilityLabel="Mijoz tanlash"
           style={({ pressed }) => [s.btnGhost, { paddingVertical: 10, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' }, pressed && { opacity: 0.7 }]}>
           <Icon d={ICONS.accountPlus} size={26} color={C.accent} />
         </Pressable>}
@@ -363,7 +372,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
       {!!person && seeBal && person.balance != null && <Text style={s.text}>Balans: <Text style={{ fontWeight: '700', color: person.balance > 0 ? C.err : C.text }}>{fmtMoney(person.balance)}</Text></Text>}
       {!!editing && (
         <View style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, backgroundColor: C.accentSoft, borderColor: C.accent }]}>
-          <Text style={[s.text, { flex: 1, fontWeight: '700' }]}>✎ {editing.label} tahrirlanmoqda — yakunlansa eski chek bekor bo'ladi</Text>
+          <Text style={[s.text, { flex: 1, fontWeight: '700' }]}>✎ {editing.label} tahrirlanmoqda{'personId' in editing ? ` · Mijoz: ${editing.personName ?? "yo'q"}` : ''} — yakunlansa eski chek bekor bo'ladi</Text>
           <Pressable onPress={() => { setEditing(null); setCart([]); setPerson(null); }} hitSlop={8}><Text style={{ color: C.err, fontWeight: '700' }}>Bekor</Text></Pressable>
         </View>
       )}
@@ -385,7 +394,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
               {priceFor === l.productId ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <TextInput autoFocus selectTextOnFocus style={[s.input, { width: 110, paddingVertical: 4 }]} keyboardType="decimal-pad" value={priceDraft}
-                    {...kioskField(priceDraft, setPriceDraft, { fresh: true })} onBlur={() => savePrice(l)} onSubmitEditing={() => savePrice(l)} />
+                    {...kioskField(priceDraft, setPriceDraft, { fresh: true, money: true })} onBlur={() => savePrice(l)} onSubmitEditing={() => savePrice(l)} />
                   <Text style={s.muted}>so'm{l.p.edit?.min != null || l.p.edit?.max != null ? ` (${l.p.edit?.min != null ? fmtMoney(l.p.edit.min) : '…'} – ${l.p.edit?.max != null ? fmtMoney(l.p.edit.max) : '…'})` : ''}</Text>
                 </View>
               ) : l.p.edit ? (
@@ -450,7 +459,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
           <Text style={{ fontSize: 16, fontWeight: '700', color: lines.length ? C.accentText : C.accent }}>Savatni ochish ›</Text>
         </Pressable>
       )}
-      <CustomerPicker visible={picker} onClose={() => setPicker(false)} onPick={(p) => { setPerson(p); setPicker(false); }} />
+      <CustomerPicker visible={picker} onClose={() => setPicker(false)} onPick={(p) => { choosePerson(p); setPicker(false); }} />
       <PayModal visible={pay} title="Yakunlash — sotuv" total={total} allowDebt={!!person} busy={busy} onClose={() => setPay(false)}
         onFinish={(ls) => finish('sale', { payments: ls }, 'Sotuv')} />
       {/* return: first Toza / Muddati o'tgan; with a customer off the balance, else paid back */}

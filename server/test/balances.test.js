@@ -59,7 +59,7 @@ test("Ko'rdim: an alert hidden once is not shown to that person again (others st
   const { app, db } = setup();
   const b = await boss(app);
   const { addAlert } = await import('../src/erp/stock.js');
-  addAlert(db, 'stock.negative', 'Sinov ogohlantirish', {}, null);
+  addAlert(db, 'task.late', 'Sinov ogohlantirish', {}, null);
   const mine = (await call(app, 'GET', '/api/erp/alerts/mine', b)).body;
   const a = mine.find((x) => x.text === 'Sinov ogohlantirish');
   assert.ok(a);

@@ -175,20 +175,41 @@ function Finish({ id, onBack, onDone }) {
   const [busy, setBusy] = useState(false);
   if (!d) return <View style={{ flex: 1 }}><Header title="Qayta ishlash" onBack={onBack} /><Err err={err} /></View>;
   const val = (x, k, def) => v[x.line_id]?.[k] ?? String(def ?? '');
+  // a container and its label come back stuck together: one number for both (and one set of reasons)
+  const linked = (x) => !!(x.expect?.pack && x.expect?.label);
+  // the same quyma from several products (e.g. Vozvrat qatiq): one total at the bottom, shared out
+  // over the products by their expected kg
+  const fills = Object.values(d.products.filter((x) => x.expect?.fill).reduce((g, x) => {
+    const k = `${x.expect.fill}|${x.expect.fill_unit}`;
+    (g[k] ??= { key: k, name: x.expect.fill, unit: x.expect.fill_unit, lines: [], expect: 0 }).lines.push(x);
+    g[k].expect = r3(g[k].expect + (x.expect.kg || 0));
+    return g;
+  }, {}));
+  const fillTotal = (f) => v[`fill:${f.key}`] ?? String(f.expect || '');
+  const kgOf = (x) => {
+    const f = fills.find((y) => y.lines.includes(x));
+    if (!f) return 0;
+    const tot = toNumber(fillTotal(f) || 0) || 0;
+    const i = f.lines.indexOf(x);
+    const share = (y) => (f.expect > 0 ? r3(tot * (y.expect.kg || 0) / f.expect) : r3(tot / f.lines.length));
+    if (i < f.lines.length - 1) return share(x);
+    return r3(tot - f.lines.slice(0, -1).reduce((a, y) => a + share(y), 0)); // the last takes what rounding left
+  };
   const setF = (x, k, value) => setV((m) => ({ ...m, [x.line_id]: { ...m[x.line_id], [k]: value } }));
+  const countOf = (x, part) => (linked(x) ? val(x, 'packs', x.expect.pack.qty) : val(x, part === 'pack' ? 'packs' : 'labels', x.expect?.[part]?.qty));
   const missingOf = (x, part) => {
     const e = x.expect?.[part];
-    return e ? Math.max(0, r3(x.qty - toNumber(val(x, part === 'pack' ? 'packs' : 'labels', e.qty) || 0))) : 0;
+    return e ? Math.max(0, r3(x.qty - toNumber(countOf(x, part) || 0))) : 0;
   };
   // what is told for a part, defaulting the whole gap to the first reason
   const lossesOf = (x, part) => {
     const m = missingOf(x, part);
     if (m <= 0) return [];
-    const lv = v[x.line_id]?.lost?.[part] ?? {};
+    const lv = v[x.line_id]?.lost?.[linked(x) ? 'pack' : part] ?? {};
     return reasons.map((r, i) => ({ part, reasonId: r.id, qty: toNumber(lv[r.id]?.qty ?? (i === 0 && !Object.keys(lv).length ? m : 0)) || 0, chargeUserId: lv[r.id]?.user ?? null, staff: r.effect === 'staff' }))
       .filter((l) => l.qty > 0);
   };
-  const problems = d.products.flatMap((x) => ['pack', 'label'].flatMap((part) => {
+  const problems = d.products.flatMap((x) => (linked(x) ? ['pack'] : ['pack', 'label']).flatMap((part) => {
     const m = missingOf(x, part);
     const ls = lossesOf(x, part);
     const out = [];
@@ -201,9 +222,9 @@ function Finish({ id, onBack, onDone }) {
     try {
       const res = await api.send('POST', `/api/erp/prod/reprocess/${d.id}/finish`, { lines: d.products.map((x) => ({
         lineId: x.line_id,
-        ...(x.expect?.pack ? { packs: toNumber(val(x, 'packs', x.expect.pack.qty) || 0) } : {}),
-        ...(x.expect?.label ? { labels: toNumber(val(x, 'labels', x.expect.label.qty) || 0) } : {}),
-        kg: toNumber(val(x, 'kg', x.expect?.kg) || 0),
+        ...(x.expect?.pack ? { packs: toNumber(countOf(x, 'pack') || 0) } : {}),
+        ...(x.expect?.label ? { labels: toNumber(countOf(x, 'label') || 0) } : {}),
+        kg: kgOf(x),
         losses: [...lossesOf(x, 'pack'), ...lossesOf(x, 'label')].map(({ staff: _s, ...l }) => l),
       })) }, `${d.label} yakunlash`);
       if (res.queued) { onDone(`${d.label}: Internet yo'q — navbatga qo'yildi, internet chiqqanda o'zi yuboriladi`); return; }
@@ -225,22 +246,19 @@ function Finish({ id, onBack, onDone }) {
             {open && x.expect ? (
               <>
                 <Text style={s.muted}>Shundan chiqdi:</Text>
-                {[['pack', 'packs', 'Idish (yuvilgan)'], ['label', 'labels', 'Etiketka (yuvilgan)']].filter(([part]) => x.expect[part]).map(([part, key, title]) => (
+                {(linked(x) ? [['pack', 'packs', 'Idish va etiketka (yuvilgan)']] : [['pack', 'packs', 'Idish (yuvilgan)'], ['label', 'labels', 'Etiketka (yuvilgan)']]).filter(([part]) => x.expect[part]).map(([part, key, title]) => (
                   <View key={part} style={{ gap: 6 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <View style={{ flex: 1 }}><Text style={s.text}>{x.expect[part].product}</Text><Text style={s.muted}>{title} · chiqishi kerak {fmtQty(x.expect[part].qty)}</Text></View>
+                      <View style={{ flex: 1 }}><Text style={s.text}>{linked(x) ? `${x.expect.pack.product} + ${x.expect.label.product}` : x.expect[part].product}</Text><Text style={s.muted}>{title} · chiqishi kerak {fmtQty(x.expect[part].qty)}</Text></View>
                       <Num value={val(x, key, x.expect[part].qty)} unit="dona" onChange={(t) => setF(x, key, t)} />
                     </View>
                     {missingOf(x, part) > 0 && (
-                      <Missing what={part === 'pack' ? 'idish' : 'etiketka'} missing={missingOf(x, part)} reasons={reasons} staff={staff}
+                      <Missing what={linked(x) ? 'idish va etiketka' : part === 'pack' ? 'idish' : 'etiketka'} missing={missingOf(x, part)} reasons={reasons} staff={staff}
                         val={v[x.line_id]?.lost?.[part] ?? {}} setVal={(lv) => setV((m) => ({ ...m, [x.line_id]: { ...m[x.line_id], lost: { ...m[x.line_id]?.lost, [part]: lv } } }))} />
                     )}
                   </View>
                 ))}
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <View style={{ flex: 1 }}><Text style={s.text}>{x.expect.fill}</Text><Text style={s.muted}>Hisob: {fmtQty(x.expect.kg)} {x.expect.fill_unit}</Text></View>
-                  <Num value={val(x, 'kg', x.expect.kg)} unit={x.expect.fill_unit} onChange={(t) => setF(x, 'kg', t)} />
-                </View>
+                {!!x.expect.fill && <Text style={s.muted}>{x.expect.fill}: hisob {fmtQty(x.expect.kg)} {x.expect.fill_unit} (jami pastda)</Text>}
               </>
             ) : (
               <View style={{ gap: 2 }}>
@@ -248,6 +266,17 @@ function Finish({ id, onBack, onDone }) {
                 {x.losses.map((o, i) => <Text key={`l${i}`} style={{ color: C.warn }}>{o.product}: {fmtQty(o.qty)} — {o.reason}{o.charge_user ? ` (${o.charge_user})` : ''}</Text>)}
               </View>
             )}
+          </View>
+        ))}
+        {open && fills.map((f) => (
+          <View key={f.key} style={[s.card, { gap: 6, borderColor: C.accent, borderWidth: 2 }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.text, { fontWeight: '700', fontSize: 17 }]}>Jami: {f.name}</Text>
+                <Text style={s.muted}>Hisob: {fmtQty(f.expect)} {f.unit} · {f.lines.length} ta mahsulotdan</Text>
+              </View>
+              <Num value={fillTotal(f)} unit={f.unit} onChange={(t) => setV((m) => ({ ...m, [`fill:${f.key}`]: t }))} />
+            </View>
           </View>
         ))}
         {open && <Btn title={busy ? '...' : 'Yakunlash'} onPress={finish} disabled={busy || problems.length > 0} />}

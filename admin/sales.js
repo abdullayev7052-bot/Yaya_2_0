@@ -644,13 +644,17 @@ views['sales-settings'] = async (v) => {
         <span><b>Quti turi bilan ishlash</b> — ${s.values.box_mode ? '<span style="color:var(--ok)">yoqilgan</span>' : '<span class="muted">o\'chirilgan</span>'}</span></label></div>
     ${pc ? `<div class="card"><h2>Oddiy savdo kassasi</h2>
       <p class="muted">Sotuvchi / omborchi oddiy savdoda olgan <b>naqd</b> pul shu kassaga tushadi, qaytarishda pul shu kassadan beriladi. Karta va o'tkazma — Asosiy kassaga.</p>
-      <div class="row"><label>Kassa<select id="posBox" ${manage ? '' : 'disabled'}>${pc.boxes.map((b) => `<option value="${b.id}" ${b.id === pc.cashboxId ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label></div></div>` : ''}
+      <div class="row"><label>Kassa<select id="posBox" ${manage ? '' : 'disabled'}>${pc.boxes.map((b) => `<option value="${b.id}" ${b.id === pc.cashboxId ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label></div></div>
+    <div class="card"><h2>Kirim va to'lovlar kassasi</h2>
+      <p class="muted">Kassa → Kirim / Chiqim, mijozdan pul olish va boshqa to'lov oynalarida birinchi bo'lib shu kassa tanlangan turadi (xodim o'zgartirishi mumkin). Oddiy savdo to'lovlari yuqoridagi kassaga tushadi.</p>
+      <div class="row"><label>Kassa<select id="defBox" ${manage ? '' : 'disabled'}>${pc.boxes.map((b) => `<option value="${b.id}" ${b.id === pc.defaultId ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label></div></div>` : ''}
     <div class="card" id="posView"></div>
     <div class="card" id="rcpt"></div>`;
   posViewCard($('#posView', v), manage);
   receiptCard($('#rcpt', v), manage);
   $('#boxMode', v)?.addEventListener('change', act(async (e) => { await salesApi('PUT', '/settings', { box_mode: Number(e.target.checked) }); flash(e.target.checked ? 'Quti turi bilan ishlash yoqildi' : "Quti turi bilan ishlash o'chirildi"); route(); }));
   $('#posBox', v)?.addEventListener('change', act(async (e) => { await api('PUT', '/pos-cashbox', { cashboxId: Number(e.target.value) }, '/api/erp/finance'); flash('Oddiy savdo kassasi saqlandi'); }));
+  $('#defBox', v)?.addEventListener('change', act(async (e) => { await api('PUT', '/default-cashbox', { cashboxId: Number(e.target.value) }, '/api/erp/finance'); flash("Kirim va to'lovlar kassasi saqlandi"); }));
   if (!manage) return;
   const tform = (t = {}) => [{ name: 'name', label: 'Nomi', value: t.name, required: true }, ...(t.id ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: t.active }] : [])];
   $('#addT', v).onclick = () => openForm({ title: "Yangi do'kon turi", fields: tform(), onSubmit: (d) => salesApi('POST', '/shop-types', d) });

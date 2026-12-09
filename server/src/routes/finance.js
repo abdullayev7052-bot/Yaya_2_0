@@ -13,7 +13,7 @@ import {
 } from '../erp/finance.js';
 
 import {
-  CASH_ROLES, acceptCashTx, mayAcceptKirim, pendingKirims, rejectCashTx, cancelCashSet, cancelCashTx, cashFeed, createCashSet, cashOverview, cashTxDetail, createCashTx, deleteCashType, listCashTypes, roleParties, saveCashType,
+  CASH_ROLES, acceptCashTx, defaultCashbox, mayAcceptKirim, pendingKirims, rejectCashTx, cancelCashSet, cancelCashTx, cashFeed, createCashSet, cashOverview, cashTxDetail, createCashTx, deleteCashType, listCashTypes, roleParties, saveCashType,
 } from '../erp/cash.js';
 import { setSetting } from '../settings.js';
 import { posCashbox } from '../erp/pos.js';
@@ -106,7 +106,7 @@ export default async function financeRoutes(app, { db }) {
   const myBoxes = (req) => (fullCash(req) ? null : new Set(has(req, 'finance.keeper') ? db.prepare('SELECT cashbox_id FROM cashbox_keepers WHERE user_id = ?').all(req.me.id).map((r) => r.cashbox_id) : []));
   const ownTx = (req) => has(req, 'finance.own') || has(req, 'finance.cash_in') || has(req, 'finance.cash');
   const noCash = (reply) => reply.code(403).send({ error: "Kassaga ruxsat yo'q" });
-  const companyBoxes = () => db.prepare("SELECT id, name FROM cashboxes WHERE active = 1 AND COALESCE(kind, '') <> 'agent' ORDER BY is_main DESC, id").all();
+  const companyBoxes = () => db.prepare("SELECT id, name, is_main FROM cashboxes WHERE active = 1 AND COALESCE(kind, '') <> 'agent' ORDER BY is_main DESC, id").all();
   app.get('/cash', need(), async (req, reply) => {
     const mine = myBoxes(req);
     if (mine && !mine.size && !ownTx(req)) return noCash(reply);
@@ -221,6 +221,7 @@ export default async function financeRoutes(app, { db }) {
   // Oddiy savdo: which cashbox takes the cash (Savdo sozlamalari).
   app.get('/pos-cashbox', guard('finance.cash', 'finance.view', 'sales.manage', 'sales.view'), async () => ({
     cashboxId: posCashbox(db),
+    defaultId: defaultCashbox(db),
     boxes: db.prepare("SELECT id, name FROM cashboxes WHERE active = 1 AND COALESCE(kind, '') <> 'agent' ORDER BY is_main DESC, id").all(),
   }));
   app.put('/pos-cashbox', guard('finance.cash', 'sales.manage'), async (req, reply) => {
@@ -228,6 +229,14 @@ export default async function financeRoutes(app, { db }) {
     if (!db.prepare("SELECT 1 FROM cashboxes WHERE id = ? AND active = 1 AND COALESCE(kind, '') <> 'agent'").get(id)) return bad(reply, 'Kassani tanlang');
     setSetting(db, 'pos_cashbox', id);
     log(req, 'finance.pos_cashbox', { id });
+    return { ok: true };
+  });
+  // Kirim / to'lov forms: which cashbox is picked first (empty = Asosiy kassa)
+  app.put('/default-cashbox', guard('finance.cash', 'sales.manage'), async (req, reply) => {
+    const id = Number(req.body?.cashboxId) || null;
+    if (id && !db.prepare("SELECT 1 FROM cashboxes WHERE id = ? AND active = 1 AND COALESCE(kind, '') <> 'agent'").get(id)) return bad(reply, 'Kassani tanlang');
+    setSetting(db, 'default_cashbox', id ?? '');
+    log(req, 'finance.default_cashbox', { id });
     return { ok: true };
   });
   // ---------------------------------------------------------------- Balanslar

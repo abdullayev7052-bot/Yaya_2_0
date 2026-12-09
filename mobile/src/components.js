@@ -447,11 +447,22 @@ function avoidField(pos, size, win) {
 }
 // the screen that owned the field is gone (e.g. the cart closed): the keypad lets go of it
 export function kioskClear() { if (kTarget) { kTarget = null; kNotify(); } }
-export function kioskField(value, onChange, { fresh = false } = {}) {
+// a sum while it is typed: 5000000 → "5 000 000" (the value itself stays plain digits)
+export const groupMoney = (raw) => {
+  const m = String(raw ?? '').match(/^(-?)(\d*)([.,]?)(\d*)$/);
+  return m ? m[1] + m[2].replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + m[3] + m[4] : String(raw ?? '');
+};
+const ungroup = (v) => String(v ?? '').replace(/[\s ]/g, '');
+export function kioskField(value, onChange, { fresh = false, money = false } = {}) {
   return {
+    ...(money ? { value: groupMoney(value) } : {}),
     onFocus: () => { kTarget = { value: String(value ?? ''), onChange, fresh }; kNotify(); },
     // typed on a real keyboard: only the focused field types, so it is the keypad's target
-    onChangeText: (v) => { if (kTarget && (kTarget.onChange === onChange || fresh)) { kTarget.value = v; kTarget.onChange = onChange; kTarget.fresh = false; } onChange(v); },
+    onChangeText: (v0) => {
+      const v = money ? ungroup(v0) : v0;
+      if (kTarget && (kTarget.onChange === onChange || fresh)) { kTarget.value = v; kTarget.onChange = onChange; kTarget.fresh = false; }
+      onChange(v);
+    },
   };
 }
 // The usual 4 × 3 number pad, in rows: 1 2 3 / 4 5 6 / 7 8 9 / , 0 ⌫.

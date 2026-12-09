@@ -38,7 +38,7 @@ export function PosHistory({ tick, onReturn, onDone }) {
   // 5.9 Tahrirlash: the till opens with this receipt's goods (at its prices) and customer
   const canEdit = d && d.status === 'posted' && api.can(d.type === 'sale' ? 'sales.pos' : 'sales.pos_return')
     && (api.can('sales.pos_all') || (api.can('sales.pos_edit_own') && d.created_by_id === api.me()?.id));
-  const goEdit = () => onReturn({ edit: { id: d.id, label: d.label, type: d.type, kind: d.kind }, person: d.person ? { ...d.person, balance: null } : null,
+  const goEdit = () => onReturn({ edit: { id: d.id, label: d.label, type: d.type, kind: d.kind, personId: d.person?.id ?? null, personName: d.person?.name ?? null }, person: d.person ? { ...d.person, balance: null } : null,
     lines: d.lines.map((l) => ({ productId: l.product_id, qty: l.qty, price: l.price })) });
 
   const list = (

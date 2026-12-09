@@ -370,7 +370,8 @@ export function editPosDoc(db, id, b, { actor, userId, any = false }) {
   const keepPrices = new Map(oldDoc.lines.map((l) => [l.product_id, l.price]));
   return db.transaction(() => {
     cancelDocTx(db, old, actor, 'Tahrirlandi');
-    const body = { ...b, uuid, note: undefined };
+    // no personId sent: the receipt keeps its customer (null = sent as "no customer")
+    const body = { ...b, uuid, note: undefined, personId: b.personId === undefined ? old.person_id : b.personId };
     const d = old.type === 'sale'
       ? posSale(db, body, { actor, userId, any, keepPrices })
       : posReturn(db, { ...body, kind: b.kind ?? oldDoc.kind }, { actor, userId, keepPrices });

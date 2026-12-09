@@ -34,7 +34,7 @@ import { randomUUID } from 'node:crypto';
 import {
   StockError, addAlert, addIn, allowNegative, cancelDocTx, createDoc, chargeStaff, getDoc, holderName, homeWarehouse, insertMove, linkNegative, milkWarehouse, nextNumber, pnl,
   negativeAlerts, productBalance, r2, r3, rawMilkProduct, revalueLot, takeOut, statusBalance, STORE_KINDS, reasonLine, lossPnl } from './stock.js';
-import { getStage, keptWarehouses, prevStage, stageByCode, texRecipe } from './stages.js';
+import { getStage, keptWarehouses, prevStage, productMap, stageByCode, texRecipe } from './stages.js';
 
 export { revalueLot };
 export const RECIPE_KINDS = { cook: 'Tayyorlash (quyma)', separation: 'Separatsiya (asosiy)', split: 'Ajratish', pour: 'Quyish (idishga)', pack: 'Qadoqlash', cap: 'Qopqoq yopish (eski)', reprocess: 'Qayta ishlash' };
@@ -603,12 +603,16 @@ function taskRow(db, t) {
   const out = plan.productId ? product(db, plan.productId) : null;
   const result = J(t.result);
   if (result?.outputs) result.outputs = result.outputs.map((o) => ({ ...o, product: product(db, o.productId)?.name, unit: product(db, o.productId)?.unit }));
-  const recipe = t.recipe_id ? db.prepare('SELECT name FROM recipes WHERE id = ?').get(t.recipe_id)?.name : null;
+  const rr = t.recipe_id ? db.prepare('SELECT name, kind FROM recipes WHERE id = ?').get(t.recipe_id) : null;
+  const recipe = rr?.name ?? null;
+  const fixDocs = (result?.fixes ?? []).map((f) => f.docId);
   const outputs = t.doc_id ? db.prepare(`SELECT dl.product_id, p.name AS product, p.unit, dl.qty, dl.meta FROM doc_lines dl JOIN products p ON p.id = dl.product_id
     WHERE dl.doc_id = ? ORDER BY dl.sort`).all(t.doc_id).filter((l) => J(l.meta)?.role === 'out').map((l) => {
     const lots = db.prepare('SELECT l.unit_cost, l.qty0, l.provisional FROM lots l WHERE l.doc_id = ? AND l.product_id = ? ORDER BY l.id').all(t.doc_id, l.product_id);
     const cost = r2(lots.reduce((a, x) => a + x.unit_cost * (x.qty0 ?? 0), 0));
-    return { product_id: l.product_id, product: l.product, unit: l.unit, qty: l.qty, unit_cost: l.qty ? r2(cost / l.qty) : null, cost, provisional: lots.some((x) => x.provisional) };
+    // after a Tuzatish: the count as it stands now (the document keeps what was first written)
+    const fixedQty = fixDocs.length ? result?.outputs?.find((o) => o.productId === l.product_id)?.qty : null;
+    return { product_id: l.product_id, product: l.product, unit: l.unit, qty: fixedQty ?? l.qty, written_qty: l.qty, unit_cost: l.qty ? r2(cost / l.qty) : null, cost, provisional: lots.some((x) => x.provisional) };
   }) : [];
   const stage = t.stage_id ? db.prepare('SELECT name, stage_type FROM warehouses WHERE id = ?').get(t.stage_id) : null;
   return {
@@ -618,7 +622,10 @@ function taskRow(db, t) {
     factor: plan.factor ?? 1, plan: (plan.lines ?? []).map((l) => ({ ...l, product: product(db, l.productId)?.name, unit: product(db, l.productId)?.unit, product_kind: product(db, l.productId)?.kind })),
     result, outputs, milk_qty: t.milk_qty, doc_id: t.doc_id, created_at: t.created_at, done_at: t.done_at,
     workers: (result?.workers ?? []).map((id) => ({ id, name: holderName(db, { userId: id }) })),
-    wages: t.doc_id ? db.prepare("SELECT party_id AS user_id, -SUM(amount) AS amount FROM party_entries WHERE doc_id = ? AND party_type = 'staff' AND kind IN ('piece','reversal') GROUP BY party_id").all(t.doc_id)
+    // Tuzatish: a finished pouring / packing task or stage move; its count now (after any fix)
+    fixable: t.status === 'done' && (t.kind === 'keep' || ['pour', 'pack'].includes(rr?.kind)),
+    final_qty: result?.outputs?.[0]?.qty ?? null, fixes: result?.fixes ?? [],
+    wages: t.doc_id ? db.prepare(`SELECT party_id AS user_id, -SUM(amount) AS amount FROM party_entries WHERE doc_id IN (${[t.doc_id, ...fixDocs].map(() => '?').join(',')}) AND party_type = 'staff' AND kind IN ('piece','reversal') GROUP BY party_id`).all(t.doc_id, ...fixDocs)
       .filter((w) => Math.abs(w.amount) >= 0.005).map((w) => ({ ...w, name: holderName(db, { userId: w.user_id }) })) : [],
     approval_note: t.approval_note, approved_by: t.approved_by, cancel_reason: t.cancel_reason,
   };
@@ -1211,6 +1218,11 @@ export function cancelTask(db, taskId, actor, reason) {
     if (t.status === 'cancelled') throw new StockError('Topshiriq allaqachon bekor qilingan');
     if (t.status === 'done') {
       if (t.shift_id && getShift(db, t.shift_id).status !== 'open') throw new StockError('Smena yopilgan; topshiriqni bekor qilib bo\'lmaydi');
+      // its Tuzatish documents go first (newest first)
+      for (const f of [...(J(t.result)?.fixes ?? [])].reverse()) {
+        const fd = getDoc(db, f.docId);
+        if (fd?.status === 'posted') { cancelDocTx(db, fd, actor, reason); db.prepare('DELETE FROM lot_sources WHERE doc_id = ?').run(fd.id); }
+      }
       const lots = db.prepare('SELECT id FROM lots WHERE doc_id = ?').all(t.doc_id).map((l) => l.id);
       // (uses by documents that were cancelled themselves do not count)
       if (lots.length && db.prepare(`SELECT 1 FROM stock_moves WHERE lot_id IN (${lots.map(() => '?').join(',')}) AND doc_id <> ?
@@ -1464,4 +1476,129 @@ export function approvals(db) {
     tasks: db.prepare("SELECT * FROM prod_tasks WHERE status = 'approval' ORDER BY id").all().map((t) => taskRow(db, t)),
     shifts: db.prepare("SELECT id FROM prod_shifts WHERE status = 'approval' ORDER BY id").all().map((s) => shiftDetail(db, s.id)),
   };
+}
+
+// ---------------------------------------------------------------- Tuzatish (a finished stage task, corrected)
+// A finished pouring / packing task or a stage move (qopqoq, issiqxona, sovuqxona, tayyor...)
+// whose count was wrong: 20 → 19 takes the unit out where the units sit now (this stage or
+// one after it on the product's map), its container and label go back to their warehouse
+// (pouring / packing), the piece wage of that unit is taken back and the content's cost goes
+// to "Ishlab chiqarish tuzatishi". 19 → 20 the other way: a unit made (container, label and
+// the wage used; the content counted from the same quyma — a gain on that line), put first
+// where the map is below zero. A stage move moves the difference back / on instead.
+export const FIX_KINDS = new Set(['pour', 'pack']);
+function fixPlaces(db, productId, startWh) {
+  const map = productMap(db, productId).filter((s) => !['returns', 'reprocess_ok', 'reprocess_bad'].includes(s.code)).map((s) => s.id);
+  const i = map.indexOf(startWh);
+  const places = i >= 0 ? map.slice(i) : [startWh];
+  const home = homeWarehouse(db, productId);
+  if (home && !places.includes(home)) places.push(home);
+  return places;
+}
+export function correctTask(db, taskId, { qty, note }, { actor, userId }) {
+  return db.transaction(() => {
+    const t = getTask(db, taskId);
+    if (!t || t.status !== 'done') throw new StockError('Faqat yakunlangan topshiriqni tuzatish mumkin');
+    const res = J(t.result) ?? {};
+    const r = t.kind === 'keep' ? null : recipeDetail(db, t.recipe_id);
+    if (t.kind !== 'keep' && !FIX_KINDS.has(r?.kind)) throw new StockError('Bu topshiriqni tuzatib bo\'lmaydi (faqat quyish, qadoqlash va bosqich amallari)');
+    const pid = t.kind === 'keep' ? res.productId : res.outputs?.[0]?.productId;
+    const old = r3(t.kind === 'keep' ? res.qty : res.outputs?.[0]?.qty);
+    const q = r3(qty);
+    if (!(q >= 0) || qty === '' || qty == null) throw new StockError('Yangi miqdorni kiriting');
+    if (Math.abs(q - old) <= EPS) throw new StockError('Miqdor o\'zgarmadi');
+    const d = r3(old - q); // > 0: fewer than written; < 0: more
+    const n = Math.abs(d);
+    const p = product(db, pid);
+    const outWh = t.kind === 'keep' ? t.stage_id
+      : JSON.parse(db.prepare("SELECT meta FROM doc_lines WHERE doc_id = ? AND product_id = ? AND json_extract(meta, '$.role') = 'out' LIMIT 1").get(t.doc_id, pid)?.meta ?? '{}').to ?? t.stage_id;
+    const places = fixPlaces(db, pid, outWh);
+    const at = d > 0 ? places.find((w) => productBalance(db, { warehouseId: w }, pid) >= n - EPS) ?? null
+      : places.find((w) => productBalance(db, { warehouseId: w }, pid) < -EPS) ?? outWh;
+    const docId = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, from_wh, to_wh, source, note, created_by, created_by_id)
+      VALUES (?, 'prod_fix', ?, 'draft', ?, ?, ?, 'production', ?, ?, ?)`).run(randomUUID(), nextNumber(db, 'prod_fix'), nowIso(), at ?? outWh, t.kind === 'keep' && d > 0 ? res.from : (at ?? outWh),
+      `TQ-${t.number}: ${p.name} ${old} → ${q}${note ? ` — ${String(note).slice(0, 200)}` : ''}`, actor, userId).lastInsertRowid);
+    const ctx = { doc: getDoc(db, docId), at: nowIso(), touched: new Set() };
+    const ins = db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, meta, sort) VALUES (?, ?, ?, ?, ?)');
+    const src = db.prepare('SELECT * FROM lots WHERE doc_id = ? AND product_id = ? ORDER BY id LIMIT 1').get(t.doc_id, pid);
+    const workers = res.workers?.length ? res.workers : [t.user_id];
+    const wageNote = `TQ-${t.number} tuzatish · ${p.name}: ${old} → ${q}`;
+    // the piece wage of n units: back from the workers (d > 0) or paid (d < 0)
+    const rate = t.kind === 'keep'
+      ? db.prepare('SELECT w.amount FROM product_stages ps JOIN wage_types w ON w.id = ps.wage_type_id WHERE ps.product_id = ? AND ps.stage_id = ?').get(pid, t.stage_id)?.amount ?? 0
+      : r.rate_total ?? 0;
+    const wage = rate > 0 ? r2(rate * n) : 0;
+    if (wage > 0) {
+      if (d > 0) { let left = wage; workers.forEach((w, i) => { const s = i === workers.length - 1 ? r2(left) : r2(wage / workers.length); left -= s; chargeStaff(db, ctx, w, s, 'piece', wageNote); }); }
+      else payWorkers(db, ctx, workers, wage, wageNote);
+    }
+    if (t.kind === 'keep') {
+      // a stage move: the difference goes back to where it came from / is brought on
+      const from = d > 0 ? { warehouseId: at ?? t.stage_id } : { warehouseId: res.from };
+      const to = d > 0 ? { warehouseId: res.from } : { warehouseId: at };
+      const lin = Number(ins.run(docId, pid, n, JSON.stringify({ role: 'in', from: from.warehouseId }), 0).lastInsertRowid);
+      const lout = Number(ins.run(docId, pid, n, JSON.stringify({ role: 'out', to: to.warehouseId }), 100).lastInsertRowid);
+      const taken = takeOut(db, ctx, { productId: pid, h: from, qty: n, lineId: lin, kind: 'consume', allowNeg: true });
+      let wl = wage;
+      taken.forEach((x, i) => {
+        const w = wage > 0 ? (i === taken.length - 1 ? r2(wl) : r2((wage * x.qty) / n)) : 0;
+        wl -= w;
+        const lot = x.lotId ? db.prepare('SELECT * FROM lots WHERE id = ?').get(x.lotId) : src;
+        const cost = r2(Math.max(0, d > 0 ? x.cost - w : x.cost + w));
+        const id = addIn(db, ctx, { productId: pid, h: to, qty: x.qty, cost, lineId: lout, kind: 'produce',
+          lot: { unitCost: cost / x.qty, seq: i + 1, producedAt: lot?.produced_at, expiresAt: lot?.expires_at, provisional: lot ? lot.provisional : 1 } });
+        if (x.lotId) db.prepare('INSERT INTO lot_sources (lot_id, source_lot_id, qty, doc_id) VALUES (?, ?, ?, ?)').run(id, x.lotId, x.qty, docId);
+      });
+    } else {
+      // pouring / packing: the content's cost a unit, and what a unit used of containers / labels
+      const consumed = db.prepare("SELECT product_id, -SUM(qty) q, -SUM(cost) c FROM stock_moves WHERE doc_id = ? AND qty < 0 GROUP BY product_id").all(t.doc_id);
+      const packs = consumed.filter((x) => PACK_KINDS.has(product(db, x.product_id)?.kind));
+      const content = r2(consumed.filter((x) => !PACK_KINDS.has(product(db, x.product_id)?.kind)).reduce((a, x) => a + x.c, 0));
+      // per unit of what the task first made (its own document), not of the count after earlier fixes
+      const made = db.prepare("SELECT qty FROM doc_lines WHERE doc_id = ? AND product_id = ? AND json_extract(meta, '$.role') = 'out' LIMIT 1").get(t.doc_id, pid)?.qty ?? old;
+      const contentPer = made > 0 ? content / made : 0;
+      const fromOf = (pidx) => JSON.parse(db.prepare("SELECT meta FROM doc_lines WHERE doc_id = ? AND product_id = ? AND json_extract(meta, '$.role') = 'in' LIMIT 1").get(t.doc_id, pidx)?.meta ?? '{}').from;
+      let packCost = 0;
+      packs.forEach((x, i) => {
+        const per = made > 0 ? x.q / made : 1;
+        const pq = r3(per * n);
+        const wh = fromOf(x.product_id) ?? homeWarehouse(db, x.product_id);
+        if (!(pq > EPS) || !wh) return;
+        const line = Number(ins.run(docId, x.product_id, pq, JSON.stringify({ role: d > 0 ? 'out' : 'in', [d > 0 ? 'to' : 'from']: wh }), 10 + i).lastInsertRowid);
+        if (d > 0) {
+          // back to its warehouse at what it cost (washed ones stay washed when all were washed)
+          const c = r2((x.c / x.q) * pq);
+          packCost += c;
+          const lot = addIn(db, ctx, { productId: x.product_id, h: { warehouseId: wh }, qty: pq, cost: c, lineId: line, kind: 'produce', lot: { unitCost: c / pq, seq: 50 + i } });
+          const washedAll = (res.lines ?? []).some((l) => Number(l.productId) === x.product_id && Number(l.washed) >= Number(l.qty) - EPS && Number(l.washed) > 0);
+          if (washedAll) db.prepare("UPDATE lots SET status = 'washed' WHERE id = ?").run(lot);
+        } else {
+          for (const y of takeOut(db, ctx, { productId: x.product_id, h: { warehouseId: wh }, qty: pq, lineId: line, kind: 'consume' })) packCost += y.cost;
+        }
+      });
+      packCost = r2(packCost);
+      const contentCost = r2(contentPer * n);
+      if (d > 0) {
+        const line = Number(ins.run(docId, pid, n, JSON.stringify({ role: 'in', from: at ?? outWh }), 0).lastInsertRowid);
+        let gone = 0;
+        for (const y of takeOut(db, ctx, { productId: pid, h: { warehouseId: at ?? outWh }, qty: n, lineId: line, kind: 'consume', allowNeg: true })) gone += y.cost;
+        // what the units cost, less the containers / labels back and the wage taken back
+        pnl(db, ctx, 'prod_fix', r2(gone - packCost - wage), `TQ-${t.number}: ${p.name} ${old} → ${q}`);
+      } else {
+        const cost = r2(packCost + wage + contentCost);
+        const line = Number(ins.run(docId, pid, n, JSON.stringify({ role: 'out', to: at }), 100).lastInsertRowid);
+        addIn(db, ctx, { productId: pid, h: { warehouseId: at }, qty: n, cost, lineId: line, kind: 'produce',
+          lot: { unitCost: cost / n, seq: 1, producedAt: src?.produced_at, expiresAt: src?.expires_at, provisional: src ? src.provisional : 1 } });
+        // the content of the extra units was already in the others' cost: a gain on the same line
+        pnl(db, ctx, 'prod_fix', -contentCost, `TQ-${t.number}: ${p.name} ${old} → ${q}`);
+      }
+    }
+    db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ? WHERE id = ?").run(actor, nowIso(), docId);
+    negativeAlerts(db, ctx);
+    const fixes = [...(res.fixes ?? []), { docId, from: old, to: q, at: ctx.at, by: actor, note: note ?? null }];
+    const next = t.kind === 'keep' ? { ...res, qty: q, outputs: [{ productId: pid, qty: q }], fixes }
+      : { ...res, outputs: [{ ...res.outputs[0], qty: q }], outputQty: q, lines: (res.lines ?? []).map((l) => (PACK_KINDS.has(product(db, l.productId)?.kind) ? { ...l, qty: q, washed: l.washed ? Math.min(l.washed, q) : l.washed } : l)), fixes };
+    db.prepare('UPDATE prod_tasks SET result = ? WHERE id = ?').run(JSON.stringify(next), t.id);
+    return taskDetail(db, t.id);
+  })();
 }

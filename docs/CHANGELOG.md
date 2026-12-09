@@ -2,6 +2,17 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Ishlab chiqarish tuzatishlari, kassa, chek tahriri, 2026-12-09
+- Texnolog: tavsiya etilgan xomashyo qatorini ✕ bilan olib tashlash (↺ Qaytarish), o'rniga qidiruvdan boshqasini qo'shish; olib tashlangani sarflanmaydi.
+- Bugun → Boshlash / Ochish (Qopqoq yopish, Issiqxona, Sovuqxona, Qadoqlash, Tayyor mahsulot) to'g'ridan-to'g'ri miqdor oynasini ochadi.
+- Quyish / Qadoqlash kartasi: kutayotgani yo'q mahsulotlar "+ Qo'shish (N)" ortida.
+- Bildirishnomalar: minus qoldiq — faqat o'sha ombor mas'uliga; tasdiq so'rovlari (limit, kamomad) — faqat rahbarga.
+- Yaroqsiz qayta ishlash: chiqadigan quyma bo'yicha bitta "Jami" kg maydoni pastda; idish va etiketka bitta maydon, bitta yo'qotish sababi.
+- Kassa: Kirim / Chiqim va mijozdan pul olishda birinchi bo'lib Asosiy kassa tanlangan (Savdo sozlamalari → "Kirim va to'lovlar kassasi"da o'zgartiriladi); Oddiy savdo pullari avvalgidek seh kassasiga.
+- Chek tahriri: chek o'z mijozini saqlaydi — faqat sotuvchi o'zi tanlasa / ✕ bosilsa o'zgaradi (avval boshqa mijozga o'tib qolishi mumkin edi); tahrir satrida mijoz ko'rinadi.
+- Summa maydonlari yozilayotganda 5 000 000 ko'rinishida (Kirim / Chiqim, savdo to'lovi, narx).
+- Tuzatish: tugagan quyish / qadoqlash topshirig'i yoki bosqich amali (qopqoq, issiqxona, sovuqxona, tayyor) soni noto'g'ri yozilgan bo'lsa — topshiriq oynasida "Tuzatish". Kam bo'lsa ortiqchasi turgan joyidan olinadi (bosqich amalida — oldingi bosqichga qaytadi), idish / etiketka omborga qaytadi, ishbay haqi qaytariladi, quymasi Foyda-zararda "Ishlab chiqarish tuzatishi"ga; ko'p bo'lsa — teskari. Muallif yoki rahbar (3.13). Hujjat turi "IT".
+
 ## Desktop: yangi versiya o'zi yangilanadi, 2026-12-07
 - Desktop (Yaya.exe) sahifani qurilmada saqlab ochadi; server 2.5 soniyada javob bermasa eski sahifa ochilib, saqlangan nusxa yangilanmay qolardi — shu sabab yangiliklar ko'rinmasdi. Endi serverning javobi kechiksa ham saqlangan nusxa yangilanadi.
 - Ilova har 3 daqiqada (va oyna qayta ochilganda) serverdagi versiyani tekshiradi: yangisi bo'lsa tepada "Yaya'ning yangi versiyasi tayyor — Yangilash" chiqadi (kirish / ismlar oynasida o'zi yangilanadi).

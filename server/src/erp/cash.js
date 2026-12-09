@@ -358,7 +358,15 @@ export function cashOverview(db) {
   });
   const totals = methods.map((m) => ({ id: m.id, name: m.name, balance: r2(boxes.reduce((s, b) => s + (b.methods.find((x) => x.id === m.id)?.balance ?? 0), 0)) }))
     .filter((m) => Math.abs(m.balance) >= 0.005 || methods.find((x) => x.id === m.id).active);
-  return { total: r2(boxes.reduce((s, b) => s + b.balance, 0)), boxes, methods: totals, posCashbox: Number(getSetting(db, 'pos_cashbox')) || null };
+  return { total: r2(boxes.reduce((s, b) => s + b.balance, 0)), boxes, methods: totals, posCashbox: Number(getSetting(db, 'pos_cashbox')) || null, defaultCashbox: defaultCashbox(db) };
+}
+
+// the cashbox a Kirim / Chiqim / payment form picks first: the one set in Savdo sozlamalari
+// ('default_cashbox'), else Asosiy kassa (Oddiy savdo keeps its own pos_cashbox)
+export function defaultCashbox(db) {
+  const id = Number(getSetting(db, 'default_cashbox')) || null;
+  if (id && db.prepare("SELECT 1 FROM cashboxes WHERE id = ? AND active = 1 AND COALESCE(kind, '') <> 'agent'").get(id)) return id;
+  return db.prepare('SELECT id FROM cashboxes WHERE is_main = 1 AND active = 1 ORDER BY id LIMIT 1').get()?.id ?? null;
 }
 
 const FIXED = { sale: 'Sotuv', return: 'Qaytarish', vendor_pay: "Ta'minotchiga to'lov", purchase: 'Xarid', staff_pay: "Xodimga to'lov", cash_move: 'Kassadan kassaga',

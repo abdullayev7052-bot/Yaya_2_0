@@ -212,7 +212,7 @@ export function TxForm({ dir, overview, cashboxId, preset = null, onBack, onDone
   const ms = (methods ?? []).filter((m) => m.active);
   // where this person may put the money (Ruxsatlar 7.1 / 7.3 / 7.5); full rights — every cashbox shown
   const targets = overview.targets?.[dir] ?? overview.boxes;
-  const [boxId, setBoxId] = useState(cashboxId ?? targets.find((b) => b.my === 'full')?.id ?? targets[0]?.id ?? null);
+  const [boxId, setBoxId] = useState(cashboxId ?? targets.find((b) => b.id === overview.defaultCashbox)?.id ?? targets.find((b) => b.my === 'full')?.id ?? targets[0]?.id ?? null);
   const [typeId0, setTypeId] = useState(null);
   // preset (Mijozlar → Pul olish): the type of that section and the counterparty are fixed;
   // from the Tezkor panel only the type is fixed (the person picks the counterparty)
@@ -280,7 +280,7 @@ export function TxForm({ dir, overview, cashboxId, preset = null, onBack, onDone
         </View>
         <Text style={s.muted}>Summa</Text>
         <TextInput style={[s.input, { fontSize: 22, textAlign: 'right' }]} keyboardType="decimal-pad" value={amount} placeholder="0" placeholderTextColor={C.placeholder}
-          {...kioskField(amount, setAmount)} />
+          {...kioskField(amount, setAmount, { money: true })} />
         <TextInput style={s.input} value={note} placeholder="Izoh" placeholderTextColor={C.placeholder} onChangeText={setNote} />
         <Err err={err} />
         <Btn title={busy ? '…' : 'Saqlash'} kind={dir === 'out' ? 'danger' : 'main'} disabled={busy} onPress={save} />

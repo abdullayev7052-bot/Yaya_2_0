@@ -111,7 +111,7 @@ export default async function mobileRoutes(app, { db }) {
       const waiting = stageWaiting(db, st);
       if (st.stage_type === 'keep') {
         for (const w of waiting) {
-          tasks.push({ key: `stage-${st.id}-${w.product_id}`, title: `${w.product}: ${fq(w.qty)} ${w.unit}`, sub: `${st.name} · ${w.from_name}da kutmoqda`, action: 'Ochish', go: 'prod' });
+          tasks.push({ key: `stage-${st.id}-${w.product_id}`, title: `${w.product}: ${fq(w.qty)} ${w.unit}`, sub: `${st.name} · ${w.from_name}da kutmoqda`, action: 'Ochish', go: 'prod', stageId: st.id, productId: w.product_id });
         }
         continue;
       }

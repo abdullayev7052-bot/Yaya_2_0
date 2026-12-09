@@ -357,7 +357,30 @@ export default function Home({ tick, refresh, onLogout }) {
     if (t.go === 'shift') setShiftId(t.id);
     else if (t.go === 'kirim') setKirimKey(t.id);
     else if (t.go === 'stock') openSection('stock', 'stock');
-    else if (t.go === 'prod') { openSection('prod', 'prod'); if (t.focus) setProdFocus({ stageId: t.stageId, key: t.focus }); }
+    else if (t.go === 'prod') {
+      openSection('prod', 'prod');
+      if (t.focus) setProdFocus({ stageId: t.stageId, key: t.focus });
+      // straight to the quantity: a keep stage's product (Qopqoq yopish, Sovuqxona...) or a quyma
+      // with one product to make; several products — that quyma's list (above)
+      if (t.stageId && (t.productId || t.focus)) {
+        api.erp('GET', '/prod/board').then((b) => {
+          const st = (b?.stages ?? []).find((x) => x.id === t.stageId);
+          if (!st) return;
+          if (t.productId) {
+            const w = st.waiting.find((x) => x.product_id === t.productId);
+            if (w) setProdView({ screen: 'move', stage: st, item: w });
+            return;
+          }
+          const items = st.waiting.filter((w) => w.waiting && `${w.waiting.product_id}:${w.waiting.from}` === t.focus);
+          if (items.length === 1) {
+            const w = items[0];
+            const pl = (b?.plan?.pour ?? []).find((x) => x.product_id === w.product_id);
+            const left = pl ? Math.max(0, Math.round((pl.plan - pl.made) * 1000) / 1000) : null;
+            setProdView({ screen: 'new', stageId: st.id, recipeId: w.recipe_id, productId: w.product_id, productName: w.product, planUnits: left || null, planHint: b?.plan?.suggest !== false, avail: w.waiting?.qty ?? null });
+          }
+        }).catch(() => { /* no internet: the list opens as before */ });
+      }
+    }
   };
 
   const sec = section && sections.find((x) => x.key === section);

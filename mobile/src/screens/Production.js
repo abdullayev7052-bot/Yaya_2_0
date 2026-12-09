@@ -73,6 +73,7 @@ export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove 
   const today = useToday();
   const [adding, setAdding] = useState(null); // the produce stage while "+ Qo'shish" is open
   const [creamOpen, setCreamOpen] = useState(false);
+  const [more, setMore] = useState({}); // stage id → its "+ Qo'shish" part is open
   return (
     <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
       <Err err={err} />
@@ -182,11 +183,17 @@ export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove 
             </>
           ) : st.type === 'change' ? (
             // Grouped by what waits (e.g. one quyma for several products): the worker chooses what to make.
-            Object.values(st.waiting.reduce((g, w) => {
-              const k = w.waiting ? `${w.waiting.product_id}:${w.waiting.from}` : `x${w.product_id}`;
-              (g[k] ??= { head: w.waiting, items: [] }).items.push(w);
-              return g;
-            }, {})).filter((grp) => !focused || (grp.head && `${grp.head.product_id}:${grp.head.from}` === focused.key)).map((grp, gi) => (
+            // What has nothing waiting (made from a warehouse, a quyma at 0 or below) sits behind "+ Qo'shish".
+            (() => {
+              const groups = Object.values(st.waiting.reduce((g, w) => {
+                const k = w.waiting ? `${w.waiting.product_id}:${w.waiting.from}` : `x${w.product_id}`;
+                (g[k] ??= { head: w.waiting, items: [] }).items.push(w);
+                return g;
+              }, {})).filter((grp) => !focused || (grp.head && `${grp.head.product_id}:${grp.head.from}` === focused.key));
+              const live = (grp) => grp.head && grp.head.qty > 0.0005;
+              const shown = focused || more[st.id] ? groups : groups.filter(live);
+              const hidden = focused ? 0 : groups.length - groups.filter(live).length;
+              return [...shown.map((grp, gi) => (
               <View key={gi} style={{ borderTopWidth: 1, borderColor: C.line, paddingTop: 8, gap: 6 }}>
                 {grp.head ? <Text style={{ color: grp.head.qty > 0 ? C.ok : C.muted, fontWeight: '600' }}>{grp.head.product}: {fmtQty(grp.head.qty)} {grp.head.unit} — {grp.head.from_name}da</Text> : null}
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -203,7 +210,12 @@ export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove 
                   })}
                 </View>
               </View>
-            )).concat(st.waiting.length ? [] : [<Text key="none" style={s.muted}>Tex kartalarda bu bosqich uchun mahsulot yo'q</Text>])
+            )), ...(hidden ? [<Pressable key="more" onPress={() => setMore((m) => ({ ...m, [st.id]: !m[st.id] }))}
+                style={({ pressed }) => [{ borderTopWidth: 1, borderColor: C.line, paddingVertical: 10 }, pressed && { opacity: 0.6 }]}>
+                <Text style={{ color: C.accent, fontWeight: '600' }}>{more[st.id] ? '− Yopish' : `+ Qo'shish (${hidden})`}</Text>
+              </Pressable>] : []),
+              ...(st.waiting.length ? [] : [<Text key="none" style={s.muted}>Tex kartalarda bu bosqich uchun mahsulot yo'q</Text>])];
+            })()
           ) : (
             st.waiting.length ? st.waiting.map((w) => (
               <Pressable key={w.product_id} onPress={() => onMove({ stage: st, item: w })}
@@ -287,8 +299,10 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
     const used = fixed ? r3((alt?.qty ?? l.qty) * f) : typed !== '' ? toNumber(typed) : (suggest ?? 0);
     const semi = products.find((x) => x.id === pid)?.kind === 'semi';
     const washed = pack && o.washed != null ? Math.min(toNumber(o.washed || 0), used) : 0;
+    // ✕ (technologist): this material is not used this time — it goes as 0, another one is added by search
+    const removed = !!o.removed && !main && !fixed;
     return { l, base, pid, main, name: variant?.name ?? base.product, unit: base.unit, variants: base.variants ?? [],
-      typed, suggest, pack, fixed, semi, used, washed, washOpen: pack && o.washed != null };
+      typed, suggest, pack, fixed, semi, used: removed ? 0 : used, washed: removed ? 0 : washed, washOpen: pack && o.washed != null && !removed, removed };
   }) : [];
   // a washed container comes with its label stuck on: "Yuvilgan" on one sets every container / label line
   // (open, the number, ✕) the same way
@@ -311,7 +325,7 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
         uuid: randomUUID(), stageId, recipeId: r.id, ...(productId ? { productId } : {}),
         ...(perUnit ? { units: f } : r.base_milk > 0 ? { milkQty: r3(mainTotal) } : { factor: f }),
         // without suggestions an empty line means nothing of it was used
-        lines: lines.map((x) => ({ lineId: x.l.id, productId: x.pid, ...(x.typed !== '' ? { qty: toNumber(x.typed) } : x.main || !sug ? { qty: x.suggest ?? 0 } : {}), ...(x.washed > 0 ? { washed: x.washed } : {}) })),
+        lines: lines.map((x) => ({ lineId: x.l.id, productId: x.pid, ...(x.removed ? { qty: 0 } : x.typed !== '' ? { qty: toNumber(x.typed) } : x.main || !sug ? { qty: x.suggest ?? 0 } : {}), ...(x.washed > 0 ? { washed: x.washed } : {}) })),
         extra: extra.filter((e) => toNumber(e.qty || 0) > 0).map((e) => ({ productId: e.productId, qty: toNumber(e.qty) })),
       }, `Topshiriq boshlash: ${productName ?? r.name}`);
       // no internet: it starts when the connection is back; then it shows in the list to finish
@@ -340,7 +354,12 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
               </View>
             )}
             <Text style={s.muted}>{perUnit ? (sug ? "Sarflanadi — xira raqamlar tavsiya, bosib o'zgartirasiz:" : 'Sarflanadi — miqdorlarni kiriting:') : sug ? "Tarkib — xira raqamlar tavsiya, bosib o'zgartirasiz:" : 'Tarkib — sarflangan miqdorlarni kiriting:'}</Text>
-            {lines.map((x) => (
+            {lines.map((x) => x.removed ? (
+              <View key={x.l.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 6, borderBottomWidth: 1, borderColor: C.line }}>
+                <Text style={[s.muted, { textDecorationLine: 'line-through', flex: 1 }]}>{x.name} — ishlatilmaydi</Text>
+                <Pressable onPress={() => setOver((o) => ({ ...o, [x.l.id]: { ...(o[x.l.id] ?? {}), removed: false } }))} hitSlop={8}><Text style={{ color: C.accent }}>↺ Qaytarish</Text></Pressable>
+              </View>
+            ) : (
               <View key={x.l.id} style={{ gap: 6, paddingVertical: 6, borderBottomWidth: 1, borderColor: C.line }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <Pressable disabled={!(x.l.alts.length || x.variants.length)} onPress={() => setAltFor(x)} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -362,6 +381,11 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
                   {x.fixed ? <Text style={[s.text, { fontWeight: '700' }]}>{fmtQty(x.used)} {x.unit}</Text>
                     : <Num value={x.typed} placeholder={x.suggest != null ? String(x.suggest) : '0'} unit={x.unit}
                     onChange={(v) => setOver((o) => ({ ...o, [x.l.id]: { ...(o[x.l.id] ?? {}), qty: v } }))} />}
+                  {!perUnit && !x.main && !x.fixed && (
+                    <Pressable onPress={() => setOver((o) => ({ ...o, [x.l.id]: { ...(o[x.l.id] ?? {}), removed: true } }))} hitSlop={8} accessibilityLabel="Olib tashlash">
+                      <Text style={{ color: C.err, fontSize: 18 }}>✕</Text>
+                    </Pressable>
+                  )}
                 </View>
                 {!perUnit && x.semi && stageStock[x.pid] != null && <Text style={{ color: C.accent, fontSize: 13, textAlign: 'right' }}>Bosqichda hozir: {fmtQty(stageStock[x.pid])} {x.unit}</Text>}
                 {x.pack && (x.washOpen ? (
@@ -534,7 +558,7 @@ export function TaskScreen({ id, onBack, onDone }) {
         </View>
         <View style={[s.card, { gap: 6 }]}>
           <Text style={s.muted}>{multi ? 'Nima chiqdi (tarozida)' : perUnit ? 'Nechta chiqdi' : 'Tayyor quyma og\'irligi (tarozida)'}</Text>
-          {t.status === 'done' ? t.outputs.map((o) => <Text key={o.product_id} style={s.text}>{o.product}: <Text style={{ fontWeight: '700' }}>{fmtQty(o.qty)} {o.unit}</Text></Text>) : outs.map((o) => (
+          {t.status === 'done' ? t.outputs.map((o, i) => <Text key={o.product_id} style={s.text}>{o.product}: <Text style={{ fontWeight: '700' }}>{fmtQty(i === 0 && t.fixes?.length ? t.final_qty : o.qty)} {o.unit}</Text>{i === 0 && t.fixes?.length ? <Text style={s.muted}> (avval {fmtQty(o.qty)}, tuzatilgan)</Text> : null}</Text>) : outs.map((o) => (
             <View key={o.productId} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <View style={{ flex: 1 }}>
                 <Text style={s.text}>{o.name}</Text>
@@ -552,9 +576,43 @@ export function TaskScreen({ id, onBack, onDone }) {
           <Text style={s.muted}>"Baribir saqlash" bosilsa — admin tasdig'iga boradi. Tasdiqlansa keyingi bosqichga o'tadi, rad etilsa hammasi shu bosqichda qoladi.</Text></View>}
         {editable && <Btn title={busy ? '...' : warn ? (count > 0 ? `Baribir saqlash (${count})` : 'Baribir saqlash') : 'Yakunlash'} kind={warn ? 'warn' : undefined} onPress={finish}
           disabled={busy || (!!warn && count > 0) || !(outWeight > 0 || outs.some((o) => toNumber(out[o.productId] || 0) > 0))} />}
+        {t.fixable && (t.user_id === me?.id || api.can('prod.approve')) && <FixCard t={t} onDone={onDone} />}
         {/* an unfinished task can be dropped; done work — 3.11 (own) or 3.13 (anyone's) */}
         {(t.status === 'open' || ((t.status === 'done' || t.status === 'approval') && (api.can('prod.approve') || (api.can('prod.cancel_own') && t.user_id === api.me()?.id)))) && <Btn title="Bekor qilish" kind="warn" onPress={cancel} />}
       </ScrollView>
+    </View>
+  );
+}
+
+// Tuzatish: a finished pouring / packing task or stage move whose count was wrong. Fewer → the
+// extra units are taken out where they sit now (this stage or a later one), containers and labels
+// go back to their warehouse, the piece wage of them is taken back. More → the units are made /
+// brought on (containers, labels and the wage used). Its author or the leader.
+function FixCard({ t, onDone }) {
+  const now = t.final_qty ?? t.outputs?.[0]?.qty ?? 0;
+  const [qty, setQty] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const q = toNumber(qty || 0);
+  const ok = qty !== '' && q >= 0 && Math.abs(q - now) > 0.0005;
+  const unit = t.outputs?.[0]?.unit ?? t.product_unit ?? 'dona';
+  const save = () => ask('Tuzatish', `${t.label}: ${fmtQty(now)} → ${fmtQty(q)} ${unit}. ${q < now
+    ? `Ortiqcha ${fmtQty(now - q)} ta turgan joyidan olib tashlanadi${t.kind === 'keep' ? ' (oldingi bosqichga qaytadi)' : ', idish va etiketka omborga qaytadi'}, ishbay haqi kamayadi.`
+    : `Yana ${fmtQty(q - now)} ta qo'shiladi${t.kind === 'keep' ? ' (oldingi bosqichdan olinadi)' : ', idish va etiketka ombordan olinadi'}, ishbay haqi qo'shiladi.`} Davom etilsinmi?`, 'Ha', async () => {
+    setBusy(true);
+    try { await prod('POST', `/tasks/${t.id}/correct`, { qty: q, note: note.trim() || null }); onDone(`${t.label} tuzatildi: ${fmtQty(now)} → ${fmtQty(q)}`); } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
+  });
+  return (
+    <View style={[s.card, { gap: 8 }]}>
+      <Text style={s.h2}>Tuzatish</Text>
+      <Text style={s.muted}>Soni noto'g'ri yozilgan bo'lsa — to'g'ri sonini kiriting. Hozir: {fmtQty(now)} {unit}</Text>
+      {(t.fixes ?? []).map((f) => <Text key={f.docId} style={s.muted}>✎ {fmtQty(f.from)} → {fmtQty(f.to)} · {fmtDT(f.at)} · {String(f.by ?? '').replace(/^user:/, '')}{f.note ? ` · ${f.note}` : ''}</Text>)}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Text style={[s.text, { flex: 1 }]}>To'g'ri soni</Text>
+        <Num value={qty} unit={unit} onChange={setQty} />
+      </View>
+      <TextInput style={s.input} value={note} onChangeText={setNote} placeholder="Sababi (ixtiyoriy)" placeholderTextColor={C.placeholder} />
+      <Btn title={busy ? '...' : 'Tuzatish'} kind="warn" disabled={busy || !ok} onPress={save} />
     </View>
   );
 }

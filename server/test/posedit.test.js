@@ -96,3 +96,25 @@ test('till: every price type on the products (offline), the cart receipt before 
   const v1 = await ok(call(app, 'GET', '/api/erp/sales/pos/view', S4), 'view 2');
   assert.deepEqual([v1.printSale, v1.printReturn], [false, true]);
 });
+
+test('5.9 Tahrirlash keeps the receipt\'s own customer when none is sent; a customer sent on purpose is used; default cashbox setting', async () => {
+  const { app, b, ok, p1, user } = await base();
+  user('s5', ['sales.pos', 'sales.pos_own', 'sales.pos_edit_own', 'sales.pos_balance']);
+  const S5 = await login(app, 's5', 'pass1234');
+  const a = await ok(call(app, 'POST', '/api/erp/sales/pos/persons', S5, { name: 'Abduvohid' }), 'a');
+  const o = await ok(call(app, 'POST', '/api/erp/sales/pos/persons', S5, { name: 'Orifxon' }), 'o');
+  const s = await ok(call(app, 'POST', '/api/erp/sales/pos/sale', S5, { personId: a.id, lines: [{ productId: p1, qty: 2 }], payments: [{ method: 'debt', amount: 20000 }] }), 'sale');
+  const e = await ok(call(app, 'POST', `/api/erp/sales/pos/docs/${s.id}/edit`, S5, { lines: [{ productId: p1, qty: 1 }], payments: [{ method: 'debt', amount: 10000 }] }), 'edit');
+  assert.equal(e.person.id, a.id, 'no personId → the same customer');
+  const e2 = await ok(call(app, 'POST', `/api/erp/sales/pos/docs/${e.id}/edit`, S5, { personId: o.id, lines: [{ productId: p1, qty: 1 }], payments: [{ method: 'debt', amount: 10000 }] }), 'edit 2');
+  assert.equal(e2.person.id, o.id, 'a customer chosen on purpose');
+  assert.equal((await ok(call(app, 'GET', `/api/erp/sales/customers/${a.id}`, S5), 'ca')).balance, 0);
+  // Kirim / to'lov forms: Asosiy kassa first unless set otherwise
+  const cash = await ok(call(app, 'GET', '/api/erp/finance/cash', b), 'cash');
+  const main = cash.boxes.find((x) => x.is_main);
+  assert.equal(cash.defaultCashbox, main.id);
+  const seh = cash.boxes.find((x) => x.kind === 'seh');
+  await ok(call(app, 'PUT', '/api/erp/finance/default-cashbox', b, { cashboxId: seh.id }), 'set');
+  assert.equal((await ok(call(app, 'GET', '/api/erp/finance/cash', b), 'cash 2')).defaultCashbox, seh.id);
+  assert.equal((await ok(call(app, 'GET', '/api/erp/finance/pos-cashbox', b), 'pc')).defaultId, seh.id);
+});
