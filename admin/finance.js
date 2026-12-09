@@ -50,7 +50,7 @@ views.finance = async (v) => {
       <p class="muted" style="margin-top:0">Kassaning to'liq mas'uli bo'lmagan xodim kiritgan kirim: to'liq mas'ul <b>Qabul qilish</b>ni bossa kassaga tushadi, <b>Bekor qilish</b>ni bossa tushmaydi.</p>
       <div class="table-wrap"><table><thead><tr><th>Vaqt</th><th>Hujjat</th><th>To'lov turi</th><th>Kontragent</th><th>Kassa</th><th>Kim kiritdi</th><th class="num">Summa</th><th></th></tr></thead><tbody>
       ${pend.map((r) => `<tr data-tx="${esc(r.key)}" style="cursor:pointer"><td>${fmtDate(r.at)}</td><td>${esc(r.label)}</td><td>${esc(r.type ?? '')}</td><td>${esc(r.party ?? '')}</td><td class="muted">${esc(r.cashbox)}</td>
-        <td class="muted">${esc(String(r.by ?? '').replace(/^user:/, ''))}</td><td class="num"><b style="color:var(--ok)">+${fmtMoney(r.amount)}</b></td>
+        <td class="muted">${esc(r.by_name ?? String(r.by ?? '').replace(/^user:/, ''))}</td><td class="num"><b style="color:var(--ok)">+${fmtMoney(r.amount)}</b></td>
         <td>${r.canAccept ? '<span class="badge warn">Tasdiqlang</span>' : '<span class="badge">Kutilmoqda</span>'}</td></tr>`).join('')}
       </tbody></table></div></div>` : ''}
     ${o.canCreate ? `<div class="row" style="margin-bottom:12px"><button data-new="in">+ Kirim</button><button data-new="out" class="danger">− Chiqim</button>
@@ -60,11 +60,11 @@ views.finance = async (v) => {
       <label>To'lov turi<select id="ftype" data-plain><option value="">Hammasi</option>${tt.types.map((t) => `<option value="${t.id}" ${String(t.id) === f.type ? 'selected' : ''}>${t.direction === 'in' ? '+' : '−'} ${esc(t.name)}</option>`).join('')}</select></label>
       <label>Dan<input type="date" id="from" value="${f.from}"></label><label>Gacha<input type="date" id="to" value="${f.to}"></label>
       ${o.canTypes ? '<a href="#cash-types" style="margin-left:auto">Tranzaksiya turlari →</a>' : ''}</div></div>
-    <div class="card table-wrap"><table><thead><tr><th>Vaqt</th><th>Hujjat</th><th></th><th>To'lov turi</th><th>To'lov usuli</th><th>Kontragent</th><th>Kassa</th><th class="num">Summa</th></tr></thead><tbody>
+    <div class="card table-wrap"><table><thead><tr><th>Vaqt</th><th>Hujjat</th><th></th><th>To'lov turi</th><th>To'lov usuli</th><th>Kontragent</th><th>Kassa</th><th>Kim bajardi</th><th class="num">Summa</th></tr></thead><tbody>
       ${feed.map((r) => `<tr class="${r.cancelled ? 'voided' : ''}" data-tx="${esc(r.key)}" style="cursor:pointer"><td>${fmtDate(r.at)}</td><td>${esc(r.label)}</td><td>${dirBadge(r.dir)}</td>
-        <td>${esc(r.type ?? '')}</td><td>${esc(r.method)}</td><td>${esc(r.party ?? '')}${r.role_label ? ` <span class="muted">(${esc(r.role_label)})</span>` : ''}</td><td class="muted">${esc(r.cashbox)}</td>
+        <td>${esc(r.type ?? '')}</td><td>${esc(r.method)}</td><td>${esc(r.party ?? '')}${r.role_label ? ` <span class="muted">(${esc(r.role_label)})</span>` : ''}</td><td class="muted">${esc(r.cashbox)}</td><td>${esc(r.by_name ?? '')}</td>
         <td class="num"><b style="color:${r.dir === 'in' ? 'var(--ok)' : 'var(--err)'}">${r.dir === 'in' ? '+' : '−'}${fmtMoney(r.amount)}</b></td></tr>`).join('')
-        || '<tr><td colspan="8" class="muted">Bu davrda harakat yo\'q</td></tr>'}
+        || '<tr><td colspan="9" class="muted">Bu davrda harakat yo\'q</td></tr>'}
     </tbody></table></div>
     <div class="card"><h2>Kassalar</h2><table><tbody>
       ${o.boxes.map((b) => `<tr><td><a href="#cashbox?id=${b.id}">${esc(b.name)}</a>${b.is_main ? ' <span class="muted">(asosiy)</span>' : ''}</td><td class="num">${fmtMoney(b.balance)}</td>
@@ -168,11 +168,11 @@ async function cashTxDialog(key) {
     <div style="font-size:26px;font-weight:700;color:${d.dir === 'in' ? 'var(--ok)' : d.dir === 'out' ? 'var(--err)' : 'inherit'}">${d.dir === 'in' ? '+' : d.dir === 'out' ? '−' : ''}${fmtMoney(d.amount)}</div>
     ${d.status === 'pending' ? `<p style="margin:0"><span class="badge warn">Kutilmoqda</span> <span class="muted">${esc(d.cashbox ?? '')} to'liq mas'uli qabul qilishi kerak</span></p>` : ''}
     ${d.status === 'rejected' ? `<p class="err" style="margin:0">Qabul qilinmadi${d.cancel_reason ? `: ${esc(d.cancel_reason)}` : ''}</p>` : ''}
-    ${d.accepted_by ? `<p class="muted" style="margin:0">Qabul qildi: ${esc(String(d.accepted_by).replace(/^user:/, ''))}</p>` : ''}
+    ${d.accepted_by ? `<p class="muted" style="margin:0">Qabul qildi: ${esc(d.accepted_by_name ?? String(d.accepted_by).replace(/^user:/, ''))}</p>` : ''}
     ${d.cancelled && d.status !== 'rejected' ? `<p class="err" style="margin:0">Bekor qilingan${d.cancelled_at ? ` · ${fmtDate(d.cancelled_at)}` : ''}${d.cancel_reason ? `: ${esc(d.cancel_reason)}` : ''}</p>` : ''}
     <table><tbody>${row('Hujjat', esc(d.label))}${row("To'lov turi", esc(d.type ?? ''))}${row("To'lov usuli", esc(d.method ?? ''))}${row('Kassa', esc(d.cashbox ?? ''))}
       ${row('Kontragent', d.party ? `${esc(d.party)}${d.role_label ? ` <span class="muted">(${esc(d.role_label)})</span>` : ''}` : d.role_label ? esc(d.role_label) : '')}
-      ${row('Vaqt', fmtDate(d.at))}${row('Kim', esc((d.by ?? '').replace(/^user:/, '')))}${row('Izoh', esc(d.note ?? ''))}</tbody></table>
+      ${row('Vaqt', fmtDate(d.at))}${row('Kim bajardi', esc(d.by_name ?? (d.by ?? '').replace(/^user:/, '')))}${d.cancelled && d.cancelled_by_name ? row('Kim bekor qildi', esc(d.cancelled_by_name)) : ''}${row('Izoh', esc(d.note ?? ''))}</tbody></table>
     ${bal}
     ${d.hint ? `<p class="muted" style="margin:0">${esc(d.hint)}</p>` : ''}
     <p class="err" id="dlgErr"></p>

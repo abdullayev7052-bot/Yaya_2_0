@@ -270,7 +270,7 @@ export function pendingKirims(db, { userId, owner }) {
     const canAccept = mayAcceptKirim(db, { userId, owner }, m.cashboxId);
     if (!canAccept && d.created_by_id !== userId) return null;
     return { key: `d${d.id}`, id: d.id, label: `TR-${d.number}`, at: d.doc_date, amount: m.amount, type: m.type, party: m.party, role_label: m.role ? CASH_ROLES[m.role] : null,
-      cashbox: m.cashbox, cashbox_id: m.cashboxId, method: m.method, by: d.created_by, mine: d.created_by_id === userId, canAccept };
+      cashbox: m.cashbox, cashbox_id: m.cashboxId, method: m.method, by: d.created_by, by_name: actorName(db, d.created_by), mine: d.created_by_id === userId, canAccept };
   }).filter(Boolean);
 }
 export function cancelCashTx(db, id, actor, reason) {
@@ -390,6 +390,16 @@ function describe(db, row) {
   const cancelled = d ? d.status === 'cancelled' : !!pay?.voided_at;
   return { d, pay, m, type, party, role, label, cancelled };
 }
+// Who did it, as a person's name (2026-12-09): 'user:barkamol' -> "Barkamol" (the login when no name).
+export function actorName(db, actor) {
+  if (!actor) return null;
+  const a = String(actor);
+  if (a === 'system') return 'Tizim';
+  if (!a.startsWith('user:')) return a;
+  const login = a.slice(5);
+  const u = db.prepare('SELECT name FROM users WHERE login = ?').get(login);
+  return u?.name || login;
+}
 export function cashFeed(db, { cashboxId = null, dir = null, from = null, to = null, typeId = null, limit = 200 } = {}) {
   const where = ["COALESCE(cb.kind, '') <> 'agent'", "COALESCE(e.kind, '') NOT IN ('reversal', 'household_void')"]; const args = [];
   if (cashboxId) { where.push('e.cashbox_id = ?'); args.push(Number(cashboxId)); }
@@ -407,7 +417,7 @@ export function cashFeed(db, { cashboxId = null, dir = null, from = null, to = n
     const x = describe(db, r);
     return { key: r.doc_id ? `d${r.doc_id}` : r.payment_id ? `p${r.payment_id}` : `e${r.eid}`, label: x.label, at: r.at, dir: r.amount > 0 ? 'in' : 'out', amount: Math.abs(r.amount),
       cashbox_id: r.cashbox_id, cashbox: r.cashbox, method: r.method ?? 'Naqd', type: x.type, party: x.party, role: x.role, role_label: x.role ? CASH_ROLES[x.role] : null,
-      note: (x.d ? x.d.note : x.pay ? x.pay.note : r.note) ?? null, cancelled: x.cancelled, by: x.d?.created_by ?? x.pay?.created_by ?? null };
+      note: (x.d ? x.d.note : x.pay ? x.pay.note : r.note) ?? null, cancelled: x.cancelled, by: x.d?.created_by ?? x.pay?.created_by ?? null, by_name: actorName(db, x.d?.created_by ?? x.pay?.created_by) };
   });
 }
 // One transaction as a document: what, where, how, who, and the counterparty's balance
@@ -444,7 +454,8 @@ export function cashTxDetail(db, key) {
     entries: company.map((r) => ({ cashbox_id: r.cashbox_id, cashbox: r.cashbox, method: r.method, amount: r.amount })),
     party: x.party, role: x.role, role_label: x.role ? CASH_ROLES[x.role] : (x.d?.type === 'cash_tx' ? 'Boshqa' : null),
     balance_before: before, balance_after: after, change: before != null && after != null ? r2(after - before) : null,
-    note: (x.d ? x.d.note : x.pay ? x.pay.note : first.note) ?? null, at: x.d?.doc_date ?? x.pay?.paid_at ?? first.at, by: x.d?.created_by ?? x.pay?.created_by ?? null,
+    note: (x.d ? x.d.note : x.pay ? x.pay.note : first.note) ?? null, at: x.d?.doc_date ?? x.pay?.paid_at ?? first.at, by: x.d?.created_by ?? x.pay?.created_by ?? null, by_name: actorName(db, x.d?.created_by ?? x.pay?.created_by),
+    accepted_by_name: actorName(db, m.accepted_by), cancelled_by_name: actorName(db, x.d?.cancelled_by ?? x.pay?.voided_by),
     cancelled: x.cancelled, cancelled_at: x.d?.cancelled_at ?? x.pay?.voided_at ?? null, cancel_reason: x.d?.cancel_reason ?? x.pay?.void_reason ?? null,
     cancelled_by: x.d?.cancelled_by ?? x.pay?.voided_by ?? null, status: waiting ? 'pending' : refused ? 'rejected' : x.cancelled ? 'cancelled' : 'done',
     status_label: waiting ? 'Kutilmoqda' : refused ? 'Qabul qilinmadi' : x.cancelled ? 'Bekor qilingan' : 'Bajarilgan', cashbox_id: m.cashboxId ?? company[0]?.cashbox_id ?? null,
