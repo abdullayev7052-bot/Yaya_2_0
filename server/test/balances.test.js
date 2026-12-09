@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setup, call, boss } from './helpers.js';
+import { setup, call, boss, login } from './helpers.js';
 import { supplierBalance } from '../src/ledger.js';
 import { roleBalance } from '../src/erp/cash.js';
 
@@ -115,4 +115,28 @@ test("The app's To'lov from Balanslar: only the sum — cash from the Asosiy kas
   assert.equal(supplierBalance(db, 1), before - 20000, 'paid once');
   const e = db.prepare("SELECT cashbox_id, amount FROM cash_entries WHERE payment_id = ? AND kind = 'household'").all(p1.body.id);
   assert.deepEqual(e.map((x) => [x.cashbox_id, x.amount]), [[main, -20000]], 'from the Asosiy kassa');
+});
+
+// Bildirishnomalar (2026-12-09): a minus balance alert reaches nobody (no keeper, no monoblock)
+// unless the person is set for that product kind.
+test('Bildirishnomalar: minus balance alerts go only to the people set for that product kind', async () => {
+  const { app, db, ids } = setup();
+  const b = await boss(app);
+  const wh = (await call(app, 'POST', '/api/erp/warehouses', b, { name: 'Idish ombori', kind: 'pack', keepers: [ids.store] })).body.id;
+  const P = async (body) => (await call(app, 'POST', '/api/erp/products', b, body)).body.id;
+  const jar = await P({ name: 'Idish 400', kind: 'pack', unit: 'dona' });
+  const { addAlert } = await import('../src/erp/stock.js');
+  addAlert(db, 'stock.negative', '"Idish ombori": Idish 400 manfiy qoldiqqa tushdi (-5)', { warehouseId: wh, productId: jar, qty: -5, kind: 'pack' });
+  const s = await login(app, 'store', 'store123');
+  const seen = async (h) => (await call(app, 'GET', '/api/erp/alerts/mine', h)).body.some((x) => x.type === 'stock.negative');
+  assert.equal(await seen(s), false, 'not the keeper by default');
+  assert.equal(await seen(b), false, 'not the admin either');
+  const o = (await call(app, 'GET', '/api/erp/settings/notify', b)).body;
+  assert.ok(o.kinds.pack && o.users.some((u) => u.id === ids.store));
+  const r = await call(app, 'PUT', '/api/erp/settings/notify', b, { negative: { pack: [ids.store, 99999], finished: [ids.boss], milk: [ids.boss] } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.negative, { pack: [ids.store], finished: [ids.boss] }, 'unknown people and kinds dropped');
+  assert.equal(await seen(s), true, 'set for Idish / tara');
+  assert.equal(await seen(b), false, 'set only for Tayyor mahsulot');
+  assert.equal((await call(app, 'PUT', '/api/erp/settings/notify', s, { negative: {} })).status, 403);
 });

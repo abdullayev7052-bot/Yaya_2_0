@@ -15,7 +15,7 @@ const DOC_STATUS = {
 const docBadge = (s) => `<span class="badge ${DOC_STATUS[s]?.[1] ?? ''}">${DOC_STATUS[s]?.[0] ?? esc(s)}</span>`;
 const STOCK_TABS = [
   ['qoldiq', 'Qoldiqlar'], ['tannarx', 'Mahsulotlar tannarxi', 'stock.costs'], ['tannarxozgar', "Tannarxni o'zgartirish", 'stock.costs'], ['hujjat', 'Hujjatlar'], ['ombor', 'Omborlar'], ['mahsulot', 'Mahsulotlar'],
-  ['oxliq', 'Oxliq'], ['ogoh', 'Ogohlantirishlar'], ['sozlama', 'Sozlamalar'], ['import', 'Excel import'],
+  ['oxliq', 'Oxliq'], ['ogoh', 'Ogohlantirishlar'], ['bildir', 'Bildirishnomalar', 'stock.manage'], ['sozlama', 'Sozlamalar'], ['import', 'Excel import'],
 ];
 
 let erpMeta = null;
@@ -711,6 +711,47 @@ const stockTabs = {
       </tbody></table></div>`;
     $('#all', box).onchange = (e) => setHash('stock', { tab: 'ogoh', all: e.target.checked ? '1' : '' });
     $$('[data-res]', box).forEach((b) => { b.onclick = act(async () => { await erp('POST', `/alerts/${b.dataset.res}/resolve`); route(); }); });
+  },
+
+  // Bildirishnomalar: a minus balance alert goes only to the people set here for that product
+  // kind — nobody by default (no keeper, no monoblock). "Kam qoldiq" comes later.
+  async bildir(box) {
+    const o = await erp('GET', '/settings/notify');
+    let neg = { ...o.negative };
+    const uName = (u) => u.name || u.login;
+    const name = (id) => { const u = o.users.find((x) => x.id === id); return u ? uName(u) : `#${id}`; };
+    const save = async (msg) => {
+      const r = await erp('PUT', '/settings/notify', { negative: neg });
+      neg = { ...r.negative };
+      flash(msg);
+      draw();
+    };
+    const draw = () => {
+      box.innerHTML = `<div class="card"><h2>Manfiy qoldiq</h2>
+        <p class="muted">Biror mahsulot omborda (yoki bosqichda) minusga tushganda bildirishnoma faqat shu yerda shu turga belgilangan xodimlarga ilovada chiqadi. Hech kim belgilanmasa — hech kimga (ombor mas'uliga ham, monoblokka ham) bormaydi. Omborlar bo'limidagi "Manfiyga tushganda ogohlantirish" belgisi avvalgidek ishlaydi; barcha ogohlantirishlar "Ogohlantirishlar" bo'limida ko'rinadi.</p>
+        <table><thead><tr><th>Mahsulot turi</th><th>Kimga boradi</th></tr></thead><tbody>
+        ${Object.entries(o.kinds).map(([k, label]) => `<tr><td style="white-space:nowrap">${esc(label)}</td><td>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+            ${(neg[k] ?? []).map((id) => `<span class="badge">${esc(name(id))} <a href="#" data-rm="${k}:${id}" title="Olib tashlash" style="margin-left:4px">✕</a></span>`).join('') || '<span class="muted">hech kimga</span>'}
+            <select data-add="${k}" style="max-width:240px"><option value="">+ xodim qo'shish</option>
+              ${o.users.filter((u) => !(neg[k] ?? []).includes(u.id)).map((u) => `<option value="${u.id}">${esc(uName(u))}${u.name ? ` (${esc(u.login)})` : ''}</option>`).join('')}</select>
+          </div></td></tr>`).join('')}
+        </tbody></table></div>
+        <div class="card muted" style="margin-top:12px">Kam qoldiq bildirishnomasi keyinroq shu yerga qo'shiladi.</div>`;
+      $$('[data-add]', box).forEach((sel) => { sel.onchange = act(async () => {
+        if (!sel.value) return;
+        const k = sel.dataset.add; const id = Number(sel.value);
+        neg = { ...neg, [k]: [...(neg[k] ?? []), id] };
+        await save(`${o.kinds[k]}: ${name(id)} qo'shildi`);
+      }); });
+      $$('[data-rm]', box).forEach((a) => { a.onclick = act(async (e) => {
+        e?.preventDefault?.();
+        const [k, idS] = a.dataset.rm.split(':'); const id = Number(idS);
+        neg = { ...neg, [k]: (neg[k] ?? []).filter((x) => x !== id) };
+        await save(`${o.kinds[k]}: ${name(id)} olib tashlandi`);
+      }); });
+    };
+    draw();
   },
 
   async sozlama(box) {

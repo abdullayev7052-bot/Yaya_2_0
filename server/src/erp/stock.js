@@ -348,7 +348,7 @@ export function negativeAlerts(db, ctx) {
     if (!w?.warn_negative) continue;
     const q = productBalance(db, { warehouseId: wh }, productId);
     if (q < -EPS) {
-      addAlert(db, 'stock.negative', `"${w.name}": ${productName(db, productId)} manfiy qoldiqqa tushdi (${q})`, { warehouseId: wh, productId, qty: q }, ctx.doc.id);
+      addAlert(db, 'stock.negative', `"${w.name}": ${productName(db, productId)} manfiy qoldiqqa tushdi (${q})`, { warehouseId: wh, productId, qty: q, kind: db.prepare('SELECT kind FROM products WHERE id = ?').get(productId)?.kind ?? null }, ctx.doc.id);
     }
   }
 }

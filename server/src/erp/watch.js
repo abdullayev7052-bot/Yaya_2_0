@@ -7,6 +7,11 @@ import { addAlert, holderName } from './stock.js';
 import { accrueSalaries } from './finance.js';
 
 const EPS = 0.0005;
+// Bildirishnomalar (2026-12-09): who gets a minus balance alert, by product kind —
+// { negative: { finished: [userIds], raw: [...] } } in settings 'erp_notify'. Nobody by default.
+export function notifySettings(db) {
+  try { const v = JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'erp_notify'").get()?.value ?? '{}'); return { negative: v.negative ?? {} }; } catch { return { negative: {} }; }
+}
 const APPROVAL_ALERTS = new Set(['prod.limit', 'stock.shortage']);
 const minutes = (iso) => (Date.now() - Date.parse(iso.endsWith('Z') || iso.includes('T') ? iso : `${iso.replace(' ', 'T')}Z`)) / 60000;
 const openAlert = (db, type, key, id) => db.prepare(`SELECT id FROM alerts WHERE type = ? AND resolved_at IS NULL AND json_extract(payload, '$.${key}') = ?`).get(type, id);
@@ -41,11 +46,14 @@ export function alertsFor(db, user, perms, { seen = true } = {}) {
     ${seen ? '' : 'AND id NOT IN (SELECT alert_id FROM alert_seen WHERE user_id = @u)'} ORDER BY id DESC LIMIT 100`).all(...(seen ? [] : [{ u: user.id }]))
     .map((a) => ({ ...a, payload: a.payload ? JSON.parse(a.payload) : null }));
   const keeps = new Set(db.prepare('SELECT warehouse_id FROM warehouse_keepers WHERE user_id = ?').all(user.id).map((r) => r.warehouse_id));
-  // 2026-12-07: a minus balance — only the keepers of that warehouse; something to approve or
+  // 2026-12-07: something to approve or
   // decide (shift over its limits, a count with a shortage) — only the leader (admin)
   const admin = !!user.owner || db.prepare("SELECT 1 FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? AND r.code = 'admin'").get(user.id);
+  const neg = notifySettings(db).negative;
+  const kindOf = (pid) => db.prepare('SELECT kind FROM products WHERE id = ?').get(pid)?.kind;
   return rows.filter((a) => {
-    if (a.type === 'stock.negative') return !!(a.payload?.warehouseId && keeps.has(a.payload.warehouseId));
+    // a minus balance: only the people set for that product kind in Bildirishnomalar (nobody by default)
+    if (a.type === 'stock.negative') return (neg[a.payload?.kind ?? kindOf(a.payload?.productId)] ?? []).includes(user.id);
     if (APPROVAL_ALERTS.has(a.type)) return !!admin;
     if (perms.has('alerts.view')) return true;
     return a.payload?.userIds?.includes(user.id) || (a.payload?.warehouseId && keeps.has(a.payload.warehouseId));

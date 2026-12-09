@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Bildirishnomalar: manfiy qoldiq faqat belgilangan xodimlarga, 2026-12-09
+- Omborlarda / bosqichlarda manfiy qoldiq bildirishnomasi endi hech kimga avtomatik bormaydi (ombor mas'uliga ham, monoblokka ham, rahbarga ham).
+- Admin → Ombor → **Bildirishnomalar** (Ombor boshqaruvi ruxsati): har mahsulot turi (Asosiy xomashyo, Xomashyo, Yarim tayyor, Idish / tara, Etiketka, Tayyor mahsulot, Qayta ishlangan, Boshqa) uchun bildirishnoma kimga borishini belgilash — "+ xodim qo'shish", ✕ bilan olib tashlash. Belgilanganlar uni ilovada (va monoblokda o'z nomi bilan kirganda) ko'radi.
+- Barcha ogohlantirishlar avvalgidek Ombor → Ogohlantirishlar ro'yxatida turadi; ombordagi "Manfiyga tushganda ogohlantirish" belgisi ham avvalgidek. "Kam qoldiq" keyinroq shu oynaga qo'shiladi.
+
 ## Quyma ombordan olinadi (oldingi bosqichda yo'q bo'lsa), Mayizli tvorog minusi tozalandi, 2026-12-09
 - Quyish / Qadoqlash: tex karta bo'yicha oldingi bosqichda bu quyma umuman yo'q bo'lsa (u yerdan hech narsa o'tmagan), quyma omborda bori bo'lsa o'sha ombordan olinadi: avval yetarli bo'lgan ombordan, bo'lmasa eng ko'p turganidan (o'sha ombor minusga tushadi). Bosqich minusga tushmaydi. Tayyor mahsulot ombori ham manba ("Omborda qoldirish" bilan qoldirilgan yoki o'sha yerga sotib olingan quyma). Hech qayerda yo'q bo'lsa — avvalgidek oldingi bosqich minusga.
 - Bir martalik: bosqichdagi "Mayizli tvorog KG" minus qoldig'i xarajatsiz nolga tushirildi (Foyda-zararga hech narsa yozilmaydi; undan qadoqlangan mahsulot tannarxi o'zgarmaydi). Hujjat turi "MQ — Minus qoldiqni tozalash".

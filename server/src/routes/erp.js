@@ -19,7 +19,7 @@ import { overview } from '../erp/overview.js';
 import { dashBalance, dashPnl, dashProduction, dashSales, dashStock } from '../erp/dashboard.js';
 import { resyncProduct } from '../erp/tex.js';
 import { OXLIQ_PLACE, oxliqShown, cancelOxliq, createOxliq, finishedQty, listOxliq, oxliqDetail, oxliqProducts } from '../erp/oxliq.js';
-import { alertsFor } from '../erp/watch.js';
+import { alertsFor, notifySettings } from '../erp/watch.js';
 import { EXPIRE_PLACE, freshQty, isFinishedPlace, toExpired } from '../erp/expire.js';
 
 const COST_KEYS = new Set(['cost', 'unit_cost', 'total_cost', 'amount', 'balance', 'loss', 'surplus', 'spread', 'spread_cost', 'suggest_cost', 'last_cost', 'cost_base']);
@@ -385,6 +385,25 @@ export default async function erpRoutes(app, { db }) {
     return { ok: true, warehouseId: milkWarehouse(db) };
   });
   // Where washed containers and labels go (Oxliq, Qayta ishlash, "Idishsiz" write-offs).
+  // Bildirishnomalar: which people get a minus balance alert for which product kind (nobody by default)
+  app.get('/settings/notify', need('stock.manage'), async () => ({
+    kinds: Object.fromEntries(Object.entries(PRODUCT_KINDS).filter(([k]) => k !== 'milk')),
+    users: db.prepare('SELECT id, name, login FROM users WHERE active = 1 AND COALESCE(is_test, 0) = 0 ORDER BY name').all(),
+    ...notifySettings(db),
+  }));
+  app.put('/settings/notify', need('stock.manage'), async (req, reply) => {
+    const raw = req.body?.negative ?? {};
+    const ok = new Set(db.prepare('SELECT id FROM users WHERE active = 1').all().map((u) => u.id));
+    const negative = {};
+    for (const [k, ids] of Object.entries(raw)) {
+      if (!PRODUCT_KINDS[k] || k === 'milk' || !Array.isArray(ids)) continue;
+      const list = [...new Set(ids.map(Number).filter((id) => ok.has(id)))];
+      if (list.length) negative[k] = list;
+    }
+    setSetting(db, 'erp_notify', JSON.stringify({ ...notifySettings(db), negative }));
+    log(req, 'settings.notify', { negative });
+    return notifySettings(db);
+  });
   app.put('/settings/washed-warehouse', need('stock.manage'), async (req, reply) => {
     const id = Number(req.body?.warehouseId);
     if (!db.prepare("SELECT 1 FROM warehouses WHERE id = ? AND active = 1 AND is_stage = 0 AND kind NOT IN ('vehicle', 'expired')").get(id)) return bad(reply, 'Omborni tanlang (bosqich yoki mashina emas)');
