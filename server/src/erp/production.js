@@ -797,6 +797,16 @@ function inputSource(db, { t, r, productId, qty, status = null }) {
   if (t.shift_id && sepProducts(db).has(productId) && bal(sepWarehouse(db, t.user_id)) >= qty - EPS) return { h: { warehouseId: sepWarehouse(db, t.user_id) } };
   const home = homeWarehouse(db, productId);
   const ownHome = STORE_KINDS.has(p?.kind) && home && !isStage(home);
+  // A semi-finished product (quyma) is sometimes bought or kept in a warehouse (Ombor turlari →
+  // Yarim tayyor): when the stage before cannot give it all, a warehouse — its own, or one
+  // the worker keeps — that has enough gives it, instead of pushing the stage below zero.
+  if (!ownHome && p?.kind === 'semi') {
+    const full = prevs.find((id) => bal(id) >= qty - EPS);
+    if (full) return { h: { warehouseId: full }, allowNeg: true };
+    const store = (id) => { const w = id && db.prepare('SELECT kind, active, is_stage FROM warehouses WHERE id = ?').get(id); return !!w && !!w.active && !w.is_stage && w.kind !== 'vehicle'; };
+    const stores = [...new Set([home, ...keptWarehouses(db, t.user_id)])].filter((w) => store(w) && !prevs.includes(w));
+    for (const w of stores) if (bal(w) >= qty - EPS) return { h: { warehouseId: w } };
+  }
   // made by the stage before: from there, below zero if more is used (only what lives at stages)
   const prevHas = ownHome ? null : prevs.find((id) => bal(id) > EPS) ?? (p?.kind === 'semi' ? prevs[0] : null);
   if (prevHas) return { h: { warehouseId: prevHas }, allowNeg: true };

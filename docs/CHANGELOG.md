@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yarim tayyor ombordan quyish, 2026-12-09
+- Quyish / Qadoqlash: yarim tayyor mahsulot (quyma, masalan sotib olingan Tvorog KG) oldingi bosqichda yetarli bo'lmasa, uning omboridan (Ombor turlari → Yarim tayyor) yoki ishchi mas'ul bo'lgan omborda yetarli bo'lsa o'sha yerdan olinadi — oldingi bosqich minusga tushmaydi. Hech qayerda yetarli bo'lmasa, avvalgidek oldingi bosqichdan (minusga).
+
 ## Ishlab chiqarish tuzatishlari, kassa, chek tahriri, 2026-12-09
 - Texnolog: tavsiya etilgan xomashyo qatorini ✕ bilan olib tashlash (↺ Qaytarish), o'rniga qidiruvdan boshqasini qo'shish; olib tashlangani sarflanmaydi.
 - Bugun → Boshlash / Ochish (Qopqoq yopish, Issiqxona, Sovuqxona, Qadoqlash, Tayyor mahsulot) to'g'ridan-to'g'ri miqdor oynasini ochadi.
