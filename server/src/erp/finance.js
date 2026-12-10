@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import {
   StockError, addIn, getDoc, holderName, nextNumber, pnl, r2, r3,
 } from './stock.js';
+import { needCash } from './cashlimit.js';
 import { balances as householdLedger } from '../ledger.js';
 import { memberChanged, pickCounterparty } from './counterparties.js';
 
@@ -77,7 +78,7 @@ export function createCashMove(db, b, { actor, userId }) {
   return run(db, 'cash_move', b, null, (uuid) => {
     const from = cashbox(db, b.fromId); const to = cashbox(db, b.toId); const amount = money(b.amount);
     if (from.id === to.id) throw new StockError('Bir kassaning o\'ziga o\'tkazib bo\'lmaydi');
-    if (cashboxBalance(db, from.id) < amount - 0.005) throw new StockError(`"${from.name}" da yetarli pul yo'q (${cashboxBalance(db, from.id)})`);
+    needCash(db, from.id, b.methodId, amount);
     const { doc, ctx } = newDoc(db, 'cash_move', { uuid, actor, userId, note: b.note });
     cash(db, ctx, from.id, -amount, b.methodId, 'move');
     cash(db, ctx, to.id, amount, b.methodId, 'move');
@@ -159,7 +160,7 @@ export function createVendorPayment(db, b, { actor, userId }) {
     const v = db.prepare('SELECT * FROM vendors WHERE id = ?').get(Number(b.vendorId));
     if (!v) throw new StockError('Yetkazib beruvchini tanlang');
     const box = cashbox(db, b.cashboxId); const amount = money(b.amount);
-    if (cashboxBalance(db, box.id) < amount - 0.005) throw new StockError(`"${box.name}" da yetarli pul yo'q (${cashboxBalance(db, box.id)})`);
+    needCash(db, box.id, b.methodId, amount);
     const { doc, ctx } = newDoc(db, 'vendor_pay', { uuid, actor, userId, note: b.note, vendorId: v.id });
     const before = vendorBalance(db, v.id);
     party(db, ctx, 'vendor', v.id, -amount, 'payment', null);
@@ -192,7 +193,7 @@ export function createStaffEntry(db, type, b, { actor, userId }) {
     if (type === 'staff_open' && (!Number.isFinite(amount) || amount === 0)) throw new StockError('Summani kiriting');
     if ((type === 'bonus' || type === 'fine') && !b.note) throw new StockError('Sababini yozing');
     const box = type === 'staff_pay' ? cashbox(db, b.cashboxId) : null;
-    if (box && cashboxBalance(db, box.id) < amount - 0.005) throw new StockError(`"${box.name}" da yetarli pul yo'q (${cashboxBalance(db, box.id)})`);
+    if (box) needCash(db, box.id, b.methodId, amount);
     const { doc, ctx } = newDoc(db, type, { uuid, actor, userId, note: b.note, toUser: u.id });
     const before = staffBalance(db, u.id);
     if (type === 'bonus') { party(db, ctx, 'staff', u.id, -amount, 'bonus', b.note); pnl(db, ctx, 'bonus', amount, `${holderName(db, { userId: u.id })}: ${b.note}`); }

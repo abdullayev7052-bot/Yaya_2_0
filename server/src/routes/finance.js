@@ -70,7 +70,8 @@ export default async function financeRoutes(app, { db }) {
   });
   app.patch('/cashboxes/:id', guard('finance.cash'), async (req) => {
     const id = Number(req.params.id);
-    db.prepare('UPDATE cashboxes SET name = COALESCE(?, name), active = COALESCE(?, active) WHERE id = ?').run(str(req.body?.name, 60), flag(req.body?.active), id);
+    db.prepare('UPDATE cashboxes SET name = COALESCE(?, name), active = COALESCE(?, active), allow_negative = COALESCE(?, allow_negative) WHERE id = ?').run(str(req.body?.name, 60), flag(req.body?.active), flag(req.body?.allowNegative), id);
+    if (req.body?.allowNegative != null) log(req, 'finance.cashbox', { id, allowNegative: !!req.body.allowNegative });
     if (Array.isArray(req.body?.keepers)) saveKeepers(id, req.body.keepers);
     return { ok: true };
   });

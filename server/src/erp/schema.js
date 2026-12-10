@@ -885,6 +885,7 @@ export function setupErp(db, addColumn) {
   for (const [c, def] of [['owner', 'TEXT'], ['region', 'TEXT'], ['lat', 'REAL'], ['lng', 'REAL'], ['agent_id', 'INTEGER REFERENCES users(id)'],
     ['next_visit', 'TEXT'], ['credit_limit', 'REAL'], ['code', 'TEXT']]) addColumn('customers', c, def);
   addColumn('cashboxes', 'kind', 'TEXT');
+  addColumn('cashboxes', 'allow_negative', 'INTEGER NOT NULL DEFAULT 0'); // may go below zero (cashlimit.js)
   addColumn('cashboxes', 'user_id', 'INTEGER REFERENCES users(id)');
   migratePartyTypes(db);
   // Mas'ul shaxs turlari: full (To'liq) / partial (Qisman, with its actions)

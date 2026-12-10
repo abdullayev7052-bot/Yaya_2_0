@@ -12,6 +12,7 @@
 //   their cashboxes, balances restored) — refused if the goods were already used.
 import { randomUUID } from 'node:crypto';
 import { StockError, addIn, cancelDocTx, getDoc, isCountPlace, nextNumber, pnl, r2, r3, takeOut } from './stock.js';
+import { naqdId, needCash } from './cashlimit.js';
 import { vendorBalance } from './finance.js';
 
 const fail = (msg) => { throw new StockError(msg); };
@@ -49,7 +50,6 @@ const party = (db, ctx, vendorId, amount, kind) => {
   if (Math.abs(amount) < 0.005) return;
   db.prepare("INSERT INTO party_entries (party_type, party_id, amount, kind, doc_id, at) VALUES ('vendor', ?, ?, ?, ?, ?)").run(vendorId, r2(amount), kind, ctx.doc.id, ctx.at);
 };
-const cashBal = (db, id) => r2(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ?').get(id).a);
 function vendorOf(db, id) {
   const v = db.prepare('SELECT * FROM vendors WHERE id = ? AND active = 1').get(Number(id));
   if (!v) fail("Ta'minotchini tanlang");
@@ -94,8 +94,8 @@ export function createSupplyPurchase(db, b, { actor, userId }) {
   for (const x of pays) {
     const box = db.prepare('SELECT * FROM cashboxes WHERE id = ? AND active = 1').get(x.cashboxId);
     if (!box) fail('Kassani tanlang');
-    const need = r2(pays.filter((y) => y.cashboxId === x.cashboxId).reduce((a, y) => a + y.amount, 0));
-    if (cashBal(db, box.id) < need - 0.005) fail(`"${box.name}" da yetarli pul yo'q (${cashBal(db, box.id)})`);
+    const mid = (y) => y.methodId ?? naqdId(db); // no method = Naqd
+    needCash(db, box.id, x.methodId, r2(pays.filter((y) => y.cashboxId === x.cashboxId && mid(y) === mid(x)).reduce((a, y) => a + y.amount, 0)));
     x.box = box.name;
   }
   return db.transaction(() => {

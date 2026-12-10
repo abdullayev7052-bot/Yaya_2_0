@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Kassa: pul to'lov usuli bo'yicha tekshiriladi, manfiyga ruxsat sozlamasi, 2026-12-10
+- "Yetarli pul yo'q" tekshiruvi endi kassaning umumiy qoldig'iga emas, **tanlangan to'lov usulining** qoldig'iga qaraydi (chiqim, kassadan kassaga, ta'minotchi / xodimga to'lov, xarid, savdodan qaytarish, bekor qilish). Masalan "Harajat"da 1 211 000 bo'lsa, boshqa usul minusda bo'lsa ham undan to'lash mumkin; aksincha, boshqa usuldagi pul yetmagan usulni yopmaydi. Xabarda usul nomi va qoldig'i yoziladi.
+- Moliya → Kassa → Kassalar → Tahrirlash: har kassa uchun **"Manfiyga tushishi mumkin"** (boshida o'chiq). Yoqilsa, pul yetmasa ham to'lov qilinadi; ro'yxatda "manfiyga ruxsat" belgisi turadi. Agent kassalariga tegishli emas.
+
 ## Bosqichda qolib ketgan qoldiqlar tozalandi, 2026-12-09
 - Bir martalik: Issiqxonadagi "Qatiq 5%" 1 dona va Sovuqxonadagi "Smetana 25%" −1 dona xarajatsiz nolga tushirildi — Foyda-zararga va boshqa hisob-kitoblarga hech narsa yozilmaydi (hujjat MQ — "Qoldiqni xarajatsiz tozalash").
 - Ichki: musbat qoldiqni ham xarajatsiz tozalash imkoni (o'z partiyalari bilan chiqadi).

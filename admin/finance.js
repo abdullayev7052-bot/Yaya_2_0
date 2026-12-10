@@ -81,7 +81,7 @@ views.finance = async (v) => {
         || '<tr><td colspan="9" class="muted">Bu davrda harakat yo\'q</td></tr>'}
     </tbody></table></div>
     <div class="card"><h2>Kassalar</h2><table><tbody>
-      ${o.boxes.map((b) => `<tr><td><a href="#cashbox?id=${b.id}">${esc(b.name)}</a>${b.is_main ? ' <span class="muted">(asosiy)</span>' : ''}</td><td class="num">${fmtMoney(b.balance)}</td>
+      ${o.boxes.map((b) => `<tr><td><a href="#cashbox?id=${b.id}">${esc(b.name)}</a>${b.is_main ? ' <span class="muted">(asosiy)</span>' : ''}${b.allow_negative ? ' <span class="badge warn">manfiyga ruxsat</span>' : ''}</td><td class="num">${fmtMoney(b.balance)}</td>
         <td>${o.canTypes ? `<button class="ghost small" data-cb="${b.id}">Tahrirlash</button>` : ''}</td></tr>`).join('')}
     </tbody></table>
       <p class="muted">Kompaniyada ikki kassa: Asosiy va Seh. Agentlar qo'lidagi naqd — Agent bo'limida, har agentning kartasida ("Agent to'lovi" bilan kassaga olinadi).
@@ -104,12 +104,14 @@ views.finance = async (v) => {
     const staff = (await loadMeta()).staff;
     const dlg = $('#dlg');
     dlg.innerHTML = `<form method="dialog"><h2>Kassa</h2><label>Nomi<input name="name" required value="${esc(cb.name)}"></label>
+      <label style="display:flex;flex-direction:row;align-items:flex-start;gap:8px;color:var(--text)"><input type="checkbox" name="allowNegative" style="width:auto;margin-top:3px" ${cb.allow_negative ? 'checked' : ''}>
+        <span>Manfiyga tushishi mumkin<br><span class="muted" style="font-size:13px">Yoqilsa, kassada pul yetmasa ham chiqim, o'tkazma va to'lov qilinadi (qoldiq minusga tushadi). O'chiq bo'lsa, tanlangan to'lov usulida pul yetishi shart.</span></span></label>
       <div id="keepEd"></div>
       <p class="err" id="dlgErr"></p><div class="actions"><button type="button" class="ghost" value="cancel">Bekor</button><button value="ok">Saqlash</button></div></form>`;
     const form = $('form', dlg); $('button[value=cancel]', dlg).onclick = () => dlg.close();
     const readKeepers = keeperEditor($('#keepEd', dlg), 'cashbox', staff, cb.keepers ?? []);
     form.onsubmit = async (e) => { e.preventDefault();
-      try { await finApi('PATCH', `/cashboxes/${cb.id}`, { name: form.elements.name.value, keepers: readKeepers() }); dlg.close(); route(); } catch (ex) { $('#dlgErr').textContent = ex.message; } };
+      try { await finApi('PATCH', `/cashboxes/${cb.id}`, { name: form.elements.name.value, allowNegative: form.elements.allowNegative.checked, keepers: readKeepers() }); dlg.close(); route(); } catch (ex) { $('#dlgErr').textContent = ex.message; } };
     dlg.showModal();
   };
   $$('[data-cb]', v).forEach((b) => { b.onclick = act(() => cbForm(boxes.find((x) => x.id === Number(b.dataset.cb)))); });

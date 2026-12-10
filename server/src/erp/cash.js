@@ -17,6 +17,7 @@ import { personBalance } from './pos.js';
 import { agentIds, ensureAgentCashbox } from './sales.js';
 import { supplierBalance } from '../ledger.js';
 import { getSetting, setSetting } from '../settings.js';
+import { methodBalance, naqdId, needCash } from './cashlimit.js';
 
 const fail = (m) => { throw new StockError(m); };
 const nowIso = () => new Date().toISOString();
@@ -179,7 +180,7 @@ function txParts(db, b) {
   if (!(amount > 0) || amount > 1e11) fail('Summani kiriting');
   const p = t.role ? partyRow(db, t.role, b.partyId) : null;
   if (t.role && !p) fail(`${CASH_ROLES[t.role]}ni tanlang`);
-  if (t.direction === 'out' && boxBalance(db, box.id) < amount - 0.005) fail(`"${box.name}" da yetarli pul yo'q (${boxBalance(db, box.id)})`);
+  if (t.direction === 'out') needCash(db, box.id, method.id, amount);
   const note = b.note ? String(b.note).trim().slice(0, 500) || null : null;
   return { t, box, method, amount, p, note };
 }
@@ -278,7 +279,7 @@ export function cancelCashTx(db, id, actor, reason) {
   if (!d || d.type !== 'cash_tx') fail('Topilmadi');
   if (d.status === 'cancelled') fail('Allaqachon bekor qilingan');
   const m = J(d.meta);
-  if (m.direction === 'in' && boxBalance(db, m.cashboxId) < m.amount - 0.005) fail(`Kassada yetarli pul yo'q (${boxBalance(db, m.cashboxId)}) — kirimni bekor qilib bo'lmaydi`);
+  if (m.direction === 'in') needCash(db, m.cashboxId, m.methodId, m.amount, " — kirimni bekor qilib bo'lmaydi");
   db.transaction(() => {
     cancelDocTx(db, d, actor, reason || 'Bekor qilindi');
     if (m.paymentId) db.prepare("UPDATE payments SET voided_at = datetime('now'), void_reason = ?, voided_by = ? WHERE id = ? AND voided_at IS NULL").run(reason || 'Kassa tranzaksiyasi bekor qilindi', actor, m.paymentId);
@@ -291,10 +292,6 @@ export function cancelCashTx(db, id, actor, reason) {
 // each difference is booked as "Kassa to'g'rilanishi" (a cash entry per method and a line
 // of profit and loss: more = income, less = expense). From then on the cashbox goes on
 // from those figures. lines: [{ methodId, target }] — only the methods that were filled.
-const methodBalance = (db, boxId, methodId) => {
-  const cash = naqdId(db);
-  return r2(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ? AND COALESCE(method_id, ?) = ?').get(boxId, cash, methodId).a);
-};
 export function createCashSet(db, b, { actor, userId }) {
   const uuid = String(b?.uuid || randomUUID()).slice(0, 80);
   const ex = db.prepare('SELECT * FROM docs WHERE uuid = ?').get(uuid);
@@ -339,19 +336,18 @@ export function cancelCashSet(db, id, actor, reason) {
   if (d.status === 'cancelled') fail('Allaqachon bekor qilingan');
   const m = J(d.meta);
   for (const l of m.lines ?? []) {
-    if (l.diff > 0.004 && methodBalance(db, m.cashboxId, l.methodId) < l.diff - 0.005) fail(`"${m.cashbox}" da ${l.method} yetarli emas — to'g'rilashni bekor qilib bo'lmaydi`);
+    if (l.diff > 0.004) needCash(db, m.cashboxId, l.methodId, l.diff, " — to'g'rilashni bekor qilib bo'lmaydi");
   }
   db.transaction(() => cancelDocTx(db, d, actor, reason || 'Bekor qilindi'))();
   return getDoc(db, id);
 }
 
 // ---------------------------------------------------------------- reading
-const naqdId = (db) => db.prepare("SELECT id FROM payment_methods WHERE name = 'Naqd'").get()?.id ?? null;
 // Every company cashbox with its balance split by payment method (no method = cash).
 export function cashOverview(db) {
   const methods = db.prepare('SELECT id, name, active FROM payment_methods ORDER BY sort, id').all();
   const cash = naqdId(db);
-  const boxes = db.prepare("SELECT id, name, kind, is_main FROM cashboxes WHERE active = 1 AND COALESCE(kind, '') <> 'agent' ORDER BY is_main DESC, id").all().map((b) => {
+  const boxes = db.prepare("SELECT id, name, kind, is_main, allow_negative FROM cashboxes WHERE active = 1 AND COALESCE(kind, '') <> 'agent' ORDER BY is_main DESC, id").all().map((b) => {
     const parts = new Map(db.prepare('SELECT COALESCE(method_id, ?) m, ROUND(SUM(amount), 2) a FROM cash_entries WHERE cashbox_id = ? GROUP BY COALESCE(method_id, ?)').all(cash, b.id, cash).map((r) => [r.m, r.a]));
     const by = methods.filter((m) => m.active || Math.abs(parts.get(m.id) ?? 0) >= 0.005).map((m) => ({ id: m.id, name: m.name, balance: r2(parts.get(m.id) ?? 0) }));
     return { ...b, balance: boxBalance(db, b.id), methods: by };

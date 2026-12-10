@@ -18,6 +18,7 @@ import { posReceiptHtml } from './loads.js';
 import { priceEditRule, priceEditRules, priceFor, priceTypeFor, priceableProducts, pricesFor } from './prices.js';
 import { memberChanged, pickCounterparty } from './counterparties.js';
 import { getSetting, setSetting } from '../settings.js';
+import { methodBalance, naqdId, needCash } from './cashlimit.js';
 import { saleWarehouse } from './production.js';
 
 const fail = (msg) => { throw new StockError(msg); };
@@ -187,7 +188,6 @@ export const posCashbox = (db) => {
 };
 const boxFor = (db, m) => (m === 'cash' ? posCashbox(db) : mainBox(db));
 const methodRow = (db, m) => methodId(db, m === 'cash' ? 'Naqd' : m === 'card' ? 'Karta' : "O'tkazma");
-const cashBal = (db, id) => r2(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ?').get(id).a);
 function cleanPayments(list) {
   const out = {};
   for (const x of Array.isArray(list) ? list : []) {
@@ -313,7 +313,7 @@ export function posReturn(db, b, { actor, userId, keepPrices = null }) {
     if (Math.abs(sum - total) > 0.005) fail(`Qaytariladigan pul jami summaga teng bo'lishi kerak: ${total} (kiritildi ${sum})`);
     for (const [m, a] of Object.entries(refunds)) {
       const box = boxFor(db, m);
-      if (cashBal(db, box) < a - 0.005) fail(`Kassada yetarli pul yo'q (${cashBal(db, box)})`);
+      needCash(db, box, methodRow(db, m), a);
     }
   }
   return db.transaction(() => {
@@ -369,15 +369,17 @@ export function editPosDoc(db, id, b, { actor, userId, any = false }) {
   const oldDoc = posDoc(db, id);
   const keepPrices = new Map(oldDoc.lines.map((l) => [l.product_id, l.price]));
   return db.transaction(() => {
+    const had = new Map(db.prepare('SELECT cashbox_id b, COALESCE(method_id, ?) m, SUM(amount) a FROM cash_entries GROUP BY 1, 2').all(naqdId(db)).map((r) => [`${r.b}:${r.m}`, r.a]));
     cancelDocTx(db, old, actor, 'Tahrirlandi');
     // no personId sent: the receipt keeps its customer (null = sent as "no customer")
     const body = { ...b, uuid, note: undefined, personId: b.personId === undefined ? old.person_id : b.personId };
     const d = old.type === 'sale'
       ? posSale(db, body, { actor, userId, any, keepPrices })
       : posReturn(db, { ...body, kind: b.kind ?? oldDoc.kind }, { actor, userId, keepPrices });
-    // no cashbox may end below zero (the old money went back, the new came in)
-    for (const e of db.prepare('SELECT DISTINCT cashbox_id FROM cash_entries WHERE doc_id IN (?, ?)').all(id, d.id)) {
-      if (cashBal(db, e.cashbox_id) < -0.005) fail(`Kassada yetarli pul yo'q (${cashBal(db, e.cashbox_id)})`);
+    // no payment method of a cashbox may end below zero by this edit (the old money went back,
+    // the new came in); one that was below zero already only must not get worse
+    for (const e of db.prepare('SELECT DISTINCT cashbox_id b, COALESCE(method_id, ?) m FROM cash_entries WHERE doc_id IN (?, ?)').all(naqdId(db), id, d.id)) {
+      if (methodBalance(db, e.b, e.m) < Math.min(0, had.get(`${e.b}:${e.m}`) ?? 0) - 0.005) needCash(db, e.b, e.m, 0);
     }
     const setMeta = (docId, patchObj) => {
       const m = J(db.prepare('SELECT meta FROM docs WHERE id = ?').get(docId).meta);
@@ -423,8 +425,8 @@ export function cancelPosDoc(db, id, reason, actor) {
   if (!d || d.source !== 'pos') fail('Hujjat topilmadi');
   if (d.status !== 'posted') fail('Bu hujjat allaqachon bekor qilingan');
   if (!String(reason ?? '').trim()) fail('Bekor qilish sababini yozing');
-  for (const e of db.prepare('SELECT cashbox_id, SUM(amount) a FROM cash_entries WHERE doc_id = ? GROUP BY cashbox_id').all(id)) {
-    if (e.a > 0 && cashBal(db, e.cashbox_id) < e.a - 0.005) fail(`Kassada yetarli pul yo'q (${cashBal(db, e.cashbox_id)}) — pulni qaytarib bo'lmaydi`);
+  for (const e of db.prepare('SELECT cashbox_id, method_id, SUM(amount) a FROM cash_entries WHERE doc_id = ? GROUP BY cashbox_id, method_id').all(id)) {
+    if (e.a > 0.004) needCash(db, e.cashbox_id, e.method_id, e.a, " — pulni qaytarib bo'lmaydi");
   }
   db.transaction(() => cancelDocTx(db, d, actor, String(reason).trim()))();
   return posDoc(db, id);
