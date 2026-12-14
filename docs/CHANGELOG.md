@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Kassa tayyor mahsulotni bosqichdan sotmaydi, 2026-12-14
+- 5.7 "Boshqa omborlardagi mahsulotni sotish" bilan ham **tayyor mahsulot** ishlab chiqarish bosqichlaridan (Quyish, Issiqxona, Sovuqxona, Qopqoq yopish...) olinmaydi — faqat omborlardan (Tayyor mahsulot ombori va boshqa omborlar). Kassadagi qoldiqqa ham bosqichdagisi qo'shilmaydi.
+- Omborlarda yetmasa — 5.7 siz holdagidek o'z omboridan (Tayyor mahsulot ombori) sotiladi. Bosqichdagi mahsulot bosqich xodimi keyingi joyga o'tkazmaguncha joyida qoladi, ularning sanog'i buzilmaydi.
+- Yarim tayyor va qayta ishlangan mahsulot avvalgidek istalgan ombor yoki bosqichdan sotiladi.
+
 ## Kassa: pul to'lov usuli bo'yicha tekshiriladi, manfiyga ruxsat sozlamasi, 2026-12-10
 - "Yetarli pul yo'q" tekshiruvi endi kassaning umumiy qoldig'iga emas, **tanlangan to'lov usulining** qoldig'iga qaraydi (chiqim, kassadan kassaga, ta'minotchi / xodimga to'lov, xarid, savdodan qaytarish, bekor qilish). Masalan "Harajat"da 1 211 000 bo'lsa, boshqa usul minusda bo'lsa ham undan to'lash mumkin; aksincha, boshqa usuldagi pul yetmagan usulni yopmaydi. Xabarda usul nomi va qoldig'i yoziladi.
 - Moliya → Kassa → Kassalar → Tahrirlash: har kassa uchun **"Manfiyga tushishi mumkin"** (boshida o'chiq). Yoqilsa, pul yetmasa ham to'lov qilinadi; ro'yxatda "manfiyga ruxsat" belgisi turadi. Agent kassalariga tegishli emas.

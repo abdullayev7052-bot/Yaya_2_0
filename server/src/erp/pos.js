@@ -79,11 +79,16 @@ export const posPrice = (db, productId, personId = null) => priceFor(db, product
 // (sales.pos_any) also every other warehouse and production stage — never an agent's
 // vehicle, the expired-goods / Vozvrat warehouse, the milk warehouse (milk goes to sale only
 // through the technologist's Sotuvga o'tkazish, so the shift counts it) or a deleted one.
+// A finished product is never taken from a production stage (Quyish, Issiqxona, Sovuqxona,
+// Qopqoq yopish...): it is sold only once it is moved on to a warehouse, so the stage keepers'
+// counts stay right (user request 2026-12-14). Semi-finished / reprocessed goods still may.
 function salePlaces(db, productId, any) {
   const home = saleWarehouse(db, productId);
   if (!any) return home ? [home] : [];
+  const finished = db.prepare('SELECT kind FROM products WHERE id = ?').get(productId)?.kind === 'finished';
   const others = db.prepare(`SELECT id FROM warehouses WHERE active = 1 AND COALESCE(deleted, 0) = 0
-    AND kind NOT IN ('vehicle', 'expired', 'raw_milk') AND COALESCE(stage_code, '') <> 'returns' AND id <> ? ORDER BY is_stage, sort, id`).all(home ?? 0).map((w) => w.id);
+    AND kind NOT IN ('vehicle', 'expired', 'raw_milk') AND COALESCE(stage_code, '') <> 'returns' AND id <> ?
+    ${finished ? "AND (is_stage = 0 OR stage_code = 'finished')" : ''} ORDER BY is_stage, sort, id`).all(home ?? 0).map((w) => w.id);
   return home ? [home, ...others] : others;
 }
 // The one place a till line is taken from: the first holding the whole quantity, else

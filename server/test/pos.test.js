@@ -145,6 +145,12 @@ test('POS 5.7: semi-finished and reprocessed goods are priced and sold from any 
   assert.deepEqual([qty(fin, p1), qty(other, p1)], [5, 10]);
   await ok(call(app, 'POST', '/api/erp/sales/pos/sale', any, { lines: [{ productId: p1, qty: 8 }], payments: [{ method: 'cash', amount: 8 * 12000 }] }), 'other');
   assert.deepEqual([qty(fin, p1), qty(other, p1)], [5, 2]);
+  // a finished product sitting at a production stage is not sold from there, even with 5.7
+  await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: pour }, lines: [{ productId: p1, qty: 30, unitCost: 6000 }] }), 'p1 at the stage');
+  assert.equal((await ok(call(app, 'GET', '/api/erp/sales/pos/products', any), 'list 7b')).find((x) => x.id === p1).stock, 7, 'the stage is not counted');
+  // too little in the warehouses: as without 5.7, the own warehouse is used (it goes below zero), never the stage
+  await ok(call(app, 'POST', '/api/erp/sales/pos/sale', any, { lines: [{ productId: p1, qty: 20 }], payments: [{ method: 'cash', amount: 20 * 12000 }] }), 'short');
+  assert.deepEqual([qty(fin, p1), qty(pour, p1)], [-15, 30], 'the stage keeps its goods');
   // a clean return of the stage product goes back where it was sold from
   await ok(call(app, 'POST', '/api/erp/sales/pos/return', any, { kind: 'clean', lines: [{ productId: semi, qty: 1 }], payments: [{ method: 'cash', amount: 9000 }] }), 'return');
   assert.equal(qty(pour, semi), 19);
