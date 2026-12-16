@@ -100,31 +100,50 @@ export function recipeDetail(db, id) {
 // recipe's (or join it, 1 per unit, when the recipe has none).
 export const PACK_KINDS = new Set(['pack', 'label']);
 
-// Pouring / packing limit (one range for each stage for now): how far one unit may be
-// from the product's netto weight, in grams — e.g. 400 g, -10 / +20 → 390…420 g a unit.
-// kind 'pour' → settings.pour_limit, 'pack' → settings.pack_limit (its own values).
-export const POUR_LIMIT_DEFAULT = { minus: 10, plus: 20 };
-const limitKey = (kind) => (kind === 'pack' ? 'pack_limit' : 'pour_limit');
-export function pourLimit(db, kind = 'pour') {
-  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(limitKey(kind));
-  if (!row) return POUR_LIMIT_DEFAULT;
-  const v = J(row.value);
-  return v && (v.minus != null || v.plus != null) ? v : null;
+// Quyish / Qadoqlash limitlari: each product's own lightest and heaviest unit, in grams
+// (products.unit_min_g / unit_max_g; a variant without its own takes its parent's). Empty = no limit.
+export function unitLimit(db, productId) {
+  const p = db.prepare(`SELECT COALESCE(p.unit_min_g, q.unit_min_g) AS min, COALESCE(p.unit_max_g, q.unit_max_g) AS max
+    FROM products p LEFT JOIN products q ON q.id = p.parent_id WHERE p.id = ?`).get(Number(productId) || 0);
+  return p && (p.min != null || p.max != null) ? p : null;
 }
-export function setPourLimit(db, { minus, plus }, kind = 'pour') {
-  const num = (x) => (x === '' || x == null ? null : Number(x));
-  const v = { minus: num(minus), plus: num(plus) };
-  for (const x of [v.minus, v.plus]) if (x != null && !(x >= 0)) throw new StockError("Limit gramm bo'lib, manfiy bo'lmasin");
-  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(limitKey(kind), JSON.stringify(v));
-  return pourLimit(db, kind);
+// The same for the app's screens: grams below / above a reference weight (the netto, if written).
+export function pourLimit(db, productId) {
+  const netto = db.prepare('SELECT netto_g FROM products WHERE id = ?').get(Number(productId) || 0)?.netto_g ?? null;
+  const lim = unitLimit(db, productId);
+  if (!lim) return { pour_limit: null, out_netto_g: netto };
+  const ref = netto > 0 ? netto : lim.max ?? lim.min;
+  return { pour_limit: { minus: lim.min == null ? null : r3(ref - lim.min), plus: lim.max == null ? null : r3(lim.max - ref) }, out_netto_g: ref };
+}
+// Every product whose Tex karta has Quyish or Qadoqlash.
+export function listUnitLimits(db) {
+  return db.prepare(`SELECT p.id, p.name, p.unit, p.category, p.netto_g, p.unit_min_g AS min, p.unit_max_g AS max, w.stage_code AS stage, w.name AS stage_name
+    FROM product_stages ps JOIN products p ON p.id = ps.product_id JOIN warehouses w ON w.id = ps.stage_id
+    WHERE p.active = 1 AND w.active = 1 AND w.stage_code IN ('pour', 'pack') GROUP BY p.id ORDER BY w.sort, p.name`).all();
+}
+export function saveUnitLimits(db, items) {
+  if (!Array.isArray(items) || !items.length) throw new StockError("O'zgarish yo'q");
+  const known = new Map(listUnitLimits(db).map((p) => [p.id, p]));
+  return db.transaction(() => items.map((x) => {
+    const p = known.get(Number(x.productId));
+    if (!p) throw new StockError("Mahsulot topilmadi yoki Tex kartasida Quyish / Qadoqlash yo'q");
+    const [min, max] = [x.min, x.max].map((v) => {
+      if (v === '' || v == null) return null;
+      const n = Number(v);
+      if (!(n > 0 && Number.isFinite(n))) throw new StockError(`"${p.name}": vazn grammda, 0 dan katta bo'lsin`);
+      return r3(n);
+    });
+    if (min != null && max != null && min > max) throw new StockError(`"${p.name}": minimal vazn maksimaldan katta bo'lmasin`);
+    db.prepare('UPDATE products SET unit_min_g = ?, unit_max_g = ? WHERE id = ?').run(min, max, p.id);
+    return { id: p.id, name: p.name, min, max };
+  }))();
 }
 // The allowed number of units for this much quyma (kg); null when there is no limit.
-export function pourRange(lim, nettoG, quymaKg) {
-  if (!lim || !(nettoG > 0) || !(quymaKg > 0)) return null;
-  const lo = lim.minus != null ? nettoG - lim.minus : null;
-  const hi = lim.plus != null ? nettoG + lim.plus : null;
+export function pourRange(lim, quymaKg) {
+  if (!lim || !(quymaKg > 0)) return null;
+  const { min: lo, max: hi } = lim;
   const g = quymaKg * 1000;
-  return { lo, hi, min: hi ? Math.ceil(g / hi - 1e-9) : 1, max: lo > 0 ? Math.floor(g / lo + 1e-9) : null };
+  return { lo, hi, min: hi != null ? Math.ceil(g / hi - 1e-9) : 1, max: lo != null ? Math.floor(g / lo + 1e-9) : null };
 }
 export function texApply(db, r, productId) {
   if (!r || r.kind !== 'pour' || !productId) return r;
@@ -1008,7 +1027,7 @@ export function completeTask(db, taskId, body, { actor, approve = false }) {
     if (r.kind === 'pour' || r.kind === 'pack') {
       const p = product(db, outputs[0].productId);
       const kg = r3(inputs.filter((l) => !PACK_KINDS.has(product(db, l.productId)?.kind)).reduce((a, l) => a + weightKg(product(db, l.productId), l.qty), 0));
-      const pr = pourRange(pourLimit(db, r.kind), p?.netto_g, kg);
+      const pr = pourRange(unitLimit(db, p?.id), kg);
       const n = outputs[0].qty;
       if (pr && (n < pr.min || (pr.max != null && n > pr.max))) {
         const per = Math.round((kg * 1000) / n);
@@ -1361,7 +1380,7 @@ export function deleteActiveWork(db, actor, { stage, userId = null }) {
   })();
 }
 
-function closeAlerts(db, key, id, actor) {
+export function closeAlerts(db, key, id, actor) {
   db.prepare(`UPDATE alerts SET resolved_at = datetime('now'), resolved_by = ? WHERE type = 'prod.limit' AND resolved_at IS NULL
     AND json_extract(payload, '$.${key}') = ?`).run(actor, id);
 }

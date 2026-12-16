@@ -259,7 +259,7 @@ export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove 
 
 // Partiya cards already written / accepted, folded until pressed.
 function CardList({ title, items, onPick }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(items.some((x) => x.sort === 0 && x.limit_state === 'rejected'));
   return (
     <View style={{ borderTopWidth: 1, borderColor: C.line, paddingTop: 6 }}>
       <Pressable onPress={() => setOpen(!open)} style={({ pressed }) => [{ paddingVertical: 6 }, pressed && { opacity: 0.6 }]}>
@@ -270,6 +270,8 @@ function CardList({ title, items, onPick }) {
           <View style={{ flex: 1 }}>
             <Text style={s.text}>{x.product}</Text>
             <Text style={s.muted}>{x.label} · {fmtDT(x.at)}</Text>
+            {x.sort === 0 && x.limit_state === 'wait' && <Text style={{ color: C.warn }}>Vazni: rahbar tasdig'ini kutmoqda</Text>}
+            {x.sort === 0 && x.limit_state === 'rejected' && <Text style={{ color: C.err }}>Rahbar rad etdi{x.limit_answer ? `: ${x.limit_answer}` : ''}. Sonini tuzating</Text>}
           </View>
           <Text style={[s.text, { fontWeight: '700' }]}>{fmtQty(x.qty)} {x.unit}</Text>
           <Text style={{ color: C.accent }}>✎</Text>
@@ -657,7 +659,7 @@ export function TaskScreen({ id, onBack, onDone }) {
         ) : <Text style={s.muted}>Quymadan {fmtQty(fillLeft)} kg qoladi</Text>)}
         {pr && editable && <Text style={{ color: pourBad ? C.err : C.muted }}>Ruxsat: {pr.min} – {pr.max ?? '∞'} dona ({pr.lo ?? 0}–{pr.hi ?? '∞'} gr donasiga)</Text>}
         {!!warn && editable && <View style={[s.card, { borderColor: C.err, gap: 4 }]}><Text style={{ color: C.err, fontWeight: '700' }}>{warn}</Text>
-          <Text style={s.muted}>{t.batch_mode ? '"Baribir saqlash" bosilsa — keyingi bosqichga o\'tadi, omborchi qabul qilayotganda bu belgi ko\'rinadi.' : '"Baribir saqlash" bosilsa — admin tasdig\'iga boradi. Tasdiqlansa keyingi bosqichga o\'tadi, rad etilsa hammasi shu bosqichda qoladi.'}</Text></View>}
+          <Text style={s.muted}>{t.batch_mode ? '"Baribir saqlash" bosilsa — keyingi bosqichga o\'tadi, lekin rahbar vaznni tasdiqlamaguncha omborga qabul qilinmaydi.' : '"Baribir saqlash" bosilsa — admin tasdig\'iga boradi. Tasdiqlansa keyingi bosqichga o\'tadi, rad etilsa hammasi shu bosqichda qoladi.'}</Text></View>}
         {editable && <Btn title={busy ? '...' : warn ? (count > 0 ? `Baribir saqlash (${count})` : 'Baribir saqlash') : 'Yakunlash'} kind={warn ? 'warn' : undefined} onPress={finish}
           disabled={busy || (!!warn && count > 0) || !(outWeight > 0 || outs.some((o) => toNumber(out[o.productId] || 0) > 0))} />}
         {t.fixable && (t.user_id === me?.id || api.can('prod.approve')) && <FixCard t={t} onDone={onDone} />}

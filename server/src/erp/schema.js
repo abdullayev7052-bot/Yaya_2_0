@@ -788,6 +788,9 @@ export const PRODUCT_COLUMNS = [['photo', 'TEXT'],
   ['barcode', 'TEXT'],
   ['category', 'TEXT'],
   ['netto_g', 'REAL'],
+  // Quyish / Qadoqlash limitlari: the lightest and heaviest one unit may come out, grams
+  ['unit_min_g', 'REAL'],
+  ['unit_max_g', 'REAL'],
   ['brutto_g', 'REAL'],
   ['volume', 'REAL'],
   ['volume_unit', 'TEXT'],
@@ -861,6 +864,23 @@ export const SHAPES = { round: 'Dumaloq', rect: 'To\'rtburchak', other: 'Boshqa'
 const SEED_UNITS = [['kg', 'kg', 3], ['gramm', 'g', 0], ['litr', 'l', 3], ['dona', 'dona', 0]];
 const SEED_REASONS = [['Singan', 'company'], ['Yo\'qolgan', 'company'], ['To\'kilgan', 'staff'], ['Muddati o\'tgan', 'company'], ['Boshqa', 'company']];
 
+// Once (2026-12-16): the one range for all (netto −10 / +20 g) became each product's own limit;
+// the products start with what the old range allowed them, so nobody is left without a limit.
+export function migrateUnitLimits(db) {
+  if (db.prepare("SELECT 1 FROM settings WHERE key = 'unit_limits'").get()) return;
+  for (const code of ['pour', 'pack']) {
+    const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(`${code}_limit`);
+    const { minus, plus } = row ? JSON.parse(row.value) ?? {} : { minus: 10, plus: 20 };
+    const g = (x) => (x > 0 ? Math.round(x * 1000) / 1000 : null);
+    for (const p of db.prepare(`SELECT DISTINCT p.id, p.netto_g FROM products p JOIN product_stages ps ON ps.product_id = p.id JOIN warehouses w ON w.id = ps.stage_id
+      WHERE w.stage_code = ? AND p.netto_g > 0 AND p.unit_min_g IS NULL AND p.unit_max_g IS NULL`).all(code)) {
+      db.prepare('UPDATE products SET unit_min_g = ?, unit_max_g = ? WHERE id = ?').run(minus == null ? null : g(p.netto_g - minus), plus == null ? null : g(p.netto_g + plus), p.id);
+    }
+  }
+  db.prepare("INSERT INTO settings (key, value) VALUES ('unit_limits', '1')").run();
+  db.prepare("DELETE FROM settings WHERE key IN ('pour_limit', 'pack_limit')").run();
+}
+
 export function setupErp(db, addColumn) {
   migratePnlLines(db);
   db.exec(ERP_SCHEMA);
@@ -883,6 +903,10 @@ export function setupErp(db, addColumn) {
   }
   migrateRecipeKinds(db);
   addColumn('recipes', 'max_minutes', 'REAL');
+  // A Partiya card outside its weight limit: 'wait' (the leader decides), 'ok', 'rejected'
+  addColumn('prod_batches', 'limit_state', 'TEXT');
+  addColumn('prod_batches', 'limit_by', 'TEXT');
+  addColumn('prod_batches', 'limit_answer', 'TEXT');
   // Reprocessing outputs (stage 5): quantity per input unit (NULL = the input's netto
   // weight in kg), allowed range per unit, and which output is the container.
   for (const [c, def] of [['per_unit', 'REAL'], ['min_per_unit', 'REAL'], ['max_per_unit', 'REAL'], ['is_container', 'INTEGER NOT NULL DEFAULT 0']]) addColumn('recipe_outputs', c, def);

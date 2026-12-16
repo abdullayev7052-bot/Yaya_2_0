@@ -201,13 +201,22 @@ views['prod-shift'] = async (v) => {
 
 views['prod-approvals'] = async (v) => {
   const a = await prodApi('GET', '/approvals');
-  v.innerHTML = `<div class="card"><h2>Limitdan chiqqan topshiriqlar</h2>${a.tasks.length ? taskTable(a.tasks, { actions: true }) : '<p class="muted">Yo\'q</p>'}</div>
+  v.innerHTML = `${a.batches.length ? `<div class="card table-wrap"><h2>Vazni limitdan chiqqan partiyalar</h2><table><thead><tr><th>Partiya</th><th>Mahsulot</th><th>Kim</th><th class="num">Soni</th><th>Vazni</th><th></th></tr></thead><tbody>
+      ${a.batches.map((b) => `<tr><td><a href="#" data-batch="${b.id}">${esc(b.label)}</a><div class="muted">${fmtDate(b.created_at)}</div></td><td>${esc(b.product)}<div class="muted">${b.inputs.filter((l) => l.unit !== 'dona').map((l) => `${esc(l.product)} ${fmtNum(l.qty, 3)} ${esc(l.unit)}`).join(', ')}</div></td>
+        <td>${esc(b.steps[0].user_name ?? '')}</td><td class="num"><b>${fmtNum(b.steps[0].qty, 3)}</b></td><td class="warn">${esc(b.limit_note)}</td>
+        <td><button class="small" data-lok="${b.id}">Tasdiqlash</button> <button class="ghost small" data-lno="${b.id}">Rad etish</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+    <div class="card"><h2>Limitdan chiqqan topshiriqlar</h2>${a.tasks.length ? taskTable(a.tasks, { actions: true }) : '<p class="muted">Yo\'q</p>'}</div>
     <div class="card"><h2>Yo'qotishi limitdan oshgan smenalar</h2>
     ${a.shifts.map((s) => `<div style="border-bottom:1px solid var(--line);padding:8px 0"><div class="row" style="justify-content:space-between;align-items:center">
       <b><a href="#prod-shift?id=${s.id}">${esc(s.label)}</a> · ${esc(s.user_name)}</b>
       <div><button class="small" data-sapprove="${s.id}">Tasdiqlash</button> <button class="ghost small" data-sreject="${s.id}">Rad etish</button></div></div>
       ${(s.close_data?.over ?? []).map((o) => `<div class="warn">${esc(o.reason)}: ${fmtNum(o.qty, 3)} — ruxsat ${typeof o.allowed === 'number' ? fmtNum(o.allowed, 3) : esc(o.allowed)}</div>`).join('')}
       <div class="muted">Ishlatilgan sut ${fmtNum(s.close_data?.milk?.used, 3)} kg · o'lchab qolgan ${fmtNum(s.close_data?.counted, 3)} kg${s.close_data?.sepMilk ? ` · separatsiya ${fmtNum(s.close_data.sepMilk, 3)} kg` : ''}</div></div>`).join('') || '<p class="muted">Yo\'q</p>'}</div>`;
+  $$('[data-batch]', v).forEach((x) => { x.onclick = act(async (e) => { e.preventDefault(); await batchDialog(Number(x.dataset.batch)); }); });
+  $$('[data-lok]', v).forEach((x) => { x.onclick = act(async () => { await prodApi('POST', `/batches/${x.dataset.lok}/limit-approve`, {}); flash('Tasdiqlandi — endi omborchi qabul qila oladi'); route(); }); });
+  $$('[data-lno]', v).forEach((x) => { x.onclick = () => openForm({ title: 'Rad etish', danger: true, submit: 'Rad etish',
+    intro: '<p class="muted">Partiya quygan xodimga qaytadi: u sonini tuzatadi. Ungacha omborga qabul qilinmaydi.</p>',
+    fields: [{ name: 'note', label: 'Sabab', required: true }], onSubmit: (d) => prodApi('POST', `/batches/${x.dataset.lno}/limit-reject`, d) }); });
   bindApprovals(v);
 };
 
@@ -492,7 +501,7 @@ views['prod-wages'] = async (v) => {
 
 // ------------------------------------------------------------------ stages and maps
 views['prod-stages'] = async (v) => {
-  const [stages, meta, products, lim, packLim] = await Promise.all([prodApi('GET', '/stages?all=1'), loadMeta(), api('GET', '/products?stock=1', null, '/api/erp'), prodApi('GET', '/pour-limit'), prodApi('GET', '/pack-limit')]);
+  const [stages, meta, products] = await Promise.all([prodApi('GET', '/stages?all=1'), loadMeta(), api('GET', '/products?stock=1', null, '/api/erp')]);
   const manage = can('prod.manage');
   const finished = products.filter((p) => p.kind === 'finished' && !p.parent_id);
   const live = stages.filter((s) => s.active);
@@ -508,20 +517,6 @@ views['prod-stages'] = async (v) => {
       <td style="white-space:nowrap">${manage ? `<button class="ghost small" data-up="${s.id}" ${i ? '' : 'disabled'}>↑</button><button class="ghost small" data-down="${s.id}" ${i < stages.length - 1 ? '' : 'disabled'}>↓</button>
         <button class="ghost small" data-st="${s.id}">Tahrirlash</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div></div>
-    <div class="card"><h2>Quyish limiti</h2>
-      <p class="muted">Quyuvchi 1 donaga mahsulot nettosidan qancha kam yoki ko'p quyishi mumkin (gramm). Masalan netto 400 gr, −10 / +20 → 390–420 gr:
-        40 kg quymadan 96–102 dona chiqishi kerak. Chegaradan chiqsa xodimga ogohlantirish chiqadi; "Baribir saqlash" bossa — sizning tasdig'ingizga keladi
-        (<a href="#prod-approvals">Tasdiqlash</a>). Hozircha hamma mahsulotga bitta diapazon. Bo'sh qoldirilsa — limit yo'q.</p>
-      ${manage ? `<form id="pourLim" class="row"><label>Kam, gr<input name="minus" type="number" min="0" step="any" value="${lim.minus ?? ''}" style="width:110px"></label>
-        <label>Ko'p, gr<input name="plus" type="number" min="0" step="any" value="${lim.plus ?? ''}" style="width:110px"></label><button>Saqlash</button></form>`
-        : `<p>−${lim.minus ?? '—'} gr / +${lim.plus ?? '—'} gr</p>`}</div>
-    <div class="card"><h2>Qadoqlash limiti</h2>
-      <p class="muted">Qadoqlovchi kg / quyma mahsulotni Tex kartadagi idishga qadoqlaganda 1 donaga nettodan qancha kam yoki ko'p solishi mumkin (gramm) — quyish limitidan alohida.
-        Masalan tvorog netto 500 gr, −5 / +15 → 495–515 gr. Qoida quyishdagidek: chegaradan chiqsa ogohlantirish, "Baribir saqlash" — <a href="#prod-approvals">Tasdiqlash</a>ga.
-        Idish va etiketka chiqqan dona soniga qarab ombordan avtomatik yechiladi. Bo'sh qoldirilsa — limit yo'q.</p>
-      ${manage ? `<form id="packLim" class="row"><label>Kam, gr<input name="minus" type="number" min="0" step="any" value="${packLim.minus ?? ''}" style="width:110px"></label>
-        <label>Ko'p, gr<input name="plus" type="number" min="0" step="any" value="${packLim.plus ?? ''}" style="width:110px"></label><button>Saqlash</button></form>`
-        : `<p>−${packLim.minus ?? '—'} gr / +${packLim.plus ?? '—'} gr</p>`}</div>
     <div class="card"><h2>Tex kartalar (tayyor mahsulotlar)</h2>
       <p class="muted">Har bir <b>tayyor</b> mahsulot qaysi bosqichlardan o'tishi va har bir o'zgaradigan bosqichda qaysi tarkib ishlashi.
         "Ishlab chiqarish" yoqilsa — mahsulotning <b>quymasi</b> (quyma tarkibi) tanlanadi: bir quymadan bir nechta tayyor mahsulot chiqishi mumkin.
@@ -554,18 +549,6 @@ views['prod-stages'] = async (v) => {
     };
     dlg.showModal();
   };
-  $('#pourLim', v) && ($('#pourLim', v).onsubmit = act(async (e) => {
-    e.preventDefault();
-    const f = e.target.elements;
-    await prodApi('PUT', '/pour-limit', { minus: f.minus.value, plus: f.plus.value });
-    flash('Quyish limiti saqlandi');
-  }));
-  $('#packLim', v) && ($('#packLim', v).onsubmit = act(async (e) => {
-    e.preventDefault();
-    const f = e.target.elements;
-    await prodApi('PUT', '/pack-limit', { minus: f.minus.value, plus: f.plus.value });
-    flash('Qadoqlash limiti saqlandi');
-  }));
   $('#newSt', v)?.addEventListener('click', () => stEdit());
   $$('[data-st]', v).forEach((b) => { b.onclick = () => stEdit(stages.find((s) => s.id === Number(b.dataset.st))); });
   const move = (id, dir) => act(async () => {
@@ -624,6 +607,32 @@ async function texCard(productId) {
 }
 
 // ------------------------------------------------------------------ Reja (plan)
+// ------------------------------------------------------------------ Quyish / qadoqlash limitlari
+// Each product's lightest and heaviest unit, in grams: the worker cannot finish outside it
+// without "Baribir saqlash", which waits for Tasdiqlash.
+views['prod-limits'] = async (v) => {
+  const list = await prodApi('GET', '/unit-limits');
+  const manage = can('prod.manage');
+  const none = list.filter((p) => p.min == null && p.max == null).length;
+  const groups = [...new Set(list.map((p) => p.stage))].map((c) => list.filter((p) => p.stage === c));
+  v.innerHTML = `<div class="card"><h2>Quyish / qadoqlash limitlari</h2>
+      <p class="muted">1 dona mahsulot eng kam va eng ko'p necha gramm chiqishi mumkin. Misol: 390–420 gr bo'lsa, 40 kg quymadan 96–102 dona chiqishi kerak.
+        Xodim limitdan tashqari son yozsa, ogohlantirish chiqadi. "Baribir saqlash"ni bossa, ish <a href="#prod-approvals">Tasdiqlash</a>ga tushadi va siz tasdiqlamaguncha omborga qabul qilinmaydi.</p>
+      ${none ? `<p class="warn">${none} ta mahsulotga limit qo'yilmagan — ularda istalgan son o'tib ketadi.</p>` : ''}
+      <div class="row" style="align-items:end"><label style="flex:1">Qidirish<input id="q" type="search" placeholder="Mahsulot nomi"></label>${manage ? '<button id="save" disabled>Saqlash</button>' : ''}</div></div>
+    ${groups.map((rows) => `<div class="card table-wrap"><h2>${esc(rows[0].stage_name)}</h2><table><thead><tr><th>Mahsulot</th><th class="num">Netto, gr</th><th class="num">Minimal vazn, gr</th><th class="num">Maksimal vazn, gr</th></tr></thead><tbody>
+      ${rows.map((p) => `<tr data-p="${p.id}" data-n="${esc(p.name.toLowerCase())}"><td><b>${esc(p.name)}</b>${p.min == null && p.max == null ? ` <span class="warn">limit yo'q</span>` : ''}</td><td class="num muted">${p.netto_g == null ? '—' : fmtNum(p.netto_g, 3)}</td>
+        ${['min', 'max'].map((k) => `<td class="num">${manage ? `<input data-k="${k}" type="number" min="0" step="any" value="${p[k] ?? ''}" style="width:110px">` : p[k] == null ? '—' : fmtNum(p[k], 3)}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></div>`).join('') || `<div class="card muted">Tex kartasida Quyish yoki Qadoqlash bosqichi bor mahsulot yo'q.</div>`}`;
+  const was = Object.fromEntries(list.map((p) => [p.id, p]));
+  const changed = () => $$('tr[data-p]', v).map((tr) => ({ productId: Number(tr.dataset.p), min: $('[data-k=min]', tr).value, max: $('[data-k=max]', tr).value }))
+    .filter((x) => x.min !== String(was[x.productId].min ?? '') || x.max !== String(was[x.productId].max ?? ''));
+  $('#q', v).oninput = (e) => { const q = e.target.value.trim().toLowerCase(); $$('tr[data-p]', v).forEach((tr) => { tr.hidden = !tr.dataset.n.includes(q); }); };
+  if (!manage) return;
+  $$('[data-k]', v).forEach((el) => { el.oninput = () => { const n = changed().length; $('#save', v).disabled = !n; $('#save', v).textContent = n ? `Saqlash (${n})` : 'Saqlash'; }; });
+  $('#save', v).onclick = act(async () => { const items = changed(); await prodApi('PUT', '/unit-limits', { items }); flash(`Limitlar saqlandi: ${items.length} ta mahsulot`); route(); });
+};
+
 views['prod-plans'] = async (v) => {
   const q = hashParams();
   const today = todayLocal();
@@ -738,7 +747,7 @@ views['prod-batches'] = async (v) => {
       ${f.status === 'open' ? '' : `<div class="row" style="margin-top:8px"><label>Dan <input type="date" id="from" value="${f.from}"></label><label>Gacha <input type="date" id="to" value="${f.to}"></label></div>`}
       <p class="muted">Quyishdan omborgacha har bir partiya. Omborchi qabul qilguncha qoldiq, tannarx va ish haqi yozilmaydi.</p></div>
     <div class="card table-wrap"><table><thead><tr><th>Partiya</th><th>Mahsulot</th>${names.map(([, n]) => `<th class="num">${esc(n)}</th>`).join('')}<th class="num">Omborda</th><th>Holati</th></tr></thead><tbody>
-      ${list.map((b) => `<tr><td><a href="#" data-batch="${b.id}">${esc(b.label)}</a><div class="muted">${fmtDate(b.created_at)}</div></td><td>${esc(b.product)}${b.limit_note ? `<div class="warn">${esc(b.limit_note)}</div>` : ''}</td>
+      ${list.map((b) => `<tr><td><a href="#" data-batch="${b.id}">${esc(b.label)}</a><div class="muted">${fmtDate(b.created_at)}</div></td><td>${esc(b.product)}${b.limit_note ? `<div class="warn">${esc(b.limit_note)}${LIMIT_ST[b.limit_state] ? ` · <b>${LIMIT_ST[b.limit_state]}</b>` : ''}</div>` : ''}</td>
         ${names.map(([id]) => { const s = b.steps.find((x) => x.stage_id === id); return `<td class="num ${s?.diff ? 'err' : ''}">${!s ? '' : s.qty == null ? '<span class="muted">kutilmoqda</span>' : fmtNum(s.qty, 3)}</td>`; }).join('')}
         <td class="num"><b>${b.status === 'accepted' ? fmtNum(b.result.qty, 3) : ''}</b></td><td>${badge(PBATCH, b.status)}</td></tr>`).join('')
         || `<tr><td colspan="${names.length + 4}" class="muted">${f.status === 'open' ? "Jarayonda partiya yo'q" : "Bu davrda partiya yo'q"}</td></tr>`}
@@ -777,7 +786,9 @@ views['prod-batches'] = async (v) => {
   }));
 };
 
+const LIMIT_ST = { wait: 'tasdiq kutmoqda', ok: 'tasdiqlangan', rejected: 'rad etilgan' };
 const BATCH_ACT = {
+  limit_ok: () => 'Vazni tasdiqlandi', limit_no: (d) => `Vazni rad etildi: ${esc(d.note ?? '')}`,
   pour: (d) => `Partiya ochildi: ${fmtNum(d.units, 3)}`, pour_edit: (d) => `Quyish tuzatildi: ${fmtNum(d.units, 3)}`,
   step: (d) => `${esc(d.stage)}: ${fmtNum(d.qty, 3)}`, step_edit: (d) => `${esc(d.stage)} tuzatildi: ${fmtNum(d.from, 3)} → ${fmtNum(d.qty, 3)}`,
   split: () => 'Qolgani keyinga qoldirildi', split_from: () => "Oldingi partiyaning qolgani", cancel: (d) => `Bekor qilindi: ${esc(d.reason ?? '')}`,
@@ -790,7 +801,7 @@ async function batchDialog(id) {
   wideDialog(dlg, 760);
   dlg.innerHTML = `<form method="dialog"><h2>${esc(b.label)} · ${esc(b.product)} ${badge(PBATCH, b.status)}</h2>
     <p class="muted">${fmtDate(b.created_at)}${b.accepted_at ? ` · qabul qildi: ${byName(b.accepted_by)}, ${fmtDate(b.accepted_at)}` : ''}${b.cancel_reason ? ` · <span class="err">${esc(b.cancel_reason)}</span>` : ''}</p>
-    ${b.limit_note ? `<p class="warn">Vazni chegaradan tashqarida: ${esc(b.limit_note)}</p>` : ''}
+    ${b.limit_note ? `<p class="warn">Vazni chegaradan tashqarida: ${esc(b.limit_note)}${LIMIT_ST[b.limit_state] ? ` — <b>${LIMIT_ST[b.limit_state]}</b>${b.limit_by ? ` (${byName(b.limit_by)}${b.limit_answer ? `: ${esc(b.limit_answer)}` : ''})` : ''}` : ''}</p>` : ''}
     <div class="table-wrap"><table><thead><tr><th>Bosqich</th><th>Kim yozdi</th><th class="num">Yozilgan</th>${b.result ? '<th class="num">Yakuniy</th><th>Farq</th>' : ''}</tr></thead><tbody>
     ${b.steps.map((s) => { const c = done[s.stage_id]; return `<tr><td>${esc(s.stage)}</td><td>${esc(s.user_name ?? '')}</td><td class="num ${s.diff ? 'err' : ''}">${s.qty == null ? '—' : fmtNum(s.qty, 3)}</td>
       ${b.result ? `<td class="num"><b>${c?.skipped ? '—' : fmtNum(c?.qty, 3)}</b></td><td>${c?.lost ? LOSS_TO[c.lost.charge] : ''}</td>` : ''}</tr>`; }).join('')}
@@ -811,6 +822,7 @@ PAGES.push(
   ['prod-plans', 'Reja', ['prod.manage', 'prod.view'], 'prod'],
   ['prod-plan-report', 'Reja hisoboti', ['prod.manage', 'prod.view'], 'prod'],
   ['prod-stages', 'Bosqichlar va xarita', ['prod.manage', 'prod.view'], 'prod'],
+  ['prod-limits', 'Quyish / qadoqlash limitlari', ['prod.manage', 'prod.view'], 'prod'],
   ['prod-batches', 'Partiyalar', ['prod.view', 'prod.approve', 'prod.manage'], 'prod'],
   ['prod-journal', 'Jurnal', ['prod.view', 'prod.approve', 'prod.manage'], 'prod'],
   ['prod', 'Smenalar', ['prod.view', 'prod.approve', 'prod.manage'], 'prod'],

@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { BUILTIN_ROLES, V3_TO_V4, PERMISSION_KEYS } from '../permissions.js';
 import { moveHandsToStages } from '../erp/stages.js';
 import { upgradeToV3 } from './legacy.js';
-import { seedErp, setupErp } from '../erp/schema.js';
+import { migrateUnitLimits, seedErp, setupErp } from '../erp/schema.js';
 import bcrypt from 'bcryptjs';
 
 export const SCHEMA_VERSION = 4;
@@ -583,6 +583,7 @@ export function openDb(file) {
   }
   // Production / warehouse tables (Yaya 2.0).
   setupErp(db, addColumn);
+  migrateUnitLimits(db);
   // Stage 10: nothing stays "in a person's hands" — it moves to the matching stage.
   moveHandsToStages(db);
   seedRoles(db);

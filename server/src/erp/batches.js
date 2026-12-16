@@ -12,8 +12,8 @@
 // - Off until the switch-over day (setting 'erp_batches').
 import { randomUUID } from 'node:crypto';
 import { getSetting, setSetting } from '../settings.js';
-import { StockError, cancelDocTx, createDoc, getDoc, insertMove, nextNumber, pnl, productBalance, r2, r3, revalueLot, setReservedBy, stageLeftovers, statusBalance, takeOut } from './stock.js';
-import { cleanWorkers, completeTask, createTask, keepTask, pourLimit, pourRange, weightKg } from './production.js';
+import { StockError, addAlert, cancelDocTx, createDoc, getDoc, insertMove, nextNumber, pnl, productBalance, r2, r3, revalueLot, setReservedBy, stageLeftovers, statusBalance, takeOut } from './stock.js';
+import { cleanWorkers, completeTask, createTask, closeAlerts, keepTask, pourRange, unitLimit, weightKg } from './production.js';
 import { getStage, prevStage, productMap, stageByCode } from './stages.js';
 
 const EPS = 0.0005;
@@ -160,8 +160,9 @@ export function pourBatch(db, body, { actor, userId }) {
     const plan = planOf(db, { stageId: st.id, productId, units, lines, extra }, { actor, userId });
     const fills = plan.lines.filter((l) => !isPack(db, l.productId));
     const kg = r3(fills.reduce((a, l) => a + weightKg(productOf(db, l.productId), l.qty), 0));
-    // the gram limit: first a warning; confirmed ("force") it goes on, marked for the storekeeper
-    const pr = pourRange(pourLimit(db, plan.kind), p.netto_g, kg);
+    // the product's weight limit: first a warning; confirmed ("force") the stages go on, but the
+    // storekeeper cannot accept the card until the leader approves the weight
+    const pr = pourRange(unitLimit(db, productId), kg);
     let limitNote = null;
     if (pr && (units < pr.min || (pr.max != null && units > pr.max))) {
       const per = Math.round((kg * 1000) / units);
@@ -193,7 +194,10 @@ export function pourBatch(db, body, { actor, userId }) {
       ins.run(id, st.id, 0, units, userId, JSON.stringify(team), nowIso());
       map.slice(i + 1, -1).forEach((s, k) => ins.run(id, s.id, k + 1, null, null, null, null));
     }
-    log(db, body.uuid, id, old ? 'pour_edit' : 'pour', { units, lines: plan.lines }, actor);
+    closeAlerts(db, 'batchId', id, actor);
+    db.prepare('UPDATE prod_batches SET limit_state = ?, limit_by = NULL, limit_answer = NULL WHERE id = ?').run(limitNote ? 'wait' : null, id);
+    if (limitNote) addAlert(db, 'prod.limit', `${batchLabel(rowOf(db, id))} (${p.name}): ${units} dona — ${limitNote}. Tasdiqlang yoki rad eting.`, { batchId: id, userIds: [old?.user_id ?? userId] });
+    log(db, body.uuid, id, old ? 'pour_edit' : 'pour', { units, lines: plan.lines, ...(limitNote ? { limit: limitNote } : {}) }, actor);
     return batchDetail(db, id);
   })();
 }
@@ -234,15 +238,17 @@ export function cardsFor(db, stage) {
     const my = b.steps.find((s) => s.stage_id === stage.id);
     const before = my ? b.steps.filter((s) => s.sort < my.sort) : b.steps;
     const last = before.filter((s) => s.qty != null).at(-1);
+    // the storekeeper waits for the leader's word on the weight
+    const held = !my && ['wait', 'rejected'].includes(b.limit_state) ? [b.limit_state === 'wait' ? "Rahbar vazn tasdig'ini" : `Rahbar rad etdi: ${b.steps[0].stage} to'g'ri`] : [];
     return {
       batch_id: b.id, label: b.label, product_id: b.product_id, product: b.product, unit: b.unit, qty: last.qty, from: last.stage_id, from_name: last.stage,
-      ready: before.every((s) => s.qty != null), wait_for: before.filter((s) => s.qty == null).map((s) => s.stage), paid: wageAt(db, b.product_id, stage.id) > 0, at: b.created_at,
+      ready: !held.length && before.every((s) => s.qty != null), wait_for: [...before.filter((s) => s.qty == null).map((s) => s.stage), ...held], paid: wageAt(db, b.product_id, stage.id) > 0, at: b.created_at,
     };
   }).sort((a, b) => Number(b.ready) - Number(a.ready) || a.batch_id - b.batch_id);
 }
 // "Yozganlarim": the open cards this person wrote a count on, to correct it before acceptance.
 export function myCards(db, userId) {
-  return db.prepare(`SELECT s.batch_id, s.stage_id, s.sort, s.qty, s.at, w.name AS stage, b.number, b.part, p.name AS product, p.unit,
+  return db.prepare(`SELECT s.batch_id, s.stage_id, s.sort, s.qty, s.at, w.name AS stage, b.number, b.part, b.limit_state, b.limit_answer, p.name AS product, p.unit,
       NOT EXISTS (SELECT 1 FROM prod_batch_steps n WHERE n.batch_id = s.batch_id AND n.sort > s.sort AND n.qty IS NOT NULL) AS last
     FROM prod_batch_steps s JOIN prod_batches b ON b.id = s.batch_id JOIN products p ON p.id = b.product_id JOIN warehouses w ON w.id = s.stage_id
     WHERE b.status = 'open' AND s.user_id = ? AND s.qty IS NOT NULL ORDER BY s.at DESC LIMIT 60`).all(userId).map((x) => ({ ...x, label: batchLabel(x), last: !!x.last }));
@@ -268,8 +274,8 @@ function splitBatch(db, b, qty, actor) {
   }
   const root = b.parent_id ?? b.id;
   const part = db.prepare('SELECT COUNT(*) n FROM prod_batches WHERE parent_id = ?').get(root).n + 2;
-  const id = Number(db.prepare(`INSERT INTO prod_batches (uuid, number, part, parent_id, product_id, stage_id, recipe_id, kind, inputs, limit_note, note, user_id, created_by, created_at)
-    SELECT ?, number, ?, ?, product_id, stage_id, recipe_id, kind, ?, limit_note, note, user_id, created_by, created_at FROM prod_batches WHERE id = ?`)
+  const id = Number(db.prepare(`INSERT INTO prod_batches (uuid, number, part, parent_id, product_id, stage_id, recipe_id, kind, inputs, limit_note, limit_state, limit_by, limit_answer, note, user_id, created_by, created_at)
+    SELECT ?, number, ?, ?, product_id, stage_id, recipe_id, kind, ?, limit_note, limit_state, limit_by, limit_answer, note, user_id, created_by, created_at FROM prod_batches WHERE id = ?`)
     .run(randomUUID(), part, root, JSON.stringify(rest), b.id).lastInsertRowid);
   db.prepare('UPDATE prod_batches SET inputs = ? WHERE id = ?').run(JSON.stringify(mine), b.id);
   for (const s of steps) {
@@ -283,6 +289,25 @@ function splitBatch(db, b, qty, actor) {
   log(db, null, id, 'split_from', { from: b.id, qty: r3(poured - qty) }, actor);
   return id;
 }
+// The leader's answer on a card outside its weight limit (all its parts at once). Rejected: the
+// author corrects the count, or the card is cancelled; it cannot be accepted meanwhile.
+export function answerLimit(db, id, ok, note, actor) {
+  if (!ok && !String(note ?? '').trim()) fail('Rad etish sababini yozing');
+  return db.transaction(() => {
+    const b = openBatch(db, id);
+    if (!b.limit_state || b.limit_state === 'ok') fail("Bu partiya tasdiq kutmayapti");
+    for (const x of db.prepare("SELECT id FROM prod_batches WHERE number = ? AND status = 'open' AND limit_state IN ('wait', 'rejected')").all(b.number)) {
+      db.prepare('UPDATE prod_batches SET limit_state = ?, limit_by = ?, limit_answer = ? WHERE id = ?').run(ok ? 'ok' : 'rejected', actor, String(note ?? '').trim().slice(0, 300) || null, x.id);
+      closeAlerts(db, 'batchId', x.id, actor);
+      log(db, null, x.id, ok ? 'limit_ok' : 'limit_no', { note: note || null }, actor);
+    }
+    return batchDetail(db, b.id);
+  })();
+}
+export const limitWaiting = (db) => db.prepare("SELECT id FROM prod_batches WHERE status = 'open' AND limit_state = 'wait' ORDER BY id").all().map((x) => batchDetail(db, x.id));
+// Cards sent back to this person
+export const limitRejected = (db, userId) => db.prepare("SELECT id FROM prod_batches WHERE status = 'open' AND limit_state = 'rejected' AND user_id = ? ORDER BY id").all(userId).map((x) => batchDetail(db, x.id));
+
 // Fewer than shown: the worker says whether the rest comes later or this is all.
 function askRest(db, b, qty, shown, rest, actor) {
   if (shown == null || !(shown - qty > EPS) || rest === 'done') return null;
@@ -316,6 +341,7 @@ export function cancelBatch(db, id, reason, actor) {
   return db.transaction(() => {
     const b = openBatch(db, id);
     db.prepare("UPDATE prod_batches SET status = 'cancelled', cancel_reason = ? WHERE id = ?").run(String(reason).slice(0, 300), b.id);
+    closeAlerts(db, 'batchId', b.id, actor);
     log(db, null, b.id, 'cancel', { reason }, actor);
     return batchDetail(db, b.id);
   })();
@@ -403,11 +429,15 @@ function postBatch(db, b, rows, { actor, userId }) {
 }
 const settledOf = (rows) => rows.map(({ stageId, stage, entered, qty, skipped, loss }) => ({ stageId, stage, entered, qty, ...(skipped ? { skipped } : {}), ...(loss ? { lost: loss } : {}) })); // "lost": a key named "loss" is hidden from people without costs
 
-export function acceptBatch(db, id, body, { actor, userId }) {
+export function acceptBatch(db, id, body, { actor, userId, leader = false }) {
   return db.transaction(() => {
     const done = seenLog(db, body.uuid);
     if (done) return batchDetail(db, done);
     const b = openBatch(db, id);
+    if (['wait', 'rejected'].includes(b.limit_state)) {
+      if (!leader) fail(b.limit_state === 'wait' ? "1 donasining vazni limitdan tashqarida. Rahbar tasdiqlagandan keyin qabul qilinadi" : "Rahbar vaznni rad etgan. Avval quygan xodim sonini tuzatishi kerak");
+      answerLimit(db, b.id, true, null, actor);
+    }
     const q = posQty(body.qty, productOf(db, b.product_id));
     const finId = stageByCode(db, 'finished')?.id ?? fail('Tayyor mahsulot ombori topilmadi');
     const shown = stepsOf(db, b.id).filter((s) => s.qty != null).at(-1).qty;

@@ -61,7 +61,7 @@ export function BatchStep({ stage, item, onBack, onDone }) {
         : await api.send('POST', `/api/erp/prod/batches/${item.batch_id}/step`, { uuid, stageId: stage.id, qty: q, ...(rest ? { rest } : {}), ...(workers || !item.edit ? { workers: workers ?? myTeam() } : {}) }, label);
       onDone(r.queued ? `${stage.name}: ${Q}` : `${item.label} · ${label}${rest === 'later' ? ` · qolgan ${fmtQty(r3(item.qty - q))} keyin` : ''}`);
     } catch (e) {
-      if (e.details?.pourLimit && !force) ask('Vazni chegaradan tashqarida', e.message, 'Baribir saqlash', () => save(rest, true));
+      if (e.details?.pourLimit && !force) ask('Vazni limitdan tashqarida', e.message, 'Baribir saqlash', () => save(rest, true));
       else notify('Xatolik', e.message);
     } finally { setBusy(false); }
   };
@@ -160,7 +160,7 @@ function AcceptForm({ b, staff, stage, correct, onDone }) {
       <View style={[s.card, { gap: 4 }]}>
         <Text style={[s.text, { fontWeight: '800', fontSize: 18 }]}>{b.product}</Text>
         <Text style={s.muted}>{b.label} · {fmtDT(b.created_at)}</Text>
-        {!!b.limit_note && <Text style={{ color: C.warn }}>Vazni chegaradan tashqarida: {b.limit_note}</Text>}
+        {!!b.limit_note && <Text style={{ color: b.limit_state === 'wait' || b.limit_state === 'rejected' ? C.err : C.warn }}>Vazni limitdan tashqarida: {b.limit_note}{{ wait: ". Rahbar tasdig'ini kutmoqda", rejected: '. Rahbar rad etgan', ok: '. Rahbar tasdiqlagan' }[b.limit_state] ?? ''}</Text>}
         {rows.slice(0, -1).map((r, i) => {
           const g = gaps.find((x) => x.r === r);
           const changedHere = fixed[r.id] != null && fixed[r.id] !== r.was;

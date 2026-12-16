@@ -229,8 +229,10 @@ test('pouring limit: grams a unit around netto; containers follow the units; "Ba
   const { app, db, b, ok, post, wh, p, S, bal } = await base();
   await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { stages: [{ stageId: S.produce }, { stageId: S.pour, fillId: p.siyro }], packId: p.jar, labelId: p.label }), 'map');
   const rid = (await ok(call(app, 'GET', `/api/erp/prod/map/${p.qatiq}`, b), 'map')).find((x) => x.id === S.pour).recipe_id;
+  assert.equal((await ok(call(app, 'GET', `/api/erp/prod/recipes/${rid}?productId=${p.qatiq}`, b), 'recipe')).pour_limit, null, 'no limit until one is set');
+  await ok(call(app, 'PUT', '/api/erp/prod/unit-limits', b, { items: [{ productId: p.qatiq, min: 390, max: 420 }] }), 'limit');
   const seen = await ok(call(app, 'GET', `/api/erp/prod/recipes/${rid}?productId=${p.qatiq}`, b), 'recipe');
-  assert.deepEqual(seen.pour_limit, { minus: 10, plus: 20 }, 'default −10 / +20 g');
+  assert.deepEqual(seen.pour_limit, { minus: 10, plus: 20 });
   assert.equal(seen.out_netto_g, 400);
   await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.produce }, lines: [{ productId: p.siyro, qty: 10, unitCost: 10000 }] });
   // a typed container count is ignored: as many as the units
@@ -251,8 +253,9 @@ test('pouring limit: grams a unit around netto; containers follow the units; "Ba
   assert.equal(bal(S.pour, p.qatiq).q, 10);
   assert.equal(bal(wh.pack, p.jar).q, 90, 'containers = units (10), not the 3 typed');
   // the limit can be changed or switched off
-  await ok(call(app, 'PUT', '/api/erp/prod/pour-limit', b, { minus: '', plus: '' }), 'off');
-  assert.deepEqual((await ok(call(app, 'GET', '/api/erp/prod/pour-limit', b), 'lim')), { minus: null, plus: null });
+  assert.equal((await call(app, 'PUT', '/api/erp/prod/unit-limits', b, { items: [{ productId: p.qatiq, min: 420, max: 390 }] })).status, 400);
+  const off = await ok(call(app, 'PUT', '/api/erp/prod/unit-limits', b, { items: [{ productId: p.qatiq, min: '', max: '' }] }), 'off');
+  assert.deepEqual(off.map((x) => [x.id, x.min, x.max]), [[p.qatiq, null, null]]);
 });
 
 test('Mahsulotlar tannarxi: each lot with its place and status (Faol / Sotilgan / Ishlatilgan / O\'chirilgan) and cost without extra costs', async () => {

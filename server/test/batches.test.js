@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
 import { setup, call, login, boss, grant } from './helpers.js';
+import { migrateUnitLimits } from '../src/erp/schema.js';
 import { roleIdByCode, ensureDeviceSlots } from '../src/db/index.js';
 
 // 40 kg of quyma a batch at 10 000, jars at 800, Quyish 170, Qopqoq 50
@@ -262,4 +263,46 @@ test("Inventory of the technologist's quyma: counted at Ishlab chiqarish, then f
   await x.step(p.id, 'incubator', 50); await x.step(p.id, 'cap', 50);
   await x.post(T.keep, `${x.B}/${p.id}/accept`, { qty: 50 });
   assert.equal(x.bal(S.produce, q).q, 15);
+});
+
+test('A weight outside the product\'s own limit waits for the leader: no acceptance before it, rejected goes back to the pourer', async () => {
+  const x = await plant();
+  const { app, db, b, T, B, S, g } = x;
+  const L = '/api/erp/prod/unit-limits';
+  await x.ok(call(app, 'PUT', L, b, { items: [{ productId: g, min: 390, max: 420 }] }), 'limit');
+  const bad = await x.no(T.pour, B, { stageId: S.pour, productId: g, units: 20, lines: x.line(10) });
+  assert.deepEqual(bad.details.pourLimit, { min: 24, max: 25, per: 500 });
+  const c = await x.pour(20, 10, { force: true });
+  assert.equal(c.limit_state, 'wait');
+  const q = async (h) => (await x.ok(call(app, 'GET', '/api/erp/prod/approvals', h), 'approvals')).batches.map((y) => y.label);
+  assert.deepEqual(await q(b), ['P-1']);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM alerts WHERE type = 'prod.limit' AND resolved_at IS NULL").get().n, 1);
+  // the stages go on counting, the storekeeper has to wait
+  await x.step(c.id, 'incubator', 20); await x.step(c.id, 'cap', 20);
+  assert.match((await x.no(T.keep, `${B}/${c.id}/accept`, { qty: 20 })).error, /Rahbar tasdiqlagandan keyin/);
+  assert.equal((await call(app, 'POST', `${B}/${c.id}/limit-approve`, T.pour, {})).status, 403);
+  await x.no(b, `${B}/${c.id}/limit-reject`, {});
+  await x.post(b, `${B}/${c.id}/limit-reject`, { note: 'qayta sanang' });
+  assert.deepEqual(await q(b), []);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM alerts WHERE type = 'prod.limit' AND resolved_at IS NULL").get().n, 0);
+  assert.match((await x.no(T.keep, `${B}/${c.id}/accept`, { qty: 20 })).error, /rad etgan/);
+  const today = (await x.ok(call(app, 'GET', '/api/mobile/today', T.pour), 'today')).tasks.find((t) => t.key === `limit-${c.id}`);
+  assert.match(today.sub, /qayta sanang/);
+  // corrected inside the limit: free at once; outside again and approved: free too
+  assert.equal((await x.post(T.pour, B, { batchId: c.id, units: 25 })).limit_state, null);
+  assert.equal((await x.post(T.pour, B, { batchId: c.id, units: 20, force: true })).limit_state, 'wait');
+  await x.post(b, `${B}/${c.id}/limit-approve`, {});
+  await x.post(T.keep, `${B}/${c.id}/accept`, { qty: 20 });
+  assert.equal(x.bal(S.finished, g).q, 20);
+});
+
+test('The old common range becomes each product\'s own limit, once', async () => {
+  const { db, g } = await plant();
+  const lim = () => db.prepare('SELECT unit_min_g a, unit_max_g b FROM products WHERE id = ?').get(g);
+  migrateUnitLimits(db);
+  assert.deepEqual(lim(), { a: null, b: null }, 'already done');
+  db.prepare("DELETE FROM settings WHERE key = 'unit_limits'").run();
+  db.prepare("INSERT INTO settings (key, value) VALUES ('pour_limit', ?)").run(JSON.stringify({ minus: 5, plus: 10 }));
+  migrateUnitLimits(db);
+  assert.deepEqual(lim(), { a: 395, b: 410 });
 });

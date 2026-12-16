@@ -46,7 +46,7 @@ export function overview(db, perms, day = todayLocal()) {
       WHERE t.status = 'done' AND date(t.done_at, '+5 hours') = ? AND json_extract(dl.meta, '$.role') = 'out' GROUP BY p.id ORDER BY q DESC`).all(day);
     out.production = {
       open_shifts: db.prepare("SELECT COUNT(*) AS n FROM prod_shifts WHERE status = 'open'").get().n,
-      approvals: db.prepare("SELECT (SELECT COUNT(*) FROM prod_tasks WHERE status = 'approval') + (SELECT COUNT(*) FROM prod_shifts WHERE status = 'approval') AS n").get().n,
+      approvals: db.prepare("SELECT (SELECT COUNT(*) FROM prod_tasks WHERE status = 'approval') + (SELECT COUNT(*) FROM prod_shifts WHERE status = 'approval') + (SELECT COUNT(*) FROM prod_batches WHERE status = 'open' AND limit_state = 'wait') AS n").get().n,
       tasks_done: db.prepare("SELECT COUNT(*) AS n FROM prod_tasks WHERE status = 'done' AND date(done_at, '+5 hours') = ?").get(day).n,
       milk_used: r3(db.prepare("SELECT COALESCE(SUM(milk_qty), 0) AS q FROM prod_tasks WHERE status = 'done' AND date(done_at, '+5 hours') = ?").get(day).q),
       output: tasks.map((t) => ({ name: t.name, unit: t.unit, qty: r3(t.q) })),

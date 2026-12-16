@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Quyish / qadoqlash limitlari: har bir mahsulotga alohida, 2026-12-16
+- Umumiy limit (nettodan −10 / +20 gr) bekor qilindi. Ishlab chiqarish → "Quyish / qadoqlash limitlari": har bir mahsulotning minimal va maksimal vazni (gr). Mahsulotlar boshida eski limitdagi vaznlarni oladi.
+- "Baribir saqlash" yana rahbar tasdig'iga boradi: Tasdiqlash sahifasida tasdiqlanmaguncha omborchi partiyani qabul qila olmaydi. Rad etilsa, quygan xodim sonini tuzatadi. Tasdiqlash huquqi bor odam o'zi qabul qilsa, alohida tasdiq kerak emas.
+
 ## Omborlarsiz bitta umumiy qoldiq (panelda yoqilguncha o'chiq), 2026-12-16
 - Ombor → Omborlar → "Omborlarni olib tashlash": hamma omborlardagi qoldiq bittaga qo'shiladi, miqdor va tannarx o'zgarmaydi, oldin zaxira nusxa olinadi. Ortga qaytarilmaydi. Keyin ombor tanlash, ko'chirish va ombor mas'ullari yo'q; xarid, hisobdan chiqarish, savdo va ishlab chiqarish umumiy qoldiqdan ishlaydi.
 - Inventarizatsiya: "To'liq" yoki "Qisman" (mahsulot turlari bo'yicha). Sanalmagan mahsulot o'zgarmaydi yoki 0 bo'ladi — sanayotgan odam tanlaydi. Ochiq partiyalarga ketgan idish va quyma kamomad bo'lib chiqmaydi.

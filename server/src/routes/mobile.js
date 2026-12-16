@@ -6,6 +6,7 @@ import { supplierBalance } from '../ledger.js';
 import { ShiftError, blockingShift, closeShift, copyShift, displayStatus, ensureShift, reopenShift, shiftDetail, shiftCopyText, shiftLabel, shiftTotals, listShifts } from '../shifts.js';
 import { inbox } from '../erp/stock.js';
 import { approvals } from '../erp/production.js';
+import { limitRejected, limitWaiting } from '../erp/batches.js';
 import { getStage, keptWarehouses, stageWaiting } from '../erp/stages.js';
 import { pendingKirims } from '../erp/cash.js';
 import { notifyHousehold } from '../integrations.js';
@@ -93,8 +94,11 @@ export default async function mobileRoutes(app, { db }) {
     }
     if (p.has('prod.approve')) {
       const a = approvals(db);
-      const n = a.tasks.length + a.shifts.length;
+      const n = a.tasks.length + a.shifts.length + limitWaiting(db).length;
       if (n) tasks.push({ key: 'approve', title: `${n} ta limitdan chiqqan ish`, sub: 'Ishlab chiqarish · tasdiqlash (panelda)', action: null, go: null, warn: true });
+    }
+    for (const b of limitRejected(db, req.me.id)) {
+      tasks.push({ key: `limit-${b.id}`, title: `${b.label} ${b.product}: sonini tuzating`, sub: `Rahbar rad etdi: ${b.limit_answer ?? ''}`, action: 'Ochish', go: 'prod', stageId: b.stage_id, warn: true });
     }
     if (p.has('prod.work')) {
       const open = db.prepare("SELECT 1 FROM prod_shifts WHERE user_id = ? AND status = 'open'").get(req.me.id);

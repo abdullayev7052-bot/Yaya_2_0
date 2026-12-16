@@ -13,10 +13,10 @@ import { StockError, clearStageItems, stageLeftovers } from '../erp/stock.js';
 import { TEX_STAGES, syncTexRecipes } from '../erp/tex.js';
 import {
   approvals, approveShift, approveTask, cancelTask, closeShift, correctTask, completeTask, createTask, deleteActiveWork, keepTask, listRecipes, listShifts, milkShifts, myShift, openShift,
-  recipeDetail, setShiftCream, shiftToSale, keepToStore, setShiftKeep, toSaleProducts, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, setPourLimit,
+  recipeDetail, setShiftCream, shiftToSale, keepToStore, setShiftKeep, toSaleProducts, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, listUnitLimits, saveUnitLimits,
 } from '../erp/production.js';
 import { getStage, isKeeper, keptWarehouses, prevStage, productMap, saveStage, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
-import { acceptBatch, acceptedCards, batchDetail, batchReady, batchesOn, cancelBatch, correctBatch, fillOf, finishPour, freeQty, listBatches, myCards, pourBatch, setBatchMode, stepBatch } from '../erp/batches.js';
+import { acceptBatch, acceptedCards, answerLimit, limitWaiting, batchDetail, batchReady, batchesOn, cancelBatch, correctBatch, fillOf, finishPour, freeQty, listBatches, myCards, pourBatch, setBatchMode, stepBatch } from '../erp/batches.js';
 import { stripCosts } from './erp.js';
 import { cancelReprocess, finishReprocess, isReprocess, listReprocess, reprocessDetail, reprocessProducts, reprocessStages, startReprocess } from '../erp/reprocess.js';
 import { deletePlan, listPlans, planOf, planReport, planView, savePlan, today } from '../erp/plans.js';
@@ -163,23 +163,16 @@ export default async function productionRoutes(app, { db }) {
     if (!r) return reply.code(404).send({ error: 'Topilmadi' });
     // pouring / packing: the limit (grams a unit around the product's netto weight)
     if (r.kind === 'pour' || r.kind === 'pack') {
-      const out = db.prepare('SELECT netto_g FROM products WHERE id = ?').get(pid ?? r.product_id);
-      return { ...r, pour_limit: pourLimit(db, r.kind), out_netto_g: out?.netto_g ?? null };
+      return { ...r, ...pourLimit(db, pid ?? r.product_id) };
     }
     return r;
   });
-  app.get('/pour-limit', need(), async () => pourLimit(db) ?? { minus: null, plus: null });
-  app.put('/pour-limit', need('prod.manage'), async (req, reply) => run(reply, () => {
-    const v = setPourLimit(db, req.body ?? {});
-    log(req, 'prod.pour_limit', v);
-    return v ?? { minus: null, plus: null };
-  }));
-  // Qadoqlash: its own range, the same rule
-  app.get('/pack-limit', need(), async () => pourLimit(db, 'pack') ?? { minus: null, plus: null });
-  app.put('/pack-limit', need('prod.manage'), async (req, reply) => run(reply, () => {
-    const v = setPourLimit(db, req.body ?? {}, 'pack');
-    log(req, 'prod.pack_limit', v);
-    return v ?? { minus: null, plus: null };
+  // Quyish / Qadoqlash limitlari: each product's lightest and heaviest unit, grams
+  app.get('/unit-limits', need(), async () => listUnitLimits(db));
+  app.put('/unit-limits', need('prod.manage'), async (req, reply) => run(reply, () => {
+    const items = saveUnitLimits(db, req.body?.items);
+    log(req, 'prod.unit_limits', { items });
+    return listUnitLimits(db);
   }));
   app.post('/recipes', need('prod.manage'), async (req, reply) => run(reply, () => {
     const id = saveRecipe(db, null, req.body ?? {});
@@ -325,11 +318,19 @@ export default async function productionRoutes(app, { db }) {
     app.post(`/batches/:id/${path}`, need(), async (req, reply) => {
       if (!runs(req, finishedId())) return reply.code(403).send({ error: "Omborga qabul qilishga ruxsat yo'q" });
       return run(reply, () => {
-        const r = fn(db, Number(req.params.id), req.body ?? {}, who(req));
+        const r = fn(db, Number(req.params.id), req.body ?? {}, { ...who(req), leader: has(req, 'prod.approve') });
         log(req, `prod.batch.${path}`, { id: r.id, qty: req.body?.qty });
         return r;
       });
     });
+  }
+  // "Baribir saqlash": the leader approves the weight or sends the card back to its author
+  for (const [path, ok] of [['limit-approve', true], ['limit-reject', false]]) {
+    app.post(`/batches/:id/${path}`, need('prod.approve'), async (req, reply) => run(reply, () => {
+      const r = answerLimit(db, Number(req.params.id), ok, req.body?.note, req.actor);
+      log(req, ok ? 'prod.batch.limit_ok' : 'prod.batch.limit_no', { id: r.id, label: r.label, note: req.body?.note });
+      return r;
+    }));
   }
   app.post('/batches/:id/cancel', need(), async (req, reply) => {
     const b = batchDetail(db, Number(req.params.id));
@@ -431,7 +432,7 @@ export default async function productionRoutes(app, { db }) {
     return r;
   }));
 
-  app.get('/approvals', need('prod.approve'), async () => approvals(db));
+  app.get('/approvals', need('prod.approve'), async () => ({ ...approvals(db), batches: limitWaiting(db) }));
 
   // ---------------------------------------------------------------- Reja (plan)
   const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');

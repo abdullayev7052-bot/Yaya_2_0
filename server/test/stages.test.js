@@ -451,6 +451,7 @@ test('Reja: finished products per day; the technologist sees quyma kg, the poure
   const pb = (await call(app, 'GET', '/api/erp/prod/board', T.pour1)).body.plan.pour;
   assert.deepEqual(pb.map((x) => [x.product, x.plan, x.quyma]).sort(), [['5% qatiq 400 g', 100, '5% siyro'], ['Qatiq bochka 800 g', 150, '5% siyro']]);
   // pouring far more quyma than the units hold is caught by the pouring limit
+  await ok(call(app, 'PUT', '/api/erp/prod/unit-limits', b, { items: [{ productId: bochka, min: 790, max: 820 }] }), 'limit');
   const big = await post(T.pour1, '/api/erp/prod/tasks', { stageId: S.pour, productId: bochka, units: 150 });
   const no = await call(app, 'POST', `/api/erp/prod/tasks/${big.id}/complete`, T.pour1, { outputQty: 150, lines: big.plan.map((l) => ({ productId: l.productId, qty: l.productId === p.siyro ? 200 : l.qty })) });
   assert.equal(no.status, 400);
@@ -656,17 +657,16 @@ test('Qadoqlash: produce → pack Tex karta, its own limit, never with pouring; 
   assert.match(tk[0].sub, /^Qadoqlash · .* → Tvorog 500 g$/);
   assert.equal(tk[0].go, 'prod');
   assert.equal((await stageTasks(T.pour1)).length, 0, 'not the pourers');
-  // the packing limit (default −10 / +20 g): 12 kg into 20 × 500 g is 600 g a unit → refused
+  await ok(call(app, 'PUT', '/api/erp/prod/unit-limits', b, { items: [{ productId: box, min: 490, max: 520 }] }), 'limit');
+  // the packing limit: 12 kg into 20 × 500 g is 600 g a unit → refused
   const rp = await texRecipe(app, b, box, S.pack);
   assert.equal((await ok(call(app, 'GET', `/api/erp/prod/recipes/${rp.id}`, T.keep), 'recipe')).out_netto_g, 500);
   const t = await post(T.keep, '/api/erp/prod/tasks', { stageId: S.pack, productId: box, units: 20 });
   const no = await call(app, 'POST', `/api/erp/prod/tasks/${t.id}/complete`, T.keep, { outputQty: 20, lines: t.plan.map((l) => ({ productId: l.productId, qty: l.productId === p.tvorog ? 12 : l.qty })) });
   assert.equal(no.status, 400);
   assert.ok(no.body.details.pourLimit);
-  // its own values: widening packing leaves pouring as it was
-  await ok(call(app, 'PUT', '/api/erp/prod/pack-limit', b, { minus: 10, plus: 150 }), 'pack limit');
-  assert.equal((await call(app, 'PUT', '/api/erp/prod/pack-limit', T.keep, { minus: 1, plus: 1 })).status, 403);
-  assert.deepEqual(await ok(call(app, 'GET', '/api/erp/prod/pour-limit', b), 'pour'), { minus: 10, plus: 20 });
+  assert.equal((await call(app, 'PUT', '/api/erp/prod/unit-limits', T.keep, { items: [{ productId: box, min: 1, max: 1 }] })).status, 403);
+  await ok(call(app, 'PUT', '/api/erp/prod/unit-limits', b, { items: [{ productId: box, min: 490, max: 650 }] }), 'wider');
   await post(T.keep, `/api/erp/prod/tasks/${t.id}/complete`, { outputQty: 20, lines: t.plan.map((l) => ({ productId: l.productId, qty: l.productId === p.tvorog ? 12 : l.qty })) });
   assert.equal(bal(db, S.pack, box).q, 20);
   assert.equal(bal(db, wh.pack, p.jar).q, 480, 'the container from the Tex karta, one a unit');
