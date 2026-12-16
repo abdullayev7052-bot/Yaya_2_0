@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## "Partiya" kartasi: server qismi (hali o'chiq), 2026-12-16
+- Quyma bilan qabul qilingan tayyor mahsulot orasida qoldiq turmaydi: Quyish / Qadoqlash karta ochadi, keyingi bosqichlar unga faqat o'z sonini yozadi. Qoldiq, tannarx va ish haqi omborchi qabul qilganda bir yo'la yoziladi.
+- Farq qabuldan oldin hal qilinadi: son tuzatiladi yoki zarar (kompaniya / xodim / tannarxga). Kam son yozilsa "Qolgani keyin" (karta bo'linadi) yoki "Shu bo'ldi" so'raladi. "Quyma tugadi" qolgan quymani partiya tannarxiga qo'shadi (quyilganining 10% igacha).
+- Ochiq kartalardagi quyma va idish band hisoblanadi. Kirimi kiritilmagan narsa ishni to'xtatmaydi, keyin haqiqiy tannarxi o'tadi.
+- Qabuldan keyin omborchi tuzatishi mumkin (sabab bilan, tarixi qoladi); sotilib ketgan qismi farqi "Tannarx farqi"ga tushadi.
+- Sozlama yoqilmaguncha hozirgi tartib o'zgarmaydi; yoqish uchun bosqichlar bo'sh bo'lishi shart. Ekranlar hali yo'q.
+
 ## Bosqichlardagi muzlagan qoldiqlarni tozalash, 2026-12-16
 - Ichki (faqat admin, API): ishlab chiqarish bosqichlarida turgan qoldiqlar ro'yxati va tanlanganlarini xarajatsiz nolga tushirish (hujjat MQ; Foyda-zararga yozilmaydi). Oldin bazaning zaxira nusxasi olinadi. Tayyor mahsulot ombori va Vozvrat omboriga tegmaydi.
 

@@ -1,0 +1,179 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
+import { setup, call, login, boss, grant } from './helpers.js';
+import { roleIdByCode, ensureDeviceSlots } from '../src/db/index.js';
+
+// 40 kg of quyma a batch at 10 000, jars at 800, Quyish 170, Qopqoq 50
+async function plant({ quyma = 40, jars = 500, on = true } = {}) {
+  const { app, db } = setup();
+  const add = (l, code) => {
+    const id = Number(db.prepare('INSERT INTO users (login, name, password_hash, role_id) VALUES (?, ?, ?, ?)').run(l, l, bcrypt.hashSync('pass1234', 4), roleIdByCode(db, code)).lastInsertRowid);
+    ensureDeviceSlots(db, id);
+    return id;
+  };
+  const u = { pour: add('pour', 'pourer'), inc: add('inc', 'incubator'), cap: add('cap', 'capper'), keep: add('keep', 'storekeeper') };
+  grant(db, u.inc, 'prod.incubator');
+  const b = await boss(app);
+  const T = {}; for (const k of Object.keys(u)) T[k] = await login(app, k, 'pass1234');
+  const ok = async (p, what) => { const r = await p; assert.equal(r.status, 200, `${what}: ${JSON.stringify(r.body)}`); return r.body; };
+  const post = (h, url, body) => ok(call(app, 'POST', url, h, body), url);
+  const no = async (h, url, body) => { const r = await call(app, 'POST', url, h, body); assert.equal(r.status, 400, JSON.stringify(r.body)); return r.body; };
+  const pack = (await post(b, '/api/erp/warehouses', { name: 'Idish ombori', kind: 'pack', keepers: [u.keep] })).id;
+  const S = Object.fromEntries((await ok(call(app, 'GET', '/api/erp/prod/stages', b), 'stages')).map((x) => [x.code, x.id]));
+  for (const [c, k] of [['pour', u.pour], ['incubator', u.inc], ['cap', u.cap], ['finished', u.keep]]) await ok(call(app, 'PUT', `/api/erp/prod/stages/${S[c]}`, b, { keepers: [k] }), c);
+  const P = async (x) => (await post(b, '/api/erp/products', x)).id;
+  const milk = await P({ name: 'Sut', kind: 'main_raw', unit: 'kg' });
+  const q = await P({ name: 'Qatiq quyma', kind: 'semi', unit: 'kg' });
+  const jar = await P({ name: 'Idish 400', kind: 'pack', unit: 'dona' });
+  const g = await P({ name: 'Qatiq 400 g', kind: 'finished', unit: 'dona', netto_g: 400 });
+  const cook = await post(b, '/api/erp/prod/recipes', { name: 'Qatiq', kind: 'cook', productId: q, lines: [{ productId: milk, qty: 100 }] });
+  const wage = { pour: (await post(b, '/api/erp/prod/wage-types', { name: 'Quyish', amount: 170 })).id, cap: (await post(b, '/api/erp/prod/wage-types', { name: 'Qopqoq', amount: 50 })).id };
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${g}`, b, { packId: jar, stages: ['produce', 'pour', 'incubator', 'cap', 'finished']
+    .map((c) => ({ stageId: S[c], ...(c === 'produce' ? { recipeId: cook.id } : {}), ...(wage[c] ? { wageTypeId: wage[c] } : {}) })) }), 'map');
+  if (quyma) await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.produce }, lines: [{ productId: q, qty: quyma, unitCost: 10000 }] });
+  if (jars) await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: pack }, lines: [{ productId: jar, qty: jars, unitCost: 800 }] });
+  const B = '/api/erp/prod/batches';
+  if (on) await ok(call(app, 'PUT', `${B}/mode`, b, { on: true }), 'mode');
+  const recipe = db.prepare('SELECT recipe_id FROM product_stages WHERE product_id = ? AND stage_id = ?').get(g, S.pour).recipe_id;
+  const line = (kg) => [{ lineId: db.prepare('SELECT id FROM recipe_lines WHERE recipe_id = ? AND product_id = ?').get(recipe, q).id, productId: q, qty: kg }];
+  const bal = (wh, pid) => db.prepare('SELECT ROUND(COALESCE(SUM(qty), 0), 3) q, ROUND(COALESCE(SUM(cost), 0), 2) c FROM stock_moves WHERE product_id = ? AND warehouse_id = ?').get(pid, wh);
+  const owed = (id) => db.prepare("SELECT ROUND(COALESCE(SUM(amount), 0), 2) a FROM party_entries WHERE party_type = 'staff' AND party_id = ?").get(id).a;
+  const pnl = () => db.prepare("SELECT ROUND(COALESCE(SUM(CASE kind WHEN 'expense' THEN amount ELSE -amount END), 0), 2) a FROM pnl_entries").get().a;
+  const value = () => db.prepare('SELECT ROUND(COALESCE(SUM(cost), 0), 2) c FROM stock_moves').get().c;
+  const empty = () => { for (const c of ['produce', 'pour', 'incubator', 'cap']) assert.deepEqual(bal(S[c], g), { q: 0, c: 0 }, `${c}: nothing stays at the stage`); };
+  const pour = (units, kg, x = {}) => post(T.pour, B, { stageId: S.pour, productId: g, units, lines: line(kg), ...x });
+  const step = (id, c, qty, x = {}) => post(T[{ incubator: 'inc', cap: 'cap' }[c]], `${B}/${id}/step`, { stageId: S[c], qty, ...x });
+  return { app, db, b, u, T, S, B, pack, q, jar, g, post, no, ok, bal, owed, pnl, value, empty, pour, step, line };
+}
+
+test('Partiya: only counts until the storekeeper accepts; then the differences are settled and cost and wages are posted', async () => {
+  const x = await plant();
+  const { app, db, S, T, B, g, u } = x;
+  const p = await x.pour(100, 40);
+  assert.equal(p.label, 'P-1');
+  // nothing moved, nobody paid; the quyma is reserved
+  assert.equal(x.bal(S.produce, x.q).q, 40);
+  assert.equal(x.owed(u.pour), 0);
+  assert.deepEqual(await x.ok(call(app, 'GET', `${B}/free/${x.q}`, T.pour), 'free'), { total: 40, reserved: 40, free: 0 });
+  // the capper counts before Issiqxona did: not stopped
+  assert.equal((await x.ok(call(app, 'GET', `${B}?stageId=${S.cap}`, T.cap), 'cap list')).length, 1);
+  assert.ok((await x.no(T.cap, `${B}/${p.id}/step`, { stageId: S.cap, qty: 98 })).details.askRest);
+  await x.step(p.id, 'cap', 98, { rest: 'done' });
+  await x.step(p.id, 'incubator', 100);
+  assert.equal((await call(app, 'POST', `${B}/${p.id}/step`, T.cap, { stageId: S.incubator, qty: 1 })).status, 403, 'another stage');
+  assert.equal((await call(app, 'POST', `${B}/${p.id}/accept`, T.cap, { qty: 97 })).status, 403);
+  // 97 counted: both differences are named and nothing is posted
+  const e = await x.no(T.keep, `${B}/${p.id}/accept`, { qty: 97, rest: 'done' });
+  assert.deepEqual(e.details.settle.map((d) => [d.stageId, d.had, d.now]), [[S.cap, 100, 98], [S.finished, 98, 97]]);
+  assert.equal(x.bal(S.finished, g).q, 0);
+  // Qopqoq was mistyped (97), three jars were really broken → the company
+  const v0 = x.value();
+  const uuid = 'accept-1';
+  const body = { uuid, qty: 97, counts: [{ stageId: S.cap, qty: 97 }], losses: [{ stageId: S.cap, charge: 'company' }] };
+  await x.post(T.keep, `${B}/${p.id}/accept`, body);
+  await x.post(T.keep, `${B}/${p.id}/accept`, body); // sent again by the offline queue
+  assert.deepEqual(x.bal(S.finished, g), { q: 97, c: 486940 }); // 5 020 each
+  assert.equal(x.pnl(), 14910);
+  assert.equal(x.owed(u.pour), -17000);
+  assert.equal(x.owed(u.cap), -4850);
+  assert.equal(x.bal(S.produce, x.q).q, 0);
+  assert.equal(x.bal(x.pack, x.jar).q, 400);
+  assert.equal(x.value(), v0 + 17000 + 4850 - 14910, 'stock value = before + wages − loss');
+  x.empty();
+  assert.equal((await x.no(T.cap, `${B}/${p.id}/step`, { stageId: S.cap, qty: 5 })).error, 'Partiya omborga qabul qilingan');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM docs WHERE status NOT IN ('posted', 'cancelled')").get().n, 0);
+});
+
+test('Partiya: a loss into the cost, a loss charged to a person, a stage left empty', async () => {
+  const x = await plant({ quyma: 80 });
+  const { S, T, B, g, u } = x;
+  const a = await x.pour(100, 40);
+  await x.step(a.id, 'incubator', 100); await x.step(a.id, 'cap', 100);
+  await x.post(T.keep, `${B}/${a.id}/accept`, { qty: 98, losses: [{ stageId: S.finished, charge: 'cost' }] });
+  // 400 000 + 80 000 + 17 000 + 5 000, all of it on 98
+  assert.deepEqual(x.bal(S.finished, g), { q: 98, c: 502000 });
+  assert.equal(x.pnl(), 0);
+  x.empty();
+  // nobody counted at Issiqxona and Qopqoq: no wage there; 2 lost on the pourer
+  const c = await x.pour(100, 40);
+  await x.no(T.keep, `${B}/${c.id}/accept`, { qty: 98, losses: [{ stageId: S.finished, charge: 'staff' }] });
+  const before = { p: x.owed(u.pour), c: x.owed(u.cap) };
+  const r = await x.post(T.keep, `${B}/${c.id}/accept`, { qty: 98, losses: [{ stageId: S.incubator, charge: 'staff', userId: u.pour }] });
+  assert.ok(r.result.counts.find((y) => y.stageId === S.cap).skipped);
+  assert.equal(x.owed(u.cap), before.c, 'not paid');
+  assert.equal(x.owed(u.pour), before.p - 17000 + 2 * 4970);
+  x.empty();
+});
+
+test('Partiya: "Qolgani keyin" splits the card; "Quyma tugadi" puts the rest into the cost', async () => {
+  const x = await plant({ quyma: 41 });
+  const { S, T, B, g } = x;
+  assert.match((await x.no(T.pour, B, { stageId: S.pour, productId: g, units: 50, lines: x.line(20), drain: true })).error, /hali 21 kg/);
+  const p = await x.pour(100, 40, { drain: true });
+  assert.equal(p.inputs.find((l) => l.productId === x.q).drain, 1);
+  const r = await x.step(p.id, 'incubator', 60, { rest: 'later', uuid: 's1' });
+  const again = await x.step(p.id, 'incubator', 60, { rest: 'later', uuid: 's1' });
+  assert.equal(again.id, p.id);
+  const list = await x.ok(call(x.app, 'GET', B, T.keep), 'list');
+  assert.deepEqual(list.map((y) => [y.label, y.steps.map((s) => s.qty)]), [['P-1', [60, 60, null]], ['P-1/2', [40, null, null]]]);
+  await x.step(p.id, 'cap', 60);
+  await x.post(T.keep, `${B}/${p.id}/accept`, { qty: 60 });
+  await x.step(r.restId, 'incubator', 40); await x.step(r.restId, 'cap', 40);
+  await x.post(T.keep, `${B}/${r.restId}/accept`, { qty: 40 });
+  assert.deepEqual(x.bal(S.finished, g), { q: 100, c: 410000 + 80000 + 17000 + 5000 });
+  assert.deepEqual(x.bal(S.produce, x.q), { q: 0, c: 0 });
+  x.empty();
+});
+
+test('Partiya: correcting after acceptance, also when part of it has left already', async () => {
+  const x = await plant();
+  const { S, T, B, g, u, db } = x;
+  const p = await x.pour(100, 40);
+  await x.step(p.id, 'incubator', 100); await x.step(p.id, 'cap', 100);
+  await x.post(T.keep, `${B}/${p.id}/accept`, { qty: 100 });
+  assert.equal(x.bal(S.finished, g).c, 502000);
+  const reason = db.prepare("SELECT id FROM stock_reasons WHERE section = 'warehouse' AND charge = 'company' LIMIT 1").get().id;
+  await x.post(x.b, '/api/erp/docs', { type: 'writeoff', from: { warehouseId: S.finished }, reasonId: reason, lines: [{ productId: g, qty: 10 }] });
+  const total = () => Math.round((x.value() + x.pnl() + x.owed(u.pour) + x.owed(u.cap)) * 100) / 100;
+  const t0 = total();
+  await x.no(T.keep, `${B}/${p.id}/correct`, { qty: 98 });
+  // it was 98 from the start
+  const counts = ['pour', 'incubator', 'cap'].map((c) => ({ stageId: S[c], qty: 98 }));
+  await x.post(T.keep, `${B}/${p.id}/correct`, { qty: 98, counts, note: 'Xato sanalgan' });
+  assert.equal(x.bal(S.finished, g).q, 88);
+  assert.equal(x.owed(u.pour), -98 * 170);
+  assert.equal(x.owed(u.cap), -98 * 50);
+  assert.equal(x.bal(x.pack, x.jar).q, 402);
+  const unit = (400000 + 98 * (800 + 170 + 50)) / 98;
+  assert.ok(Math.abs(x.bal(S.finished, g).c - 88 * unit) < 0.05, 'the rest at the new cost');
+  assert.ok(Math.abs(total() - t0) < 0.02, 'no money appears or is lost');
+  x.empty();
+  assert.match((await x.no(T.keep, `${B}/${p.id}/correct`, { qty: 5, counts: counts.map((c) => ({ ...c, qty: 5 })), note: 'x' })).error, /kamida 10/);
+  assert.equal(x.bal(S.finished, g).q, 88, 'refused: nothing changed');
+});
+
+test('Partiya: a quyma or jars not entered yet never stop the work; switching needs empty stages', async () => {
+  const x = await plant({ quyma: 0, jars: 0 });
+  const { S, T, B, g, db } = x;
+  const p = await x.pour(100, 40);
+  await x.step(p.id, 'incubator', 100); await x.step(p.id, 'cap', 100);
+  await x.post(T.keep, `${B}/${p.id}/accept`, { qty: 100 });
+  assert.equal(x.bal(S.finished, g).q, 100);
+  // entered later: the goods take the real cost
+  await x.post(x.b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.produce }, lines: [{ productId: x.q, qty: 40, unitCost: 10000 }] });
+  assert.equal(x.bal(S.produce, x.q).q, 0);
+  assert.equal(x.bal(S.finished, g).c, 422000);
+  // the old screens are told to update; an open card is cancelled only by its author or the leader
+  assert.match((await x.no(T.cap, '/api/erp/prod/moves', { stageId: S.cap, productId: g, qty: 1 })).error, /yangilang/);
+  const c = await x.pour(10, 4);
+  assert.equal((await call(x.app, 'POST', `${B}/${c.id}/cancel`, T.cap, { reason: 'x' })).status, 403);
+  assert.equal((await call(x.app, 'PUT', `${B}/mode`, x.b, { on: false })).status, 400);
+  await x.post(T.pour, `${B}/${c.id}/cancel`, { reason: 'Xato' });
+  await x.ok(call(x.app, 'PUT', `${B}/mode`, x.b, { on: false }), 'off');
+  await x.post(x.b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.pour }, lines: [{ productId: g, qty: 3, unitCost: 5000 }] });
+  const r = await call(x.app, 'PUT', `${B}/mode`, x.b, { on: true });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.details.items.length, 1);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM prod_batches WHERE status = 'cancelled'").get().n, 1);
+});

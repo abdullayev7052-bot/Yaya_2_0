@@ -16,6 +16,7 @@ import {
   recipeDetail, setShiftCream, shiftToSale, keepToStore, setShiftKeep, toSaleProducts, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, setPourLimit,
 } from '../erp/production.js';
 import { getStage, isKeeper, keptWarehouses, prevStage, productMap, saveStage, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
+import { acceptBatch, batchDetail, batchReady, batchesOn, cancelBatch, correctBatch, freeQty, listBatches, pourBatch, setBatchMode, stepBatch } from '../erp/batches.js';
 import { stripCosts } from './erp.js';
 import { cancelReprocess, finishReprocess, isReprocess, listReprocess, reprocessDetail, reprocessProducts, reprocessStages, startReprocess } from '../erp/reprocess.js';
 import { deletePlan, listPlans, planOf, planReport, planView, savePlan, today } from '../erp/plans.js';
@@ -273,6 +274,74 @@ export default async function productionRoutes(app, { db }) {
     return r;
   }));
 
+  // ---------------------------------------------------------------- "Partiya" cards (erp/batches.js)
+  const OLD_APP = 'Ish tartibi yangilandi — ilovani yangilang';
+  const NOT_YOURS = { error: "Siz bu bosqichga mas'ul emassiz" };
+  const codeOf = (id) => getStage(db, id)?.stage_code;
+  const finishedId = () => db.prepare("SELECT id FROM warehouses WHERE stage_code = 'finished' AND is_stage = 1").get()?.id;
+  const who = (req) => ({ actor: req.actor, userId: req.me.id });
+  const stagePerm = (req, stageId) => runs(req, stageId) && (manager(req) || !['incubator', 'cold'].includes(codeOf(stageId)) || has(req, `prod.${codeOf(stageId)}`));
+  const sees = (req, b) => viewAll(req) || b.user_id === req.me.id || runs(req, finishedId()) || b.steps.some((s) => runs(req, s.stage_id));
+  app.get('/batches/mode', need(), async (req) => (manager(req) ? batchReady(db) : { on: batchesOn(db) }));
+  app.put('/batches/mode', need('staff.manage'), async (req, reply) => run(reply, () => {
+    const r = setBatchMode(db, req.body?.on === true);
+    log(req, 'prod.batch.mode', { on: r.on });
+    return r;
+  }));
+  app.get('/batches/free/:productId', need(), async (req) => freeQty(db, Number(req.params.productId)));
+  app.get('/batches', need(), async (req, reply) => {
+    const q = req.query;
+    if (!viewAll(req) && !runs(req, q.stageId ? q.stageId : finishedId())) return deny(reply);
+    return listBatches(db, { status: q.status === 'all' ? null : q.status || 'open', stageId: Number(q.stageId) || null, from: q.from, to: q.to, limit: q.limit });
+  });
+  app.get('/batches/:id', need(), async (req, reply) => {
+    const b = batchDetail(db, Number(req.params.id));
+    if (!b) return reply.code(404).send({ error: 'Topilmadi' });
+    return sees(req, b) ? b : deny(reply);
+  });
+  app.post('/batches', need(), async (req, reply) => {
+    const b = req.body ?? {};
+    const old = b.batchId ? batchDetail(db, Number(b.batchId)) : null;
+    if (b.batchId && !old) return reply.code(404).send({ error: 'Topilmadi' });
+    if (old && old.user_id !== req.me.id && !manager(req)) return deny(reply);
+    if (!runs(req, old?.stage_id ?? b.stageId)) return reply.code(403).send(NOT_YOURS);
+    return run(reply, () => {
+      const r = pourBatch(db, b, who(req));
+      log(req, 'prod.batch.pour', { id: r.id, units: b.units });
+      return r;
+    });
+  });
+  app.post('/batches/:id/step', need(), async (req, reply) => {
+    if (!stagePerm(req, req.body?.stageId)) return reply.code(403).send(NOT_YOURS);
+    return run(reply, () => {
+      const r = stepBatch(db, Number(req.params.id), req.body, who(req));
+      log(req, 'prod.batch.step', { id: r.id, stageId: req.body.stageId, qty: req.body.qty });
+      return r;
+    });
+  });
+  for (const [path, fn] of [['accept', acceptBatch], ['correct', correctBatch]]) {
+    app.post(`/batches/:id/${path}`, need(), async (req, reply) => {
+      if (!runs(req, finishedId())) return reply.code(403).send({ error: "Omborga qabul qilishga ruxsat yo'q" });
+      return run(reply, () => {
+        const r = fn(db, Number(req.params.id), req.body ?? {}, who(req));
+        log(req, `prod.batch.${path}`, { id: r.id, qty: req.body?.qty });
+        return r;
+      });
+    });
+  }
+  app.post('/batches/:id/cancel', need(), async (req, reply) => {
+    const b = batchDetail(db, Number(req.params.id));
+    if (!b) return reply.code(404).send({ error: 'Topilmadi' });
+    // the author, until the next stage has counted it; the leader any time before acceptance
+    const own = b.user_id === req.me.id && !b.steps.slice(1).some((s) => s.qty != null);
+    if (!own && !has(req, 'prod.approve')) return deny(reply);
+    return run(reply, () => {
+      const r = cancelBatch(db, b.id, req.body?.reason, req.actor);
+      log(req, 'prod.batch.cancel', { id: b.id, reason: req.body?.reason });
+      return r;
+    });
+  });
+
   // ---------------------------------------------------------------- tasks
   // A 'change' stage: start from its recipe, then complete with the real quantities.
   app.post('/tasks', need(), async (req, reply) => {
@@ -280,6 +349,7 @@ export default async function productionRoutes(app, { db }) {
     const stageId = Number(req.body?.stageId) || r?.stage_id;
     if (!stageId) return bad(reply, 'Bosqichni tanlang');
     if (!runs(req, stageId)) return reply.code(403).send({ error: 'Siz bu bosqichga mas\'ul emassiz' });
+    if (batchesOn(db) && ['pour', 'pack'].includes(codeOf(stageId))) return bad(reply, OLD_APP);
     // Qadoqlash with no stage before it on the Tex karta = from a warehouse: 3.4
     if (getStage(db, stageId)?.stage_code === 'pack' && !manager(req)) {
       const pid = Number(req.body?.productId) || db.prepare('SELECT product_id FROM recipes WHERE id = ?').get(Number(req.body?.recipeId))?.product_id;
@@ -295,6 +365,7 @@ export default async function productionRoutes(app, { db }) {
   app.post('/moves', need(), async (req, reply) => {
     const stageId = Number(req.body?.stageId);
     if (!runs(req, stageId)) return reply.code(403).send({ error: 'Siz bu bosqichga mas\'ul emassiz' });
+    if (batchesOn(db)) return bad(reply, OLD_APP);
     const need2 = { incubator: 'prod.incubator', cold: 'prod.cold' }[getStage(db, stageId)?.stage_code];
     if (need2 && !manager(req) && !has(req, need2)) return reply.code(403).send({ error: "Bu bosqichda qabul qilishga ruxsat yo'q" });
     return run(reply, () => {

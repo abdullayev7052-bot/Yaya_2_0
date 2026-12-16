@@ -734,7 +734,8 @@ export function cancelDoc(db, id, actor, reason) {
 }
 
 // Reverse a document inside the caller's transaction (also used by production).
-export function cancelDocTx(db, d, actor, reason) {
+// force: the caller posts it again right after (a corrected partiya), so no balance check here.
+export function cancelDocTx(db, d, actor, reason, { force = false } = {}) {
   const id = d.id;
   {
     if (d.status === 'posted') {
@@ -753,7 +754,7 @@ export function cancelDocTx(db, d, actor, reason) {
         seen.add(key);
         const [cond, v] = holderCond(h);
         const q = db.prepare(`SELECT ROUND(COALESCE(SUM(qty), 0), 3) AS q FROM stock_moves WHERE ${cond} AND product_id = ? AND lot_id IS ?`).get(v, m.product_id, m.lot_id).q;
-        if (q < -EPS && !allowNegative(db, h)) {
+        if (!force && q < -EPS && !allowNegative(db, h)) {
           throw new StockError(`Bekor qilib bo'lmaydi: ${productName(db, m.product_id)} "${holderName(db, h)}" dan allaqachon boshqa joyga ketgan`);
         }
       }

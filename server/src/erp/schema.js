@@ -318,6 +318,51 @@ CREATE TABLE IF NOT EXISTS prod_tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_prod_tasks_shift ON prod_tasks(shift_id);
 
+-- "Partiya" cards: counts between the quyma and the accepted goods (erp/batches.js).
+CREATE TABLE IF NOT EXISTS prod_batches (
+  id INTEGER PRIMARY KEY,
+  uuid TEXT NOT NULL UNIQUE,
+  number INTEGER NOT NULL,
+  part INTEGER NOT NULL DEFAULT 1,
+  parent_id INTEGER REFERENCES prod_batches(id),
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  stage_id INTEGER NOT NULL REFERENCES warehouses(id),
+  recipe_id INTEGER REFERENCES recipes(id),
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','accepted','cancelled')),
+  inputs TEXT NOT NULL,
+  limit_note TEXT,
+  note TEXT,
+  user_id INTEGER REFERENCES users(id),
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  accepted_by TEXT,
+  accepted_at TEXT,
+  revision INTEGER NOT NULL DEFAULT 0,
+  result TEXT,
+  cancel_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_prod_batches_status ON prod_batches(status);
+CREATE TABLE IF NOT EXISTS prod_batch_steps (
+  batch_id INTEGER NOT NULL REFERENCES prod_batches(id),
+  stage_id INTEGER NOT NULL REFERENCES warehouses(id),
+  sort INTEGER NOT NULL,
+  qty REAL,
+  user_id INTEGER REFERENCES users(id),
+  workers TEXT,
+  at TEXT,
+  PRIMARY KEY (batch_id, stage_id)
+);
+CREATE TABLE IF NOT EXISTS prod_batch_log (
+  id INTEGER PRIMARY KEY,
+  uuid TEXT NOT NULL UNIQUE,
+  batch_id INTEGER NOT NULL REFERENCES prod_batches(id),
+  action TEXT NOT NULL,
+  data TEXT,
+  actor TEXT,
+  at TEXT NOT NULL
+);
+
 -- Lot lineage: which lots went into a new lot. Used to pass a later cost change
 -- (e.g. boiling loss found at the end of the shift) on to everything made from it.
 CREATE TABLE IF NOT EXISTS lot_sources (

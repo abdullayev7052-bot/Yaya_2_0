@@ -910,7 +910,7 @@ function cleanQtyLines(db, lines, what) {
 }
 
 // Who did it: the people ticked (default: the person doing it); each must be active.
-function cleanWorkers(db, list, fallback) {
+export function cleanWorkers(db, list, fallback) {
   const given = Array.isArray(list) && list.length;
   if (!given && db.prepare('SELECT COALESCE(is_staff, 1) s FROM users WHERE id = ?').get(fallback)?.s === 0) {
     throw new StockError("Kim bilan qildingiz — ishni qilgan xodim(lar)ni tanlang");
@@ -1087,6 +1087,7 @@ function postProduction(db, t, s, r, inputs, outputs, actor, note, workers, shor
   const ctx = { doc, at: nowIso(), touched: new Set() };
   const insLine = db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, meta, sort) VALUES (?, ?, ?, ?, ?)');
   let total = 0; let milk = 0; const taken = [];
+  const batch = !!J(t.result)?.batch; // a Partiya card: a receipt not entered yet never stops it
   inputs.forEach((l, i) => {
     const kind = product(db, l.productId).kind;
     // containers / labels: the washed ones from washed lots, the rest from new ones
@@ -1097,7 +1098,7 @@ function postProduction(db, t, s, r, inputs, outputs, actor, note, workers, shor
     const srcs = parts.map((x) => sources?.[i] ?? inputSource(db, { t, r, productId: l.productId, qty: x.qty, status: x.status }));
     const lid = Number(insLine.run(id, l.productId, l.qty, JSON.stringify({ role: 'in', from: srcs[0]?.h.warehouseId ?? null, ...(w > 0 ? { washed: w } : {}) }), i).lastInsertRowid);
     parts.forEach((x, k) => {
-      for (const y of takeOut(db, ctx, { productId: l.productId, h: srcs[k].h, qty: x.qty, lineId: lid, kind: 'consume', allowNeg: !!srcs[k].allowNeg, status: x.status })) { total += y.cost; taken.push({ ...y, productId: l.productId }); }
+      for (const y of takeOut(db, ctx, { productId: l.productId, h: srcs[k].h, qty: x.qty, lineId: lid, kind: 'consume', allowNeg: batch || !!srcs[k].allowNeg, status: x.status })) { total += y.cost; taken.push({ ...y, productId: l.productId }); }
     });
     if (kind === 'main_raw') milk += l.qty;
   });
@@ -1203,7 +1204,7 @@ function stageLossReason(db) {
 
 // lost: units found missing / broken when counting what came from the previous stage —
 // they are written off there (a "Bosqichda kamchilik" write-off), not moved on.
-export function keepTask(db, { uuid, stageId, productId, qty, lost, workers, note }, { actor, userId }) {
+export function keepTask(db, { uuid, stageId, productId, qty, lost, workers, note }, { actor, userId, noWage = false }) {
   return db.transaction(() => {
     const u = String(uuid || randomUUID()).slice(0, 80);
     const ex = db.prepare('SELECT * FROM prod_tasks WHERE uuid = ?').get(u);
@@ -1222,7 +1223,7 @@ export function keepTask(db, { uuid, stageId, productId, qty, lost, workers, not
     }
     // the extra cost of this stage for this product (Tex karta → "Qo'shimcha xarajat"); none — nothing is paid
     const wt = db.prepare('SELECT w.* FROM product_stages ps JOIN wage_types w ON w.id = ps.wage_type_id WHERE ps.product_id = ? AND ps.stage_id = ?').get(p.id, st.id);
-    const rate = wt?.amount ?? 0;
+    const rate = noWage ? 0 : wt?.amount ?? 0;
     const ws = rate > 0 ? cleanWorkers(db, workers, userId) : [userId];
     const n = db.prepare('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM prod_tasks').get().n;
     const tid = Number(db.prepare("INSERT INTO prod_tasks (uuid, number, stage_id, user_id, kind, plan, created_by) VALUES (?, ?, ?, ?, 'keep', ?, ?)")
