@@ -73,7 +73,7 @@ export function Stock({ onForm, tick }) {
         (api.can('stock.writeoff') || api.can('prod.stage_writeoff')) && (!tech || shiftOpen) && { key: 'wo', label: 'Hisobdan chiqarish', icon: '−', tone: 'err', onPress: () => onForm('writeoff') },
         shiftOpen && { key: 'keep', label: 'Omborda qoldirish', icon: '⌂', tone: 'ok', onPress: () => onForm('keep') },
         api.can('stock.expire') && { key: 'exp', label: "Yaroqsizga o'tkazish", icon: '⌛', tone: 'warn', onPress: () => onForm('expire') },
-        api.can('stock.inventory') && keeps && { key: 'inv', label: 'Inventarizatsiya', icon: '≡', tone: 'warn', onPress: () => onForm('inventory') },
+        api.can('stock.inventory') && (keeps || mine?.common) && { key: 'inv', label: 'Inventarizatsiya', icon: '≡', tone: 'warn', onPress: () => onForm('inventory') },
       ]} />
       {tech && !shiftOpen && <Text style={s.muted}>Avval ishlab chiqarishni boshlang.</Text>}
 
@@ -110,7 +110,7 @@ export function Stock({ onForm, tick }) {
         </View>
       )}
 
-      {!(mine?.warehouses ?? []).length && !(mine?.partial ?? []).length && (
+      {!mine?.common && !(mine?.warehouses ?? []).length && !(mine?.partial ?? []).length && (
         <View style={[s.card, { gap: 4 }]}>
           <Text style={s.muted}>Siz hech bir ombor yoki bosqichga mas'ul emassiz.</Text>
         </View>
@@ -127,7 +127,7 @@ export function Stock({ onForm, tick }) {
           <View key={w.id} style={[s.card, { gap: 4, flexBasis: wide ? '45%' : '100%', flexGrow: 1 }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 2 }}>
               <Text style={[s.h2, { flex: 1 }]} numberOfLines={1}>{w.name}</Text>
-              {w.is_stage ? <Pill text="bosqich" /> : <Pill text="ombor" tone="accent" />}
+              {w.is_stage ? <Pill text="bosqich" /> : mine.common ? null : <Pill text="ombor" tone="accent" />}
             </View>
             <StockRows rows={w.rows} empty="Omborda qoldiq yo'q" />
           </View>
@@ -143,7 +143,7 @@ export function Stock({ onForm, tick }) {
               <Text style={[s.text, { fontWeight: '700', flex: 1 }]} numberOfLines={1}>{d.label} · {d.type_label}</Text>
               <DocBadge status={d.status} />
             </View>
-            <Text style={s.muted}>{fmtDT(d.doc_date)} · {[d.from_name, d.to_name].filter(Boolean).join(' → ')} · {d.lines} qator</Text>
+            <Text style={s.muted}>{fmtDT(d.doc_date)}{mine?.common ? '' : ` · ${[d.from_name, d.to_name].filter(Boolean).join(' → ')}`} · {d.lines} qator</Text>
             {d.status === 'rejected' && !!d.reject_reason && <Text style={{ color: C.err }}>Sabab: {d.reject_reason}</Text>}
             {d.type === 'inventory' && d.status === 'draft' && d.created_by === `user:${me?.login}` && (
               <Btn title="Davom ettirish" kind="ghost" onPress={() => onForm('inventory', d.id)} />
@@ -280,7 +280,137 @@ export function StockForm({ type, onBack, onDone }) {
 }
 
 // ---------------------------------------------------------------- stock count
-export function InventoryForm({ docId, onBack, onDone }) {
+// One common stock: the whole of it ("To'liq"), or only chosen product kinds ("Qisman").
+// Every product is listed; only what is typed is counted, and the person says what the rest means.
+const COUNT_ST = { finished: ['new', 'expired'], pack: ['new', 'washed'], label: ['new', 'washed'] };
+export function InventoryForm(props) {
+  const { data: meta, err } = useLoad(() => api.erp('GET', '/meta'), []);
+  if (!meta) return <View style={{ flex: 1 }}><Header title="Inventarizatsiya" onBack={props.onBack} /><Err err={err} /></View>;
+  return meta.common ? <CommonCount meta={meta} {...props} /> : <WarehouseCount {...props} />;
+}
+function CommonCount({ meta, docId, onBack, onDone }) {
+  const { data, err } = useLoad(async () => {
+    const [products, stock, doc] = await Promise.all([api.erp('GET', '/products?stock=1'), api.erp('GET', `/stock?warehouseId=${meta.common.store}`).catch(() => ({ rows: [] })), docId ? api.erp('GET', `/docs/${docId}`) : null]);
+    return { products, stock: stock.rows, doc };
+  }, [docId]);
+  const [st, setSt] = useState(null); // { part, kinds, zero, cnt }
+  const [q, setQ] = useState('');
+  const [all, setAll] = useState(false);
+  const [saved, setSaved] = useState(docId ?? null);
+  const [preview, setPreview] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const d0 = data?.doc;
+  const v = st ?? { part: !!d0?.kinds, kinds: d0?.kinds ?? [], zero: d0?.mode === 'full', cnt: Object.fromEntries((d0?.lines ?? []).filter((l) => l.sort !== 9999).map((l) => [`${l.product_id}:${l.status ?? 'new'}`, String(l.qty)])) };
+  const set = (x) => setSt({ ...v, ...x });
+  const { book, held } = useMemo(() => {
+    const b = {}; const h = {};
+    for (const r of data?.stock ?? []) {
+      b[`${r.product_id}:new`] = r.qty - (r.expired_qty ?? 0) - (r.washed_qty ?? 0) - (r.reserved ?? 0);
+      b[`${r.product_id}:washed`] = r.washed_qty ?? 0; b[`${r.product_id}:expired`] = r.expired_qty ?? 0;
+      if (r.reserved > 0) h[r.product_id] = r.reserved;
+    }
+    return { book: b, held: h };
+  }, [data]);
+  const has = (k) => Math.abs(book[k] ?? 0) > 0.0005;
+  const kinds = Object.entries(meta.productKinds).filter(([k]) => k !== 'milk');
+  const scope = (data?.products ?? []).filter((p) => !v.part || v.kinds.includes(p.kind));
+  const rows = scope.flatMap((p) => (COUNT_ST[p.kind] ?? ['new']).map((x) => ({ p, st: x, key: `${p.id}:${x}` })));
+  const lines = rows.filter((r) => (v.cnt[r.key] ?? '') !== '').map((r) => ({ productId: r.p.id, qty: toNumber(v.cnt[r.key]), status: r.st }));
+  const missing = rows.filter((r) => has(r.key) && (v.cnt[r.key] ?? '') === '').length;
+  const shown = rows.filter((r) => (r.st === 'new' || all || v.cnt[r.key] || has(r.key)) && (!q || textMatch(r.p.name, q)));
+  const sees = meta.common.sees;
+
+  const save = async () => {
+    const body = { lines, mode: v.zero ? 'full' : 'partial', kinds: v.part ? v.kinds : [] };
+    if (saved) { await api.erp('PUT', `/docs/${saved}`, body); return saved; }
+    const d = await api.erp('POST', '/docs', { type: 'inventory', uuid: randomUUID(), ...body }, { idempotent: true });
+    setSaved(d.id);
+    return d.id;
+  };
+  const check = async () => {
+    setBusy(true);
+    try { const id = await save(); setPreview(await api.erp('GET', `/docs/${id}/preview`)); } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
+  };
+  const post = async () => {
+    setBusy(true);
+    try { const d = await api.erp('POST', `/docs/${saved}/post`, {}); onDone(`${d.label} o'tkazildi`); } catch (e) {
+      if (/Kamomad|Ortiqcha/.test(e.message)) onDone('Sanoq saqlandi. Farq bor — rahbar panelda ko\'rib, o\'tkazadi.');
+      else notify('Xatolik', e.message);
+    } finally { setBusy(false); }
+  };
+  if (preview) return <CountResult preview={preview} busy={busy} onBack={() => setPreview(null)} onPost={post} />;
+  const ok = !busy && lines.length > 0 && (!v.part || v.kinds.length > 0);
+  return (
+    <View style={{ flex: 1 }}>
+      <Header title="Inventarizatsiya" onBack={onBack} />
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
+        <Err err={err} />
+        <View style={[s.card, { gap: 10 }]}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Chip label="To'liq" on={!v.part} onPress={() => set({ part: false })} />
+            <Chip label="Qisman — turlari bo'yicha" on={v.part} onPress={() => set({ part: true })} />
+          </View>
+          {v.part && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {kinds.map(([k, t]) => <Chip key={k} label={t} on={v.kinds.includes(k)} onPress={() => set({ kinds: v.kinds.includes(k) ? v.kinds.filter((x) => x !== k) : [...v.kinds, k] })} />)}
+            </View>
+          )}
+          <Text style={s.muted}>Sanalmagan mahsulotlar:</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Chip label="O'zgarmaydi" on={!v.zero} onPress={() => set({ zero: false })} />
+            <Chip label="Yo'q deb yoziladi (0)" on={v.zero} onPress={() => set({ zero: true })} />
+          </View>
+        </View>
+        <SearchBar value={q} onChange={setQ} placeholder="🔍  Mahsulot nomi" />
+        <Chip label="Yuvilgan / muddati o'tganini ham ko'rsatish" on={all} onPress={() => setAll(!all)} />
+        {v.part && !v.kinds.length && <Text style={{ color: C.warn }}>Mahsulot turini tanlang.</Text>}
+        {kinds.map(([k, t]) => {
+          const list = shown.filter((r) => r.p.kind === k);
+          return !!list.length && (
+            <View key={k} style={[s.card, { gap: 2 }]}>
+              <Text style={s.h2}>{t}</Text>
+              {list.map((r) => (
+                <QtyRow key={r.key} name={r.p.name} unit={r.p.unit} value={v.cnt[r.key] ?? ''} onChange={(x) => set({ cnt: { ...v.cnt, [r.key]: x } })}
+                  hint={[r.st !== 'new' ? meta.lotStatuses[r.st] : null, sees ? `Hisobda: ${fmtQty(book[r.key] ?? 0)}` : null, r.st === 'new' && held[r.p.id] ? `+ ${fmtQty(held[r.p.id])} ochiq partiyada` : null].filter(Boolean).join(' · ')} />
+              ))}
+            </View>
+          );
+        })}
+        {sees && <Text style={s.muted}>Sanalgan: {lines.length} · hisobda bor, hali sanalmagan: {missing}{missing ? (v.zero ? " — ular 0 bo'ladi" : " — ular o'zgarmaydi") : ''}</Text>}
+        <Btn title={busy ? '...' : "Saqlab, farqlarni ko'rish"} onPress={check} disabled={!ok} />
+        <Btn title="Qoralama saqlash" kind="ghost" disabled={!ok}
+          onPress={async () => { try { await save(); onDone('Sanoq saqlandi — keyin davom ettirishingiz mumkin'); } catch (e) { notify('Xatolik', e.message); } }} />
+      </ScrollView>
+    </View>
+  );
+}
+function CountResult({ preview, busy, onBack, onPost }) {
+  return (
+    <View style={{ flex: 1 }}>
+      <Header title="Sanoq natijasi" onBack={onBack} />
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }}>
+        <View style={[s.card, { gap: 4 }]}>
+          {!preview.lines.length && <Text style={s.text}>Farq yo'q — hisob va sanoq bir xil.</Text>}
+          {preview.lines.map((l) => (
+            <View key={l.id} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, borderBottomWidth: 1, borderColor: C.line }}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.text}>{l.product}{l.status && l.status !== 'new' ? ` · ${l.status_label ?? l.status}` : ''}</Text>
+                <Text style={{ fontSize: 13, color: C.muted }}>Hisobda {fmtQty(l.book)} · sanalgan {fmtQty(l.qty)}</Text>
+              </View>
+              <Text style={{ fontSize: 18, fontWeight: '700', color: l.diff < 0 ? C.err : C.ok }}>{l.diff > 0 ? '+' : ''}{fmtQty(l.diff)} {l.unit}</Text>
+            </View>
+          ))}
+        </View>
+        {preview.lines.length > 0 && <Text style={{ color: C.warn }}>Farqni rahbar panelda ko'rib, o'tkazadi.</Text>}
+        <Btn title="Yana sanash" kind="ghost" onPress={onBack} />
+        <Btn title={busy ? '...' : 'Yakunlash'} onPress={onPost} disabled={busy} />
+      </ScrollView>
+    </View>
+  );
+}
+
+// The old count, one warehouse at a time (until the stock is made common)
+function WarehouseCount({ docId, onBack, onDone }) {
   const { data, err } = useLoad(async () => {
     const [meta, mine, products] = await Promise.all([api.erp('GET', '/meta'), api.erp('GET', '/stock/mine'), api.erp('GET', '/products')]);
     const doc = docId ? await api.erp('GET', `/docs/${docId}`) : null;

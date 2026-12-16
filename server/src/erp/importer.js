@@ -3,7 +3,7 @@
 import ExcelJS from 'exceljs';
 import { randomUUID } from 'node:crypto';
 import { PRODUCT_KINDS, SHAPES } from './schema.js';
-import { createDoc, r3 } from './stock.js';
+import { commonStore, createDoc, r3 } from './stock.js';
 
 const KINDS = {
   products: {
@@ -182,7 +182,8 @@ function checkOpening(db, rows) {
   const out = []; const errors = [];
   for (const r of rows) {
     const wName = text(r.warehouse); const pName = text(r.product);
-    const w = wName && db.prepare('SELECT id, name FROM warehouses WHERE lower(name) = lower(?) AND active = 1').get(wName);
+    const common = commonStore(db); // no warehouses: the column is not read
+    const w = common ? { id: common, name: 'Umumiy qoldiq' } : wName && db.prepare('SELECT id, name FROM warehouses WHERE lower(name) = lower(?) AND active = 1').get(wName);
     if (!w) { errors.push({ row: r.row, error: `Ombor topilmadi: "${wName}"` }); continue; }
     const p = pName && db.prepare('SELECT id, name, unit FROM products WHERE lower(name) = lower(?)').get(pName);
     if (!p) { errors.push({ row: r.row, error: `Mahsulot topilmadi: "${pName}"` }); continue; }

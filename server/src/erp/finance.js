@@ -12,6 +12,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   StockError, addIn, getDoc, holderName, nextNumber, pnl, r2, r3,
+  commonStore, placeOf,
 } from './stock.js';
 import { needCash } from './cashlimit.js';
 import { balances as householdLedger } from '../ledger.js';
@@ -125,7 +126,7 @@ export function createPurchase(db, b, { actor, userId }) {
   return run(db, 'purchase', b, null, (uuid) => {
     const v = db.prepare('SELECT * FROM vendors WHERE id = ? AND active = 1').get(Number(b.vendorId));
     if (!v) throw new StockError('Yetkazib beruvchini tanlang');
-    const wh = db.prepare('SELECT * FROM warehouses WHERE id = ? AND active = 1').get(Number(b.warehouseId));
+    const wh = db.prepare('SELECT * FROM warehouses WHERE id = ? AND active = 1').get(commonStore(db) ?? Number(b.warehouseId));
     if (!wh) throw new StockError('Omborni tanlang');
     if (!Array.isArray(b.lines) || !b.lines.length) throw new StockError('Kamida bitta mahsulot kiriting');
     const lines = b.lines.map((l, i) => {
@@ -145,7 +146,7 @@ export function createPurchase(db, b, { actor, userId }) {
     lines.forEach((l, i) => {
       const lid = Number(ins.run(doc.id, l.productId, l.qty, l.price, l.price, i).lastInsertRowid);
       const c = r2(l.qty * l.price);
-      addIn(db, ctx, { productId: l.productId, h: { warehouseId: wh.id }, qty: l.qty, cost: c, lineId: lid, kind: 'purchase', lot: { unitCost: l.price, seq: i + 1, expiresAt: l.expiresAt } });
+      addIn(db, ctx, { productId: l.productId, h: { warehouseId: commonStore(db) ? placeOf(db, l.productId) : wh.id }, qty: l.qty, cost: c, lineId: lid, kind: 'purchase', lot: { unitCost: l.price, seq: i + 1, expiresAt: l.expiresAt } });
       total += c;
     });
     total = r2(total);

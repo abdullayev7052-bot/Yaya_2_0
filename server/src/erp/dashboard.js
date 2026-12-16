@@ -9,7 +9,7 @@
 //  3. Savdo (period): sales and returns lines (Toza / Muddati o'tgan), net and gross profit.
 //  4. Foyda va zarar (period): profit and loss entries in the dashboard's buckets.
 //  5. Balans (now): stock, receivables, cash, payables.
-import { r2, r3 } from './stock.js';
+import { commonPlaces, commonStore, milkWarehouse, r2, r3 } from './stock.js';
 import { listCounterparties } from './counterparties.js';
 import { CASH_ROLES } from './cash.js';
 
@@ -128,6 +128,21 @@ export function dashStock(db) {
   whs.sort((a, b) => rank(a) - rank(b) || (a.sort ?? 0) - (b.sort ?? 0) || a.id - b.id);
   const stock = db.prepare(`SELECT m.warehouse_id, m.holder_id, m.product_id, p.name AS product, p.unit, p.kind, SUM(m.qty) AS qty, SUM(m.cost) AS cost
     FROM stock_moves m JOIN products p ON p.id = m.product_id GROUP BY m.warehouse_id, m.holder_id, m.product_id HAVING ABS(SUM(m.qty)) > ${EPS} OR ABS(SUM(m.cost)) >= 0.01`).all();
+  // one common stock: its hidden places are shown as one, "Umumiy qoldiq"
+  const store = commonStore(db);
+  if (store) {
+    const places = new Set(commonPlaces(db)); const one = new Map();
+    for (let i = stock.length - 1; i >= 0; i--) {
+      const s = stock[i];
+      if (!places.has(s.warehouse_id)) continue;
+      stock.splice(i, 1);
+      const x = one.get(s.product_id);
+      if (x) { x.qty += s.qty; x.cost += s.cost; } else one.set(s.product_id, { ...s, warehouse_id: store });
+    }
+    stock.push(...one.values());
+    const hide = new Set([milkWarehouse(db), ...whs.filter((w) => ['finished', 'returns'].includes(w.stage_code)).map((w) => w.id)]);
+    for (let i = whs.length - 1; i >= 0; i--) if (hide.has(whs[i].id)) whs.splice(i, 1);
+  }
   const open = db.prepare(`SELECT t.id, t.number, t.stage_id, t.status, t.created_at, t.created_by, t.user_id, t.plan, r.name AS recipe, p.name AS product, p.unit
     FROM prod_tasks t LEFT JOIN recipes r ON r.id = t.recipe_id LEFT JOIN products p ON p.id = r.product_id WHERE t.status IN ('open', 'approval')`).all();
   const done = db.prepare(`SELECT t.number, t.stage_id, t.done_at, t.user_id, t.doc_id, r.name AS recipe FROM prod_tasks t LEFT JOIN recipes r ON r.id = t.recipe_id

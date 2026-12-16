@@ -386,7 +386,7 @@ async function purchaseForm(vendorId) {
   const dlg = $('#dlg');
   const pOpts = (sel) => `<option value="">— mahsulot —</option>${products.filter((p) => p.kind !== 'milk').map((p) => `<option value="${p.id}" ${String(p.id) === String(sel) ? 'selected' : ''}>${esc(p.name)} (${esc(p.unit)})</option>`).join('')}`;
   dlg.innerHTML = `<form method="dialog" style="width:min(720px, calc(100vw - 32px))"><h2>Xarid (kirim)</h2>
-    <label>Qaysi omborga<select name="wh">${whs.filter((w) => w.active).map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join('')}</select></label>
+    <label ${whs.some((w) => w.common) ? 'hidden' : ''}>Qaysi omborga<select name="wh">${whs.filter((w) => w.active).map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join('')}</select></label>
     <div class="table-wrap"><table><thead><tr><th>Mahsulot</th><th>Miqdor</th><th>1 birlik narxi</th><th class="num">Summa</th><th></th></tr></thead><tbody id="pl"></tbody></table></div>
     <button type="button" class="ghost small" id="addL" style="justify-self:start">+ Qator</button>
     <p>Jami: <b id="tot">0</b></p>

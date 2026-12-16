@@ -32,7 +32,7 @@
 //   Out of range → the task / shift waits for a manager's approval.
 import { randomUUID } from 'node:crypto';
 import {
-  StockError, addAlert, addIn, allowNegative, cancelDocTx, createDoc, chargeStaff, getDoc, holderName, placeOf, STORE_PLACE, insertMove, linkNegative, milkWarehouse, nextNumber, pnl,
+  StockError, addAlert, addIn, allowNegative, commonStore, cancelDocTx, createDoc, chargeStaff, getDoc, holderName, placeOf, STORE_PLACE, insertMove, linkNegative, milkWarehouse, nextNumber, pnl,
   negativeAlerts, productBalance, r2, r3, rawMilkProduct, revalueLot, takeOut, statusBalance, STORE_KINDS, reasonLine, lossPnl } from './stock.js';
 import { getStage, keptWarehouses, prevStage, productMap, stageByCode, texRecipe } from './stages.js';
 
@@ -343,6 +343,7 @@ function ensureShift(db, userId) {
 // Where separation outputs (cream, skim milk) are kept: a raw-material warehouse
 // the technologist keeps, else the first one, else the raw-milk warehouse.
 export function sepWarehouse(db, userId) {
+  if (commonStore(db)) return stageByCode(db, 'produce').id;
   const kept = keptWarehouses(db, userId);
   const raws = db.prepare("SELECT id FROM warehouses WHERE kind = 'raw' AND active = 1 AND is_stage = 0 ORDER BY sort, id").all().map((r) => r.id);
   return raws.find((id) => kept.includes(id)) ?? raws[0] ?? milkWarehouse(db);
@@ -458,9 +459,9 @@ export function shiftSummary(db, s) {
 function shiftWriteoffs(db, s, milkId) {
   return db.prepare(`SELECT COALESCE(r.name, 'Hisobdan chiqarildi') AS reason, ROUND(SUM(dl.qty), 3) AS qty FROM docs d JOIN doc_lines dl ON dl.doc_id = d.id
     LEFT JOIN stock_reasons r ON r.id = d.reason_id
-    WHERE d.type = 'writeoff' AND d.status = 'posted' AND d.created_by_id = ? AND d.from_wh = ? AND dl.product_id = ?
+    WHERE d.type = 'writeoff' AND d.status = 'posted' AND d.created_by_id = ? AND d.from_wh IN (?, ?) AND dl.product_id = ?
       AND d.doc_date >= ? AND (? IS NULL OR d.doc_date <= ?) GROUP BY r.id ORDER BY MIN(d.id)`)
-    .all(s.user_id, milkWarehouse(db), milkId, s.opened_at, s.closed_at ?? null, s.closed_at ?? null);
+    .all(s.user_id, milkWarehouse(db), commonStore(db) ?? 0, milkId, s.opened_at, s.closed_at ?? null, s.closed_at ?? null);
 }
 
 // "Omborda qoldirish" (technologist, open shift): part of the received milk stays in Sut ombori
@@ -556,6 +557,7 @@ export function keepToStore(db, body, { actor, userId }) {
     if (ex) return { doc: getDoc(db, ex.id) };
     const p = product(db, Number(body?.productId));
     if (!p || p.kind !== 'semi') throw new StockError('Quymani tanlang');
+    if (commonStore(db)) throw new StockError("Endi kerak emas: quyma umumiy qoldiqda turadi va shu yerdan sotiladi");
     const from = Number(body?.fromId);
     const src = db.prepare('SELECT id, name, is_stage FROM warehouses WHERE id = ? AND active = 1').get(from);
     if (!src?.is_stage) throw new StockError('Quyma turgan bosqich topilmadi');
@@ -1069,6 +1071,7 @@ function splitCostCheck(db, t, r, inputs, outputs) {
 const fmtSum = (n) => Math.round(n).toLocaleString('ru-RU').replace(/ /g, ' ');
 
 function outputPlace(db, t, r, o) {
+  if (commonStore(db) && product(db, o.productId)?.kind !== 'finished') return { warehouseId: placeOf(db, o.productId) };
   if (r.kind === 'separation') return { warehouseId: sepWarehouse(db, t.user_id) };
   if (r.kind === 'reprocess' && o.container) {
     const pack = db.prepare("SELECT id FROM warehouses WHERE kind = 'pack' AND active = 1 AND is_stage = 0 ORDER BY sort, id LIMIT 1").get();
@@ -1637,7 +1640,7 @@ export function correctTask(db, taskId, { qty, note }, { actor, userId }) {
       packs.forEach((x, i) => {
         const per = made > 0 ? x.q / made : 1;
         const pq = r3(per * n);
-        const wh = fromOf(x.product_id) ?? placeOf(db, x.product_id);
+        const wh = commonStore(db) ? placeOf(db, x.product_id) : fromOf(x.product_id) ?? placeOf(db, x.product_id);
         if (!(pq > EPS) || !wh) return;
         const line = Number(ins.run(docId, x.product_id, pq, JSON.stringify({ role: d > 0 ? 'out' : 'in', [d > 0 ? 'to' : 'from']: wh }), 10 + i).lastInsertRowid);
         if (d > 0) {

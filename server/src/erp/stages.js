@@ -12,7 +12,7 @@
 import { STAGE_TYPES } from './schema.js';
 import { permsOf } from '../permissions.js';
 import { TEX_STAGES } from './tex.js';
-import { StockError, getDoc, holderName, moveStock, nextNumber, productBalance, r3, stockReport } from './stock.js';
+import { StockError, commonStore, getDoc, holderName, moveStock, nextNumber, productBalance, r3, stockReport } from './stock.js';
 import { batchesOn, cardsFor, freeAt } from './batches.js';
 import { balanceWarehouses, keepersOf, setKeepers } from './keepers.js';
 
@@ -241,6 +241,7 @@ export function stageBoard(db, userId, { all = false } = {}) {
       // a partial keeper never sees the balance
       contents: all || full.has(w.id) ? stockReport(db, { holder: { warehouseId: w.id } }) : [],
       waiting: stageWaiting(db, w),
+      common: !!commonStore(db), // one common stock: "Omborda qoldirish" is not needed
     }));
 }
 

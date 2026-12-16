@@ -12,7 +12,7 @@
 // - Off until the switch-over day (setting 'erp_batches').
 import { randomUUID } from 'node:crypto';
 import { getSetting, setSetting } from '../settings.js';
-import { StockError, cancelDocTx, createDoc, getDoc, insertMove, nextNumber, pnl, productBalance, r2, r3, revalueLot, stageLeftovers, statusBalance, takeOut } from './stock.js';
+import { StockError, cancelDocTx, createDoc, getDoc, insertMove, nextNumber, pnl, productBalance, r2, r3, revalueLot, setReservedBy, stageLeftovers, statusBalance, takeOut } from './stock.js';
 import { cleanWorkers, completeTask, createTask, keepTask, pourLimit, pourRange, weightKg } from './production.js';
 import { getStage, prevStage, productMap, stageByCode } from './stages.js';
 
@@ -91,6 +91,17 @@ export function reserved(db, { except = null } = {}) {
   }
   return m;
 }
+setReservedBy((db) => {
+  const m = new Map();
+  const add = (k, q) => { if (q > 0) m.set(k, r3((m.get(k) ?? 0) + q)); };
+  for (const b of db.prepare("SELECT inputs FROM prod_batches WHERE status = 'open'").all()) {
+    for (const l of J(b.inputs) ?? []) {
+      const w = Math.min(Number(l.washed) || 0, l.qty);
+      add(`${l.productId}:washed`, w); add(`${l.productId}:new`, r3(l.qty - w + (l.drain ?? 0)));
+    }
+  }
+  return m;
+});
 export function freeQty(db, productId, opts) {
   const all = db.prepare(`SELECT COALESCE(SUM(m.qty), 0) q FROM stock_moves m JOIN warehouses w ON w.id = m.warehouse_id
     WHERE m.product_id = ? AND w.kind NOT IN ('vehicle', 'expired')`).get(productId).q;

@@ -9,9 +9,11 @@ import { getSetting, setSetting } from '../settings.js';
 import { lotCostReport } from '../erp/lotcost.js';
 import { ImageError, setPhoto } from '../images.js';
 import { cancelCostSet, costInfo, createCostSet, listCostSets } from '../erp/costset.js';
+import { commonState, enableCommon, missingReceipts } from '../erp/common.js';
+import { saveSafety } from '../backup.js';
 import { PRODUCT_KINDS, REASON_EFFECTS, REASON_SECTIONS, SHAPES, STAGE_TYPES, WAREHOUSE_KINDS } from '../erp/schema.js';
 import {
-  DOC_TYPES, StockError, addAlert, cancelDoc, createDoc, docDetail, isCountPlace, isInventoryPlace, statusesAt, washedWarehouse, recycledWarehouse, LOT_STATUSES, inbox, inventoryPreview, listDocs, lotReport, receivedDocs, milkWarehouse, parseHolder, postDoc,
+  DOC_TYPES, StockError, addAlert, cancelDoc, createDoc, docDetail, commonPlaces, commonReport, commonStore, isCountPlace, isInventoryPlace, statusesAt, washedWarehouse, recycledWarehouse, LOT_STATUSES, inbox, inventoryPreview, listDocs, lotReport, receivedDocs, milkWarehouse, parseHolder, postDoc,
   rejectDoc, staffBalance, stockCard, stockReport, updateDraft,
 } from '../erp/stock.js';
 import { erpImport, erpTemplate, importKinds, templateFile } from '../erp/importer.js';
@@ -50,12 +52,16 @@ export default async function erpRoutes(app, { db }) {
 
   // Warehouses this user answers for in full (To'liq mas'ul) — the ones whose stock they see.
   const keeperOf = (userId) => balanceWarehouses(db, userId);
+  // One common stock (no warehouses): permissions decide, nobody is "mas'ul"
+  const isCommon = (h) => !!h?.warehouseId && commonPlaces(db).includes(h.warehouseId);
+  const retId = () => db.prepare("SELECT id FROM warehouses WHERE stage_code = 'returns' AND active = 1").get()?.id;
+  const seesCommon = (req) => has(req, 'stock.view_all') || has(req, 'stock.manage') || has(req, 'stock.view');
   // May the user do this action for this place? stock.manage anywhere; a full keeper
   // everything there; a partial keeper only the actions ticked for them.
-  const canActFor = (req, h, action) => !!h && (has(req, 'stock.manage') || (h.userId === req.me.id)
+  const canActFor = (req, h, action) => !!h && (has(req, 'stock.manage') || (isCommon(h) && ['writeoff', 'inventory'].includes(action)) || (h.userId === req.me.id)
     || (h.warehouseId && (isFullKeeper(db, req.me.id, h.warehouseId) || (action && canKeep(db, req.me.id, h.warehouseId, action)))));
   // Seeing a place's balance: stock.view_all, or a full keeper of it (never a partial one).
-  const canSee = (req, h) => has(req, 'stock.view_all') || has(req, 'stock.manage') || (!!h && (h.userId === req.me.id || (h.warehouseId && seesBalance(db, req.me.id, h.warehouseId))));
+  const canSee = (req, h) => has(req, 'stock.view_all') || has(req, 'stock.manage') || (isCommon(h) && has(req, 'stock.view')) || (!!h && (h.userId === req.me.id || (h.warehouseId && seesBalance(db, req.me.id, h.warehouseId))));
 
   // An inventory shortage may be charged only to the place's full keepers (chosen each time).
   // several warehouses (a count with no warehouse): fine when every person charged is a full
@@ -87,7 +93,10 @@ export default async function erpRoutes(app, { db }) {
     units: db.prepare('SELECT * FROM units WHERE active = 1 ORDER BY id').all(),
     // count = an inventory / Xarid / Ko'chirish may use it (ordinary warehouses, Tayyor mahsulot and Vozvrat ombori)
     warehouses: db.prepare('SELECT id, name, kind, is_stage, stage_type, stage_code FROM warehouses WHERE active = 1 ORDER BY is_stage, sort, name').all()
-      .map((w) => ({ ...w, count: isCountPlace(db, w.id), inv: isInventoryPlace(db, w.id) })),
+      // one common stock: only "Umumiy qoldiq" and the stages (they are steps of the work, not places)
+      .filter((w) => !commonStore(db) || w.is_stage || w.id === commonStore(db) || w.kind === 'vehicle')
+      .map((w) => (commonStore(db) ? { ...w, count: w.id === commonStore(db), inv: w.id === commonStore(db) } : { ...w, count: isCountPlace(db, w.id), inv: isInventoryPlace(db, w.id) })),
+    common: commonStore(db) ? { store: commonStore(db), expired: retId(), sees: seesCommon(req) } : null,
     lotStatuses: LOT_STATUSES,
     stageTypes: STAGE_TYPES,
     // is_staff: only people of the company are offered for "kim bilan", "kim hisobiga"
@@ -95,9 +104,9 @@ export default async function erpRoutes(app, { db }) {
     reasons: db.prepare("SELECT id, name, charge FROM stock_reasons WHERE active = 1 AND section = 'warehouse' ORDER BY sort, id").all(),
     techReasons: db.prepare("SELECT id, name, COALESCE(effect, 'company') AS effect, limit_qty, limit_base FROM stock_reasons WHERE active = 1 AND section = 'tech' ORDER BY sort, id").all(),
     reasonSections: REASON_SECTIONS, reasonEffects: REASON_EFFECTS,
-    myWarehouses: keeperOf(req.me.id),
+    myWarehouses: commonStore(db) ? [...(seesCommon(req) ? [commonStore(db), retId()] : []), ...keeperOf(req.me.id).filter((id) => !isCommon({ warehouseId: id }))] : keeperOf(req.me.id),
     // partly responsible: [{id, actions}] — they may act there but not see the stock
-    myPartial: partialWarehouses(db, req.me.id),
+    myPartial: commonStore(db) && !seesCommon(req) ? [{ id: commonStore(db), actions: ['writeoff', 'inventory'].filter((a) => has(req, `stock.${a}`)), groups: [], balance: false }] : partialWarehouses(db, req.me.id),
     milkWarehouseId: Number(getSetting(db, 'erp_milk_warehouse')) || null,
     washedWarehouseId: washedWarehouse(db),
     recycledWarehouseId: recycledWarehouse(db),
@@ -318,14 +327,24 @@ export default async function erpRoutes(app, { db }) {
   // ---------------------------------------------------------------- warehouses
   const warehouseRow = (w) => ({
     ...w, kind_label: w.is_stage ? 'Bosqich' : WAREHOUSE_KINDS[w.kind] ?? w.kind, stage_type_label: w.is_stage ? STAGE_TYPES[w.stage_type] : null,
-    keepers: keepersOf(db, 'warehouse', w.id),
+    keepers: keepersOf(db, 'warehouse', w.id), common: commonStore(db) === w.id,
   });
   app.get('/warehouses', need(), async (req) => db.prepare('SELECT * FROM warehouses WHERE deleted = 0 ORDER BY active DESC, is_stage, sort, name').all()
     .filter((w) => canSee(req, { warehouseId: w.id }) || w.active).map(warehouseRow));
 
   // keepers: user ids (→ To'liq) or {userId, kind: 'full'|'partial', actions}
   const saveKeepers = (id, list) => { if (Array.isArray(list)) setKeepers(db, 'warehouse', id, list); };
+  // One common stock: what switching on would do, and doing it (a safety copy is kept)
+  app.get('/common', need('stock.manage'), async () => commonState(db));
+  app.get('/common/missing', need('stock.manage'), async () => missingReceipts(db));
+  app.put('/common', need('stock.manage', 'staff.manage'), async (req, reply) => {
+    if (!has(req, 'staff.manage')) return reply.code(403).send({ error: "Ruxsat yo'q" });
+    if (commonStore(db)) return commonState(db);
+    const safety = saveSafety(db, 'Omborlarni birlashtirishdan oldin', req.actor);
+    try { const r = enableCommon(db, { viewers: req.body?.viewers, actor: req.actor }); log(req, 'stock.common', { merged: r.merged, safety }); return r; } catch (e) { return stockErr(reply, e); }
+  });
   app.post('/warehouses', need('stock.manage'), async (req, reply) => {
+    if (commonStore(db)) return bad(reply, "Endi omborlar yo'q — bitta umumiy qoldiq");
     const name = str(req.body?.name, 80);
     if (!name) return bad(reply, 'Nomi shart');
     const kind = req.body?.kind ?? 'general';
@@ -508,6 +527,12 @@ export default async function erpRoutes(app, { db }) {
     const h = holderQuery(req.query);
     if ((req.query.warehouseId || req.query.userId) && !h) return bad(reply, 'Joy topilmadi');
     if (h && !canSee(req, h)) return reply.code(403).send({ error: 'Bu joy qoldig\'ini ko\'rishga ruxsatingiz yo\'q' });
+    if (commonStore(db) && (!h || h.warehouseId === commonStore(db))) {
+      const q = { productId: Number(req.query.productId) || null, kind: req.query.kind || null };
+      const rest = h ? [] : stockReport(db, q).filter((r) => !isCommon(r.holder) && canSee(req, r.holder));
+      const all = [...(seesCommon(req) ? commonReport(db, q) : []), ...rest];
+      return { rows: all, totals: { cost: all.reduce((a, r) => a + r.cost, 0) } };
+    }
     let rows = stockReport(db, { holder: h, productId: Number(req.query.productId) || null, kind: req.query.kind || null });
     if (!h && !has(req, 'stock.view_all')) rows = rows.filter((r) => canSee(req, r.holder));
     const totals = { cost: rows.reduce((a, r) => a + r.cost, 0) };
@@ -515,8 +540,12 @@ export default async function erpRoutes(app, { db }) {
   });
   // What I am holding and what is in the warehouses I keep, plus hand-overs waiting for me.
   app.get('/stock/mine', need(), async (req) => ({
-    mine: [],
-    warehouses: keeperOf(req.me.id).map((id) => {
+    mine: [], common: !!commonStore(db),
+    warehouses: [...(commonStore(db) && seesCommon(req) ? [
+      { id: commonStore(db), name: 'Umumiy qoldiq', is_stage: false, active: 1, rows: commonReport(db, { part: 'good' }) },
+      { id: retId(), name: "Muddati o'tgan", is_stage: false, active: 1, rows: commonReport(db, { part: 'expired' }) }] : []),
+    ...keeperOf(req.me.id).filter((id) => !commonStore(db) || !isCommon({ warehouseId: id }))].map((id) => {
+      if (typeof id === 'object') return id;
       const w = db.prepare('SELECT name, is_stage, active FROM warehouses WHERE id = ?').get(id);
       return { id, name: w?.name, is_stage: !!w?.is_stage, active: w?.active, rows: stockReport(db, { holder: { warehouseId: id } }) };
     }).filter((w) => w.active),
@@ -553,6 +582,7 @@ export default async function erpRoutes(app, { db }) {
     const h = holderQuery(req.query);
     if (!h || !Number(req.query.productId)) return bad(reply, 'Joy va mahsulotni tanlang');
     if (!canSee(req, h)) return reply.code(403).send({ error: 'Ruxsat yo\'q' });
+    if (h.warehouseId && h.warehouseId === commonStore(db)) return commonPlaces(db).flatMap((w) => lotReport(db, { warehouseId: w }, Number(req.query.productId)));
     return lotReport(db, h, Number(req.query.productId));
   });
   app.get('/stock/card', need('stock.view_all'), async (req, reply) => {
@@ -591,7 +621,7 @@ export default async function erpRoutes(app, { db }) {
   app.get('/stock/received', need(), async (req, reply) => {
     const all = has(req, 'stock.view_all');
     if (!all && !has(req, 'stock.received')) return reply.code(403).send({ error: "Ruxsat yo'q" });
-    const whs = all ? db.prepare('SELECT id FROM warehouses WHERE active = 1').all().map((w) => w.id) : keeperOf(req.me.id);
+    const whs = commonStore(db) ? commonPlaces(db) : all ? db.prepare('SELECT id FROM warehouses WHERE active = 1').all().map((w) => w.id) : keeperOf(req.me.id);
     return receivedDocs(db, whs, { from: req.query.from || null, to: req.query.to || null, limit: Number(req.query.limit) || 100 });
   });
 
@@ -653,9 +683,11 @@ export default async function erpRoutes(app, { db }) {
       if (from && !canActFor(req, from, b.type === 'writeoff' ? 'writeoff' : 'transfer_out')) return reply.code(403).send({ error: 'Bu joy nomidan ishlay olmaysiz' });
     }
     // "Ko'chirish" (warehouse → warehouse at once): admin panel, stock.manage only
+    if (b.type === 'transfer' && commonStore(db)) return bad(reply, "Endi omborlar yo'q — topshirish va ko'chirish kerak emas");
     if (b.type === 'transfer' && b.direct === true && !has(req, 'stock.manage')) return reply.code(403).send({ error: "Ko'chirish uchun ruxsat yo'q" });
     if (b.type === 'inventory') {
       let to = parseHolder(db, b.to);
+      if (!to && commonStore(db)) { to = { warehouseId: commonStore(db) }; b.to = to; }
       // an old app sends no warehouse ("auto"): the one warehouse this person keeps, if just one
       if (!to && (b.to === 'auto' || b.to == null)) {
         const mine = keeperOf(req.me.id).filter((w) => isCountPlace(db, w));

@@ -11,6 +11,7 @@ const T = {
   'auth.device_denied': (d) => `Ruxsat etilmagan yangi qurilmadan kirishga urinish${d.device ? ` (${d.device})` : ''}`,
   'auth.recovery': (d) => `Zaxira (tiklash) kirish orqali tizimga kirildi (${d.client === 'panel' ? 'veb panel' : 'ilova'})`,
   'suppliers.location': (d) => `Xonadon joylashuvi belgilandi: ${d.name ?? `#${d.id}`}${d.fromApp ? ' (ilovadan)' : ''}`,
+  'stock.common': (d) => `Omborlar bitta umumiy qoldiqqa birlashtirildi: ${(d.merged ?? []).join(', ')}`,
   login: () => 'Tizimga kirdi',
   'password.change': () => 'O\'z parolini o\'zgartirdi',
   'device.bound': (d) => `Yangi qurilma biriktirildi: ${d.device ?? ''} (${d.slot ?? ''})`,

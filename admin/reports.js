@@ -22,7 +22,7 @@ views['erp-reports'] = async (v) => {
   const key = q.get('r') || list[0]?.key;
   const f = { from: q.get('from') || `${todayLocal().slice(0, 7)}-01`, to: q.get('to') || todayLocal(), warehouseId: q.get('wh') || '', days: q.get('days') || '3' };
   const qs = new URLSearchParams({ from: f.from, to: f.to, ...(f.warehouseId ? { warehouseId: f.warehouseId } : {}), days: f.days });
-  const [rep, whs] = await Promise.all([key ? repApi(`/${key}?${qs}`) : null, key === 'stock_movement' ? api('GET', '/warehouses', null, '/api/erp') : []]);
+  const [rep, whs] = await Promise.all([key ? repApi(`/${key}?${qs}`) : null, key === 'stock_movement' ? api('GET', '/warehouses', null, '/api/erp').then((l) => (l.some((w) => w.common) ? [] : l)) : []]);
   const groups = {};
   for (const r of list) (groups[GROUP_OF(r.key)] ??= []).push(r);
   const go = (patch) => setHash('erp-reports', { r: key, from: f.from, to: f.to, wh: f.warehouseId, days: f.days, ...patch });
@@ -34,7 +34,7 @@ views['erp-reports'] = async (v) => {
         <h2 style="margin:0;flex:1">${esc(rep.title)}</h2>
         ${key === 'expiry' ? `<label style="flex:none">Necha kun ichida<input type="number" id="days" min="0" max="60" value="${f.days}" style="width:90px"></label>`
           : `<label style="flex:none">Dan<input type="date" id="from" value="${f.from}"></label><label style="flex:none">Gacha<input type="date" id="to" value="${f.to}"></label>`}
-        ${key === 'stock_movement' ? `<label style="flex:none">Ombor<select id="wh"><option value="">Hamma joylar</option>${whs.map((w) => `<option value="${w.id}" ${String(w.id) === f.warehouseId ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>` : ''}
+        ${key === 'stock_movement' && whs.length ? `<label style="flex:none">Ombor<select id="wh"><option value="">Hamma joylar</option>${whs.map((w) => `<option value="${w.id}" ${String(w.id) === f.warehouseId ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>` : ''}
         ${can('reports.export') ? '<button class="ghost" id="xlsx">Excel</button>' : ''}</div>
       ${rep.note ? `<p class="muted" style="margin:8px 0 0">${esc(rep.note)}</p>` : ''}</div>
       ${rep.chart && rep.rows.length > 1 ? '<div class="card"><div id="chart"></div></div>' : ''}

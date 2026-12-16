@@ -81,6 +81,56 @@ const holderCond = (h, alias = '') => (h.warehouseId ? [`${alias}warehouse_id = 
 export const fromOf = (d) => (d.from_wh ? { warehouseId: d.from_wh } : d.from_user ? { userId: d.from_user } : null);
 export const toOf = (d) => (d.to_wh ? { warehouseId: d.to_wh } : d.to_user ? { userId: d.to_user } : null);
 
+// ---------------------------------------------------------------- one common stock (2026-12-16)
+// No warehouses any more: people see one stock, by product and status. Inside, every product
+// has one fixed place (never chosen, never shown): finished goods — the Tayyor stage row, what
+// is "Muddati o'tgan" — the returns row, milk — the milk row, quyma and the separator's
+// outputs — the technologist's row, everything else — the store row below.
+export const commonStore = (db) => Number(getSetting(db, 'erp_common_store')) || null;
+const stageIdOf = (db, code) => db.prepare('SELECT id FROM warehouses WHERE stage_code = ? AND is_stage = 1 AND active = 1').get(code)?.id ?? null;
+export function commonPlaces(db) {
+  const s = commonStore(db);
+  return s ? [...new Set([s, stageIdOf(db, 'finished'), milkWarehouse(db), stageIdOf(db, 'produce'), stageIdOf(db, 'returns')].filter(Boolean))] : [];
+}
+export function homeOf(db, productId, status = 'new') {
+  const kind = db.prepare('SELECT kind FROM products WHERE id = ?').get(productId)?.kind;
+  if (kind === 'finished') return stageIdOf(db, status === 'expired' ? 'returns' : 'finished');
+  if (kind === 'semi' || db.prepare("SELECT 1 FROM recipe_outputs o JOIN recipes r ON r.id = o.recipe_id WHERE r.kind = 'separation' AND r.active = 1 AND o.product_id = ?").get(productId)) return stageIdOf(db, 'produce');
+  return kind === 'main_raw' ? milkWarehouse(db) : commonStore(db);
+}
+// What the open Partiya cards have used already (written off only at the acceptance), by
+// "product:status" — set by batches.js. It is not on the shelf, so a count must not miss it.
+let reservedBy = () => new Map();
+export const setReservedBy = (fn) => { reservedBy = fn; };
+export const reservedOf = (db, productId, status = null) => { const m = reservedBy(db); return status ? m.get(`${productId}:${status}`) ?? 0 : r3((m.get(`${productId}:new`) ?? 0) + (m.get(`${productId}:washed`) ?? 0)); };
+// Where a product of this status lies, its own place first, each with the status to read there.
+function commonSpots(db, productId, status) {
+  const kind = db.prepare('SELECT kind FROM products WHERE id = ?').get(productId)?.kind;
+  const ret = stageIdOf(db, 'returns');
+  if (kind === 'finished') return [{ wh: homeOf(db, productId, status), st: status === 'expired' ? 'any' : 'new' }];
+  const st = KIND_STATUSES[kind] ? status : 'any';
+  return [...new Set([homeOf(db, productId), ...commonPlaces(db)])].map((wh) => ({ wh, st })).filter((x) => x.wh !== ret || kind !== 'finished');
+}
+// The whole common stock, one row a product. part: 'good' | 'expired' (finished goods only) | null = all
+export function commonReport(db, { productId = null, kind = null, part = null } = {}) {
+  const store = commonStore(db); const ret = stageIdOf(db, 'returns');
+  const out = new Map();
+  for (const wh of commonPlaces(db)) {
+    for (const r of stockReport(db, { holder: { warehouseId: wh }, productId, kind })) {
+      const expired = wh === ret && r.kind === 'finished';
+      if (part && (part === 'expired') !== expired) continue;
+      const row = { ...r, holder: { warehouseId: part === 'expired' ? ret : store }, holder_name: part === 'expired' ? "Muddati o'tgan" : 'Umumiy qoldiq', expired_qty: expired ? r.qty : r.kind === 'finished' ? r.expired_qty : 0 };
+      const x = out.get(r.product_id);
+      if (!x) { out.set(r.product_id, row); continue; }
+      for (const k of ['qty', 'expired_qty', 'washed_qty', 'weight_kg', 'volume']) if (row[k] != null) x[k] = r3((x[k] ?? 0) + row[k]);
+      x.cost = r2(x.cost + row.cost); x.lots += row.lots;
+      x.nearest_expiry = [x.nearest_expiry, row.nearest_expiry].filter(Boolean).sort()[0] ?? null;
+      x.unit_cost = x.qty > EPS ? r2(x.cost / x.qty) : null;
+    }
+  }
+  return [...out.values()].map((r) => ({ ...r, reserved: part === 'expired' ? 0 : reservedOf(db, r.product_id) })).sort((a, b) => a.product.localeCompare(b.product));
+}
+
 export function holderName(db, h) {
   if (!h) return null;
   if (h.warehouseId) return db.prepare('SELECT name FROM warehouses WHERE id = ?').get(h.warehouseId)?.name ?? `Ombor #${h.warehouseId}`;
@@ -259,7 +309,7 @@ export function addIn(db, ctx, { productId, h, qty, cost, lotId, lot, lineId = n
   return id;
 }
 
-function settleNegative(db, ctx, h, productId, lotId) {
+export function settleNegative(db, ctx, h, productId, lotId) {
   const [cond, v] = holderCond(h);
   const neg = db.prepare(`SELECT ROUND(SUM(qty), 3) AS q, ROUND(SUM(cost), 2) AS c FROM stock_moves WHERE ${cond} AND product_id = ? AND lot_id IS NULL`).get(v, productId);
   if (!neg?.q || neg.q >= -EPS) return;
@@ -426,8 +476,14 @@ export function createDoc(db, input, { actor, userId = null }) {
     if (existing.type !== type) throw new StockError('Bu UUID boshqa hujjatda ishlatilgan');
     return existing;
   }
-  const from = parseHolder(db, input.from);
-  const to = parseHolder(db, input.to);
+  let from = parseHolder(db, input.from);
+  let to = parseHolder(db, input.to);
+  if (commonStore(db)) {
+    // one common stock: the place is never asked
+    const store = { warehouseId: commonStore(db) };
+    if (type === 'writeoff') from ??= store;
+    if (type === 'opening') to = store;
+  }
   if (from?.userId || to?.userId) throw new StockError("Mahsulot faqat ombor yoki bosqichda turadi — xodim qo'liga topshirish yo'q");
   const date = input.date && !Number.isNaN(Date.parse(input.date)) ? new Date(input.date).toISOString() : nowIso();
   const doc = { type, mode: null, reason_id: null, charge_user: null };
@@ -483,6 +539,8 @@ export function createDoc(db, input, { actor, userId = null }) {
       return { ...l, meta: raw?.pack === 'without' && p?.kind === 'finished' && p.pack_id ? { pack: 'without' } : raw?.pack === 'with' ? { pack: 'with' } : null };
     });
   } else if (type === 'inventory') {
+    // one common stock: every count is of all of it (the Muddati o'tgan row alone only from an old app)
+    if (commonStore(db) && (!to || (commonPlaces(db).includes(to.warehouseId) && to.warehouseId !== stageIdOf(db, 'returns')))) to = { warehouseId: commonStore(db) };
     // One warehouse per count (user decision 2026-12-09); each line has a status
     // (Yangi / Yuvilgan / Muddati o'tgan) and is compared with that status' stock only.
     if (!to?.warehouseId) throw new StockError('Omborni tanlang');
@@ -500,6 +558,7 @@ export function createDoc(db, input, { actor, userId = null }) {
       doc.mode, doc.reason_id, doc.charge_user, note, actor, userId).lastInsertRowid);
     const ins = db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, unit_cost, expires_at, meta, sort) VALUES (?, ?, ?, ?, ?, ?, ?)');
     lines.forEach((l, i) => ins.run(id, l.productId, l.qty, l.unitCost, l.expiresAt, l.meta ? JSON.stringify(l.meta) : null, i));
+    if (type === 'inventory') saveKinds(db, id, input.kinds);
     if (doc.direct) {
       db.prepare("UPDATE docs SET source = 'move' WHERE id = ?").run(id);
       postDocTx(db, id, actor);
@@ -513,6 +572,13 @@ export function createDoc(db, input, { actor, userId = null }) {
   return getDoc(db, run());
 }
 
+// "Qisman" inventory: only these product kinds are counted (none = all of them, "To'liq")
+const saveKinds = (db, id, kinds) => {
+  const list = [...new Set((Array.isArray(kinds) ? kinds : []).map(String))].filter((k) => /^[a-z_]{2,20}$/.test(k));
+  const m = meta(getDoc(db, id).meta);
+  if (list.length) m.kinds = list; else delete m.kinds;
+  db.prepare('UPDATE docs SET meta = ? WHERE id = ?').run(JSON.stringify(m), id);
+};
 // Replace the lines of a draft (inventory counts are typically saved several times).
 export function updateDraft(db, id, input) {
   const d = getDoc(db, id);
@@ -529,6 +595,7 @@ export function updateDraft(db, id, input) {
     lines.forEach((l, i) => ins.run(id, l.productId, l.qty, l.unitCost, l.expiresAt, l.meta ? JSON.stringify(l.meta) : null, i));
     if (input.note !== undefined) db.prepare('UPDATE docs SET note = ? WHERE id = ?').run(input.note == null ? null : String(input.note).slice(0, 500), id);
     if (input.mode !== undefined && d.type === 'inventory') db.prepare('UPDATE docs SET mode = ? WHERE id = ?').run(input.mode === 'full' ? 'full' : 'partial', id);
+    if (input.kinds !== undefined && d.type === 'inventory') saveKinds(db, id, input.kinds);
   })();
   return getDoc(db, id);
 }
@@ -588,7 +655,8 @@ function postDocTx(db, id, actor, opts = {}) {
     const to = toOf(d);
     lines.forEach((l, i) => {
       const cost = l.meta && meta(l.meta).cost != null ? meta(l.meta).cost : r2(l.qty * (l.unit_cost ?? 0));
-      addIn(db, ctx, { productId: l.product_id, h: to, qty: l.qty, cost, lineId: l.id,
+      const h = d.type === 'opening' && to.warehouseId && to.warehouseId === commonStore(db) ? { warehouseId: homeOf(db, l.product_id) } : to;
+      addIn(db, ctx, { productId: l.product_id, h, qty: l.qty, cost, lineId: l.id,
         lot: { unitCost: l.qty > 0 ? cost / l.qty : 0, expiresAt: l.expires_at, producedAt: d.type === 'opening' ? d.doc_date : at, seq: i + 1 } });
     });
   } else if (d.type === 'transfer') {
@@ -604,7 +672,13 @@ function postDocTx(db, id, actor, opts = {}) {
     let total = 0;
     const back = new Map(); // container / label → { qty, cost }
     for (const l of lines) {
-      const cost = r2(takeOut(db, ctx, { productId: l.product_id, h: from, qty: l.qty, lineId: l.id }).reduce((a, t) => a + t.cost, 0));
+      // one common stock: the product's own place, or the one that has enough
+      let h = from;
+      if (from.warehouseId && from.warehouseId === commonStore(db)) {
+        const spots = commonSpots(db, l.product_id, 'new').map((x) => x.wh);
+        h = { warehouseId: spots.find((w) => productBalance(db, { warehouseId: w }, l.product_id) >= l.qty - EPS) ?? spots[0] };
+      }
+      const cost = r2(takeOut(db, ctx, { productId: l.product_id, h, qty: l.qty, lineId: l.id }).reduce((a, t) => a + t.cost, 0));
       if (meta(l.meta).pack !== 'without') { total += cost; continue; }
       // as in Oxliq: the container and label go back "Yuvilgan" at their last purchase price
       // (never more than the product's cost); only the rest is written off
@@ -637,16 +711,25 @@ function postDocTx(db, id, actor, opts = {}) {
     const wh = toOf(d);
     if (!wh?.warehouseId) throw new StockError("Eski (omborsiz) sanoq — uni bekor qilib, omborni tanlab yangidan kiriting");
     const W = wh.warehouseId;
+    const common = W === commonStore(db);
+    const kinds = meta(d.meta).kinds ?? null;
+    // where each product of a status is read and corrected, and what should be on the shelf
+    const spotsOf = (pid, st) => (common ? commonSpots(db, pid, st) : [{ wh: W, st: bookStatus(db, W, pid, st) }]);
+    const bookOf = (pid, st) => r3(spotsOf(pid, st).reduce((a, x) => a + exactBalance(db, { warehouseId: x.wh }, pid, x.st), 0) - (common && st !== 'expired' ? reservedOf(db, pid, st) : 0));
     const kindOf = (pid) => db.prepare('SELECT kind FROM products WHERE id = ?').get(pid)?.kind;
     const stOf = (l) => meta(l.meta).status ?? statusesAt(db, W, kindOf(l.product_id))[0];
     const counted = new Map(lines.map((l) => [`${l.product_id}:${stOf(l)}`, { ...l, status: stOf(l) }]));
     if (d.mode === 'full') {
       // Everything in the warehouse that was not counted (per status) is counted as zero.
-      for (const p of db.prepare(`SELECT product_id FROM stock_moves WHERE warehouse_id = ? GROUP BY product_id HAVING ABS(SUM(qty)) > ${EPS}`).all(W)) {
+      const all = common ? commonPlaces(db) : [W];
+      const held = db.prepare(`SELECT DISTINCT product_id FROM (SELECT product_id FROM stock_moves WHERE warehouse_id IN (${all.map(() => '?').join(',')})
+        GROUP BY product_id, warehouse_id, lot_id HAVING ABS(SUM(qty)) > ${EPS})`).all(...all);
+      for (const p of held) {
+        if (kinds && !kinds.includes(kindOf(p.product_id))) continue;
         for (const st of statusesAt(db, W, kindOf(p.product_id))) {
           const k = `${p.product_id}:${st}`;
           if (counted.has(k)) continue;
-          if (Math.abs(exactBalance(db, wh, p.product_id, bookStatus(db, W, p.product_id, st))) <= EPS) continue;
+          if (Math.abs(bookOf(p.product_id, st)) <= EPS) continue;
           const lid = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, meta, sort) VALUES (?, ?, 0, ?, ?)').run(id, p.product_id, JSON.stringify({ status: st }), 9999).lastInsertRowid);
           counted.set(k, { id: lid, product_id: p.product_id, qty: 0, status: st });
         }
@@ -658,8 +741,8 @@ function postDocTx(db, id, actor, opts = {}) {
     const given = opts.surplusCosts && typeof opts.surplusCosts === 'object' ? opts.surplusCosts : null;
     const noCost = [];
     for (const l of counted.values()) {
-      const bs = bookStatus(db, W, l.product_id, l.status);
-      const book = exactBalance(db, wh, l.product_id, bs);
+      const spots = spotsOf(l.product_id, l.status);
+      const book = bookOf(l.product_id, l.status);
       const diff = r3(l.qty - book);
       const last = diff > EPS ? lastInCost(db, l.product_id) : null;
       const suggest = diff > EPS ? (last?.cost ?? lastPurchaseCost(db, l.product_id)) : null; // the preview's estimate only
@@ -672,11 +755,19 @@ function postDocTx(db, id, actor, opts = {}) {
         }
         const unit = actor === 'preview' && (g === undefined || g === null || g === '') ? suggest : r2(Number(g));
         const cost = r2(diff * unit);
-        const lot = addIn(db, ctx, { productId: l.product_id, h: wh, qty: diff, cost, lineId: l.id, kind: 'surplus', lot: { unitCost: unit, seq: ++seq } });
+        const lot = addIn(db, ctx, { productId: l.product_id, h: { warehouseId: spots[0].wh }, qty: diff, cost, lineId: l.id, kind: 'surplus', lot: { unitCost: unit, seq: ++seq } });
         if (lot && l.status !== 'new') db.prepare('UPDATE lots SET status = ? WHERE id = ?').run(l.status, lot);
         surplus += cost;
       } else if (diff < -EPS) {
-        loss += takeOut(db, ctx, { productId: l.product_id, h: wh, qty: -diff, lineId: l.id, kind: 'shortage', only: bs }).reduce((a, t) => a + t.cost, 0);
+        let need = -diff;
+        spots.forEach((x, i) => {
+          if (need <= EPS) return;
+          const has = lotBalances(db, { warehouseId: x.wh }, l.product_id).filter((y) => y.qty > EPS && lotIs(y, x.st)).reduce((a, y) => a + y.qty, 0);
+          const q = i === spots.length - 1 ? need : r3(Math.min(need, has));
+          if (q <= EPS) return;
+          loss += takeOut(db, ctx, { productId: l.product_id, h: { warehouseId: x.wh }, qty: q, lineId: l.id, kind: 'shortage', only: x.st }).reduce((a, t) => a + t.cost, 0);
+          need = r3(need - q);
+        });
       }
     }
     if (noCost.length) throw new StockError(`Ortiqcha chiqdi — tannarxini kiriting: ${noCost.join(', ')}`, { needDecision: true, needCost: true });
@@ -837,6 +928,7 @@ export function recycledWarehouse(db) {
 export function placeOf(db, productId) {
   const p = db.prepare('SELECT kind FROM products WHERE id = ?').get(productId);
   if (!p) return null;
+  if (commonStore(db)) return homeOf(db, productId);
   if (p.kind === 'finished') {
     const fin = db.prepare("SELECT id FROM warehouses WHERE stage_code = 'finished' AND is_stage = 1 AND active = 1").get()?.id;
     if (fin) return fin;
@@ -1119,7 +1211,7 @@ function summarize(db, d) {
   const from = fromOf(d); const to = toOf(d);
   return {
     id: d.id, uuid: d.uuid, type: d.type, type_label: d.source === 'expire' ? "Yaroqsizga o'tkazish" : d.source === 'move' ? "Ko'chirish" : DOC_TYPES[d.type]?.label ?? d.type, number: d.number, label: docLabel(d), status: d.status,
-    doc_date: d.doc_date, mode: d.mode, note: d.note, source: d.source,
+    doc_date: d.doc_date, mode: d.mode, kinds: d.type === 'inventory' ? meta(d.meta).kinds ?? null : undefined, note: d.note, source: d.source,
     from, to, from_name: holderName(db, from), to_name: d.type === 'inventory' && !to ? "Har mahsulot o'z omborida (eski sanoq)" : holderName(db, to),
     created_by: d.created_by, created_at: d.created_at, posted_by: d.posted_by, posted_at: d.posted_at,
     rejected_at: d.rejected_at, reject_reason: d.reject_reason, cancelled_at: d.cancelled_at, cancel_reason: d.cancel_reason,

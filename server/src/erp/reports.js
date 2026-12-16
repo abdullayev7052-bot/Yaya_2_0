@@ -68,7 +68,8 @@ const REPORTS = {
       const wh = warehouseId ? ' AND m.warehouse_id = ?' : '';
       const args = warehouseId ? [warehouseId] : [];
       // Transfers between places cancel out when all places are counted together.
-      const notInternal = warehouseId ? '' : " AND d.type <> 'transfer'";
+      // A minus closed by a later receipt is a pair of moves at one place (+ and −), not goods coming or going.
+      const notInternal = ` AND m.kind IS NOT 'settle'${warehouseId ? '' : " AND d.type <> 'transfer'"}`;
       const rows = db.prepare(`SELECT p.id, p.name AS product, p.unit, p.kind,
           ROUND(SUM(CASE WHEN ${day('m.at')} < ? THEN m.qty ELSE 0 END), 3) AS open_qty,
           ROUND(SUM(CASE WHEN ${day('m.at')} < ? THEN m.cost ELSE 0 END), 2) AS open_value,

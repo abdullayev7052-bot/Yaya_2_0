@@ -71,9 +71,9 @@ views['supply-new'] = async (v) => {
       <div class="row">
         <label>${buy ? 'Sana' : 'Vaqt'}<input type="datetime-local" id="date" value="${nowLocalInput()}" ${buy ? '' : 'disabled'}></label>
         <label style="flex:2">Ta'minotchi<select id="vend"><option value="">— tanlang —</option>${meta.vendors.map((x) => `<option value="${x.id}" ${String(x.id) === vendorId ? 'selected' : ''}>${esc(x.name)}${x.phone ? ` · ${esc(x.phone)}` : ''}</option>`).join('')}</select></label>
-        <label style="flex:2">${buy ? 'Qaysi omborga' : 'Qaysi ombordan'}<select id="wh"><option value="">— omborni tanlang —</option>${meta.warehouses.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join('')}</select></label>
+        ${!meta.warehouses.length ? '' : `<label style="flex:2">${buy ? 'Qaysi omborga' : 'Qaysi ombordan'}<select id="wh"><option value="">— omborni tanlang —</option>${meta.warehouses.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join('')}</select></label>`}
         ${buy ? '' : '<label style="flex:2">Sabab<input id="reason" placeholder="masalan: singan, sifatsiz"></label>'}
-      </div><p class="muted" style="margin:6px 0 0">Bitta hujjat — bitta ombor: hamma mahsulot ${buy ? 'shu omborga kiradi' : 'shu ombordan chiqadi'}.</p></div>
+      </div>${meta.warehouses.length ? `<p class="muted" style="margin:6px 0 0">Bitta hujjat — bitta ombor: hamma mahsulot ${buy ? 'shu omborga kiradi' : 'shu ombordan chiqadi'}.</p>` : ''}</div>
     <div class="card"><div id="lines"></div>
       <label style="margin-top:8px">Mahsulot qo'shish<select id="addP"><option value="">— qidiring yoki tanlang —</option></select></label></div>
     ${buy ? '<div class="card"><h2>To\'lov</h2><div id="pays"></div><button class="ghost small" id="addPay" style="margin-top:8px">+ To\'lov qo\'shish</button><p class="muted" style="margin:6px 0 0">To\'lanmagan qismi ta\'minotchiga qarz bo\'lib yoziladi. Istalgan kassadan (agentlar kassasidan ham) to\'lash mumkin.</p></div>' : ''}
@@ -114,7 +114,7 @@ views['supply-new'] = async (v) => {
     drawSum();
   };
   drawLines(); drawPays();
-  $('#wh', v).onchange = act(async (e) => { whId = e.target.value; meta = await supApi('GET', metaUrl()); drawLines(); });
+  if ($('#wh', v)) $('#wh', v).onchange = act(async (e) => { whId = e.target.value; meta = await supApi('GET', metaUrl()); drawLines(); });
   $('#vend', v).onchange = act(async (e) => {
     vendorId = e.target.value;
     meta = await supApi('GET', metaUrl());
@@ -146,8 +146,8 @@ views['supply-new'] = async (v) => {
   $('#cancel', v).onclick = () => setHash(buy ? 'supply-purchases' : 'supply-returns', {});
   $('#save', v).onclick = act(async () => {
     $('#err', v).textContent = '';
-    if (!whId) { $('#err', v).textContent = 'Omborni tanlang'; return; }
-    const body = { uuid: crypto.randomUUID(), vendorId: Number(vendorId), warehouseId: Number(whId), note: $('#note', v).value || null,
+    if (!whId && meta.warehouses.length) { $('#err', v).textContent = 'Omborni tanlang'; return; }
+    const body = { uuid: crypto.randomUUID(), vendorId: Number(vendorId), warehouseId: Number(whId) || null, note: $('#note', v).value || null,
       lines: lines.map((l) => ({ productId: l.productId, qty: Number(l.qty), price: l.price === '' ? null : Number(l.price) })) };
     if (buy) {
       body.date = new Date($('#date', v).value).toISOString();

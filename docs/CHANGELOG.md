@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Omborlarsiz bitta umumiy qoldiq (panelda yoqilguncha o'chiq), 2026-12-16
+- Ombor → Omborlar → "Omborlarni olib tashlash": hamma omborlardagi qoldiq bittaga qo'shiladi, miqdor va tannarx o'zgarmaydi, oldin zaxira nusxa olinadi. Ortga qaytarilmaydi. Keyin ombor tanlash, ko'chirish va ombor mas'ullari yo'q; xarid, hisobdan chiqarish, savdo va ishlab chiqarish umumiy qoldiqdan ishlaydi.
+- Inventarizatsiya: "To'liq" yoki "Qisman" (mahsulot turlari bo'yicha). Sanalmagan mahsulot o'zgarmaydi yoki 0 bo'ladi — sanayotgan odam tanlaydi. Ochiq partiyalarga ketgan idish va quyma kamomad bo'lib chiqmaydi.
+- Yangi ruxsat 4.13 "Umumiy qoldiqni ko'rish": usiz xodim sanaydi va hisobdan chiqaradi, lekin miqdorni ko'rmaydi.
+- "Kirimi kiritilmagan" ro'yxati: ishlatilgan yoki sotilgan, lekin kirimi yozilmagani uchun minusda turgan mahsulotlar.
+- "Ombor — harakat" hisoboti: minusni yopgan kirim endi ikki marta (kirim va chiqim bo'lib) sanalmaydi.
+
 ## Texnologdagi quymani inventarizatsiya qilish, 2026-12-16
 - Inventarizatsiyada joylar ro'yxatiga "Ishlab chiqarish" qo'shildi: texnologdagi haqiqiy quyma shu yerda sanaladi va quyuvchiga darhol ko'rinadi. Xarid va ko'chirishda bu joy chiqmaydi.
 

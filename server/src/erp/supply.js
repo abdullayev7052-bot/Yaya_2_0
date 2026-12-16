@@ -11,7 +11,7 @@
 // - Both can be cancelled: an exact reversal (stock back / out, payments back to
 //   their cashboxes, balances restored) — refused if the goods were already used.
 import { randomUUID } from 'node:crypto';
-import { StockError, addIn, cancelDocTx, getDoc, isCountPlace, nextNumber, pnl, r2, r3, takeOut } from './stock.js';
+import { StockError, addIn, cancelDocTx, commonPlaces, commonStore, placeOf, getDoc, isCountPlace, nextNumber, pnl, r2, r3, takeOut } from './stock.js';
 import { naqdId, needCash } from './cashlimit.js';
 import { vendorBalance } from './finance.js';
 
@@ -23,12 +23,13 @@ const NOT_BOUGHT = ['milk', 'main_raw'];
 // what can be bought / returned: everything but milk, with the stock on hand
 // warehouseId: the stock shown is that warehouse's (else all ordinary warehouses together)
 export function supplyProducts(db, vendorId, warehouseId = null) {
+  if (commonStore(db)) warehouseId = null;
   const rows = db.prepare(`SELECT p.id, p.name, p.unit, p.kind FROM products p WHERE p.active = 1 AND p.has_variants = 0
     AND p.kind NOT IN (${NOT_BOUGHT.map(() => '?').join(',')}) ORDER BY p.name`).all(...NOT_BOUGHT);
   const stock = new Map((warehouseId
     ? db.prepare('SELECT product_id, ROUND(SUM(qty), 3) q FROM stock_moves WHERE warehouse_id = ? GROUP BY product_id').all(warehouseId)
     : db.prepare(`SELECT m.product_id, ROUND(SUM(m.qty), 3) q FROM stock_moves m JOIN warehouses w ON w.id = m.warehouse_id
-    WHERE w.is_stage = 0 AND w.kind <> 'vehicle' GROUP BY m.product_id`).all()).map((r) => [r.product_id, r.q]));
+    WHERE ${commonStore(db) ? `w.id IN (${commonPlaces(db).join(',')})` : 'w.is_stage = 0'} AND w.kind <> 'vehicle' GROUP BY m.product_id`).all()).map((r) => [r.product_id, r.q]));
   const last = vendorId ? lastPrices(db, vendorId) : {};
   return rows.map((p) => ({ ...p, stock: stock.get(p.id) ?? 0, last_price: last[p.id] ?? null }));
 }
@@ -63,10 +64,11 @@ function productOf(db, id, i) {
   return p;
 }
 // Where a purchase / return may go: ordinary warehouses and the Tayyor mahsulot ombori.
-export const supplyWarehouses = (db) => db.prepare("SELECT id, name, is_stage FROM warehouses WHERE active = 1 AND COALESCE(deleted, 0) = 0 AND kind <> 'vehicle' AND (is_stage = 0 OR stage_code = 'finished') ORDER BY is_stage, sort, name").all();
+export const supplyWarehouses = (db) => (commonStore(db) ? [] : db.prepare("SELECT id, name, is_stage FROM warehouses WHERE active = 1 AND COALESCE(deleted, 0) = 0 AND kind <> 'vehicle' AND (is_stage = 0 OR stage_code = 'finished') ORDER BY is_stage, sort, name").all());
 // The one warehouse of a purchase / return: an ordinary warehouse or the Tayyor mahsulot ombori
 // (never a production stage, a vehicle or the Vozvrat ombori).
 function docWarehouse(db, id) {
+  if (commonStore(db)) return commonStore(db); // one common stock: each line goes to its product's own place
   const w = Number(id);
   if (!w) fail('Omborni tanlang');
   if (!isCountPlace(db, w) || db.prepare("SELECT 1 FROM warehouses WHERE id = ? AND stage_code = 'returns'").get(w)) fail("Bu joyga xarid qilinmaydi — omborni tanlang");
@@ -86,7 +88,7 @@ export function createSupplyPurchase(db, b, { actor, userId }) {
     const qty = r3(Number(l.qty)); const price = Number(l.price);
     if (!(qty > 0)) fail(`"${p.name}": miqdor noto'g'ri`);
     if (!(price >= 0)) fail(`"${p.name}": narx noto'g'ri`);
-    return { p, qty, price: r2(price), wh };
+    return { p, qty, price: r2(price), wh: commonStore(db) ? placeOf(db, p.id) : wh };
   });
   if (!lines.length) fail('Kamida bitta mahsulot kiriting');
   const pays = (Array.isArray(b.payments) ? b.payments : []).map((x) => ({ cashboxId: Number(x.cashboxId), methodId: x.methodId ? Number(x.methodId) : null, amount: r2(Number(x.amount) || 0) }))
@@ -137,7 +139,7 @@ export function createVendorReturn(db, b, { actor, userId }) {
     const price = l.price == null || l.price === '' ? last[p.id] : Number(l.price);
     if (!(qty > 0)) fail(`"${p.name}": miqdor noto'g'ri`);
     if (!(price >= 0)) fail(`"${p.name}": narxini yozing`);
-    return { p, qty, price: r2(price), wh };
+    return { p, qty, price: r2(price), wh: commonStore(db) ? placeOf(db, p.id) : wh };
   });
   if (!lines.length) fail('Kamida bitta mahsulot kiriting');
   return db.transaction(() => {

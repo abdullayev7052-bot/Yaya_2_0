@@ -201,7 +201,7 @@ export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove 
                     const pl = planOf(w);
                     const left = pl ? Math.max(0, r3(pl.plan - pl.made)) : null;
                     return (
-                      <Pressable key={w.product_id} onPress={() => onNew({ stageId: st.id, recipeId: w.recipe_id, productId: w.product_id, productName: w.product, planUnits: left || null, planHint: data?.plan?.suggest !== false, avail: grp.head?.qty ?? null, waiting: grp.head ? { productId: grp.head.product_id, from: grp.head.from } : null })}
+                      <Pressable key={w.product_id} onPress={() => onNew({ stageId: st.id, recipeId: w.recipe_id, productId: w.product_id, productName: w.product, planUnits: left || null, planHint: data?.plan?.suggest !== false, avail: grp.head?.qty ?? null, waiting: grp.head ? { productId: grp.head.product_id, from: grp.head.from, common: st.common } : null })}
                         style={({ pressed }) => [{ borderWidth: 1, borderColor: pl ? C.accent : C.line, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', gap: 6, alignItems: 'center' }, pressed && { opacity: 0.6 }]}>
                         <Text style={s.text}>{w.product}</Text>
                         {pl && <View style={{ backgroundColor: C.accent, borderRadius: 99, paddingHorizontal: 6 }}><Text style={{ color: C.accentText, fontSize: 12, fontWeight: '700' }}>{fmtQty(left)}</Text></View>}
@@ -302,7 +302,7 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
   // "Omborda qoldirish" (3.15): part of the waiting quyma goes to Tayyor mahsulot ombori by weight
   const [keep, setKeep] = useState('');
   const keepQty = toNumber(keep || 0) || 0;
-  const canKeep = !!waiting && api.can('prod.keep_store');
+  const canKeep = !!waiting && !waiting.common && api.can('prod.keep_store');
   const perUnit = r && PER_UNIT.has(r.kind);
   // what this stage holds right now (its keeper sees it): refreshed every 10 s
   const [stageStock, setStageStock] = useState({});

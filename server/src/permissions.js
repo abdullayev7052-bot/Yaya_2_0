@@ -38,6 +38,7 @@ export const PERMISSIONS = [
 
   // --- warehouse (Yaya 2.0)
   { key: 'stock.view_all', group: 'Ombor', label: "Barcha omborlar va xodimlar zimmasidagi qoldiqlarni ko'rish", hint: "O'chirilsa, faqat o'z zimmasidagi va o'zi mas'ul omborlar ko'rinadi" },
+  { key: 'stock.view', group: 'Ombor', label: "Umumiy qoldiqni ko'rish (agent mashinalarisiz, summalarsiz)" },
   { key: 'stock.costs', group: 'Ombor', label: "Tannarx va summalarni ko'rish (ombor, hujjatlar)", hint: "Oddiy xodimlarga bermang: o'chirilsa, server summalarni umuman yubormaydi" },
   { key: 'stock.transfer', group: 'Ombor', label: "Mahsulotni topshirish va qabul qilish" },
   { key: 'stock.inventory', group: 'Ombor', label: "Inventarizatsiya o'tkazish (mas'ul omborida)" },
@@ -176,6 +177,7 @@ export const PERMISSION_ITEMS = [
   { no: '4.10', label: "Ogohlantirishlarni ko'rish", keys: ['alerts.view'] },
   { no: '4.11', label: "Omborlar, mas'ullar va ombor sozlamalari", keys: ['stock.manage'] },
   { no: '4.12', label: "Yaroqsizga o'tkazish", hint: "Tayyor mahsulot omboridagi Yangi mahsulotning muddati o'tsa — Vozvrat omboriga (Muddati o'tgan) o'tkazadi. Faqat o'zi mas'ul tayyor mahsulot omboridan", keys: ['stock.expire'] },
+  { no: '4.13', label: "Umumiy qoldiqni ko'rish", hint: "Nimadan qancha borligi (agent mashinalarisiz, summalarsiz). Bu ruxsatsiz hisobdan chiqarish va sanoqda mahsulot miqdori ko'rinmaydi", keys: ['stock.view'] },
   { no: '5.1', label: "Oddiy savdo — sotish", keys: ['sales.pos'] },
   { no: '5.2', label: "Oddiy savdo — qaytarish", hint: "Faqat 5.2 — faqat qaytaradi; 5.1 va 5.2 — ikkalasi", keys: ['sales.pos_return'] },
   { no: '5.3', label: "O'zi qilgan sotuv / qaytarishlar — cheklari bilan", keys: ['sales.pos_own'] },

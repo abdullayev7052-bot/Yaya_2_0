@@ -12,7 +12,7 @@
 //   the Vozvrat ombori (status Muddati o'tgan). With a customer the money comes off
 //   their balance; without one it is paid back from the cashboxes.
 import { randomUUID } from 'node:crypto';
-import { StockError, addIn, cancelDocTx, getDoc, lastUnitCost, nextNumber, pnl, productBalance, r2, r3, takeOut } from './stock.js';
+import { StockError, addIn, cancelDocTx, commonStore, placeOf, reservedOf, getDoc, lastUnitCost, nextNumber, pnl, productBalance, r2, r3, takeOut } from './stock.js';
 import { returnsWarehouse } from './evening.js';
 import { posReceiptHtml } from './loads.js';
 import { priceEditRule, priceEditRules, priceFor, priceTypeFor, priceableProducts, pricesFor } from './prices.js';
@@ -84,6 +84,11 @@ export const posPrice = (db, productId, personId = null) => priceFor(db, product
 // counts stay right (user request 2026-12-14). Semi-finished / reprocessed goods still may.
 function salePlaces(db, productId, any) {
   const home = saleWarehouse(db, productId);
+  // one common stock: where the product is (milk: only what the shift sent to sale)
+  if (commonStore(db)) {
+    const milk = db.prepare('SELECT kind FROM products WHERE id = ?').get(productId)?.kind === 'main_raw';
+    return [...new Set([home, ...(milk ? [] : [placeOf(db, productId)])])].filter(Boolean);
+  }
   if (!any) return home ? [home] : [];
   const finished = db.prepare('SELECT kind FROM products WHERE id = ?').get(productId)?.kind === 'finished';
   const others = db.prepare(`SELECT id FROM warehouses WHERE active = 1 AND COALESCE(deleted, 0) = 0
@@ -91,13 +96,15 @@ function salePlaces(db, productId, any) {
     ${finished ? "AND (is_stage = 0 OR stage_code = 'finished')" : ''} ORDER BY is_stage, sort, id`).all(home ?? 0).map((w) => w.id);
   return home ? [home, ...others] : others;
 }
+// What the till may sell at a place: what the open Partiya cards have used is not there any more.
+const saleQty = (db, wh, pid) => r3(productBalance(db, { warehouseId: wh }, pid) - (commonStore(db) && placeOf(db, pid) === wh ? reservedOf(db, pid) : 0));
 // The one place a till line is taken from: the first holding the whole quantity, else
 // the product's own warehouse (or the place holding most) — then the sale stops with
 // the usual shortage, as before.
 function pickPlace(db, productId, qty, any) {
   const places = salePlaces(db, productId, any);
   if (!places.length) return null;
-  const bal = places.map((w) => ({ w, q: productBalance(db, { warehouseId: w }, productId) }));
+  const bal = places.map((w) => ({ w, q: saleQty(db, w, productId) }));
   const full = bal.find((x) => x.q >= qty - 0.0005);
   if (full) return full.w;
   const home = saleWarehouse(db, productId);
@@ -175,7 +182,7 @@ export function posProducts(db, { personId = null, any = false, allTypes = false
     .map((p) => {
       const home = saleWarehouse(db, p.id);
       const places = salePlaces(db, p.id, any);
-      const stock = r3(places.reduce((a, w) => a + Math.max(0, productBalance(db, { warehouseId: w }, p.id)), 0));
+      const stock = r3(places.reduce((a, w) => a + Math.max(0, saleQty(db, w, p.id)), 0));
       // a product with no warehouse of its own is offered only while some place holds it
       return { ...p, price: prices.get(p.id) ?? null, edit: rules.get(p.id) ?? null, ...(allTypes ? { prices: byType.get(p.id) ?? {}, edits: typeRules.get(p.id) ?? {} } : {}), stock, has_warehouse: !!home || stock > 0 };
     }).filter((p) => p.has_warehouse);
