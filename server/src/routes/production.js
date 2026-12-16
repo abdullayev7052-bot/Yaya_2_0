@@ -9,7 +9,7 @@ import { agentIds } from '../erp/sales.js';
 import { audit } from '../db/index.js';
 import { saveSafety } from '../backup.js';
 import { makeGuard } from '../auth.js';
-import { StockError } from '../erp/stock.js';
+import { StockError, clearStageItems, stageLeftovers } from '../erp/stock.js';
 import { TEX_STAGES, syncTexRecipes } from '../erp/tex.js';
 import {
   approvals, approveShift, approveTask, cancelTask, closeShift, correctTask, completeTask, createTask, deleteActiveWork, keepTask, listRecipes, listShifts, milkShifts, myShift, openShift,
@@ -50,6 +50,18 @@ export default async function productionRoutes(app, { db }) {
       const deleted = deleteActiveWork(db, req.actor, { stage: String(b.stage ?? ''), userId });
       log(req, 'prod.delete_active', { stage: b.stage, userId, deleted, safety });
       return { ok: true, deleted, safety };
+    });
+  });
+
+  // Admin only: what stands at the production stages, and clearing the chosen rows at no cost
+  // (nothing to Foyda-zarar); a safety copy of the database is kept.
+  app.get('/stage-leftovers', need('staff.manage'), async () => stageLeftovers(db));
+  app.post('/stage-leftovers/clear', need('staff.manage'), async (req, reply) => {
+    const safety = saveSafety(db, 'Bosqich qoldiqlarini tozalashdan oldin', req.actor);
+    return run(reply, () => {
+      const cleared = clearStageItems(db, req.body?.items, { note: String(req.body?.note ?? '').slice(0, 300) || null, actor: req.actor });
+      log(req, 'prod.clear_stage_leftovers', { cleared, safety });
+      return { ok: true, cleared, safety };
     });
   });
 

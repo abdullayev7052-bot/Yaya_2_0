@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Bosqichlardagi muzlagan qoldiqlarni tozalash, 2026-12-16
+- Ichki (faqat admin, API): ishlab chiqarish bosqichlarida turgan qoldiqlar ro'yxati va tanlanganlarini xarajatsiz nolga tushirish (hujjat MQ; Foyda-zararga yozilmaydi). Oldin bazaning zaxira nusxasi olinadi. Tayyor mahsulot ombori va Vozvrat omboriga tegmaydi.
+
 ## Kassa tayyor mahsulotni bosqichdan sotmaydi, 2026-12-14
 - 5.7 "Boshqa omborlardagi mahsulotni sotish" bilan ham **tayyor mahsulot** ishlab chiqarish bosqichlaridan (Quyish, Issiqxona, Sovuqxona, Qopqoq yopish...) olinmaydi — faqat omborlardan (Tayyor mahsulot ombori va boshqa omborlar). Kassadagi qoldiqqa ham bosqichdagisi qo'shilmaydi.
 - Omborlarda yetmasa — 5.7 siz holdagidek o'z omboridan (Tayyor mahsulot ombori) sotiladi. Bosqichdagi mahsulot bosqich xodimi keyingi joyga o'tkazmaguncha joyida qoladi, ularning sanog'i buzilmaydi.

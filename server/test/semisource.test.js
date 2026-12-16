@@ -100,4 +100,22 @@ test('Quyish: a bought semi-finished product is taken from its warehouse, not th
   assert.equal(db.prepare('SELECT ROUND(COALESCE(SUM(cost), 0), 2) c FROM stock_moves WHERE product_id = ? AND warehouse_id = ?').get(tvorog, S.pour).c, 0, 'no value left');
   assert.equal(db.prepare('SELECT COALESCE(ROUND(SUM(amount), 2), 0) a FROM pnl_entries').get().a, pnl1, 'no expense');
   assert.equal(clearLeftover(db, { warehouseId: S.pour, productId: tvorog }), null);
+
+  // admin: the chosen stage leftovers are cleared, the oldest lots first; the rest stays
+  for (const q of [5, 3]) await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.produce }, lines: [{ productId: tvorog, qty: q, unitCost: 30000 }] });
+  const url = '/api/erp/prod/stage-leftovers';
+  assert.equal((await call(app, 'GET', url, TP)).status, 403);
+  const left = await ok(call(app, 'GET', url, b), 'leftovers');
+  const row = left.items.find((x) => x.warehouse_id === S.produce && x.product_id === tvorog);
+  assert.equal(row.qty, 8);
+  assert.ok(!left.items.some((x) => x.warehouse_id === S.finished), 'Tayyor mahsulot ombori is not a stage');
+  const it = { warehouseId: S.produce, productId: tvorog };
+  assert.equal((await call(app, 'POST', `${url}/clear`, TP, { items: [{ ...it, expect: 8 }] })).status, 403);
+  assert.equal((await call(app, 'POST', `${url}/clear`, b, { items: [{ ...it, expect: 7 }] })).status, 400, 'changed meanwhile');
+  assert.equal((await call(app, 'POST', `${url}/clear`, b, { items: [{ warehouseId: S.finished, productId: tv400, expect: 0 }] })).status, 400);
+  await post(b, `${url}/clear`, { items: [{ ...it, expect: 8, qty: 5 }] });
+  assert.equal(bal(S.produce, tvorog), 3);
+  await post(b, `${url}/clear`, { items: [{ ...it, expect: 3 }] });
+  assert.equal(bal(S.produce, tvorog), 0);
+  assert.equal(db.prepare('SELECT COALESCE(ROUND(SUM(amount), 2), 0) a FROM pnl_entries').get().a, pnl1, 'no expense');
 });

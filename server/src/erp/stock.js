@@ -993,20 +993,50 @@ export function clearMayizliMinus(db) {
 // A wrong leftover at a place (above or below zero) is wiped out at no cost (user request
 // 2026-12-09): a minus as in clearNegative; a plus leaves by its own lots at their cost, and
 // nothing reaches Foyda-zarar or any other report (doc MQ).
-export function clearLeftover(db, { warehouseId, productId, note = null, actor = 'system' }) {
+// qty: only this much of a plus, the oldest lots first (the rest stays).
+export function clearLeftover(db, { warehouseId, productId, qty = null, note = null, actor = 'system' }) {
   const bal = r3(productBalance(db, { warehouseId }, productId));
   if (bal < -EPS) return clearNegative(db, { warehouseId, productId, note, actor });
   if (!(bal > EPS)) return null;
+  const out = qty == null ? bal : r3(Math.min(bal, Number(qty)));
+  if (!(out > EPS)) throw new StockError("Miqdor noto'g'ri");
   return db.transaction(() => {
     const p = db.prepare('SELECT name FROM products WHERE id = ?').get(productId);
     const id = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, from_wh, source, note, created_by, posted_by, posted_at)
       VALUES (?, 'neg_clear', ?, 'posted', ?, ?, 'system', ?, ?, ?, ?)`).run(randomUUID(), nextNumber(db, 'neg_clear'), nowIso(), warehouseId,
       note ?? `${p?.name ?? 'Mahsulot'}: bosqichda qolib ketgan qoldiq xarajatsiz tozalandi`, actor, actor, nowIso()).lastInsertRowid);
     const ctx = { doc: getDoc(db, id), at: nowIso(), touched: new Set() };
-    const lid = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, sort) VALUES (?, ?, ?, 0)').run(id, productId, bal).lastInsertRowid);
-    takeOut(db, ctx, { productId, h: { warehouseId }, qty: bal, lineId: lid, kind: 'settle', allowNeg: true });
-    return { docId: id, qty: -bal };
+    const lid = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, sort) VALUES (?, ?, ?, 0)').run(id, productId, out).lastInsertRowid);
+    takeOut(db, ctx, { productId, h: { warehouseId }, qty: out, lineId: lid, kind: 'settle', allowNeg: true });
+    return { docId: id, qty: -out };
   })();
+}
+// What stands at the production stages (the Tayyor mahsulot ombori and the Vozvrat ombori are
+// warehouses, not stages), with its lots; and the work still open there. For the one-off
+// clean-up before stages stop holding stock (user request 2026-12-16).
+const PROD_STAGE = "w.is_stage = 1 AND COALESCE(w.stage_code, '') NOT IN ('finished', 'returns')";
+export function stageLeftovers(db) {
+  const items = db.prepare(`SELECT m.warehouse_id, w.name AS stage, w.stage_code AS code, m.product_id, p.name AS product, p.unit, p.kind, ROUND(SUM(m.qty), 3) AS qty, MAX(m.at) AS last_at
+    FROM stock_moves m JOIN warehouses w ON w.id = m.warehouse_id JOIN products p ON p.id = m.product_id WHERE ${PROD_STAGE}
+    GROUP BY m.warehouse_id, m.product_id HAVING ABS(SUM(m.qty)) > ${EPS} ORDER BY w.sort, p.name`).all()
+    .map((r) => ({ ...r, lots: lotBalances(db, { warehouseId: r.warehouse_id }, r.product_id).map((l) => ({ lot_id: l.lot_id, qty: r3(l.qty), created_at: l.created_at ?? null })) }));
+  const tasks = db.prepare("SELECT id, number, kind, status, shift_id, created_by, created_at FROM prod_tasks WHERE status IN ('open', 'approval') ORDER BY id").all();
+  const sent = db.prepare(`SELECT d.id, d.type, d.number, d.doc_date, d.created_by, d.from_wh, d.to_wh FROM docs d JOIN warehouses w ON w.id = d.from_wh
+    WHERE d.status = 'sent' AND ${PROD_STAGE} ORDER BY d.id`).all();
+  return { items, tasks, sent };
+}
+// Clears only the chosen rows, all or nothing. expect = the balance that was shown: if staff
+// moved something meanwhile, nothing is cleared.
+export function clearStageItems(db, list, { note = null, actor = 'system' } = {}) {
+  if (!Array.isArray(list) || !list.length) throw new StockError("Tozalanadigan qoldiq tanlanmagan");
+  return db.transaction(() => list.map((x) => {
+    const warehouseId = Number(x.warehouseId); const productId = Number(x.productId);
+    const w = db.prepare(`SELECT w.name FROM warehouses w WHERE w.id = ? AND ${PROD_STAGE}`).get(warehouseId);
+    if (!w) throw new StockError("Faqat ishlab chiqarish bosqichidagi qoldiq tozalanadi");
+    const bal = r3(productBalance(db, { warehouseId }, productId));
+    if (Math.abs(bal - Number(x.expect)) > EPS || x.expect == null) throw new StockError(`"${w.name}": ${productName(db, productId)} qoldig'i o'zgargan (${bal}), ro'yxatni yangilang`);
+    return { warehouseId, productId, before: bal, ...clearLeftover(db, { warehouseId, productId, qty: x.qty ?? null, note, actor }) };
+  }))();
 }
 // Once (2026-12-09): "Qatiq 5%" 1 dona left in Issiqxona and "Smetana 25%" -1 dona in
 // Sovuqxona — wiped out at no cost.
