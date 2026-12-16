@@ -665,7 +665,8 @@ function taskRow(db, t) {
     result, outputs, milk_qty: t.milk_qty, doc_id: t.doc_id, created_at: t.created_at, done_at: t.done_at,
     workers: (result?.workers ?? []).map((id) => ({ id, name: holderName(db, { userId: id }) })),
     // Tuzatish: a finished pouring / packing task or stage move; its count now (after any fix)
-    fixable: t.status === 'done' && (t.kind === 'keep' || ['pour', 'pack'].includes(rr?.kind)),
+    card: String(t.uuid).startsWith('batch-'), // written by a Partiya card: changed only there
+    fixable: t.status === 'done' && !String(t.uuid).startsWith('batch-') && (t.kind === 'keep' || ['pour', 'pack'].includes(rr?.kind)),
     final_qty: result?.outputs?.[0]?.qty ?? null, fixes: result?.fixes ?? [],
     wages: t.doc_id ? db.prepare(`SELECT party_id AS user_id, -SUM(amount) AS amount FROM party_entries WHERE doc_id IN (${[t.doc_id, ...fixDocs].map(() => '?').join(',')}) AND party_type = 'staff' AND kind IN ('piece','reversal') GROUP BY party_id`).all(t.doc_id, ...fixDocs)
       .filter((w) => Math.abs(w.amount) >= 0.005).map((w) => ({ ...w, name: holderName(db, { userId: w.user_id }) })) : [],
@@ -705,7 +706,7 @@ export function listShifts(db, { status, from, to, userId } = {}) {
 
 // The stage journal: every task done at a stage, newest first, with who did it.
 export function stageJournal(db, { stageId = null, userId = null, from = null, to = null, limit = 300 } = {}) {
-  const where = ["status <> 'open'"]; const args = [];
+  const where = ["status <> 'open'", "json_extract(result, '$.card') IS NULL"]; const args = []; // (a started pour that became a card is not work of its own)
   if (stageId) { where.push('stage_id = ?'); args.push(stageId); }
   if (userId) { where.push('user_id = ?'); args.push(userId); }
   if (from) { where.push("date(COALESCE(done_at, created_at), '+5 hours') >= ?"); args.push(from); }
@@ -1289,6 +1290,7 @@ export function cancelTask(db, taskId, actor, reason) {
     if (!t) throw new StockError('Topshiriq topilmadi');
     if (t.status === 'cancelled') throw new StockError('Topshiriq allaqachon bekor qilingan');
     if (t.status === 'done') {
+      if (String(t.uuid).startsWith('batch-')) throw new StockError("Bu ish partiya kartasidan yozilgan — uni omborchi partiyaning o'zida tuzatadi");
       if (t.shift_id && getShift(db, t.shift_id).status !== 'open') throw new StockError('Smena yopilgan; topshiriqni bekor qilib bo\'lmaydi');
       // its Tuzatish documents go first (newest first)
       for (const f of [...(J(t.result)?.fixes ?? [])].reverse()) {
@@ -1571,6 +1573,7 @@ export function correctTask(db, taskId, { qty, note }, { actor, userId }) {
   return db.transaction(() => {
     const t = getTask(db, taskId);
     if (!t || t.status !== 'done') throw new StockError('Faqat yakunlangan topshiriqni tuzatish mumkin');
+    if (String(t.uuid).startsWith('batch-')) throw new StockError("Bu ish partiya kartasidan yozilgan — uni omborchi partiyaning o'zida tuzatadi");
     const res = J(t.result) ?? {};
     const r = t.kind === 'keep' ? null : recipeDetail(db, t.recipe_id);
     if (t.kind !== 'keep' && !FIX_KINDS.has(r?.kind)) throw new StockError('Bu topshiriqni tuzatib bo\'lmaydi (faqat quyish, qadoqlash va bosqich amallari)');

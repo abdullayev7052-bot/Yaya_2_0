@@ -17,7 +17,7 @@ import { C, fmtQty, s } from '../ui';
 
 const Q = "Internet yo'q — navbatga qo'yildi, internet chiqqanda o'zi yuboriladi (yuqoridagi ⏳ belgisida ko'rinadi)";
 const prod = (method, path, body, opts) => api.erp(method, `/prod${path}`, body, opts);
-export const canProduce = () => api.canAny('prod.work', 'prod.pour', 'prod.pack', 'prod.cap', 'prod.reprocess', 'prod.manage', 'stock.transfer');
+export const canProduce = () => api.canAny('prod.work', 'prod.pour', 'prod.pack', 'prod.cap', 'prod.incubator', 'prod.cold', 'prod.reprocess', 'prod.manage', 'stock.transfer');
 const PER_UNIT = new Set(['pour', 'pack', 'cap', 'reprocess']);
 
 const TASK = { open: ['Jarayonda', 'warn'], approval: ['Rahbar tasdig\'ini kutmoqda', 'warn'], done: ['Bajarildi', 'ok'], cancelled: ['Bekor qilingan', 'err'] };
@@ -28,7 +28,7 @@ function Badge({ map, status }) {
 const weightKg = (unit, qty) => { const u = String(unit || 'kg').toLowerCase(); return u === 'g' || u === 'gramm' ? qty / 1000 : u === 'dona' ? 0 : qty; };
 const r3 = (n) => Math.round(n * 1000) / 1000;
 
-function Num({ value, onChange, unit, width = 120, placeholder = '0' }) {
+export function Num({ value, onChange, unit, width = 120, placeholder = '0' }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       <TextInput style={[s.input, { width, paddingVertical: 8, fontSize: 18, textAlign: 'right' }]} keyboardType="decimal-pad" value={String(value ?? '')}
@@ -40,8 +40,8 @@ function Num({ value, onChange, unit, width = 120, placeholder = '0' }) {
 
 // "Who did it with you?" — the person doing it is ticked; others can be added. A shared login
 // (Foydalanuvchi, not Xodim) is nobody: nothing is ticked and the people pick themselves.
-const myTeam = () => { const me = api.me(); return me && me.isStaff !== false ? [me.id] : []; };
-function Workers({ staff, team, setTeam }) {
+export const myTeam = () => { const me = api.me(); return me && me.isStaff !== false ? [me.id] : []; };
+export function Workers({ staff, team, setTeam }) {
   const me = api.me();
   return (
     <View style={[s.card, { gap: 8 }]}>
@@ -217,15 +217,30 @@ export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove 
               ...(st.waiting.length ? [] : [<Text key="none" style={s.muted}>Tex kartalarda bu bosqich uchun mahsulot yo'q</Text>])];
             })()
           ) : (
-            st.waiting.length ? st.waiting.map((w) => (
+            st.waiting.length ? st.waiting.map((w) => (w.batch_id ? (
+              <Pressable key={w.batch_id} onPress={() => onMove({ stage: st, item: w })}
+                style={({ pressed }) => [{ paddingVertical: 10, borderTopWidth: 1, borderColor: C.line, gap: 2 }, pressed && { opacity: 0.6 }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text style={[s.text, { fontWeight: '600', flex: 1 }, !w.ready && { color: C.muted }]}>{w.product}</Text>
+                  <Text style={[s.text, { fontWeight: '800', fontSize: 18 }, !w.ready && { color: C.muted }]}>{fmtQty(w.qty)} {w.unit}</Text>
+                </View>
+                <Text style={s.muted}>{w.label} · {w.from_name}{w.ready ? '' : ` · ${w.wait_for.join(', ')} hali yozmagan`}</Text>
+              </Pressable>
+            ) : (
               <Pressable key={w.product_id} onPress={() => onMove({ stage: st, item: w })}
                 style={({ pressed }) => [{ paddingVertical: 10, borderTopWidth: 1, borderColor: C.line, gap: 2 }, pressed && { opacity: 0.6 }]}>
                 <Text style={[s.text, { fontWeight: '600' }]}>{w.product}</Text>
                 <Text style={{ color: C.ok }}>{w.from_name}da kutmoqda: {fmtQty(w.qty)} {w.unit}</Text>
               </Pressable>
-            )) : <Text style={s.muted}>Oldingi bosqichda kutayotgan mahsulot yo'q</Text>
+            ))) : <Text style={s.muted}>{data.batches ? "Hozircha yangi partiya yo'q" : "Oldingi bosqichda kutayotgan mahsulot yo'q"}</Text>
           )}
-          {!focused && !!st.contents.length && st.code !== 'produce' && (
+          {!focused && st.code === 'finished' && !!data.batches?.accepted.length && (
+            <CardList title="Oxirgi qabul qilinganlar — tuzatish mumkin" items={data.batches.accepted} onPick={(x) => onMove({ stage: st, item: x, correct: true })} />
+          )}
+          {!focused && !!data.batches?.mine.some((x) => x.stage_id === st.id) && (
+            <CardList title="Yozganlarim — omborchi qabul qilguncha tuzatish mumkin" items={data.batches.mine.filter((x) => x.stage_id === st.id)} onPick={(x) => onMove({ stage: st, item: { ...x, edit: true } })} />
+          )}
+          {!focused && !!st.contents.length && st.code !== 'produce' && !(data.batches && st.code === 'finished') && (
             <View style={{ borderTopWidth: 1, borderColor: C.line, paddingTop: 6 }}>
               <Text style={s.muted}>Shu bosqichda turibdi:</Text>
               {st.contents.map((c) => <Text key={c.product_id} style={{ color: c.qty < 0 ? C.err : C.text }}>{c.product}: {fmtQty(c.qty)} {c.unit}</Text>)}
@@ -239,6 +254,28 @@ export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove 
           .map((w) => ({ key: w.recipe_id, label: w.recipe, sub: w.kind === 'split' ? 'Ajratish' : w.product && w.product !== w.recipe ? `→ ${w.product}` : null }))}
         onPick={(x) => { const st = adding; if (!today.list.includes(x.key)) today.add(x.key); setAdding(null); onNew({ stageId: st.id, recipeId: x.key }); }} onClose={() => setAdding(null)} />
     </ScrollView>
+  );
+}
+
+// Partiya cards already written / accepted, folded until pressed.
+function CardList({ title, items, onPick }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={{ borderTopWidth: 1, borderColor: C.line, paddingTop: 6 }}>
+      <Pressable onPress={() => setOpen(!open)} style={({ pressed }) => [{ paddingVertical: 6 }, pressed && { opacity: 0.6 }]}>
+        <Text style={{ color: C.accent, fontWeight: '600' }}>{open ? '−' : '+'} {title} ({items.length})</Text>
+      </Pressable>
+      {open && items.map((x) => (
+        <Pressable key={x.batch_id} onPress={() => onPick(x)} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, borderTopWidth: 1, borderColor: C.line }, pressed && { opacity: 0.6 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.text}>{x.product}</Text>
+            <Text style={s.muted}>{x.label} · {fmtDT(x.at)}</Text>
+          </View>
+          <Text style={[s.text, { fontWeight: '700' }]}>{fmtQty(x.qty)} {x.unit}</Text>
+          <Text style={{ color: C.accent }}>✎</Text>
+        </Pressable>
+      ))}
+    </View>
   );
 }
 
@@ -514,6 +551,7 @@ export function TaskScreen({ id, onBack, onDone }) {
   const [out, setOut] = useState({});
   const [busy, setBusy] = useState(false);
   const [warn, setWarn] = useState(null); // over the pouring limit: the message, then "Baribir saqlash"
+  const [drain, setDrain] = useState(false); // "Quyma tugadi"
   const [count, setCount] = useState(0);
   useEffect(() => { if (count <= 0) return undefined; const id = setTimeout(() => setCount((c) => c - 1), 1000); return () => clearTimeout(id); }, [count]);
   const t = data?.t; const r = data?.r; const meta = data?.meta;
@@ -548,6 +586,10 @@ export function TaskScreen({ id, onBack, onDone }) {
   const paid = (r?.rates?.length ?? 0) > 0;
   const outside = range && outWeight > 0 && ((range.min != null && outWeight < range.min - 0.0005) || (range.max != null && outWeight > range.max + 0.0005));
   const editable = t.status === 'open';
+  // Partiya: what is left of the quyma after this pour; a small rest may go into its cost
+  const fillQty = t.fill ? toNumber(inputs.find((l) => l.productId === t.fill.productId)?.qty || 0) : 0;
+  const fillLeft = t.fill ? r3(t.fill.free - fillQty) : 0;
+  const canDrain = !!t.batch_mode && fillQty > 0 && fillLeft > 0.0005 && fillLeft <= fillQty * t.fill.max + 0.0005;
 
   // the pouring / packing limit: grams a unit around the netto weight
   const pr = r?.kind === 'pour' || r?.kind === 'pack' ? pourRangeOf(r.pour_limit, r.out_netto_g, quymaKg) : null;
@@ -557,11 +599,12 @@ export function TaskScreen({ id, onBack, onDone }) {
     if (pourBad && !warn) { setWarn(pourMsg({ ...pr, per: Math.round((quymaKg * 1000) / outCount) })); setCount(3); return; }
     setBusy(true);
     try {
-      const body = { lines: inputs.map((l) => ({ productId: l.productId, qty: toNumber(l.qty), ...(l.washed ? { washed: Math.min(l.washed, toNumber(l.qty)) } : {}) })), ...(paid ? { workers: team } : {}), ...(warn ? { force: true } : {}) };
+      const body = { lines: inputs.map((l) => ({ productId: l.productId, qty: toNumber(l.qty), ...(l.washed ? { washed: Math.min(l.washed, toNumber(l.qty)) } : {}) })), ...(paid ? { workers: team } : {}), ...(warn ? { force: true } : {}), ...(canDrain && drain ? { drain: true } : {}) };
       if (!multi) body.outputQty = toNumber(out[outId] ?? (perUnit ? String(t.factor) : 0));
       else body.outputs = outs.map((o) => ({ productId: o.productId, qty: toNumber(out[o.productId] || 0) }));
       const res = await api.send('POST', `/api/erp/prod/tasks/${t.id}/complete`, body, `${t.label} yakunlash: ${t.product ?? t.recipe ?? ''}`);
       if (res.queued) { onDone(`${t.label}: ${Q}`); return; }
+      if (res.batch) { onDone(`${res.batch.label} · ${res.batch.product} ${fmtQty(res.batch.current)} ${res.batch.unit} — keyingi bosqichga o'tdi`); return; }
       onDone(res.needApproval ? `${t.label}: chiqish limitdan tashqarida — rahbar tasdig'iga yuborildi` : `${t.label} bajarildi`);
     } catch (e) {
       if (e.details?.pourLimit) { setWarn(pourMsg(e.details.pourLimit)); setCount(3); } else { notify('Xatolik', e.message); load(); }
@@ -606,14 +649,21 @@ export function TaskScreen({ id, onBack, onDone }) {
           {t.status === 'approval' && <Text style={{ color: C.warn }}>Chiqish chegaradan tashqarida. Rahbar tasdiqlashini kuting.</Text>}
         </View>
         {editable && paid && <Workers staff={meta?.staff} team={team} setTeam={setWorkers} />}
+        {t.batch_mode && !!t.fill && fillLeft > 0.0005 && (canDrain ? (
+          <View style={[s.card, { gap: 8 }]}>
+            <Chip label={`${drain ? '✓ ' : ''}Quyma tugadi`} on={drain} onPress={() => setDrain(!drain)} />
+            <Text style={s.muted}>{drain ? `Qolgan ${fmtQty(fillLeft)} kg shu partiya tannarxiga qo'shiladi` : `Quymadan ${fmtQty(fillLeft)} kg qoladi. Boshqa quyilmasa, "Quyma tugadi"ni belgilang.`}</Text>
+          </View>
+        ) : <Text style={s.muted}>Quymadan {fmtQty(fillLeft)} kg qoladi</Text>)}
         {pr && editable && <Text style={{ color: pourBad ? C.err : C.muted }}>Ruxsat: {pr.min} – {pr.max ?? '∞'} dona ({pr.lo ?? 0}–{pr.hi ?? '∞'} gr donasiga)</Text>}
         {!!warn && editable && <View style={[s.card, { borderColor: C.err, gap: 4 }]}><Text style={{ color: C.err, fontWeight: '700' }}>{warn}</Text>
-          <Text style={s.muted}>"Baribir saqlash" bosilsa — admin tasdig'iga boradi. Tasdiqlansa keyingi bosqichga o'tadi, rad etilsa hammasi shu bosqichda qoladi.</Text></View>}
+          <Text style={s.muted}>{t.batch_mode ? '"Baribir saqlash" bosilsa — keyingi bosqichga o\'tadi, omborchi qabul qilayotganda bu belgi ko\'rinadi.' : '"Baribir saqlash" bosilsa — admin tasdig\'iga boradi. Tasdiqlansa keyingi bosqichga o\'tadi, rad etilsa hammasi shu bosqichda qoladi.'}</Text></View>}
         {editable && <Btn title={busy ? '...' : warn ? (count > 0 ? `Baribir saqlash (${count})` : 'Baribir saqlash') : 'Yakunlash'} kind={warn ? 'warn' : undefined} onPress={finish}
           disabled={busy || (!!warn && count > 0) || !(outWeight > 0 || outs.some((o) => toNumber(out[o.productId] || 0) > 0))} />}
         {t.fixable && (t.user_id === me?.id || api.can('prod.approve')) && <FixCard t={t} onDone={onDone} />}
+        {t.card && <Text style={s.muted}>Bu ish partiyadan yozilgan. Xato bo'lsa, omborchi partiyaning o'zida tuzatadi.</Text>}
         {/* an unfinished task can be dropped; done work — 3.11 (own) or 3.13 (anyone's) */}
-        {(t.status === 'open' || ((t.status === 'done' || t.status === 'approval') && (api.can('prod.approve') || (api.can('prod.cancel_own') && t.user_id === api.me()?.id)))) && <Btn title="Bekor qilish" kind="warn" onPress={cancel} />}
+        {!t.card && (t.status === 'open' || ((t.status === 'done' || t.status === 'approval') && (api.can('prod.approve') || (api.can('prod.cancel_own') && t.user_id === api.me()?.id)))) && <Btn title="Bekor qilish" kind="warn" onPress={cancel} />}
       </ScrollView>
     </View>
   );

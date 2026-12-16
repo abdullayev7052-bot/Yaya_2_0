@@ -103,8 +103,11 @@ function quymaOf(db, productId) {
 // What was made of a finished product on a day: the output of its pouring / packing
 // (the first stage that makes it), from tasks done that day.
 function madeOn(db, day, productId) {
-  return r3(db.prepare(`SELECT COALESCE(SUM(dl.qty), 0) AS q FROM prod_tasks t JOIN doc_lines dl ON dl.doc_id = t.doc_id
-    WHERE t.status = 'done' AND t.kind IN ('pour','pack') AND date(t.done_at, '+5 hours') = ? AND dl.product_id = ? AND json_extract(dl.meta, '$.role') = 'out'`).get(day, productId).q);
+  // Partiya cards count on the day they were poured, accepted or not
+  const cards = db.prepare(`SELECT COALESCE(SUM(s.qty), 0) AS q FROM prod_batches b JOIN prod_batch_steps s ON s.batch_id = b.id AND s.sort = 0
+    WHERE b.status <> 'cancelled' AND b.product_id = ? AND date(b.created_at, '+5 hours') = ?`).get(productId, day).q;
+  return r3(cards + db.prepare(`SELECT COALESCE(SUM(dl.qty), 0) AS q FROM prod_tasks t JOIN doc_lines dl ON dl.doc_id = t.doc_id
+    WHERE t.status = 'done' AND t.kind IN ('pour','pack') AND t.uuid NOT LIKE 'batch-%' AND date(t.done_at, '+5 hours') = ? AND dl.product_id = ? AND json_extract(dl.meta, '$.role') = 'out'`).get(day, productId).q);
 }
 
 // The day's plan for the technologist (quyma) and for the pourer (products by quyma).

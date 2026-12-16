@@ -111,6 +111,11 @@ export default async function mobileRoutes(app, { db }) {
       const waiting = stageWaiting(db, st);
       if (st.stage_type === 'keep') {
         for (const w of waiting) {
+          if (w.batch_id) {
+            // a Partiya card: only once the stages before have written their counts
+            if (w.ready) tasks.push({ key: `batch-${st.id}-${w.batch_id}`, title: `${w.product}: ${fq(w.qty)} ${w.unit}`, sub: `${st.name} · ${w.label} · ${w.from_name}`, action: 'Ochish', go: 'prod', stageId: st.id, productId: w.product_id, batchId: w.batch_id });
+            continue;
+          }
           tasks.push({ key: `stage-${st.id}-${w.product_id}`, title: `${w.product}: ${fq(w.qty)} ${w.unit}`, sub: `${st.name} · ${w.from_name}da kutmoqda`, action: 'Ochish', go: 'prod', stageId: st.id, productId: w.product_id });
         }
         continue;

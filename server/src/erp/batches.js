@@ -141,7 +141,12 @@ export function pourBatch(db, body, { actor, userId }) {
     const st = getStage(db, old?.stage_id ?? body.stageId);
     if (!st || !START.has(st.stage_code)) fail('Quyish yoki Qadoqlash bosqichini tanlang');
     const units = posQty(body.units, p);
-    const plan = planOf(db, { stageId: st.id, productId, units, lines: body.lines, extra: body.extra }, { actor, userId });
+    // a correction that names only the count keeps the materials, the people and "Quyma tugadi"
+    const was = old ? J(old.inputs) : [];
+    const lines = body.lines ?? was.filter((l) => l.lineId != null).map(({ drain, ...l }) => l);
+    const extra = body.extra ?? was.filter((l) => l.lineId == null).map(({ drain, ...l }) => l);
+    const drain = body.drain ?? was.some((l) => l.drain);
+    const plan = planOf(db, { stageId: st.id, productId, units, lines, extra }, { actor, userId });
     const fills = plan.lines.filter((l) => !isPack(db, l.productId));
     const kg = r3(fills.reduce((a, l) => a + weightKg(productOf(db, l.productId), l.qty), 0));
     // the gram limit: first a warning; confirmed ("force") it goes on, marked for the storekeeper
@@ -153,7 +158,7 @@ export function pourBatch(db, body, { actor, userId }) {
       if (!body.force) fail(`${text}. Mahsulot vazniga yoki soniga e'tibor bering`, { pourLimit: { min: pr.min, max: pr.max, per } });
       limitNote = text;
     }
-    if (body.drain && fills.length) {
+    if (drain && fills.length) {
       const l = fills[0];
       const from = prevStage(db, productId, st.id);
       const rest = from ? r3(productBalance(db, { warehouseId: from }, l.productId) - (reserved(db, { except: old?.id }).get(l.productId) ?? 0) - l.qty) : 0;
@@ -161,7 +166,7 @@ export function pourBatch(db, body, { actor, userId }) {
       if (rest > EPS) l.drain = rest;
     }
     const paid = !!db.prepare('SELECT 1 FROM recipe_rates WHERE recipe_id = ? LIMIT 1').get(plan.recipeId) || wageAt(db, productId, st.id) > 0;
-    const team = teamOf(db, body.workers, userId, paid);
+    const team = teamOf(db, body.workers ?? (old ? stepsOf(db, old.id)[0].workers : undefined), old?.user_id ?? userId, paid);
     let id = old?.id;
     if (old) {
       db.prepare('UPDATE prod_batches SET inputs = ?, limit_note = ?, note = COALESCE(?, note) WHERE id = ?').run(JSON.stringify(plan.lines), limitNote, body.note ?? null, id);
@@ -181,6 +186,60 @@ export function pourBatch(db, body, { actor, userId }) {
     return batchDetail(db, id);
   })();
 }
+
+// The pouring screens stay as they were (Boshlash → Yakunlash): the started task moves nothing,
+// and finishing it opens the card. The task itself is closed and left out of the journals.
+export function finishPour(db, task, body, { actor, userId }) {
+  return db.transaction(() => {
+    const t = db.prepare('SELECT * FROM prod_tasks WHERE id = ?').get(task.id);
+    const was = J(t.result)?.card;
+    if (was) return batchDetail(db, was);
+    if (t.status !== 'open') fail('Topshiriq yopiq');
+    const plan = J(t.plan);
+    const given = new Map((Array.isArray(body?.lines) ? body.lines : []).map((l) => [Number(l.productId), l]));
+    const lines = plan.lines.map((l) => {
+      const g = given.get(l.productId);
+      return g ? { ...l, qty: g.qty, washed: g.washed ?? 0 } : l;
+    });
+    const b = pourBatch(db, { uuid: `task-${t.uuid}`, stageId: t.stage_id, productId: plan.productId, units: body?.outputQty ?? plan.factor, lines: lines.filter((l) => l.lineId != null),
+      extra: lines.filter((l) => l.lineId == null), workers: body?.workers, force: body?.force, drain: !!body?.drain, note: body?.note }, { actor, userId });
+    db.prepare("UPDATE prod_tasks SET status = 'cancelled', cancel_reason = ?, result = ? WHERE id = ?").run(b.label, JSON.stringify({ card: b.id }), t.id);
+    return b;
+  })();
+}
+// The quyma this pour takes: how much is free for it (for "Quyma tugadi" and "Qoladi").
+export function fillOf(db, task) {
+  const pid = J(task.plan)?.productId;
+  const l = (J(task.plan)?.lines ?? []).find((x) => productOf(db, x.productId)?.kind === 'semi');
+  const from = l && prevStage(db, pid, task.stage_id);
+  return from ? { productId: l.productId, free: freeAt(db, from, l.productId), max: DRAIN_MAX } : null;
+}
+export const freeAt = (db, warehouseId, productId) => r3(productBalance(db, { warehouseId }, productId) - (reserved(db).get(Number(productId)) ?? 0));
+
+// What a stage sees: the open cards it has not counted yet. ready: every stage before has
+// written its count. The storekeeper's stage gets every open card.
+export function cardsFor(db, stage) {
+  return listBatches(db, { stageId: stage.id }).map((b) => {
+    const my = b.steps.find((s) => s.stage_id === stage.id);
+    const before = my ? b.steps.filter((s) => s.sort < my.sort) : b.steps;
+    const last = before.filter((s) => s.qty != null).at(-1);
+    return {
+      batch_id: b.id, label: b.label, product_id: b.product_id, product: b.product, unit: b.unit, qty: last.qty, from: last.stage_id, from_name: last.stage,
+      ready: before.every((s) => s.qty != null), wait_for: before.filter((s) => s.qty == null).map((s) => s.stage), paid: wageAt(db, b.product_id, stage.id) > 0, at: b.created_at,
+    };
+  }).sort((a, b) => Number(b.ready) - Number(a.ready) || a.batch_id - b.batch_id);
+}
+// "Yozganlarim": the open cards this person wrote a count on, to correct it before acceptance.
+export function myCards(db, userId) {
+  return db.prepare(`SELECT s.batch_id, s.stage_id, s.sort, s.qty, s.at, w.name AS stage, b.number, b.part, p.name AS product, p.unit,
+      NOT EXISTS (SELECT 1 FROM prod_batch_steps n WHERE n.batch_id = s.batch_id AND n.sort > s.sort AND n.qty IS NOT NULL) AS last
+    FROM prod_batch_steps s JOIN prod_batches b ON b.id = s.batch_id JOIN products p ON p.id = b.product_id JOIN warehouses w ON w.id = s.stage_id
+    WHERE b.status = 'open' AND s.user_id = ? AND s.qty IS NOT NULL ORDER BY s.at DESC LIMIT 60`).all(userId).map((x) => ({ ...x, label: batchLabel(x), last: !!x.last }));
+}
+// The last accepted cards, for the storekeeper's corrections.
+export const acceptedCards = (db, days = 3) => db.prepare(`SELECT id FROM prod_batches WHERE status = 'accepted' AND accepted_at >= ? ORDER BY accepted_at DESC LIMIT 60`)
+  .all(new Date(Date.now() - days * 86400e3).toISOString()).map((x) => batchDetail(db, x.id))
+  .map((b) => ({ batch_id: b.id, label: b.label, product: b.product, unit: b.unit, qty: b.result.qty, at: b.accepted_at, by: b.accepted_by }));
 
 // "Qolgani keyin": the card becomes two. The part counted now keeps this card, the rest goes
 // to a new one with its share of the counts and materials. Returns the new card's id.
@@ -331,7 +390,7 @@ function postBatch(db, b, rows, { actor, userId }) {
   }
   return { ...out, lotId: lotOf(db, out.tasks.at(-1)) };
 }
-const settledOf = (rows) => rows.map(({ stageId, stage, entered, qty, skipped, loss }) => ({ stageId, stage, entered, qty, ...(skipped ? { skipped } : {}), ...(loss ? { loss } : {}) }));
+const settledOf = (rows) => rows.map(({ stageId, stage, entered, qty, skipped, loss }) => ({ stageId, stage, entered, qty, ...(skipped ? { skipped } : {}), ...(loss ? { lost: loss } : {}) })); // "lost": a key named "loss" is hidden from people without costs
 
 export function acceptBatch(db, id, body, { actor, userId }) {
   return db.transaction(() => {
@@ -370,7 +429,7 @@ export function correctBatch(db, id, body, { actor, userId }) {
       const x = counts.find((y) => y.stageId === Number(c.stageId));
       if (x) x.qty = c.qty; else counts.push(c);
     }
-    const losses = [...old.counts.filter((c) => c.loss).map((c) => ({ stageId: c.stageId, ...c.loss })), ...(Array.isArray(body.losses) ? body.losses : [])];
+    const losses = [...old.counts.filter((c) => c.lost).map((c) => ({ stageId: c.stageId, ...c.lost })), ...(Array.isArray(body.losses) ? body.losses : [])];
     const b = { ...b0, revision: b0.revision + 1 };
     const rows = settleCounts(db, b, { qty: body.qty ?? old.qty, counts, losses }, finId);
     const reason = `Tuzatish: ${String(body.note).slice(0, 200)}`;

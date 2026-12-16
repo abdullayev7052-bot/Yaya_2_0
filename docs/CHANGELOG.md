@@ -2,12 +2,18 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## "Partiya" kartasi: ilova va panel ekranlari (hali o'chiq), 2026-12-16
+- Ilova: Quyish / Qadoqlash oynasi o'zgarmadi (Boshlash → Yakunlash), faqat "Quyma tugadi" belgisi qo'shildi. Issiqxona, Sovuqxona, Qopqoq yopish: ko'rsatilgan son tasdiqlanadi yoki boshqasi yoziladi, Kamchilik maydoni yo'q. Omborchi: barcha bosqich sonlari, farqlarni hal qilish va qabul.
+- "Yozganlarim": xodim o'z sonini omborchi qabul qilguncha tuzatadi. "Oxirgi qabul qilinganlar": omborchi qabuldan keyin 3 kun ichida tuzatadi.
+- Panel: Ishlab chiqarish → Partiyalar — ro'yxat, har bir partiya tarixi, ish tartibini almashtirish, bosqichlardagi qoldiqlarni tanlab o'chirish.
+- "Bugun" va reja hisoboti partiyalardan oladi. Faqat Issiqxona / Sovuqxona ruxsati bor xodimga ham Ishlab chiqarish bo'limi ochiladi.
+
 ## "Partiya" kartasi: server qismi (hali o'chiq), 2026-12-16
 - Quyma bilan qabul qilingan tayyor mahsulot orasida qoldiq turmaydi: Quyish / Qadoqlash karta ochadi, keyingi bosqichlar unga faqat o'z sonini yozadi. Qoldiq, tannarx va ish haqi omborchi qabul qilganda bir yo'la yoziladi.
 - Farq qabuldan oldin hal qilinadi: son tuzatiladi yoki zarar (kompaniya / xodim / tannarxga). Kam son yozilsa "Qolgani keyin" (karta bo'linadi) yoki "Shu bo'ldi" so'raladi. "Quyma tugadi" qolgan quymani partiya tannarxiga qo'shadi (quyilganining 10% igacha).
 - Ochiq kartalardagi quyma va idish band hisoblanadi. Kirimi kiritilmagan narsa ishni to'xtatmaydi, keyin haqiqiy tannarxi o'tadi.
 - Qabuldan keyin omborchi tuzatishi mumkin (sabab bilan, tarixi qoladi); sotilib ketgan qismi farqi "Tannarx farqi"ga tushadi.
-- Sozlama yoqilmaguncha hozirgi tartib o'zgarmaydi; yoqish uchun bosqichlar bo'sh bo'lishi shart. Ekranlar hali yo'q.
+- Sozlama yoqilmaguncha hozirgi tartib o'zgarmaydi; yoqish uchun bosqichlar bo'sh bo'lishi shart.
 
 ## Bosqichlardagi muzlagan qoldiqlarni tozalash, 2026-12-16
 - Ichki (faqat admin, API): ishlab chiqarish bosqichlarida turgan qoldiqlar ro'yxati va tanlanganlarini xarajatsiz nolga tushirish (hujjat MQ; Foyda-zararga yozilmaydi). Oldin bazaning zaxira nusxasi olinadi. Tayyor mahsulot ombori va Vozvrat omboriga tegmaydi.

@@ -13,6 +13,7 @@ import { STAGE_TYPES } from './schema.js';
 import { permsOf } from '../permissions.js';
 import { TEX_STAGES } from './tex.js';
 import { StockError, getDoc, holderName, moveStock, nextNumber, productBalance, r3, stockReport } from './stock.js';
+import { batchesOn, cardsFor, freeAt } from './batches.js';
 import { balanceWarehouses, keepersOf, setKeepers } from './keepers.js';
 
 const EPS = 0.0005;
@@ -186,6 +187,8 @@ export function nextStage(db, productId, stageId) {
 // change: every recipe of the stage, with how much of its main input is waiting.
 export function stageWaiting(db, stage) {
   if (SIDE.has(stage.stage_code)) return [];
+  const cards = batchesOn(db); // nothing waits as stock then: the open Partiya cards do
+  if (stage.stage_type === 'keep' && cards) return cardsFor(db, stage);
   if (stage.stage_type === 'keep') {
     return db.prepare(`SELECT p.id, p.name, p.unit FROM product_stages ps JOIN products p ON p.id = ps.product_id WHERE ps.stage_id = ? AND p.active = 1 ORDER BY p.name`).all(stage.id)
       .map((p) => {
@@ -206,7 +209,8 @@ export function stageWaiting(db, stage) {
         const from = prevStage(db, x.product_id, stage.id);
         const lines = db.prepare('SELECT l.product_id, p.name, p.unit, p.kind FROM recipe_lines l JOIN products p ON p.id = l.product_id WHERE l.recipe_id = ? ORDER BY l.sort, l.id').all(x.recipe_id);
         const main = lines.find((l) => from && productBalance(db, { warehouseId: from }, l.product_id) > EPS) ?? lines.find((l) => l.kind === 'semi') ?? lines[0];
-        return { ...x, waiting: from && main ? { product_id: main.product_id, product: main.name, unit: main.unit, from, from_name: holderName(db, { warehouseId: from }), qty: productBalance(db, { warehouseId: from }, main.product_id) } : null };
+        const qty = from && main ? (cards ? freeAt(db, from, main.product_id) : productBalance(db, { warehouseId: from }, main.product_id)) : 0;
+        return { ...x, waiting: from && main ? { product_id: main.product_id, product: main.name, unit: main.unit, from, from_name: holderName(db, { warehouseId: from }), qty } : null };
       });
   }
   // the main separation is entered in the technologist's shift, not started as a task

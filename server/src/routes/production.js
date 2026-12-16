@@ -16,7 +16,7 @@ import {
   recipeDetail, setShiftCream, shiftToSale, keepToStore, setShiftKeep, toSaleProducts, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, setPourLimit,
 } from '../erp/production.js';
 import { getStage, isKeeper, keptWarehouses, prevStage, productMap, saveStage, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
-import { acceptBatch, batchDetail, batchReady, batchesOn, cancelBatch, correctBatch, freeQty, listBatches, pourBatch, setBatchMode, stepBatch } from '../erp/batches.js';
+import { acceptBatch, acceptedCards, batchDetail, batchReady, batchesOn, cancelBatch, correctBatch, fillOf, finishPour, freeQty, listBatches, myCards, pourBatch, setBatchMode, stepBatch } from '../erp/batches.js';
 import { stripCosts } from './erp.js';
 import { cancelReprocess, finishReprocess, isReprocess, listReprocess, reprocessDetail, reprocessProducts, reprocessStages, startReprocess } from '../erp/reprocess.js';
 import { deletePlan, listPlans, planOf, planReport, planView, savePlan, today } from '../erp/plans.js';
@@ -113,6 +113,8 @@ export default async function productionRoutes(app, { db }) {
     shift: (() => { const s = myShift(db, req.me.id); return s ? shiftDetail(db, s.id) : null; })(),
     // Today's plan: as quyma for the technologist, per product for the pourer.
     plan: planView(db),
+    // Partiya cards: the counts I wrote and, for the storekeeper, the last accepted ones.
+    ...(batchesOn(db) ? { batches: { mine: myCards(db, req.me.id), accepted: runs(req, finishedId()) ? acceptedCards(db) : [] } } : {}),
     // My unfinished tasks (started, waiting for a manager, or sent back).
     tasks: db.prepare("SELECT id FROM prod_tasks WHERE user_id = ? AND status IN ('open','approval') ORDER BY id DESC").all(req.me.id).map((t) => taskDetail(db, t.id)),
   }));
@@ -349,7 +351,6 @@ export default async function productionRoutes(app, { db }) {
     const stageId = Number(req.body?.stageId) || r?.stage_id;
     if (!stageId) return bad(reply, 'Bosqichni tanlang');
     if (!runs(req, stageId)) return reply.code(403).send({ error: 'Siz bu bosqichga mas\'ul emassiz' });
-    if (batchesOn(db) && ['pour', 'pack'].includes(codeOf(stageId))) return bad(reply, OLD_APP);
     // Qadoqlash with no stage before it on the Tex karta = from a warehouse: 3.4
     if (getStage(db, stageId)?.stage_code === 'pack' && !manager(req)) {
       const pid = Number(req.body?.productId) || db.prepare('SELECT product_id FROM recipes WHERE id = ?').get(Number(req.body?.recipeId))?.product_id;
@@ -378,6 +379,8 @@ export default async function productionRoutes(app, { db }) {
     const t = taskDetail(db, Number(req.params.id));
     if (!t) return reply.code(404).send({ error: 'Topilmadi' });
     if (t.user_id !== req.me.id && !viewAll(req) && !(t.stage_id && runs(req, t.stage_id))) return deny(reply);
+    // a pour started while Partiya cards are on: finishing it opens a card
+    if (batchesOn(db) && t.status === 'open' && ['pour', 'pack'].includes(t.kind)) return { ...t, batch_mode: true, fill: fillOf(db, taskOf(t.id)) };
     return t;
   });
   app.post('/tasks/:id/complete', need(), async (req, reply) => {
@@ -385,6 +388,11 @@ export default async function productionRoutes(app, { db }) {
     if (!t) return reply.code(404).send({ error: 'Topilmadi' });
     if (t.user_id !== req.me.id && !manager(req)) return deny(reply);
     return run(reply, () => {
+      if (['pour', 'pack'].includes(t.kind) && (batchesOn(db) || JSON.parse(t.result || '{}').card)) {
+        const card = finishPour(db, t, req.body ?? {}, { actor: req.actor, userId: t.user_id });
+        log(req, 'prod.batch.pour', { id: card.id, units: req.body?.outputQty });
+        return { batch: card, task: taskDetail(db, t.id) };
+      }
       const r = completeTask(db, t.id, req.body ?? {}, { actor: req.actor });
       log(req, r.needApproval ? 'prod.task.approval' : 'prod.task.done', { id: t.id });
       return r;

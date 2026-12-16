@@ -177,3 +177,62 @@ test('Partiya: a quyma or jars not entered yet never stop the work; switching ne
   assert.equal(r.body.details.items.length, 1);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM prod_batches WHERE status = 'cancelled'").get().n, 1);
 });
+
+test('Partiya: the pouring screens stay (Boshlash → Yakunlash opens the card); the board, Bugun, the plan and own corrections follow', async () => {
+  const x = await plant();
+  const { app, S, T, B, g, u, db } = x;
+  const board = (h) => x.ok(call(app, 'GET', '/api/erp/prod/board', h), 'board');
+  const st = (b, id) => b.stages.find((s) => s.id === id);
+  const t = await x.post(T.pour, '/api/erp/prod/tasks', { uuid: 'p1', stageId: S.pour, productId: g, units: 50, lines: x.line(20) });
+  const d = await x.ok(call(app, 'GET', `/api/erp/prod/tasks/${t.id}`, T.pour), 'task');
+  assert.equal(d.batch_mode, true);
+  assert.equal(d.fill.free, 40);
+  const body = { outputQty: 49, lines: t.plan.map((l) => ({ productId: l.productId, qty: l.productId === x.q ? 20 : 49 })) };
+  const r = await x.post(T.pour, `/api/erp/prod/tasks/${t.id}/complete`, body);
+  assert.equal((await x.post(T.pour, `/api/erp/prod/tasks/${t.id}/complete`, body)).batch.id, r.batch.id, 'sent twice');
+  assert.equal(r.batch.steps[0].qty, 49);
+  assert.equal(x.bal(S.produce, x.q).q, 40, 'nothing taken yet');
+  // the pourer sees what is free; their own card can be corrected by count alone, materials kept
+  let pb = await board(T.pour);
+  assert.equal(st(pb, S.pour).waiting[0].waiting.qty, 20);
+  assert.deepEqual(pb.batches.mine.map((m) => [m.label, m.qty, m.last]), [['P-1', 49, true]]);
+  const e = await x.post(T.pour, B, { batchId: r.batch.id, units: 50 });
+  assert.equal(e.inputs.find((l) => l.productId === x.q).qty, 20);
+  assert.equal(e.inputs.find((l) => l.productId === x.jar).qty, 50);
+  assert.equal((await x.ok(call(app, 'GET', '/api/erp/prod/journal', T.pour), 'journal')).length, 0);
+  // Issiqxona has it ready; Qopqoq sees it but not as today's work yet
+  assert.equal(st(await board(T.inc), S.incubator).waiting[0].ready, true);
+  assert.deepEqual(st(await board(T.cap), S.cap).waiting.map((w) => [w.ready, w.wait_for]), [[false, ['Issiqxona']]]);
+  const today = async (h) => (await x.ok(call(app, 'GET', '/api/mobile/today', h), 'today')).tasks.filter((k) => k.batchId);
+  assert.equal((await today(T.inc))[0].title, 'Qatiq 400 g: 50 dona');
+  assert.equal((await today(T.cap)).length, 0);
+  await x.step(r.batch.id, 'incubator', 50); await x.step(r.batch.id, 'cap', 50);
+  assert.equal((await today(T.keep)).length, 1);
+  await x.post(T.keep, `${B}/${r.batch.id}/accept`, { qty: 50 });
+  const kb = await board(T.keep);
+  assert.equal(kb.batches.accepted[0].qty, 50);
+  assert.equal(st(kb, S.finished).waiting.length, 0);
+  // the posted tasks show in the worker's history, but are changed only on the card
+  const j = await x.ok(call(app, 'GET', '/api/erp/prod/journal', T.cap), 'journal');
+  assert.equal(j[0].card, true);
+  assert.match((await x.no(x.b, `/api/erp/prod/tasks/${j[0].id}/cancel`, { reason: 'x' })).error, /partiya/);
+  const { planView } = await import('../src/erp/plans.js');
+  const day = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
+  const { savePlan } = await import('../src/erp/plans.js');
+  savePlan(db, day, [{ productId: g, qty: 60 }], 'boss');
+  assert.equal(planView(db, day).pour[0].made, 50, 'counted once');
+  assert.ok(u.pour);
+});
+
+test('Partiya: the storekeeper (no costs) sees how a difference was settled, so a correction starts from it', async () => {
+  const x = await plant();
+  const { S, T, B, u } = x;
+  const p = await x.pour(100, 40);
+  await x.step(p.id, 'incubator', 100); await x.step(p.id, 'cap', 100);
+  await x.post(T.keep, `${B}/${p.id}/accept`, { qty: 98, rest: 'done', losses: [{ stageId: S.finished, charge: 'staff', userId: u.cap }] });
+  const b = await x.ok(call(x.app, 'GET', `${B}/${p.id}`, T.keep), 'card');
+  assert.deepEqual(b.result.counts.at(-1).lost, { qty: 2, charge: 'staff', userId: u.cap });
+  // 99 really arrived: the loss stays on the same person, for one jar
+  const c = await x.post(T.keep, `${B}/${p.id}/correct`, { qty: 99, note: 'qayta sanaldi' });
+  assert.deepEqual(c.result.counts.at(-1).lost, { qty: 1, charge: 'staff', userId: u.cap });
+});

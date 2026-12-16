@@ -720,10 +720,98 @@ views['prod-journal'] = async (v) => {
   $$('select, input', v).forEach((el) => { el.onchange = go; });
 };
 
+// "Partiyalar": the cards between Quyish and the Tayyor mahsulot ombori. Open ones are in
+// work (no stock, cost or wage yet); accepted ones show how every difference was settled.
+const PBATCH = { open: ['Jarayonda', 'pending'], accepted: ['Qabul qilingan', 'sent'], cancelled: ['Bekor qilingan', 'error'] };
+const LOSS_TO = { company: 'kompaniya zarari', staff: 'xodim hisobiga', cost: "tannarxga qo'shildi" };
+const byName = (a) => esc(String(a ?? '').replace(/^user:/, ''));
+views['prod-batches'] = async (v) => {
+  const q = hashParams();
+  const f = { status: q.get('status') || 'open', from: q.get('from') || addDays(todayLocal(), -6), to: q.get('to') || todayLocal() };
+  const boss = can('staff.manage');
+  const [mode, list, left] = await Promise.all([prodApi('GET', '/batches/mode'),
+    prodApi('GET', `/batches?${new URLSearchParams(f.status === 'open' ? { status: 'open' } : f)}`), boss ? prodApi('GET', '/stage-leftovers') : null]);
+  const items = left?.items ?? [];
+  const names = [...new Map(list.flatMap((b) => b.steps).sort((a, b) => a.sort - b.sort).map((s) => [s.stage_id, s.stage])).entries()];
+  v.innerHTML = `<div class="card"><div class="presets">${[['open', 'Jarayondagilar'], ['accepted', 'Qabul qilingan'], ['all', 'Hammasi']]
+      .map(([k, t]) => `<button class="ghost small ${k === f.status ? 'on' : ''}" data-st="${k}">${t}</button>`).join('')}</div>
+      ${f.status === 'open' ? '' : `<div class="row" style="margin-top:8px"><label>Dan <input type="date" id="from" value="${f.from}"></label><label>Gacha <input type="date" id="to" value="${f.to}"></label></div>`}
+      <p class="muted">Quyishdan omborgacha har bir partiya. Omborchi qabul qilguncha qoldiq, tannarx va ish haqi yozilmaydi.</p></div>
+    <div class="card table-wrap"><table><thead><tr><th>Partiya</th><th>Mahsulot</th>${names.map(([, n]) => `<th class="num">${esc(n)}</th>`).join('')}<th class="num">Omborda</th><th>Holati</th></tr></thead><tbody>
+      ${list.map((b) => `<tr><td><a href="#" data-batch="${b.id}">${esc(b.label)}</a><div class="muted">${fmtDate(b.created_at)}</div></td><td>${esc(b.product)}${b.limit_note ? `<div class="warn">${esc(b.limit_note)}</div>` : ''}</td>
+        ${names.map(([id]) => { const s = b.steps.find((x) => x.stage_id === id); return `<td class="num ${s?.diff ? 'err' : ''}">${!s ? '' : s.qty == null ? '<span class="muted">kutilmoqda</span>' : fmtNum(s.qty, 3)}</td>`; }).join('')}
+        <td class="num"><b>${b.status === 'accepted' ? fmtNum(b.result.qty, 3) : ''}</b></td><td>${badge(PBATCH, b.status)}</td></tr>`).join('')
+        || `<tr><td colspan="${names.length + 4}" class="muted">${f.status === 'open' ? "Jarayonda partiya yo'q" : "Bu davrda partiya yo'q"}</td></tr>`}
+    </tbody></table></div>
+    ${boss ? `<div class="card"><h2>Ish tartibi</h2>
+      <p>Hozir: <b>${mode.on ? 'Yangi — partiya bilan' : 'Eski — bosqichlarda qoldiq bilan'}</b></p>
+      ${mode.on ? (mode.open ? `<p class="muted">Eski tartibga qaytish uchun avval ${mode.open} ta ochiq partiyani qabul qilish yoki bekor qilish kerak.</p>` : '')
+        : `<p class="muted">Yangi tartibda bosqichlar faqat sonini yozadi. Yoqishdan oldin bosqichlar bo'sh bo'lishi kerak (texnologdagi quyma qolishi mumkin).</p>
+          ${mode.items.length || mode.tasks.length || mode.sent.length ? `<p class="warn">Hali to'siq bor: ${[mode.items.length && `${mode.items.length} ta qoldiq`, mode.tasks.length && `${mode.tasks.length} ta tugallanmagan ish`, mode.sent.length && `${mode.sent.length} ta qabul kutayotgan hujjat`].filter(Boolean).join(', ')}</p>` : ''}`}
+      ${mode.noFinish.length ? `<p class="warn">Tex kartasida "Tayyor mahsulot ombori" yo'q, partiya ochib bo'lmaydi: ${mode.noFinish.map((p) => esc(p.name)).join(', ')}</p>` : ''}
+      <button id="modeBtn" class="${mode.on ? 'ghost' : ''}" ${mode.on ? (mode.open ? 'disabled' : '') : mode.items.length || mode.tasks.length || mode.sent.length ? 'disabled' : ''}>${mode.on ? 'Eski tartibga qaytarish' : 'Yangi tartibni yoqish'}</button></div>` : ''}
+    ${items.length ? `<div class="card"><h2>Bosqichlardagi qoldiqlar</h2>
+      <p class="muted">Belgilanganlar tannarxsiz o'chiriladi, zarar yozilmaydi. Oldin tiklash nusxasi olinadi. Bugungi quymani belgilamang.</p>
+      <div class="table-wrap"><table><thead><tr><th><input type="checkbox" id="lAll"></th><th>Bosqich</th><th>Mahsulot</th><th class="num">Qoldiq</th><th>Oxirgi harakat</th></tr></thead><tbody>
+      ${items.map((x, i) => `<tr><td><input type="checkbox" data-left="${i}"></td><td>${esc(x.stage)}</td><td>${esc(x.product)}</td><td class="num ${x.qty < 0 ? 'err' : ''}">${fmtNum(x.qty, 3)} ${esc(x.unit)}</td><td>${fmtDate(x.last_at)}</td></tr>`).join('')}
+      </tbody></table></div><button class="danger" id="lClear" disabled>Belgilanganlarni o'chirish</button></div>` : ''}`;
+  const go = (p) => setHash('prod-batches', { ...f, ...p });
+  $$('[data-st]', v).forEach((b) => { b.onclick = () => go({ status: b.dataset.st }); });
+  $$('[data-batch]', v).forEach((a) => { a.onclick = act(async (e) => { e.preventDefault(); await batchDialog(Number(a.dataset.batch)); }); });
+  $('#from', v) && ($('#from', v).onchange = (e) => go({ from: e.target.value }));
+  $('#to', v) && ($('#to', v).onchange = (e) => go({ to: e.target.value }));
+  $('#modeBtn', v) && ($('#modeBtn', v).onclick = act(async () => {
+    if (!confirm(mode.on ? 'Eski tartibga qaytarilsinmi?' : "Yangi tartib yoqilsinmi? Shundan keyin bosqichlar faqat sonini yozadi, qoldiq va ish haqi omborchi qabul qilganda yoziladi. Xodimlarning ilovasi yangilangan bo'lishi kerak.")) return;
+    await prodApi('PUT', '/batches/mode', { on: !mode.on }); flash(mode.on ? 'Eski tartib yoqildi' : 'Yangi tartib yoqildi'); route();
+  }));
+  const boxes = $$('[data-left]', v);
+  const picked = () => boxes.filter((b) => b.checked).map((b) => items[Number(b.dataset.left)]);
+  const sync = () => { const n = picked().length; $('#lClear', v).disabled = !n; $('#lClear', v).textContent = n ? `Belgilangan ${n} tasini o'chirish` : "Belgilanganlarni o'chirish"; };
+  boxes.forEach((b) => { b.onchange = sync; });
+  $('#lAll', v) && ($('#lAll', v).onchange = (e) => { boxes.forEach((b) => { b.checked = e.target.checked; }); sync(); });
+  $('#lClear', v) && ($('#lClear', v).onclick = act(async () => {
+    const rows = picked();
+    if (!confirm(`${rows.length} ta qoldiq o'chirilsinmi?\n\n${rows.map((x) => `${x.stage}: ${x.product} — ${fmtNum(x.qty, 3)} ${x.unit}`).join('\n')}`)) return;
+    const r = await prodApi('POST', '/stage-leftovers/clear', { items: rows.map((x) => ({ warehouseId: x.warehouse_id, productId: x.product_id, expect: x.qty })) });
+    flash(`O'chirildi: ${r.cleared.length} ta. Tiklash nusxasi olindi.`); route();
+  }));
+};
+
+const BATCH_ACT = {
+  pour: (d) => `Partiya ochildi: ${fmtNum(d.units, 3)}`, pour_edit: (d) => `Quyish tuzatildi: ${fmtNum(d.units, 3)}`,
+  step: (d) => `${esc(d.stage)}: ${fmtNum(d.qty, 3)}`, step_edit: (d) => `${esc(d.stage)} tuzatildi: ${fmtNum(d.from, 3)} → ${fmtNum(d.qty, 3)}`,
+  split: () => 'Qolgani keyinga qoldirildi', split_from: () => "Oldingi partiyaning qolgani", cancel: (d) => `Bekor qilindi: ${esc(d.reason ?? '')}`,
+  accept: (d) => `Omborga qabul qilindi: ${fmtNum(d.counts.at(-1).qty, 3)}`, correct: (d) => `Qabuldan keyin tuzatildi: ${fmtNum(d.from.at(-1).qty, 3)} → ${fmtNum(d.counts.at(-1).qty, 3)} (${esc(d.note)})`,
+};
+async function batchDialog(id) {
+  const b = await prodApi('GET', `/batches/${id}`);
+  const dlg = $('#dlg');
+  const done = Object.fromEntries((b.result?.counts ?? []).map((c) => [c.stageId, c]));
+  wideDialog(dlg, 760);
+  dlg.innerHTML = `<form method="dialog"><h2>${esc(b.label)} · ${esc(b.product)} ${badge(PBATCH, b.status)}</h2>
+    <p class="muted">${fmtDate(b.created_at)}${b.accepted_at ? ` · qabul qildi: ${byName(b.accepted_by)}, ${fmtDate(b.accepted_at)}` : ''}${b.cancel_reason ? ` · <span class="err">${esc(b.cancel_reason)}</span>` : ''}</p>
+    ${b.limit_note ? `<p class="warn">Vazni chegaradan tashqarida: ${esc(b.limit_note)}</p>` : ''}
+    <div class="table-wrap"><table><thead><tr><th>Bosqich</th><th>Kim yozdi</th><th class="num">Yozilgan</th>${b.result ? '<th class="num">Yakuniy</th><th>Farq</th>' : ''}</tr></thead><tbody>
+    ${b.steps.map((s) => { const c = done[s.stage_id]; return `<tr><td>${esc(s.stage)}</td><td>${esc(s.user_name ?? '')}</td><td class="num ${s.diff ? 'err' : ''}">${s.qty == null ? '—' : fmtNum(s.qty, 3)}</td>
+      ${b.result ? `<td class="num"><b>${c?.skipped ? '—' : fmtNum(c?.qty, 3)}</b></td><td>${c?.lost ? LOSS_TO[c.lost.charge] : ''}</td>` : ''}</tr>`; }).join('')}
+    ${b.result ? `<tr><td>Omborda</td><td>${byName(b.accepted_by)}</td><td></td><td class="num"><b>${fmtNum(b.result.qty, 3)}</b></td><td>${b.result.counts.at(-1).lost ? LOSS_TO[b.result.counts.at(-1).lost.charge] : ''}</td></tr>` : ''}
+    </tbody></table></div>
+    <h3>Nimadan</h3><p>${b.inputs.map((l) => `${esc(l.product)}: ${fmtNum(l.qty, 3)} ${esc(l.unit)}${l.drain ? ` + qolgani ${fmtNum(l.drain, 3)}` : ''}`).join('<br>')}</p>
+    <h3>Tarix</h3><p>${b.log.map((x) => `<span class="muted">${fmtDate(x.at)} · ${byName(x.actor)}</span> — ${(BATCH_ACT[x.action] ?? (() => esc(x.action)))(x.data)}`).join('<br>')}</p>
+    <div class="actions">${b.status === 'open' && can('prod.approve') ? '<button type="button" class="danger" id="bCancel">Bekor qilish</button>' : ''}<button value="cancel">Yopish</button></div></form>`;
+  $('#bCancel', dlg) && ($('#bCancel', dlg).onclick = async () => {
+    const reason = prompt(`${b.label} bekor qilinsinmi? Sababi:`);
+    if (!reason) return;
+    try { await prodApi('POST', `/batches/${b.id}/cancel`, { reason }); dlg.close(); flash(`${b.label} bekor qilindi`); route(); } catch (e) { flash(e.message, 'err'); }
+  });
+  dlg.showModal();
+}
+
 PAGES.push(
   ['prod-plans', 'Reja', ['prod.manage', 'prod.view'], 'prod'],
   ['prod-plan-report', 'Reja hisoboti', ['prod.manage', 'prod.view'], 'prod'],
   ['prod-stages', 'Bosqichlar va xarita', ['prod.manage', 'prod.view'], 'prod'],
+  ['prod-batches', 'Partiyalar', ['prod.view', 'prod.approve', 'prod.manage'], 'prod'],
   ['prod-journal', 'Jurnal', ['prod.view', 'prod.approve', 'prod.manage'], 'prod'],
   ['prod', 'Smenalar', ['prod.view', 'prod.approve', 'prod.manage'], 'prod'],
   ['prod-approvals', 'Tasdiqlash', 'prod.approve', 'prod'],
