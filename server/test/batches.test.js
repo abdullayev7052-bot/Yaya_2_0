@@ -236,3 +236,15 @@ test('Partiya: the storekeeper (no costs) sees how a difference was settled, so 
   const c = await x.post(T.keep, `${B}/${p.id}/correct`, { qty: 99, note: 'qayta sanaldi' });
   assert.deepEqual(c.result.counts.at(-1).lost, { qty: 1, charge: 'staff', userId: u.cap });
 });
+
+test('The one-off clean-up of 2026-12-09 touches only exactly 1 dona, never goods that came since', async () => {
+  const { clearStageLeftoversV1 } = await import('../src/erp/stock.js');
+  for (const [qty, left] of [[1, 0], [300, 300]]) {
+    const x = await plant({ on: false });
+    x.db.prepare("UPDATE products SET name = 'Qatiq 5%' WHERE id = ?").run(x.g);
+    await x.post(x.b, '/api/erp/docs', { type: 'opening', to: { warehouseId: x.S.incubator }, lines: [{ productId: x.g, qty, unitCost: 5000 }] });
+    x.db.prepare("DELETE FROM settings WHERE key = 'fix_stage_leftovers_v1'").run();
+    clearStageLeftoversV1(x.db);
+    assert.equal(x.bal(x.S.incubator, x.g).q, left);
+  }
+});

@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Android ilova 2.13.0 (25): Partiya ekranlari, 2026-12-16
+- Telefon ilovasiga Partiya ekranlari kiradi. Yangi tartib panelda yoqilguncha ish jarayoni o'zgarmaydi; yoqishdan oldin hamma telefonga shu APK o'rnatilishi kerak.
+- 09.12 dagi bir martalik tozalash faqat aynan o'sha 1 va −1 donaga tegadi, keyin kelgan mahsulotga tegmaydi.
+
 ## "Partiya" kartasi: ilova va panel ekranlari (hali o'chiq), 2026-12-16
 - Ilova: Quyish / Qadoqlash oynasi o'zgarmadi (Boshlash → Yakunlash), faqat "Quyma tugadi" belgisi qo'shildi. Issiqxona, Sovuqxona, Qopqoq yopish: ko'rsatilgan son tasdiqlanadi yoki boshqasi yoziladi, Kamchilik maydoni yo'q. Omborchi: barcha bosqich sonlari, farqlarni hal qilish va qabul.
 - "Yozganlarim": xodim o'z sonini omborchi qabul qilguncha tuzatadi. "Oxirgi qabul qilinganlar": omborchi qabuldan keyin 3 kun ichida tuzatadi.

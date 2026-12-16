@@ -1040,13 +1040,13 @@ export function clearStageItems(db, list, { note = null, actor = 'system' } = {}
   }))();
 }
 // Once (2026-12-09): "Qatiq 5%" 1 dona left in Issiqxona and "Smetana 25%" -1 dona in
-// Sovuqxona — wiped out at no cost.
+// Sovuqxona — wiped out at no cost. Only exactly those balances: goods that came since stay.
 export function clearStageLeftoversV1(db) {
   if (getSetting(db, 'fix_stage_leftovers_v1')) return;
-  const pick = [['incubator', 'qatiq 5%'], ['cold', 'smetana 25%']];
-  for (const [code, name] of pick) {
+  const pick = [['incubator', 'qatiq 5%', 1], ['cold', 'smetana 25%', -1]];
+  for (const [code, name, qty] of pick) {
     for (const r of db.prepare(`SELECT m.warehouse_id, m.product_id FROM stock_moves m JOIN warehouses w ON w.id = m.warehouse_id JOIN products p ON p.id = m.product_id
-      WHERE w.is_stage = 1 AND w.stage_code = ? AND lower(trim(p.name)) = ? GROUP BY m.warehouse_id, m.product_id HAVING ABS(SUM(m.qty)) > ${EPS}`).all(code, name)) {
+      WHERE w.is_stage = 1 AND w.stage_code = ? AND lower(trim(p.name)) = ? GROUP BY m.warehouse_id, m.product_id HAVING ABS(SUM(m.qty) - ?) <= ${EPS}`).all(code, name, qty)) {
       clearLeftover(db, { warehouseId: r.warehouse_id, productId: r.product_id });
     }
   }
