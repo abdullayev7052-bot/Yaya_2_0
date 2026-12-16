@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Texnologdagi quymani inventarizatsiya qilish, 2026-12-16
+- Inventarizatsiyada joylar ro'yxatiga "Ishlab chiqarish" qo'shildi: texnologdagi haqiqiy quyma shu yerda sanaladi va quyuvchiga darhol ko'rinadi. Xarid va ko'chirishda bu joy chiqmaydi.
+
 ## Android ilova 2.13.0 (25): Partiya ekranlari, 2026-12-16
 - Telefon ilovasiga Partiya ekranlari kiradi. Yangi tartib panelda yoqilguncha ish jarayoni o'zgarmaydi; yoqishdan oldin hamma telefonga shu APK o'rnatilishi kerak.
 - 09.12 dagi bir martalik tozalash faqat aynan o'sha 1 va −1 donaga tegadi, keyin kelgan mahsulotga tegmaydi.

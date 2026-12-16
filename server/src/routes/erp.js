@@ -11,7 +11,7 @@ import { ImageError, setPhoto } from '../images.js';
 import { cancelCostSet, costInfo, createCostSet, listCostSets } from '../erp/costset.js';
 import { PRODUCT_KINDS, REASON_EFFECTS, REASON_SECTIONS, SHAPES, STAGE_TYPES, WAREHOUSE_KINDS } from '../erp/schema.js';
 import {
-  DOC_TYPES, StockError, addAlert, cancelDoc, createDoc, docDetail, isCountPlace, statusesAt, washedWarehouse, recycledWarehouse, LOT_STATUSES, inbox, inventoryPreview, listDocs, lotReport, receivedDocs, milkWarehouse, parseHolder, postDoc,
+  DOC_TYPES, StockError, addAlert, cancelDoc, createDoc, docDetail, isCountPlace, isInventoryPlace, statusesAt, washedWarehouse, recycledWarehouse, LOT_STATUSES, inbox, inventoryPreview, listDocs, lotReport, receivedDocs, milkWarehouse, parseHolder, postDoc,
   rejectDoc, staffBalance, stockCard, stockReport, updateDraft,
 } from '../erp/stock.js';
 import { erpImport, erpTemplate, importKinds, templateFile } from '../erp/importer.js';
@@ -87,7 +87,7 @@ export default async function erpRoutes(app, { db }) {
     units: db.prepare('SELECT * FROM units WHERE active = 1 ORDER BY id').all(),
     // count = an inventory / Xarid / Ko'chirish may use it (ordinary warehouses, Tayyor mahsulot and Vozvrat ombori)
     warehouses: db.prepare('SELECT id, name, kind, is_stage, stage_type, stage_code FROM warehouses WHERE active = 1 ORDER BY is_stage, sort, name').all()
-      .map((w) => ({ ...w, count: isCountPlace(db, w.id) })),
+      .map((w) => ({ ...w, count: isCountPlace(db, w.id), inv: isInventoryPlace(db, w.id) })),
     lotStatuses: LOT_STATUSES,
     stageTypes: STAGE_TYPES,
     // is_staff: only people of the company are offered for "kim bilan", "kim hisobiga"
@@ -105,7 +105,7 @@ export default async function erpRoutes(app, { db }) {
   // The statuses a product may be counted / moved in at a warehouse (Yangi / Yuvilgan / Muddati o'tgan).
   app.get('/statuses', need(), async (req, reply) => {
     const w = Number(req.query.warehouseId);
-    if (!w || !isCountPlace(db, w)) return bad(reply, 'Omborni tanlang');
+    if (!w || !isInventoryPlace(db, w)) return bad(reply, 'Omborni tanlang');
     const out = {};
     for (const p of db.prepare("SELECT id, kind FROM products WHERE kind <> 'milk'").all()) out[p.id] = statusesAt(db, w, p.kind);
     return { statuses: out, labels: LOT_STATUSES };

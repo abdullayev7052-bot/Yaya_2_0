@@ -248,3 +248,18 @@ test('The one-off clean-up of 2026-12-09 touches only exactly 1 dona, never good
     assert.equal(x.bal(x.S.incubator, x.g).q, left);
   }
 });
+
+test("Inventory of the technologist's quyma: counted at Ishlab chiqarish, then free to pour", async () => {
+  const x = await plant({ quyma: 0 });
+  const { S, T, b, q } = x;
+  const places = (await x.ok(call(x.app, 'GET', '/api/erp/meta', b), 'meta')).warehouses;
+  assert.deepEqual(places.filter((w) => w.is_stage && w.inv).map((w) => w.stage_code).sort(), ['finished', 'produce', 'returns']);
+  assert.equal(places.find((w) => w.id === S.produce).count, false, 'not for purchases or moves');
+  await x.post(b, '/api/erp/docs', { type: 'inventory', to: { warehouseId: S.produce }, lines: [{ productId: q, qty: 35 }], post: true, charges: [], surplusCosts: { [q]: 10000 } });
+  assert.deepEqual(x.bal(S.produce, q), { q: 35, c: 350000 });
+  await x.no(b, '/api/erp/docs', { type: 'inventory', to: { warehouseId: S.pour }, lines: [{ productId: q, qty: 1 }] });
+  const p = await x.pour(50, 20);
+  await x.step(p.id, 'incubator', 50); await x.step(p.id, 'cap', 50);
+  await x.post(T.keep, `${x.B}/${p.id}/accept`, { qty: 50 });
+  assert.equal(x.bal(S.produce, q).q, 15);
+});

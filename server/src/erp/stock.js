@@ -486,7 +486,7 @@ export function createDoc(db, input, { actor, userId = null }) {
     // One warehouse per count (user decision 2026-12-09); each line has a status
     // (Yangi / Yuvilgan / Muddati o'tgan) and is compared with that status' stock only.
     if (!to?.warehouseId) throw new StockError('Omborni tanlang');
-    if (!isCountPlace(db, to.warehouseId)) throw new StockError("Bu joyda inventarizatsiya qilinmaydi (bosqich yoki mashina)");
+    if (!isInventoryPlace(db, to.warehouseId)) throw new StockError("Bu joyda inventarizatsiya qilinmaydi (bosqich yoki mashina)");
     doc.mode = input.mode === 'full' ? 'full' : 'partial';
     lines = statusLines(db, to.warehouseId, input.lines, cleanLines(db, input.lines, { allowZero: true }));
     const charge = Number(input.chargeUserId);
@@ -881,6 +881,8 @@ export function isCountPlace(db, warehouseId) {
   return !!db.prepare(`SELECT 1 FROM warehouses w WHERE w.id = ? AND w.active = 1 AND COALESCE(w.deleted, 0) = 0 AND w.kind <> 'vehicle'
     AND (w.is_stage = 0 OR w.stage_code IN ('finished', 'returns'))`).get(warehouseId);
 }
+// An inventory also counts the technologist's quyma, in its own place (2026-12-16).
+export const isInventoryPlace = (db, id) => isCountPlace(db, id) || !!db.prepare("SELECT 1 FROM warehouses WHERE id = ? AND active = 1 AND is_stage = 1 AND stage_code = 'produce'").get(id);
 // A line's status from client input, checked against what the product may be at that place.
 function lineStatus(db, warehouseId, productId, raw) {
   const p = db.prepare('SELECT name, kind FROM products WHERE id = ?').get(productId);

@@ -37,9 +37,9 @@ const holderOptions = (m, { empty = null } = {}) => [
   `<optgroup label="Bosqichlar">${m.warehouses.filter((w) => w.is_stage).map((w) => `<option value="w:${w.id}">${esc(w.name)}</option>`).join('')}</optgroup>`,
 ].join('');
 // Places an inventory count / Ko'chirish may use: warehouses plus the Tayyor mahsulot and Vozvrat ombori.
-const countOptions = (m, { empty = null } = {}) => [
+const countOptions = (m, { empty = null, inv = false } = {}) => [
   ...(empty ? [`<option value="">${esc(empty)}</option>`] : []),
-  ...m.warehouses.filter((w) => w.count).map((w) => `<option value="w:${w.id}">${esc(w.name)}</option>`),
+  ...m.warehouses.filter((w) => (inv ? w.inv : w.count)).map((w) => `<option value="w:${w.id}">${esc(w.name)}</option>`),
 ].join('');
 const optionsHtml = (list, value) => list.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(value ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('');
 
@@ -81,7 +81,7 @@ async function openDocForm(type, { doc = null, preset = {} } = {}) {
     if (type === 'writeoff') return `<label>Qayerdan<select name="from" required>${holderOptions(m)}</select></label>
       <div class="row"><label>Sabab<select name="reasonId" required>${m.reasons.map((r) => `<option value="${r.id}" data-charge="${r.charge}">${esc(r.name)}${r.charge === 'staff' ? ' — xodim hisobiga' : ''}</option>`).join('')}</select></label>
       <label>Kim hisobiga<select name="chargeUserId"><option value="">— avtomatik (sababga qarab) —</option><option value="company">Kompaniya</option>${m.staff.filter((u) => u.is_staff !== 0).map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select></label></div>`;
-    return `<div class="row"><label>Ombor<select name="to" required ${doc ? 'disabled' : ''}>${countOptions(m, { empty: '— omborni tanlang —' })}</select></label>
+    return `<div class="row"><label>Ombor<select name="to" required ${doc ? 'disabled' : ''}>${countOptions(m, { empty: '— omborni tanlang —', inv: true })}</select></label>
       <label>Turi<select name="mode">${optionsHtml([['partial', 'Qisman — faqat sanalganlar'], ['full', 'To\'liq — sanalmaganlar 0 bo\'ladi']], doc?.mode ?? 'partial')}</select></label></div>
       <p class="muted" style="margin:0">Bitta hujjat — bitta ombor. Har qatorda holatni tanlang: idish va etiketka — Yangi / Yuvilgan, tayyor mahsulot — Yangi / Muddati o'tgan
         (Tayyor mahsulot omborida faqat Yangi, Vozvrat omborida faqat Muddati o'tgan). Bir mahsulotni har holati bilan alohida qatorda kiriting.

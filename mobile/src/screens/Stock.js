@@ -294,7 +294,7 @@ export function InventoryForm({ docId, onBack, onDone }) {
   const [busy, setBusy] = useState(false);
   // One warehouse per count (2026-12-09): the places this person keeps that can be counted
   // (warehouses, the Tayyor mahsulot and Vozvrat ombori — not production stages).
-  const countable = new Set((data?.meta?.warehouses ?? []).filter((w) => w.count).map((w) => w.id));
+  const countable = new Set((data?.meta?.warehouses ?? []).filter((w) => w.inv ?? w.count).map((w) => w.id));
   const warehouses = data ? data.mine.warehouses.filter((w) => countable.has(w.id)) : [];
   const [pick, setPick] = useState(null);
   const whId = data?.doc?.to?.warehouseId ?? pick ?? (warehouses.length === 1 ? warehouses[0].id : null);
