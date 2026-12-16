@@ -989,6 +989,7 @@ export function setupErp(db, addColumn) {
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").get()) { mergeFinishedWarehouse(db); snapshotKindPlaces(db); clearStageStock(db); clearMayizliMinus(db); clearStageLeftoversV1(db); }
   // a person's layer for prices (Xodim / Ta'minotchi / Xonadon); old prices → price types
   addColumn('persons', 'layer', 'TEXT');
+  db.exec('CREATE TABLE IF NOT EXISTS person_merges (old_id INTEGER PRIMARY KEY, new_id INTEGER NOT NULL)'); // Kontragentlar → Birlashtirish
   for (const t of ['persons', 'users', 'vendors', 'suppliers']) addColumn(t, 'cp_id', 'INTEGER REFERENCES counterparties(id)');
   for (const [c, d] of [['address', 'TEXT'], ['lat', 'REAL'], ['lng', 'REAL']]) addColumn('counterparties', c, d);
   // staff / agents opened from Kontragentlar have no login until one is given (Xodimlar / Agentlar)

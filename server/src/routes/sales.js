@@ -19,7 +19,8 @@ import {
   saveReceiptSettings, sendLoad,
 } from '../erp/loads.js';
 import { PRICE_TARGETS, deletePriceType, listPrice2, listPriceTypes, priceTargetOptions, priceTypeDetail, savePrice2, savePriceType } from '../erp/prices.js';
-import { addRole, counterpartyCard, counterpartyStatement, createCounterparty, listCounterparties, updateCounterparty } from '../erp/counterparties.js';
+import { saveSafety } from '../backup.js';
+import { addRole, counterpartyCard, counterpartyStatement, createCounterparty, listCounterparties, mergeCounterparties, mergePreview, updateCounterparty } from '../erp/counterparties.js';
 
 export default async function salesRoutes(app, { db }) {
   // need(a, b, ...): signed in and holding ANY of the listed permissions.
@@ -422,6 +423,15 @@ export default async function salesRoutes(app, { db }) {
     addRole(db, req.params.key, String(req.body?.role), req.actor);
     log(req, 'counterparty.role', { key: req.params.key, role: req.body?.role });
     return counterpartyCard(db, req.params.key);
+  }));
+  // Birlashtirish: two cards of one person (the look first, then the act, after a safety copy)
+  app.get('/counterparties/:key/merge', need('staff.manage'), async (req, reply) => run(reply, () => mergePreview(db, req.params.key, req.query.with)));
+  app.post('/counterparties/:key/merge', need('staff.manage'), async (req, reply) => run(reply, () => {
+    const p = mergePreview(db, req.params.key, req.body?.with);
+    saveSafety(db, `Kontragentlarni birlashtirishdan oldin: ${p.keep.name} + ${p.drop.name}`, req.actor);
+    const c = mergeCounterparties(db, req.params.key, req.body?.with, { name: req.body?.name, usePricesOf: req.body?.usePricesOf });
+    log(req, 'counterparty.merge', { key: c.key, name: c.name, from: p.drop.name, keep: p.keep.name, balances: [p.keep.balance, p.drop.balance], balance: c.balance });
+    return c;
   }));
   // the picker in "new household / customer / ...": existing counterparties (without that role yet)
   app.get('/counterparty-pick', need(), async (req) => listCounterparties(db, { q: req.query.q, all: false })

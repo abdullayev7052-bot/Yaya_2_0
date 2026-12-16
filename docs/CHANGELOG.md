@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Kontragentlarni birlashtirish, 2026-12-17
+- Kontragent kartasida "Birlashtirish": bitta odamning ikkita kartasi bitta bo'ladi. Savdo, qaytarish, to'lov va balans yozuvlari ko'chadi, balans ikkalasining yig'indisi. Avval natija ko'rsatiladi, oldidan zaxira nusxa olinadi. Keyingi narx qaysi kartadan olinishi tanlanadi.
+- Ikkalasi ham xonadon, ta'minotchi yoki xodim bo'lsa, birlashtirilmaydi.
+
 ## Quyish / qadoqlash limitlari: har bir mahsulotga alohida, 2026-12-16
 - Umumiy limit (nettodan −10 / +20 gr) bekor qilindi. Ishlab chiqarish → "Quyish / qadoqlash limitlari": har bir mahsulotning minimal va maksimal vazni (gr). Mahsulotlar boshida eski limitdagi vaznlarni oladi.
 - "Baribir saqlash" yana rahbar tasdig'iga boradi: Tasdiqlash sahifasida tasdiqlanmaguncha omborchi partiyani qabul qila olmaydi. Rad etilsa, quygan xodim sonini tuzatadi. Tasdiqlash huquqi bor odam o'zi qabul qilsa, alohida tasdiq kerak emas.

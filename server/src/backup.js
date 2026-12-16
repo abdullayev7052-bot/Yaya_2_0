@@ -163,7 +163,7 @@ export const KEEP_TABLES = [
   'products', 'units', 'warehouses', 'warehouse_keepers', 'warehouse_types', 'product_stages', 'stock_reasons', 'wage_types',
   'recipes', 'recipe_lines', 'recipe_alts', 'recipe_outputs', 'recipe_rates', 'recipe_limits',
   'customer_types', 'customers', 'product_prices', 'return_types', 'payment_methods', 'cashboxes', 'cashbox_keepers', 'vendors',
-  'kiosks', 'kiosk_users', 'kiosk_tokens', 'vehicles', 'vehicle_agents', 'persons', 'price_types', 'price_type_items', 'regions', 'counterparties', 'agent_prices', 'agent_settings', 'cash_types',
+  'kiosks', 'kiosk_users', 'kiosk_tokens', 'vehicles', 'vehicle_agents', 'persons', 'person_merges', 'price_types', 'price_type_items', 'regions', 'counterparties', 'agent_prices', 'agent_settings', 'cash_types',
 ];
 // people: also the households, suppliers and till customers (and counterparties left with
 // nobody); staff, agents and their counterparties stay.
@@ -177,7 +177,7 @@ export function wipeHistory(db, { people = false } = {}) {
       db.exec('UPDATE suppliers SET opening_balance = 0');
       if (have.has('customers')) db.exec('UPDATE customers SET opening_balance = 0');
       if (people) {
-        for (const t of ['supplier_products', 'employee_suppliers', 'employee_hidden_suppliers', 'tg_households', 'suppliers', 'vendors', 'persons']) if (have.has(t)) db.exec(`DELETE FROM ${t}`);
+        for (const t of ['supplier_products', 'employee_suppliers', 'employee_hidden_suppliers', 'tg_households', 'suppliers', 'vendors', 'persons', 'person_merges']) if (have.has(t)) db.exec(`DELETE FROM ${t}`);
         if (have.has('price_types')) {
           // price types that named one of them lose that name
           for (const t of db.prepare('SELECT id, targets FROM price_types').all()) {

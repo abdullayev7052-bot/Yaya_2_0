@@ -15,6 +15,7 @@ const T = {
   'prod.unit_limits': (d) => `Quyish / qadoqlash limitlari: ${(d.items ?? []).map((x) => `${x.name} ${x.min ?? '—'}–${x.max ?? '—'} gr`).join(', ')}`,
   'prod.batch.limit_ok': (d) => `${d.label}: limitdan chiqqan vazn tasdiqlandi`,
   'prod.batch.limit_no': (d) => `${d.label}: limitdan chiqqan vazn rad etildi. Sabab: ${d.note ?? ''}`,
+  'counterparty.merge': (d) => `Kontragentlar birlashtirildi: ${d.keep} + ${d.from} → ${d.name}, balans ${d.balance}`,
   login: () => 'Tizimga kirdi',
   'password.change': () => 'O\'z parolini o\'zgartirdi',
   'device.bound': (d) => `Yangi qurilma biriktirildi: ${d.device ?? ''} (${d.slot ?? ''})`,

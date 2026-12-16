@@ -233,7 +233,8 @@ function newDoc(db, type, { uuid, actor, userId, personId, note }) {
 }
 const personOf = (db, id) => {
   if (!id) return null;
-  const p = db.prepare('SELECT * FROM persons WHERE id = ? AND active = 1').get(Number(id));
+  const get = (x) => db.prepare('SELECT * FROM persons WHERE id = ? AND active = 1').get(Number(x));
+  const p = get(id) ?? get(db.prepare('SELECT new_id FROM person_merges WHERE old_id = ?').get(Number(id))?.new_id ?? 0);
   if (!p) fail('Mijoz topilmadi');
   return p;
 };

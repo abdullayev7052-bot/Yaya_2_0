@@ -196,6 +196,81 @@ export function memberChanged(db, role, id) {
     .run((t === 'users' ? r.name || r.login : r.name) ?? cp.name, r.phone ?? null, t === 'suppliers' ? r.address : cp.address, t === 'suppliers' ? r.lat : cp.lat, t === 'suppliers' ? r.lng : cp.lng, cp.id);
   syncMembers(db, cp.id);
 }
+// ---------------------------------------------------------------- merging two cards
+// Two cards that are one person become one: every role of `drop` goes to `keep`. A customer
+// on both cards becomes one customer (receipts, payments, balance entries, opening balance);
+// any other role may be on one of the cards only. Nothing is recounted, so the balance is
+// exactly the sum of the two. The price list of `drop` is taken only when asked for.
+const pickTwo = (db, keepKey, dropKey) => {
+  const keep = cpRow(db, keepKey); const drop = cpRow(db, dropKey);
+  if (!keep || !drop) fail('Kontragent topilmadi');
+  if (keep.id === drop.id) fail("Ikkita boshqa-boshqa kontragentni tanlang");
+  for (const c of [keep, drop]) {
+    if (db.prepare('SELECT * FROM users WHERE cp_id = ?').all(c.id).some((u) => isHidden(db, u))) fail(`"${c.name}" — rahbar yoki test foydalanuvchi, birlashtirib bo'lmaydi`);
+  }
+  for (const [t, label] of [['suppliers', 'xonadon'], ['vendors', "ta'minotchi"], ['users', 'xodim / agent']]) {
+    const has = (c) => db.prepare(`SELECT 1 FROM ${t} WHERE cp_id = ?`).get(c.id);
+    if (has(keep) && has(drop)) fail(`Ikkalasi ham ${label} — bunday kontragentlar birlashtirilmaydi`);
+  }
+  return { keep, drop };
+};
+const priceListsOf = (db, cpId) => {
+  const keys = [`cp:${cpId}`, ...membersOf(db, cpId).map((m) => memberKey(m.role, m.id))];
+  return db.prepare("SELECT id, name, targets FROM price_types WHERE target <> 'default' ORDER BY sort, id").all()
+    .filter((t) => { try { return JSON.parse(t.targets ?? '[]').some((k) => keys.includes(k)); } catch { return false; } }).map((t) => ({ id: t.id, name: t.name }));
+};
+export function mergePreview(db, keepKey, dropKey) {
+  const { keep, drop } = pickTwo(db, keepKey, dropKey);
+  const side = (cp) => ({ ...card(db, cp), priceLists: priceListsOf(db, cp.id),
+    receipts: db.prepare("SELECT COUNT(*) n FROM docs WHERE type IN ('sale', 'return') AND person_id IN (SELECT id FROM persons WHERE cp_id = ?)").get(cp.id).n,
+    payments: db.prepare("SELECT COUNT(*) n FROM docs WHERE type = 'cash_tx' AND person_id IN (SELECT id FROM persons WHERE cp_id = ?)").get(cp.id).n });
+  const [a, b] = [side(keep), side(drop)];
+  return { keep: a, drop: b, balance: r2(a.balance + b.balance) };
+}
+export function mergeCounterparties(db, keepKey, dropKey, { name, usePricesOf = 'keep' } = {}) {
+  return db.transaction(() => {
+    const { keep, drop } = pickTwo(db, keepKey, dropKey);
+    const want = r2(card(db, keep).balance + card(db, drop).balance);
+    const oldKeys = [keep, drop].map((c) => [`cp:${c.id}`, ...membersOf(db, c.id).map((m) => memberKey(m.role, m.id))]);
+    // the customer records: the newest id stays (a freed highest id would be given to someone new)
+    const people = db.prepare('SELECT * FROM persons WHERE cp_id IN (?, ?) ORDER BY id DESC').all(keep.id, drop.id);
+    const [stay, ...gone] = people;
+    for (const p of gone) {
+      for (const d of db.prepare("SELECT id, meta FROM docs WHERE (person_id = ? AND type = 'cash_tx') OR type = 'balance_set'").all(p.id)) {
+        let m; try { m = JSON.parse(d.meta); } catch { continue; }
+        if (!m) continue;
+        let hit = false;
+        if (m.role === 'person' && Number(m.partyId) === p.id) { m.partyId = stay.id; if (m.request?.partyId) m.request.partyId = stay.id; hit = true; }
+        for (const l of m.lines ?? []) if (l.role === 'person' && l.id === p.id) { l.id = stay.id; hit = true; }
+        if (hit) db.prepare('UPDATE docs SET meta = ? WHERE id = ?').run(JSON.stringify(m), d.id);
+      }
+      db.prepare('UPDATE docs SET person_id = ? WHERE person_id = ?').run(stay.id, p.id);
+      db.prepare("UPDATE party_entries SET party_id = ? WHERE party_type = 'person' AND party_id = ?").run(stay.id, p.id);
+      db.prepare('UPDATE persons SET opening_balance = opening_balance + ?, active = MAX(active, ?), created_at = MIN(created_at, ?), note = COALESCE(note, ?) WHERE id = ?')
+        .run(p.opening_balance, p.active, p.created_at, p.note, stay.id);
+      // a receipt still waiting in some device's queue names the old customer: it finds the new one
+      db.prepare('UPDATE person_merges SET new_id = ? WHERE new_id = ?').run(stay.id, p.id);
+      db.prepare('INSERT OR REPLACE INTO person_merges (old_id, new_id) VALUES (?, ?)').run(p.id, stay.id);
+      db.prepare('DELETE FROM persons WHERE id = ?').run(p.id);
+    }
+    for (const t of ['persons', 'suppliers', 'vendors', 'users']) db.prepare(`UPDATE ${t} SET cp_id = ? WHERE cp_id = ?`).run(keep.id, drop.id);
+    // price lists: one side's places only, now under the card that stays
+    const from = new Set(oldKeys[usePricesOf === 'drop' ? 1 : 0]); const all = new Set(oldKeys.flat());
+    for (const t of db.prepare("SELECT id, targets FROM price_types WHERE target <> 'default'").all()) {
+      let list; try { list = JSON.parse(t.targets ?? '[]'); } catch { continue; }
+      if (!list.some((k) => all.has(k))) continue;
+      const on = list.some((k) => from.has(k));
+      db.prepare('UPDATE price_types SET targets = ? WHERE id = ?').run(JSON.stringify([...list.filter((k) => !all.has(k)), ...(on ? [`cp:${keep.id}`] : [])]), t.id);
+    }
+    db.prepare('UPDATE counterparties SET name = ?, phone = COALESCE(phone, ?), address = COALESCE(address, ?), lat = COALESCE(lat, ?), lng = COALESCE(lng, ?), note = COALESCE(note, ?), created_at = MIN(created_at, ?) WHERE id = ?')
+      .run(String(name ?? '').trim().slice(0, 120) || keep.name, drop.phone, drop.address, drop.lat, drop.lng, drop.note, drop.created_at, keep.id);
+    db.prepare('DELETE FROM counterparties WHERE id = ?').run(drop.id);
+    syncMembers(db, keep.id);
+    const out = card(db, cpRow(db, keep.id));
+    if (Math.abs(out.balance - want) >= 0.01) fail(`Balans mos kelmadi (${want} / ${out.balance}) — birlashtirilmadi`);
+    return out;
+  })();
+}
 // Opening a record in a section with an existing counterparty: its data, and only one of each role.
 export function pickCounterparty(db, cpId, role) {
   if (!cpId) return null;

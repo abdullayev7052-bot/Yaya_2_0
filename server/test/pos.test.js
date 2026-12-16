@@ -169,3 +169,52 @@ test('5.7 is switched on once for everyone who may sell at the till', async () =
   db.prepare('UPDATE users SET permissions = ? WHERE id = ?').run(JSON.stringify(['sales.pos']), a);
   assert.equal(grantPosAny(db), 0, 'once — switching it off stays off');
 });
+
+test('Birlashtirish: two cards of one person become one — receipts, payments, waiting kirim, balance, price, old ids', async () => {
+  const { app, db, b, T, ok, p1, main } = await base();
+  const S = '/api/erp/sales'; const F = '/api/erp/finance';
+  const staff = await ok(call(app, 'POST', `${S}/counterparties`, b, { name: 'Shukur (xodim)', phone: '901112233', roles: ['staff', 'person'] }), 'staff');
+  const other = await ok(call(app, 'POST', `${S}/counterparties`, b, { name: 'Shukur Fargona', roles: ['person'] }), 'other');
+  const [A, B] = [staff, other].map((c) => c.members.find((m) => m.role === 'person').id);
+  await ok(call(app, 'POST', `${S}/price-types`, b, { name: 'Ekspeditor', target: 'customers', targets: [other.key], items: [{ productId: p1, price: 9000, onSale: true }] }), 'prices');
+  const sale = (personId, qty, sum) => ok(call(app, 'POST', `${S}/pos/sale`, T, { personId, lines: [{ productId: p1, qty }], payments: [{ method: 'debt', amount: sum }] }), 'sale');
+  const s1 = await sale(A, 2, 24000);
+  const s2 = await sale(B, 3, 27000);
+  db.prepare('UPDATE persons SET opening_balance = 1000 WHERE id = ?').run(A);
+  db.prepare("INSERT INTO party_entries (party_type, party_id, amount, kind, at) VALUES ('staff', ?, -5000, 'salary', '2026-12-01T10:00:00Z')").run(staff.members.find((m) => m.role === 'staff').id);
+  const type = db.prepare("SELECT id FROM cash_types WHERE role = 'person' AND direction = 'in'").get().id;
+  const naqd = db.prepare("SELECT id FROM payment_methods WHERE name = 'Naqd'").get().id;
+  await ok(call(app, 'POST', `${F}/cash/tx`, b, { typeId: type, cashboxId: main, methodId: naqd, amount: 7000, partyId: B }), 'pay');
+  await ok(call(app, 'POST', `${F}/cash/tx`, b, { typeId: type, cashboxId: main, methodId: naqd, amount: 500, partyId: A }), 'pay 2');
+  const wait = db.prepare("SELECT id FROM docs WHERE type = 'cash_tx' ORDER BY id DESC LIMIT 1").get();
+  const meta = () => JSON.parse(db.prepare('SELECT meta FROM docs WHERE id = ?').get(wait.id).meta);
+  db.prepare("UPDATE docs SET meta = json_set(meta, '$.request', json('{\"partyId\":' || ? || '}')) WHERE id = ?").run(A, wait.id);
+
+  const pre = await ok(call(app, 'GET', `${S}/counterparties/${staff.key}/merge?with=${other.key}`, b), 'preview');
+  assert.deepEqual([pre.keep.balance, pre.drop.balance, pre.balance], [19500, 20000, 39500]);
+  assert.deepEqual([pre.keep.receipts, pre.drop.receipts, pre.drop.payments, pre.drop.priceLists[0].name], [1, 1, 1, 'Ekspeditor']);
+  assert.equal((await call(app, 'POST', `${S}/counterparties/${staff.key}/merge`, T, { with: other.key })).status, 403);
+  assert.equal((await call(app, 'POST', `${S}/counterparties/${staff.key}/merge`, b, { with: staff.key })).status, 400);
+  const m = await ok(call(app, 'POST', `${S}/counterparties/${staff.key}/merge`, b, { with: other.key, name: 'Shukur', usePricesOf: 'drop' }), 'merge');
+  assert.deepEqual([m.name, m.phone, m.balance, m.roles.sort().join()], ['Shukur', '901112233', 39500, 'person,staff']);
+  assert.equal(m.members.filter((x) => x.role === 'person').length, 1);
+  assert.equal((await call(app, 'GET', `${S}/counterparties/${other.key}`, b)).status, 404);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM backups WHERE reason LIKE 'Kontragentlarni%'").get().n, 1);
+  const stay = m.members.find((x) => x.role === 'person').id;
+  const gone = stay === A ? B : A;
+  assert.equal(meta().partyId, stay); assert.equal(meta().request.partyId, stay);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM docs WHERE person_id = ?').get(gone).n, 0);
+  assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
+  // the card shows both histories; the chosen price list applies; cancelling an old receipt still works
+  const prof = await ok(call(app, 'GET', `${S}/counterparties/${staff.key}/profile?from=2020-01-01&to=2099-01-01`, b), 'profile');
+  assert.deepEqual(prof.trades.map((t) => t.label).sort(), [s1.label, s2.label].sort());
+  assert.equal(prof.payments.length, 2);
+  // a device that still has the old customer in its queue
+  const s3 = await sale(gone, 1, 9000);
+  assert.equal(s3.person.id, stay);
+  await ok(call(app, 'POST', `${S}/pos/docs/${s1.id}/cancel`, b, { reason: 'x' }), 'cancel');
+  assert.equal((await ok(call(app, 'GET', `${S}/counterparties/${staff.key}`, b), 'card')).balance, 39500 + 9000 - 24000);
+  // two staff records are never merged
+  const st2 = await ok(call(app, 'POST', `${S}/counterparties`, b, { name: 'Boshqa', roles: ['staff'] }), 'staff 2');
+  assert.match((await call(app, 'POST', `${S}/counterparties/${staff.key}/merge`, b, { with: st2.key })).body.error, /xodim/);
+});

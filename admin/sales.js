@@ -609,6 +609,7 @@ views.counterparty = async (v) => {
         ${c.note ? `<tr><td class="muted">Izoh</td><td>${esc(c.note)}</td></tr>` : ''}
         <tr><td class="muted">Birinchi harakat</td><td>${cpDay(c.first_at) || '—'}</td></tr><tr><td class="muted">Oxirgi harakat</td><td>${cpDay(c.last_at) || '—'}</td></tr></tbody></table>
       ${manage ? '<div class="row" style="margin-top:10px"><button class="ghost small" id="map">📍 Joylashuv</button><button class="ghost small" id="ed">Tahrirlash</button></div>' : ''}
+      ${can('staff.manage') ? '<button class="ghost small" id="merge" style="margin-top:8px">Birlashtirish</button>' : ''}
     </div>
     <div style="min-width:0">
       <div class="card" style="margin-top:0"><div class="presets">${TABS.map(([k, t]) => `<button class="ghost small ${k === f.tab ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
@@ -633,6 +634,25 @@ views.counterparty = async (v) => {
     if (f.tab === 'pay') cpCsv(`To'lovlar ${nm}`, ['Vaqt', 'Hujjat', 'Kirim/Chiqim', "To'lov turi", "To'lov usuli", 'Kassa', 'Kim bajardi', 'Izoh', 'Summa', 'Holati'],
       c.payments.map((r) => [fmtDate(r.at), r.label, r.dir === 'in' ? 'Kirim' : 'Chiqim', r.type ?? '', r.method, r.cashbox, r.by_name ?? '', r.note ?? '', r.dir === 'in' ? r.amount : -r.amount, r.cancelled ? 'Bekor qilingan' : '']));
   });
+  // Birlashtirish: pick the other card, look at the result, then merge
+  $('#merge', v)?.addEventListener('click', act(async () => {
+    const list = (await salesApi('GET', '/counterparties?all=1')).filter((x) => x.key !== c.key);
+    openForm({ title: `${c.name} — birlashtirish`, submit: 'Davom etish',
+      intro: '<p class="muted">Bitta odam ikki marta ochilgan bo\'lsa. Tanlangan kontragentning savdolari, to\'lovlari va balansi shu kartaga o\'tadi. Avval natijasi ko\'rsatiladi.</p>',
+      fields: [{ name: 'with', label: 'Qaysi kontragent bilan', type: 'select', options: list.map((x) => [x.key, `${x.name}${x.phone ? ` · ${x.phone}` : ''} · ${fmtMoney(x.balance)}`]) }],
+      onSubmit: async (d) => {
+        const p = await salesApi('GET', `/counterparties/${c.key}/merge?with=${d.with}`);
+        const lists = (s) => s.priceLists.map((t) => t.name).join(', ') || "alohida narx yo'q (turkumi bo'yicha)";
+        const row = (s) => `<tr><td><b>${esc(s.name)}</b><br><span class="muted">${s.members.map((m) => esc(m.role_label)).join(', ')}</span></td><td class="num">${s.receipts}</td><td class="num">${s.payments}</td><td class="num">${fmtMoney(s.balance)}</td></tr>`;
+        setTimeout(() => openForm({ title: 'Birlashtirish natijasi', submit: 'Birlashtirish', danger: true,
+          intro: `<table><thead><tr><th>Kontragent</th><th class="num">Savdo va qaytarish</th><th class="num">To'lov</th><th class="num">Balans</th></tr></thead><tbody>${row(p.keep)}${row(p.drop)}
+            <tr><td><b>Birlashgach</b></td><td class="num"><b>${p.keep.receipts + p.drop.receipts}</b></td><td class="num"><b>${p.keep.payments + p.drop.payments}</b></td><td class="num"><b>${fmtMoney(p.balance)}</b></td></tr></tbody></table>
+            <p class="muted">Ortga qaytarib bo'lmaydi. Oldidan zaxira nusxa saqlanadi.</p>`,
+          fields: [{ name: 'name', label: 'Nomi', value: p.keep.name, required: true },
+            { name: 'usePricesOf', label: 'Keyingi savdolar narxi', type: 'select', value: 'keep', options: [['keep', `${p.keep.name}: ${lists(p.keep)}`], ['drop', `${p.drop.name}: ${lists(p.drop)}`]] }],
+          onSubmit: async (x) => { await salesApi('POST', `/counterparties/${c.key}/merge`, { with: p.drop.key, ...x }); flash('Birlashtirildi'); } }), 0);
+      } });
+  }));
   if (!manage) return;
   $('#ed', v).onclick = () => openForm({ title: 'Kontragentni tahrirlash',
     intro: '<p class="muted">O\'zgarish uning hamma bo\'limlariga (xonadon, mijoz, xodim...) birdan o\'tadi.</p>',
