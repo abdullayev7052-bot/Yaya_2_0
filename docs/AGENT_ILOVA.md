@@ -182,8 +182,8 @@ Do'konlarning hozirgi qarzi do'kon–agent balansi bo'lib qoladi.
 1. ✅ (2026-12-02) **Kontragentlar** — balansi bor hamma (xonadon, mijoz, ta'minotchi, xodim, agent) kontragent; bitta kontragent bir nechta bo'lim; umumiy akt-sverka va balans.
 2. ✅ (2026-12-02) Yaya 2.0 ilovasidan agent ishlari olib tashlandi; panelda **"Agent"** bo'limi; Ruxsatlar — faqat kompaniya xodimlari.
 3. ✅ (2026-12-02) Narxlar shaxslarga: kontragent / tanlanmagan mijoz / agentlar (1-narx); 2-narx min / max — Agent bo'limida.
-4. ⏳ Kompaniya ↔ agent hujjatlari: agentga sotuv, agentdan qaytarish, agent to'lovi, agent xarajati; agent tasdig'i; qarz limiti ogohlantirishi.
-5. ⏳ Agentning ichki hisobi: ombor, kassa, do'kon balanslari, foyda; naqdsiz to'lov kompaniya kassasiga.
+4. ✅ (2026-12-17) Kompaniya ↔ agent hujjatlari: agentga sotuv, agentdan qaytarish, agent to'lovi; agent tasdig'i. ⏳ Agent xarajati; agent qarz limiti ogohlantirishi (limit saqlanadi, ogohlantirish yo'q).
+5. ✅ (2026-12-17) Agentning ichki hisobi: ombor, kassa, do'kon balanslari; naqdsiz to'lov kompaniya kassasiga. Agent foydasi panelda bor. ⏳ Agentning o'ziga foyda hisoboti.
 6. ✅ (2026-12-17) Agentning do'kon narxlari, qaytarish limitlari. ⏳ Buyurtma tavsiyalari (kutishda).
 7. ⏳ **Yaya Agent** ilovasi — alohida build.
 8. ⏳ Panel: agentlar nazorati, hisobotlar, rejalar bilan bog'lanish.
