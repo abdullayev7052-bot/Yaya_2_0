@@ -948,6 +948,10 @@ export function cleanWorkers(db, list, fallback) {
 
 // Finish a task: actual inputs (default: the plan) and the weighed output(s).
 // Out of the scaled range → it waits for a manager (unless approve is set).
+// A finished product whose Tex karta has no Quyish / Qadoqlash leaves the technologist's hands
+// as it is: its Partiya card opens here and goes with its task (set by batches.js).
+let made = { done: () => {}, cancelled: () => {} };
+export const setOnMade = (fns) => { made = fns; };
 export function completeTask(db, taskId, body, { actor, approve = false }) {
   return db.transaction(() => {
     const t = getTask(db, taskId);
@@ -1054,6 +1058,7 @@ export function completeTask(db, taskId, body, { actor, approve = false }) {
     }
     postProduction(db, t, s, r, inputs, outputs, actor, b?.note, workers, shortfall);
     db.prepare("UPDATE prod_tasks SET status = 'done', result = ?, done_at = ? WHERE id = ?").run(JSON.stringify({ ...stored, range, outWeight }), nowIso(), t.id);
+    made.done(db, getTask(db, t.id), actor);
     if (approve) closeAlerts(db, 'taskId', t.id, actor);
     return { task: taskRow(db, getTask(db, t.id)) };
   })();
@@ -1227,7 +1232,7 @@ function stageLossReason(db) {
 
 // lost: units found missing / broken when counting what came from the previous stage —
 // they are written off there (a "Bosqichda kamchilik" write-off), not moved on.
-export function keepTask(db, { uuid, stageId, productId, qty, lost, workers, note }, { actor, userId, noWage = false }) {
+export function keepTask(db, { uuid, stageId, productId, qty, lost, workers, note }, { actor, userId, noWage = false, lot: own = null }) {
   return db.transaction(() => {
     const u = String(uuid || randomUUID()).slice(0, 80);
     const ex = db.prepare('SELECT * FROM prod_tasks WHERE uuid = ?').get(u);
@@ -1258,7 +1263,7 @@ export function keepTask(db, { uuid, stageId, productId, qty, lost, workers, not
     const ins = db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, meta, sort) VALUES (?, ?, ?, ?, ?)');
     const lin = Number(ins.run(docId, p.id, q, JSON.stringify({ role: 'in', from }), 0).lastInsertRowid);
     const lout = Number(ins.run(docId, p.id, q, JSON.stringify({ role: 'out', mode: 'rest', to: st.id }), 100).lastInsertRowid);
-    const taken = takeOut(db, ctx, { productId: p.id, h: { warehouseId: from }, qty: q, lineId: lin, kind: 'consume' });
+    const taken = takeOut(db, ctx, { productId: p.id, h: { warehouseId: from }, qty: q, lineId: lin, kind: 'consume', lot: own });
     const wage = rate > 0 ? payWorkers(db, ctx, ws, r2(rate * q), `TQ-${n} · ${p.name}: ${wt.name} ${rate} (${q} × ${rate})`) : 0;
     let wleft = wage;
     taken.forEach((x, i) => {
@@ -1326,6 +1331,7 @@ export function cancelTask(db, taskId, actor, reason) {
         throw new StockError('Bu topshiriqdan chiqqan mahsulot keyingi bosqichga o\'tgan yoki ishlatilgan');
       }
       cancelDocTx(db, getDoc(db, t.doc_id), actor, reason);
+      made.cancelled(db, t, actor, reason);
       // a shortfall written off when counting goes back too
       const lostDoc = J(t.result)?.lostDocId;
       if (lostDoc && getDoc(db, lostDoc)?.status === 'posted') cancelDocTx(db, getDoc(db, lostDoc), actor, reason);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
 import { setup, call, login, boss, grant } from './helpers.js';
 import { migrateUnitLimits } from '../src/erp/schema.js';
+import { openMadeLeftovers } from '../src/erp/batches.js';
 import { roleIdByCode, ensureDeviceSlots } from '../src/db/index.js';
 
 // 40 kg of quyma a batch at 10 000, jars at 800, Quyish 170, Qopqoq 50
@@ -305,4 +306,84 @@ test('The old common range becomes each product\'s own limit, once', async () =>
   db.prepare("INSERT INTO settings (key, value) VALUES ('pour_limit', ?)").run(JSON.stringify({ minus: 5, plus: 10 }));
   migrateUnitLimits(db);
   assert.deepEqual(lim(), { a: 395, b: 410 });
+});
+
+// Ishlab chiqarish → Sovuqxona → Tayyor, nothing poured (Bochkaga): 100 kg of milk at 4 000 makes 100 kg
+async function barrel(on = true) {
+  const x = await plant({ quyma: 0, jars: 0, on });
+  const { app, db, b, S, u, post, ok } = x;
+  grant(db, u.cap, 'prod.cold');
+  await ok(call(app, 'PUT', `/api/erp/prod/stages/${S.cold}`, b, { keepers: [u.cap] }), 'cold');
+  const milk = db.prepare("SELECT id FROM products WHERE name = 'Sut'").get().id;
+  const w = (await post(b, '/api/erp/warehouses', { name: 'Xom sut', kind: 'raw_milk', keepers: [] })).id;
+  db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('erp_milk_warehouse', ?)").run(String(w));
+  await post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: w }, lines: [{ productId: milk, qty: 1000, unitCost: 4000 }] });
+  const bk = (await post(b, '/api/erp/products', { name: 'Bochkaga', kind: 'finished', unit: 'kg' })).id;
+  const cook = await post(b, '/api/erp/prod/recipes', { name: 'Bochkaga 1%', kind: 'cook', productId: bk, lines: [{ productId: milk, qty: 100 }] });
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${bk}`, b, { stages: ['produce', 'cold', 'finished'].map((c) => ({ stageId: S[c], ...(c === 'produce' ? { recipeId: cook.id } : {}) })) }), 'map');
+  const make = async (kg) => {
+    const t = await post(b, '/api/erp/prod/tasks', { stageId: S.produce, recipeId: cook.id });
+    return (await post(b, `/api/erp/prod/tasks/${t.id}/complete`, { outputQty: kg, lines: [{ productId: milk, qty: 100 }] })).task;
+  };
+  const cards = () => db.prepare("SELECT * FROM prod_batches WHERE status = 'open' ORDER BY id").all();
+  return { ...x, bk, make, cards };
+}
+
+test('A finished product with no pouring gets its card from the technologist and goes through Sovuqxona to the storekeeper', async () => {
+  const x = await barrel();
+  const { app, db, b, S, T, B, bk } = x;
+  await x.make(100); await x.make(80); // the second is dearer a kg
+  const [c1, c2] = x.cards();
+  assert.deepEqual([c1.kind, c2.kind, x.bal(S.produce, bk).q, x.bal(S.produce, bk).c], ['made', 'made', 180, 800000]);
+  const list = await x.ok(call(app, 'GET', `${B}?stageId=${S.cold}`, T.cap), 'cold list');
+  assert.deepEqual(list.map((p) => [p.product, p.current]), [['Bochkaga', 100], ['Bochkaga', 80]]);
+  // the second card first: it takes its own goods at their own cost; 78 is what really was made
+  await x.post(T.cap, `${B}/${c2.id}/step`, { stageId: S.cold, qty: 78, rest: 'done' });
+  await x.post(T.keep, `${B}/${c2.id}/accept`, { qty: 78, counts: [{ stageId: S.produce, qty: 78 }] });
+  assert.deepEqual([x.bal(S.finished, bk), x.bal(S.produce, bk), x.bal(S.cold, bk)], [{ q: 78, c: 400000 }, { q: 100, c: 400000 }, { q: 0, c: 0 }]);
+  // the first: 4 kg lost, the company pays
+  await x.post(T.keep, `${B}/${c1.id}/accept`, { qty: 96, rest: 'done', losses: [{ stageId: S.cold, charge: 'company' }], counts: [{ stageId: S.cold, qty: 96 }] });
+  assert.deepEqual([x.bal(S.finished, bk), x.bal(S.produce, bk).q, x.pnl()], [{ q: 174, c: 784000 }, 0, 16000]);
+  // corrected afterwards: 79, not 78 — the same cost over more kg; then back again
+  for (const q of [79, 78]) {
+    await x.post(T.keep, `${B}/${c2.id}/correct`, { qty: q, note: 'xato', counts: [{ stageId: S.produce, qty: q }, { stageId: S.cold, qty: q }] });
+    assert.deepEqual([x.bal(S.finished, bk), x.bal(S.produce, bk)], [{ q: 96 + q, c: 784000 }, { q: 0, c: 0 }]);
+  }
+});
+
+test('A made card: part now and the rest later, more than written, loss into the cost', async () => {
+  const x = await barrel();
+  const { S, T, B, bk } = x;
+  await x.make(100);
+  const [c] = x.cards();
+  const r = await x.post(T.keep, `${B}/${c.id}/accept`, { qty: 40, rest: 'later' });
+  assert.deepEqual([x.bal(S.finished, bk), x.bal(S.produce, bk).q], [{ q: 40, c: 160000 }, 60]);
+  await x.post(T.keep, `${B}/${r.restId}/accept`, { qty: 59, counts: [{ stageId: S.cold, qty: 61 }, { stageId: S.produce, qty: 61 }], losses: [{ stageId: S.finished, charge: 'cost' }] });
+  assert.deepEqual([x.bal(S.finished, bk), x.bal(S.produce, bk), x.bal(S.cold, bk), x.pnl()], [{ q: 99, c: 400000 }, { q: 0, c: 0 }, { q: 0, c: 0 }, 0]);
+});
+
+test('A made card goes with its task: not cancelled apart, cancelled with the task; old leftovers get a card once', async () => {
+  const x = await barrel();
+  const { app, db, b, S, B, bk } = x;
+  const t = await x.make(100);
+  const [c] = x.cards();
+  assert.match((await x.no(b, `${B}/${c.id}/cancel`, { reason: 'x' })).error, /alohida bekor/);
+  await x.post(b, `/api/erp/prod/tasks/${t.id}/cancel`, { reason: 'xato' });
+  assert.deepEqual([x.cards().length, x.bal(S.produce, bk).q], [0, 0]);
+  // made before such cards existed
+  await x.make(90);
+  db.prepare("DELETE FROM prod_batch_log WHERE batch_id IN (SELECT id FROM prod_batches WHERE status = 'open')").run();
+  db.prepare("DELETE FROM prod_batch_steps WHERE batch_id IN (SELECT id FROM prod_batches WHERE status = 'open')").run();
+  db.prepare("DELETE FROM prod_batches WHERE status = 'open'").run();
+  db.prepare("DELETE FROM settings WHERE key = 'fix_made_cards_v1'").run();
+  openMadeLeftovers(db); openMadeLeftovers(db);
+  db.prepare("DELETE FROM settings WHERE key = 'fix_made_cards_v1'").run(); openMadeLeftovers(db); // a lot with a card gets no second one
+  assert.deepEqual(x.cards().map((y) => [y.kind, JSON.parse(y.inputs)[0].qty]), [['made', 90]]);
+  assert.equal((await x.ok(call(app, 'GET', `${B}?status=open`, b), 'list')).length, 1);
+});
+
+test('The old way (cards off): no card for the technologist\'s finished product', async () => {
+  const x = await barrel(false);
+  await x.make(100);
+  assert.equal(x.cards().length, 0);
 });

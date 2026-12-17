@@ -9,11 +9,14 @@
 //   count is corrected; a real loss: company / staff / into the cost). Only then is everything
 //   posted, by the ordinary tasks (pour → stages → Tayyor mahsulot ombori) in one go, so
 //   costs, wages and reports come out of the same code as before.
+// - A finished product with no Quyish / Qadoqlash (Ishlab chiqarish -> Sovuqxona -> Tayyor, e.g.
+//   by the barrel) gets its card when the technologist finishes it (kind 'made'). Its goods are
+//   real stock with a cost already and wait at Ishlab chiqarish until the acceptance.
 // - Off until the switch-over day (setting 'erp_batches').
 import { randomUUID } from 'node:crypto';
 import { getSetting, setSetting } from '../settings.js';
 import { StockError, addAlert, cancelDocTx, createDoc, getDoc, insertMove, nextNumber, pnl, productBalance, r2, r3, revalueLot, setReservedBy, stageLeftovers, statusBalance, takeOut } from './stock.js';
-import { cleanWorkers, completeTask, createTask, closeAlerts, keepTask, pourRange, unitLimit, weightKg } from './production.js';
+import { cleanWorkers, completeTask, createTask, closeAlerts, keepTask, pourRange, setOnMade, unitLimit, weightKg } from './production.js';
 import { getStage, prevStage, productMap, stageByCode } from './stages.js';
 
 const EPS = 0.0005;
@@ -96,6 +99,7 @@ setReservedBy((db) => {
   const add = (k, q) => { if (q > 0) m.set(k, r3((m.get(k) ?? 0) + q)); };
   for (const b of db.prepare("SELECT inputs FROM prod_batches WHERE status = 'open'").all()) {
     for (const l of J(b.inputs) ?? []) {
+      if (l.made) { add(`${l.productId}:made`, l.qty); continue; } // not in the sellable place yet
       const w = Math.min(Number(l.washed) || 0, l.qty);
       add(`${l.productId}:washed`, w); add(`${l.productId}:new`, r3(l.qty - w + (l.drain ?? 0)));
     }
@@ -202,6 +206,76 @@ export function pourBatch(db, body, { actor, userId }) {
   })();
 }
 
+// ---------------------------------------------------------------- made by the technologist
+const madeLine = (b) => (b.kind === 'made' ? J(b.inputs)[0] : null);
+// Does this product go on from the technologist without being poured or packed?
+function madeRoute(db, productId, stageId) {
+  if (productOf(db, productId)?.kind !== 'finished') return null;
+  const map = productMap(db, productId).filter((s) => !SIDE.has(s.code));
+  return map[0]?.id === stageId && map.length > 1 && map.at(-1).code === 'finished' && !map.some((s) => START.has(s.code)) ? map : null;
+}
+function openMade(db, { map, productId, lotId, qty, task, actor }) {
+  const n = db.prepare('SELECT COALESCE(MAX(number), 0) + 1 n FROM prod_batches').get().n;
+  const inputs = [{ productId, qty, made: true, lotId, taskId: task.id }];
+  const id = Number(db.prepare(`INSERT INTO prod_batches (uuid, number, product_id, stage_id, recipe_id, kind, inputs, user_id, created_by, created_at)
+    VALUES (?, ?, ?, ?, ?, 'made', ?, ?, ?, ?)`).run(randomUUID(), n, productId, map[0].id, task.recipe_id, JSON.stringify(inputs), task.user_id, actor, nowIso()).lastInsertRowid);
+  const ins = db.prepare('INSERT INTO prod_batch_steps (batch_id, stage_id, sort, qty, user_id, workers, at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  ins.run(id, map[0].id, 0, qty, task.user_id, JSON.stringify([task.user_id]), nowIso());
+  map.slice(1, -1).forEach((s, k) => ins.run(id, s.id, k + 1, null, null, null, null));
+  log(db, null, id, 'pour', { units: qty, taskId: task.id }, actor);
+  return id;
+}
+// What of a finished task's goods still stands at the technologist's stage, a card a lot.
+function madeLots(db, task, actor) {
+  for (const l of db.prepare(`SELECT m.lot_id, m.product_id, ROUND(SUM(m.qty), 3) AS qty FROM stock_moves m JOIN lots l ON l.id = m.lot_id
+    WHERE l.doc_id = ? AND m.warehouse_id = ? GROUP BY m.lot_id HAVING SUM(m.qty) > ${EPS}`).all(task.doc_id, task.stage_id)) {
+    const map = madeRoute(db, l.product_id, task.stage_id);
+    const has = db.prepare("SELECT inputs FROM prod_batches WHERE kind = 'made' AND status = 'open'").all().some((x) => J(x.inputs)[0].lotId === l.lot_id);
+    if (map && !has) openMade(db, { map, productId: l.product_id, lotId: l.lot_id, qty: l.qty, task, actor });
+  }
+}
+setOnMade({
+  done: (db, task, actor) => { if (batchesOn(db) && getStage(db, task.stage_id)?.stage_code === 'produce' && task.doc_id) madeLots(db, task, actor); },
+  cancelled: (db, task, actor, reason) => {
+    for (const b of db.prepare("SELECT * FROM prod_batches WHERE kind = 'made' AND status = 'open'").all().filter((x) => madeLine(x).taskId === task.id)) {
+      db.prepare("UPDATE prod_batches SET status = 'cancelled', cancel_reason = ? WHERE id = ?").run(String(reason).slice(0, 300), b.id);
+      log(db, null, b.id, 'cancel', { reason }, actor);
+    }
+  },
+});
+// Once (2026-12-17): goods finished after the Partiya mode was switched on, before such cards
+// existed, stand at Ishlab chiqarish where nobody sees them: they get their cards.
+export function openMadeLeftovers(db) {
+  if (!batchesOn(db) || getSetting(db, 'fix_made_cards_v1')) return;
+  db.transaction(() => {
+    const st = stageByCode(db, 'produce');
+    if (st) for (const t of db.prepare("SELECT * FROM prod_tasks WHERE status = 'done' AND stage_id = ? AND doc_id IS NOT NULL ORDER BY id").all(st.id)) madeLots(db, t, 'system');
+    setSetting(db, 'fix_made_cards_v1', '1');
+  })();
+}
+// The count the technologist wrote was wrong: the lot takes the right quantity and keeps its
+// whole cost (doc IT); nothing else changes.
+function fitMade(db, b, line, qty, note, { actor, userId, key }) {
+  const at = { warehouseId: b.stage_id };
+  const d = r3(qty - line.qty);
+  let id = null;
+  if (Math.abs(d) > EPS) {
+    id = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, from_wh, to_wh, source, note, created_by, created_by_id, posted_by, posted_at)
+      VALUES (?, 'prod_fix', ?, 'posted', ?, ?, ?, 'production', ?, ?, ?, ?, ?)`)
+      .run(`${key}-made`, nextNumber(db, 'prod_fix'), nowIso(), b.stage_id, b.stage_id, note, actor, userId, actor, nowIso()).lastInsertRowid);
+    const ctx = { doc: getDoc(db, id), at: nowIso(), touched: new Set() };
+    const lid = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, meta, sort) VALUES (?, ?, ?, ?, 0)')
+      .run(id, b.product_id, Math.abs(d), JSON.stringify(d > 0 ? { role: 'out', to: b.stage_id } : { role: 'in', from: b.stage_id })).lastInsertRowid);
+    insertMove(db, ctx, { lineId: lid, productId: b.product_id, lotId: line.lotId, h: at, qty: d, cost: 0, kind: 'count' });
+  }
+  // also after a correction that took an earlier fix back
+  const now = db.prepare('SELECT SUM(qty) q, SUM(cost) c FROM stock_moves WHERE lot_id = ? AND warehouse_id = ?').get(line.lotId, b.stage_id);
+  const q0 = db.prepare(`SELECT ROUND(SUM(m.qty), 3) q FROM stock_moves m JOIN lots l ON l.id = m.lot_id JOIN docs d ON d.id = m.doc_id
+    WHERE m.lot_id = ? AND (m.doc_id = l.doc_id OR (d.type = 'prod_fix' AND m.line_id IN (SELECT id FROM doc_lines WHERE doc_id = d.id) AND d.uuid LIKE '%-made'))`).get(line.lotId).q;
+  if (now.q > EPS) db.prepare('UPDATE lots SET unit_cost = ?, qty0 = ? WHERE id = ?').run(now.c / now.q, q0, line.lotId);
+  return id;
+}
+
 // The pouring screens stay as they were (Boshlash → Yakunlash): the started task moves nothing,
 // and finishing it opens the card. The task itself is closed and left out of the journals.
 export function finishPour(db, task, body, { actor, userId }) {
@@ -251,7 +325,7 @@ export function myCards(db, userId) {
   return db.prepare(`SELECT s.batch_id, s.stage_id, s.sort, s.qty, s.at, w.name AS stage, b.number, b.part, b.limit_state, b.limit_answer, p.name AS product, p.unit,
       NOT EXISTS (SELECT 1 FROM prod_batch_steps n WHERE n.batch_id = s.batch_id AND n.sort > s.sort AND n.qty IS NOT NULL) AS last
     FROM prod_batch_steps s JOIN prod_batches b ON b.id = s.batch_id JOIN products p ON p.id = b.product_id JOIN warehouses w ON w.id = s.stage_id
-    WHERE b.status = 'open' AND s.user_id = ? AND s.qty IS NOT NULL ORDER BY s.at DESC LIMIT 60`).all(userId).map((x) => ({ ...x, label: batchLabel(x), last: !!x.last }));
+    WHERE b.status = 'open' AND s.user_id = ? AND s.qty IS NOT NULL AND NOT (b.kind = 'made' AND s.sort = 0) ORDER BY s.at DESC LIMIT 60`).all(userId).map((x) => ({ ...x, label: batchLabel(x), last: !!x.last }));
 }
 // The last accepted cards, for the storekeeper's corrections.
 export const acceptedCards = (db, days = 3) => db.prepare(`SELECT id FROM prod_batches WHERE status = 'accepted' AND accepted_at >= ? ORDER BY accepted_at DESC LIMIT 60`)
@@ -340,6 +414,7 @@ export function cancelBatch(db, id, reason, actor) {
   if (!String(reason ?? '').trim()) fail('Bekor qilish sababini yozing');
   return db.transaction(() => {
     const b = openBatch(db, id);
+    if (b.kind === 'made') fail(`Mahsulot tayyorlangan va "${getStage(db, b.stage_id).name}"da turibdi — partiyani alohida bekor qilib bo'lmaydi. Qabul qiling, kamini farq sifatida hal qiling`);
     db.prepare("UPDATE prod_batches SET status = 'cancelled', cancel_reason = ? WHERE id = ?").run(String(reason).slice(0, 300), b.id);
     closeAlerts(db, 'batchId', b.id, actor);
     log(db, null, b.id, 'cancel', { reason }, actor);
@@ -388,7 +463,8 @@ function postBatch(db, b, rows, { actor, userId }) {
   const out = { tasks: [], docs: [] };
   const label = batchLabel(b);
   const key = `batch-${b.id}-${b.revision}`;
-  const inputs = J(b.inputs).map((l) => {
+  const own = madeLine(b);
+  const inputs = own ? [] : J(b.inputs).map((l) => {
     if (!isPack(db, l.productId)) return { ...l, qty: r3(l.qty + (l.drain ?? 0)) };
     if (!l.washed) return l;
     // washed containers used up meanwhile: new ones instead
@@ -396,23 +472,29 @@ function postBatch(db, b, rows, { actor, userId }) {
     return { ...l, washed: Math.min(l.washed, have) };
   });
   const first = rows[0];
+  if (own) {
+    const fix = fitMade(db, b, own, first.qty, `${label}: ${first.stage} soni tuzatildi (${own.qty} → ${first.qty})`, { actor, userId, key });
+    if (fix) out.docs.push(fix);
+  } else {
   const t = createTask(db, { uuid: key, stageId: b.stage_id, productId: b.product_id, units: first.qty, lines: inputs.filter((l) => l.lineId != null), extra: inputs.filter((l) => l.lineId == null) }, { actor, userId: b.user_id });
   // accepting the card is the approval of its limits; a missing receipt never stops it (batch)
   db.prepare("UPDATE prod_tasks SET status = 'approval', result = ? WHERE id = ?")
     .run(JSON.stringify({ batch: b.id, lines: J(t.plan).lines, outputQty: first.qty, workers: first.workers, note: label }), t.id);
   completeTask(db, t.id, null, { actor, approve: true });
   out.tasks.push(t.id);
+  }
   for (let i = 1; i < rows.length; i++) {
     const r = rows[i];
+    const lot = own && i === 1 ? own.lotId : null; // its own goods, not an older batch's
     const k = keepTask(db, { uuid: `${key}-${r.stageId}`, stageId: r.stageId, productId: b.product_id, qty: r.qty, workers: r.workers, note: label },
-      { actor, userId: r.userId ?? userId, noWage: !!r.skipped || !!r.final }).task;
+      { actor, userId: r.userId ?? userId, noWage: !!r.skipped || !!r.final, lot }).task;
     out.tasks.push(k.id);
     if (!r.loss) continue;
     const from = rows[i - 1].stageId;
     const note = `${label}: ${rows[i - 1].stage} → ${r.stage} kamchilik`;
     if (r.loss.charge !== 'cost') {
       out.docs.push(createDoc(db, { type: 'writeoff', uuid: `${key}-lost-${r.stageId}`, from: { warehouseId: from }, reasonId: lossReason(db),
-        ...(r.loss.userId ? { chargeUserId: r.loss.userId } : { chargeCompany: true }), lines: [{ productId: b.product_id, qty: r.loss.qty }], note }, { actor, userId }).id);
+        ...(r.loss.userId ? { chargeUserId: r.loss.userId } : { chargeCompany: true }), lines: [{ productId: b.product_id, qty: r.loss.qty }], note }, { actor, userId, lot }).id);
       continue;
     }
     // into the cost: the lost units leave and the ones that went on carry what they cost
@@ -421,7 +503,7 @@ function postBatch(db, b, rows, { actor, userId }) {
       .run(`${key}-lost-${r.stageId}`, nextNumber(db, 'prod_fix'), nowIso(), from, r.stageId, note, actor, userId, actor, nowIso()).lastInsertRowid);
     const ctx = { doc: getDoc(db, id), at: nowIso(), touched: new Set() };
     const lid = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, meta, sort) VALUES (?, ?, ?, ?, 0)').run(id, b.product_id, r.loss.qty, JSON.stringify({ role: 'in', from })).lastInsertRowid);
-    const cost = takeOut(db, ctx, { productId: b.product_id, h: { warehouseId: from }, qty: r.loss.qty, lineId: lid, kind: 'loss' }).reduce((a, x) => a + x.cost, 0);
+    const cost = takeOut(db, ctx, { productId: b.product_id, h: { warehouseId: from }, qty: r.loss.qty, lineId: lid, kind: 'loss', lot }).reduce((a, x) => a + x.cost, 0);
     revalueLot(db, ctx, lotOf(db, k.id), r2(cost));
     out.docs.push(id);
   }

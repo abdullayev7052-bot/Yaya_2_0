@@ -2,6 +2,12 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Quyilmaydigan mahsulot (Bochkaga) uchun partiya, 2026-12-17
+- Tex kartasida Quyish / Qadoqlash bo'lmagan tayyor mahsulotni texnolog yakunlaganda partiya o'zi ochiladi: keyingi bosqich sonini yozadi, omborchi qabul qiladi. Qabulgacha u sotilmaydi, Qoldiqlarda "ochiq partiyada" deb turadi.
+- Miqdor noto'g'ri yozilgan bo'lsa, qabulda tuzatiladi: umumiy tannarx o'zgarmaydi, 1 kg tannarxi qayta hisoblanadi.
+- Bunday partiya alohida bekor qilinmaydi, texnologning ishi bekor qilinsa, u bilan birga bekor bo'ladi.
+- Oldin tayyorlanib, Ishlab chiqarishda qolib ketgan shunday mahsulotlarga bir marta partiya ochiladi.
+
 ## Qoldiqlar: qidiruv va bosqichga qaytib qolgan mahsulot, 2026-12-17
 - Ombor → Qoldiqlar: mahsulot nomi bo'yicha qidiruv; qator soni va qiymat topilganlarga qarab hisoblanadi.
 - Umumiy qoldiqda "Joy" ustuni faqat mahsulot boshqa joyda (agent mashinasi, bosqich) bo'lsa chiqadi.

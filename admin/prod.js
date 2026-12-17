@@ -809,7 +809,7 @@ async function batchDialog(id) {
     </tbody></table></div>
     <h3>Nimadan</h3><p>${b.inputs.map((l) => `${esc(l.product)}: ${fmtNum(l.qty, 3)} ${esc(l.unit)}${l.drain ? ` + qolgani ${fmtNum(l.drain, 3)}` : ''}`).join('<br>')}</p>
     <h3>Tarix</h3><p>${b.log.map((x) => `<span class="muted">${fmtDate(x.at)} · ${byName(x.actor)}</span> — ${(BATCH_ACT[x.action] ?? (() => esc(x.action)))(x.data)}`).join('<br>')}</p>
-    <div class="actions">${b.status === 'open' && can('prod.approve') ? '<button type="button" class="danger" id="bCancel">Bekor qilish</button>' : ''}<button value="cancel">Yopish</button></div></form>`;
+    <div class="actions">${b.status === 'open' && b.kind !== 'made' && can('prod.approve') ? '<button type="button" class="danger" id="bCancel">Bekor qilish</button>' : ''}<button value="cancel">Yopish</button></div></form>`;
   $('#bCancel', dlg) && ($('#bCancel', dlg).onclick = async () => {
     const reason = prompt(`${b.label} bekor qilinsinmi? Sababi:`);
     if (!reason) return;

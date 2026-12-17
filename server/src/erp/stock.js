@@ -128,7 +128,7 @@ export function commonReport(db, { productId = null, kind = null, part = null } 
       x.unit_cost = x.qty > EPS ? r2(x.cost / x.qty) : null;
     }
   }
-  return [...out.values()].map((r) => ({ ...r, reserved: part === 'expired' ? 0 : reservedOf(db, r.product_id) })).sort((a, b) => a.product.localeCompare(b.product));
+  return [...out.values()].map((r) => ({ ...r, reserved: part === 'expired' ? 0 : r3(reservedOf(db, r.product_id) + reservedOf(db, r.product_id, 'made')) })).sort((a, b) => a.product.localeCompare(b.product));
 }
 
 export function holderName(db, h) {
@@ -262,10 +262,11 @@ export function chargeStaff(db, ctx, userId, amount, kind, note = null) {
 // Take qty of a product out of a holder, oldest lots first. Returns what was taken.
 // status: 'washed' takes only washed lots (never below zero); 'new' skips them.
 // only: exactly this lot status ('new' | 'washed' | 'expired' | 'any'); only 'new' / 'any' may go below zero.
-export function takeOut(db, ctx, { productId, h, qty, lineId = null, kind = null, allowNeg = false, status = null, only = null }) {
+export function takeOut(db, ctx, { productId, h, qty, lineId = null, kind = null, allowNeg = false, status = null, only = null, lot = null }) {
   let need = r3(qty);
   const taken = [];
-  const lots = lotBalances(db, h, productId).filter((l) => (only ? lotIs(l, only)
+  // lot: only from this lot (a Partiya card opened by the technologist takes its own goods)
+  const lots = lotBalances(db, h, productId).filter((l) => lot == null || l.lot_id === lot).filter((l) => (only ? lotIs(l, only)
     : !status || (status === 'washed' ? l.status === 'washed' : l.status !== 'washed')));
   for (const l of lots) {
     if (need <= EPS) break;
@@ -467,7 +468,7 @@ export function nextNumber(db, type) {
 
 // Create a document (and post it, unless it is a draft or a hand-over waiting to be
 // accepted). Idempotent by uuid: a re-send returns the existing document.
-export function createDoc(db, input, { actor, userId = null }) {
+export function createDoc(db, input, { actor, userId = null, lot = null }) {
   const type = String(input?.type ?? '');
   if (!MANUAL_TYPES.has(type)) throw new StockError('Hujjat turi noto\'g\'ri');
   const uuid = String(input.uuid || randomUUID()).slice(0, 80);
@@ -536,7 +537,8 @@ export function createDoc(db, input, { actor, userId = null }) {
     lines = cleanLines(db, input.lines).map((l, i) => {
       const raw = input.lines[i];
       const p = db.prepare('SELECT kind, pack_id FROM products WHERE id = ?').get(l.productId);
-      return { ...l, meta: raw?.pack === 'without' && p?.kind === 'finished' && p.pack_id ? { pack: 'without' } : raw?.pack === 'with' ? { pack: 'with' } : null };
+      const m = raw?.pack === 'without' && p?.kind === 'finished' && p.pack_id ? { pack: 'without' } : raw?.pack === 'with' ? { pack: 'with' } : null;
+      return { ...l, meta: lot ? { ...m, lot } : m };
     });
   } else if (type === 'inventory') {
     // one common stock: every count is of all of it (the Muddati o'tgan row alone only from an old app)
@@ -678,7 +680,7 @@ function postDocTx(db, id, actor, opts = {}) {
         const spots = commonSpots(db, l.product_id, 'new').map((x) => x.wh);
         h = { warehouseId: spots.find((w) => productBalance(db, { warehouseId: w }, l.product_id) >= l.qty - EPS) ?? spots[0] };
       }
-      const cost = r2(takeOut(db, ctx, { productId: l.product_id, h, qty: l.qty, lineId: l.id }).reduce((a, t) => a + t.cost, 0));
+      const cost = r2(takeOut(db, ctx, { productId: l.product_id, h, qty: l.qty, lineId: l.id, lot: meta(l.meta).lot ?? null }).reduce((a, t) => a + t.cost, 0));
       if (meta(l.meta).pack !== 'without') { total += cost; continue; }
       // as in Oxliq: the container and label go back "Yuvilgan" at their last purchase price
       // (never more than the product's cost); only the rest is written off
