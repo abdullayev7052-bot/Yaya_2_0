@@ -524,6 +524,8 @@ export default async function erpRoutes(app, { db }) {
       return r;
     } catch (e) { return stockErr(reply, e); }
   });
+  // the company's value: an agent's vehicle holds goods already sold to the agent (1-narx)
+  const ownCost = (rows) => { const cars = new Set(db.prepare("SELECT id FROM warehouses WHERE kind = 'vehicle'").all().map((w) => w.id)); return rows.reduce((a, r) => a + (cars.has(r.holder?.warehouseId) ? 0 : r.cost), 0); };
   app.get('/stock', need(), async (req, reply) => {
     const h = holderQuery(req.query);
     if ((req.query.warehouseId || req.query.userId) && !h) return bad(reply, 'Joy topilmadi');
@@ -532,11 +534,11 @@ export default async function erpRoutes(app, { db }) {
       const q = { productId: Number(req.query.productId) || null, kind: req.query.kind || null };
       const rest = h ? [] : stockReport(db, q).filter((r) => !isCommon(r.holder) && canSee(req, r.holder));
       const all = withBand(db, [...(seesCommon(req) ? commonReport(db, q) : []), ...rest]);
-      return { rows: all, totals: { cost: all.reduce((a, r) => a + r.cost, 0) } };
+      return { rows: all, totals: { cost: ownCost(all) } };
     }
     let rows = stockReport(db, { holder: h, productId: Number(req.query.productId) || null, kind: req.query.kind || null });
     if (!h && !has(req, 'stock.view_all')) rows = rows.filter((r) => canSee(req, r.holder));
-    const totals = { cost: rows.reduce((a, r) => a + r.cost, 0) };
+    const totals = { cost: h ? rows.reduce((a, r) => a + r.cost, 0) : ownCost(rows) };
     return { rows: withBand(db, rows), totals };
   });
   // What I am holding and what is in the warehouses I keep, plus hand-overs waiting for me.
@@ -685,6 +687,8 @@ export default async function erpRoutes(app, { db }) {
     }
     // "Ko'chirish" (warehouse → warehouse at once): admin panel, stock.manage only
     if (b.type === 'transfer' && commonStore(db)) return bad(reply, "Endi omborlar yo'q — topshirish va ko'chirish kerak emas");
+    const isCar = (h) => h?.warehouseId && db.prepare('SELECT 1 FROM vehicles WHERE warehouse_id = ? OR expired_warehouse_id = ?').get(Number(h.warehouseId), Number(h.warehouseId));
+    if (isCar(b.from) || isCar(b.to)) return bad(reply, "Agent mashinasiga mahsulot faqat yuklama orqali beriladi, undan faqat agentning qaytarishi orqali olinadi");
     if (b.type === 'transfer' && b.direct === true && !has(req, 'stock.manage')) return reply.code(403).send({ error: "Ko'chirish uchun ruxsat yo'q" });
     if (b.type === 'inventory') {
       let to = parseHolder(db, b.to);

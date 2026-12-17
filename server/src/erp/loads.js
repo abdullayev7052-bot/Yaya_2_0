@@ -1,7 +1,7 @@
 // Loading (stage 11.3): in the morning the storekeeper loads an agent's vehicle —
 // the orders of today's shops plus a reserve (zaxira) — and prints a receipt per
-// shop and one summary for the agent. It is a hand-over (transfer), not a sale:
-// Ombor → Mashina. Nothing moves until the agent accepts on the phone; the agent
+// shop and one summary for the agent. Accepting it is the company's sale to the agent at
+// the 1-narx (agentacc.js): Ombor → Mashina. Nothing moves until the agent accepts on the phone; the agent
 // accepts or rejects the whole load (no "difference" is typed in) — after a
 // rejection the storekeeper fixes it and sends a new load.
 //
@@ -16,6 +16,7 @@ import { getSetting, setSetting } from '../settings.js';
 import { priceFor, shopBalance } from './sales.js';
 import { boxOf, boxText } from './box.js';
 import { freeStock, inLoad, warehouseBand } from './band.js';
+import { bookAgentDoc, needPrice1, price1 } from './agentacc.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
@@ -103,7 +104,10 @@ function loadRow(db, l) {
   const lines = db.prepare(`SELECT x.product_id, p.name AS product, p.unit, x.qty, x.order_qty, x.reserve_qty FROM sales_load_lines x JOIN products p ON p.id = x.product_id
     WHERE x.load_id = ? ORDER BY p.name`).all(l.id);
   const docs = docIds.map((id) => getDoc(db, id)).filter(Boolean);
-  return { ...l, doc_ids: docIds, status: loadStatus(db, docIds, l.status), lines, total: r3(lines.reduce((a, x) => a + x.qty, 0)),
+  // at the 1-narx: what it was sold at once accepted, else the agent's price now
+  const sold = new Map(db.prepare('SELECT product_id, MAX(price) p FROM doc_lines WHERE doc_id IN (SELECT value FROM json_each(?)) GROUP BY product_id').all(JSON.stringify(docIds)).map((x) => [x.product_id, x.p]));
+  for (const x of lines) { x.price1 = sold.get(x.product_id) ?? price1(db, l.agent_id, x.product_id); x.sum1 = x.price1 == null ? null : r2(x.price1 * x.qty); }
+  return { ...l, doc_ids: docIds, status: loadStatus(db, docIds, l.status), lines, sum1: r2(lines.reduce((a, x) => a + (x.sum1 ?? 0), 0)), total: r3(lines.reduce((a, x) => a + x.qty, 0)),
     reject_reason: docs.find((d) => d.reject_reason)?.reject_reason ?? l.reject_reason ?? null,
     accepted_at: docs.length && docs.every((d) => d.status === 'posted') ? docs.map((d) => d.posted_at).sort().pop() : null };
 }
@@ -141,6 +145,7 @@ export function sendLoad(db, input, { actor, userId }) {
     lines.set(pid, cur);
   }
   if (!lines.size) fail('Kamida bitta mahsulot kiriting');
+  for (const pid of lines.keys()) needPrice1(db, agentId, pid);
   // the order part is exactly the day's confirmed orders not loaded yet (or none: only a reserve)
   const orders = [...lines.values()].some((l) => l.orderQty > 0) ? db.prepare(`SELECT o.id FROM sales_orders o JOIN customers c ON c.id = o.customer_id
     WHERE o.delivery_date = ? AND c.agent_id = ? AND o.status = 'new' AND o.confirmed_at IS NOT NULL`).all(day, agentId).map((o) => o.id).filter((id) => !inLoad(db, id)) : [];
@@ -195,7 +200,10 @@ export function acceptLoad(db, id, { actor, userId, manager = false }) {
   if (l.status === 'accepted') return l;
   if (l.status !== 'sent') fail('Yuklama yopilgan');
   db.transaction(() => {
-    for (const did of l.doc_ids) if (getDoc(db, did).status === 'sent') postDoc(db, did, actor);
+    for (const did of l.doc_ids) if (getDoc(db, did).status === 'sent') {
+      postDoc(db, did, actor);
+      bookAgentDoc(db, did, l.agent_id, 'sale', { kind: 'load', note: `Yuklama №${l.number}` });
+    }
     db.prepare("UPDATE sales_orders SET status = 'loaded' WHERE status = 'new' AND load_id = ?").run(id);
     db.prepare("UPDATE sales_loads SET status = 'accepted', accepted_at = datetime('now') WHERE id = ?").run(id);
   })();

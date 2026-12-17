@@ -524,7 +524,7 @@ const stockTabs = {
       <div id="missBox"></div>
       <div class="card table-wrap"><table><thead><tr>${showPlace ? '<th>Joy</th>' : ''}<th>Mahsulot</th><th>Turi</th><th>Status</th><th class="num">Miqdor</th><th class="num">Vazn, kg</th><th>Eng yaqin muddat</th>
         ${costs() ? '<th class="num">1 birlik</th><th class="num">Summa</th>' : ''}</tr></thead><tbody>
-        ${r.rows.map((x) => `<tr data-lots="${holderValue(x.holder)}|${x.product_id}" data-n="${esc(norm(x.product))}" data-cost="${x.cost ?? 0}" data-title="${esc(x.product)}" data-place="${esc(x.holder_name)}" style="cursor:pointer">
+        ${r.rows.map((x) => `<tr data-lots="${holderValue(x.holder)}|${x.product_id}" data-n="${esc(norm(x.product))}" data-cost="${x.cost ?? 0}" data-car="${m.warehouses.some((w) => w.kind === 'vehicle' && w.id === x.holder.warehouseId) ? 1 : 0}" data-title="${esc(x.product)}" data-place="${esc(x.holder_name)}" style="cursor:pointer">
           ${showPlace ? `<td class="${m.common ? 'muted' : ''}">${away(x) ? esc(x.holder_name) : ''}${x.holder.userId ? ' <span class="muted">(qo\'lida)</span>' : ''}</td>` : ''}<td>${esc(x.product)}</td><td class="muted">${esc(m.productKinds[x.kind] ?? x.kind)}</td><td>${stCell(x)}</td>
           <td class="num" style="${x.qty < 0 ? 'color:var(--err)' : ''}">${fmtQty(x.qty)} ${esc(x.unit)}${x.reserved > 0 ? `<div class="muted" style="font-size:12px">shundan ${fmtQty(x.reserved)} ochiq partiyada</div>` : ''}</td><td class="num">${x.weight_kg == null ? '' : fmtQty(x.weight_kg)}</td>
           <td>${x.nearest_expiry ? fmtDate(x.nearest_expiry).slice(0, 10) : ''}</td>
@@ -535,7 +535,7 @@ const stockTabs = {
     // the search filters what is on the screen; the tile follows it
     const find = () => {
       const s = norm($('#sq', box).value); let n = 0; let cost = 0;
-      $$('tr[data-n]', box).forEach((tr) => { tr.hidden = !tr.dataset.n.includes(s); if (!tr.hidden) { n += 1; cost += Number(tr.dataset.cost); } });
+      $$('tr[data-n]', box).forEach((tr) => { tr.hidden = !tr.dataset.n.includes(s); if (!tr.hidden) { n += 1; if (tr.dataset.car !== '1' || h) cost += Number(tr.dataset.cost); } });
       $('#sqNone', box).hidden = n > 0 || !r.rows.length;
       if ($('#sqCost', box)) { $('#sqCost', box).textContent = fmtMoney(cost); $('#sqN', box).textContent = `${n} ta qator`; }
     };

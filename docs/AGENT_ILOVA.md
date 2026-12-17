@@ -127,7 +127,7 @@ Standart o'chiq: buyurtma sanasini keyinroqqa o'tkazish; tashrifni, sotuvni, qay
 1. ✅ (2026-12-17) Server: agent ruxsatlari, sozlamalar, tasdiqlash, omborda va mashinada Band (`band.js`, `orders.js`, `loads.js`).
 2. ✅ (2026-12-17) Server: tashrif qoidalari, oddiy amallar, bekor qilish, qisman qaytarish, tarix, tavsiya, borilmaganlar
    (`visits.js`, `shopdocs.js`, `shopops.js`, `evening.js`).
-3. Server: kompaniya–agent hisobi 1-narxda (quyidagi 4–5-bosqich).
+3. ✅ (2026-12-17) Server va panel: kompaniya–agent hisobi 1-narxda (`agentacc.js`), do'kon narxlari (`prices.js`, `shop_prices`).
 4. ✅ (2026-12-17) Panel: buyurtmalarni tasdiqlash, agent ruxsatlari, amallar tarixi, borilmagan do'konlar (`admin/sales.js`).
    ✅ Desktop ilova: Tasdiqlash va Yuklama (`mobile/src/screens/OrderConfirm.js`, `Loading.js`). Telefonga keyingi APK bilan, APK eng oxirida.
 5. Yaya Agent ilovasi (konstruktor bo'yicha), keyin APK.
@@ -138,8 +138,24 @@ Ekranlar: "Yaya Agent konstruktor" artifacti.
 
 - **1-narx** — kompaniya agentga sotadigan narx. Panel → Savdo → **Narxlar** (narx turi, kimlarga: "Agentlar" yoki tanlangan agentlar).
 - **2-narx** — agent do'konga sotadigan narx. Panel → **Agent → 2-narx**: kompaniya har mahsulotga **minimal / maksimal**
-  chegara va tavsiya narxini qo'yadi. Agent o'z ilovasida har do'kon uchun shu chegara ichida narx belgilab oladi
-  (sotuv paytida narx o'zgartirilmaydi). Agent ilovasi ishga tushguncha do'konlarga sotuv yo'q — kompaniyadan faqat agent mijoz sifatida oladi.
+  chegara va **standart narx** qo'yadi. Agent har do'kon uchun shu chegara ichida narx belgilaydi (bir tugma bilan standart narxlar tushadi).
+  Do'konning o'z narxi yo'q bo'lsa — standart narx. Chegara keyin o'zgarsa, tashqarida qolgan narx chegaraga suriladi.
+- **Narx hujjatda emas, shu ondagi narx**: buyurtmada narx saqlanmaydi; sotuv, qaytarish va ochiq buyurtmalar summasi hozirgi narxda.
+- **1-narx agent mashinasida yoki yo'lda mahsulot turganda o'zgarmaydi** (mashina boshqa agentga ham o'tmaydi). O'zgarishlar akt-sverkada qator bo'ladi.
+
+### Hisob (1-narxda)
+
+| Hodisa | Agent qarzi | Kompaniya foyda-zarari |
+|---|---|---|
+| Agent yuklamani qabul qildi | + 1-narx | tushum + 1-narx, tannarx + |
+| Ombor qaytarishni qabul qildi (toza, muddati o'tgan) | − 1-narx | tushum − 1-narx, tannarx − |
+| Naqd topshirildi, "Agent to'lovi" | − summa | yo'q |
+| Do'kon karta / bank bilan to'ladi | − summa | yo'q |
+| Agent hisobdan chiqardi, o'z aybi | o'zgarmaydi | yo'q |
+| Agent hisobdan chiqardi, kompaniya hisobiga | − 1-narx | tushum − 1-narx, tannarx −, yo'qotish + tannarx |
+| Do'konga sotuv, do'kondan qaytarish | o'zgarmaydi | yo'q (agentning o'z foydasi: 2-narx − 1-narx) |
+
+Mashinadagi mahsulot kompaniya qoldig'i qiymatiga, do'konlar qarzi kompaniya balansiga kirmaydi.
 - Narxlar endi do'konlarga emas, **shaxslarga** bo'linadi: kontragentlar, tanlanmagan mijozlar, agentlar.
 
 ## Qoidalar (kompaniya belgilaydi)
@@ -168,7 +184,7 @@ Do'konlarning hozirgi qarzi do'kon–agent balansi bo'lib qoladi.
 3. ✅ (2026-12-02) Narxlar shaxslarga: kontragent / tanlanmagan mijoz / agentlar (1-narx); 2-narx min / max — Agent bo'limida.
 4. ⏳ Kompaniya ↔ agent hujjatlari: agentga sotuv, agentdan qaytarish, agent to'lovi, agent xarajati; agent tasdig'i; qarz limiti ogohlantirishi.
 5. ⏳ Agentning ichki hisobi: ombor, kassa, do'kon balanslari, foyda; naqdsiz to'lov kompaniya kassasiga.
-6. ⏳ Agentning do'kon narxlari (2-narx chegarasida), qaytarish limitlari, buyurtma tavsiyalari.
+6. ✅ (2026-12-17) Agentning do'kon narxlari, qaytarish limitlari. ⏳ Buyurtma tavsiyalari (kutishda).
 7. ⏳ **Yaya Agent** ilovasi — alohida build.
 8. ⏳ Panel: agentlar nazorati, hisobotlar, rejalar bilan bog'lanish.
 9. ⏳ O'tish kuni migratsiyasi.

@@ -14,12 +14,13 @@ import { actionHistory, cancelAction, saveDirect, unvisitedShops } from '../erp/
 import { cancelPosDoc, editPosDoc, listPersons, listPosDocs, personDetail, posDoc, posPreviewReceipt, posProducts, posReceipt, posReturn, posSale, posView, posViewProducts, savePerson, savePosView } from '../erp/pos.js';
 import { orderVsSale, returnsReport, salesReport, shopAnalytics, shopDebts, shopStatement } from '../erp/salesReports.js';
 import { AGENT_KINDS, agentStatement, agentWriteoff, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
+import { agentTrade, changingPrice1 } from '../erp/agentacc.js';
 import { agentBoard, cancelOrder, confirmBoard, confirmOrders, listOrders, orderDetail, orderTotals, saveOrder, unconfirmOrder } from '../erp/orders.js';
 import {
   RECEIPT_ROWS, acceptLoad, agentLoads, cancelLoad, listLoads, loadDetail, loadingDay, loadingReceipt, loadingSheet, localDay, receiptSettings, rejectLoad, sampleReceipt,
   saveReceiptSettings, sendLoad,
 } from '../erp/loads.js';
-import { PRICE_TARGETS, deletePriceType, listPrice2, listPriceTypes, priceTargetOptions, priceTypeDetail, savePrice2, savePriceType } from '../erp/prices.js';
+import { PRICE_TARGETS, deletePriceType, listPrice2, listPriceTypes, priceTargetOptions, priceTypeDetail, savePrice2, saveShopPrices, shopPriceList, savePriceType } from '../erp/prices.js';
 import { saveSafety } from '../backup.js';
 import { addRole, counterpartyCard, counterpartyStatement, createCounterparty, listCounterparties, mergeCounterparties, mergePreview, updateCounterparty } from '../erp/counterparties.js';
 
@@ -294,6 +295,11 @@ export default async function salesRoutes(app, { db }) {
   const rq = (req) => ({ from: req.query.from, to: req.query.to, agentId: req.query.agentId, customerId: req.query.customerId, group: req.query.group });
   app.get('/reports/order-vs-sale', need(...REP), async (req) => orderVsSale(db, rq(req)));
   app.get('/reports/sales', need(...REP), async (req) => noCost(req, salesReport(db, rq(req))));
+  // the company's own sales to the agents, at the 1-narx
+  app.get('/reports/agent-trade', need(...REP), async (req) => {
+    const r = rq(req); const okDay = (x) => /^\d{4}-\d{2}-\d{2}$/.test(x ?? '');
+    return noCost(req, agentTrade(db, { ...r, from: okDay(r.from) ? r.from : localDay(), to: okDay(r.to) ? r.to : localDay() }));
+  });
   app.get('/reports/debts', need(...REP, 'sales.cash'), async (req) => shopDebts(db, rq(req)));
   app.get('/reports/shop/:id', need(...REP, 'sales.cash'), async (req, reply) => shopStatement(db, Number(req.params.id), rq(req)) ?? reply.code(404).send({ error: 'Topilmadi' }));
   app.get('/reports/unvisited', need(...REP), async (req, reply) => run(reply, () => unvisitedShops(db, { days: req.query.days || 3, agentId: req.query.agentId })));
@@ -409,17 +415,17 @@ export default async function salesRoutes(app, { db }) {
   app.get('/price-types', need(...VIEW), async () => ({ list: listPriceTypes(db), targets: PRICE_TARGETS, options: priceTargetOptions(db) }));
   app.get('/price-types/:id', need(...VIEW), async (req, reply) => priceTypeDetail(db, Number(req.params.id)) ?? reply.code(404).send({ error: 'Topilmadi' }));
   app.post('/price-types', need('sales.prices'), async (req, reply) => run(reply, () => {
-    const id = savePriceType(db, null, req.body ?? {}, req.actor);
+    const id = changingPrice1(db, listAgents(db).map((a) => a.id), req.actor, () => savePriceType(db, null, req.body ?? {}, req.actor));
     log(req, 'price_type.create', { id, name: req.body?.name });
     return priceTypeDetail(db, id);
   }));
   app.put('/price-types/:id', need('sales.prices'), async (req, reply) => run(reply, () => {
-    const id = savePriceType(db, Number(req.params.id), req.body ?? {}, req.actor);
+    const id = changingPrice1(db, listAgents(db).map((a) => a.id), req.actor, () => savePriceType(db, Number(req.params.id), req.body ?? {}, req.actor));
     log(req, 'price_type.update', { id, name: req.body?.name, items: req.body?.items?.length ?? 0 });
     return priceTypeDetail(db, id);
   }));
   app.delete('/price-types/:id', need('sales.prices'), async (req, reply) => run(reply, () => {
-    deletePriceType(db, Number(req.params.id));
+    changingPrice1(db, listAgents(db).map((a) => a.id), req.actor, () => deletePriceType(db, Number(req.params.id)));
     log(req, 'price_type.delete', { id: Number(req.params.id) });
     return { ok: true };
   }));
@@ -430,6 +436,21 @@ export default async function salesRoutes(app, { db }) {
     log(req, 'price2.save', { items: req.body?.items?.length ?? 0 });
     return r;
   }));
+  // a shop's own prices: its agent (the app) or the panel
+  const myShop = (req) => {
+    const id = Number(req.params.id);
+    if (db.prepare('SELECT agent_id FROM customers WHERE id = ?').get(id)?.agent_id !== req.me.id) throw new StockError("Bu do'kon sizga biriktirilmagan");
+    return id;
+  };
+  const savePrices = (req, id) => {
+    const r = saveShopPrices(db, id, req.body ?? {}, req.actor);
+    log(req, 'shop.prices', { id, items: req.body?.items?.length ?? 0, standard: !!req.body?.standard });
+    return r;
+  };
+  app.get('/my/shops/:id/prices', need('sales.agent'), async (req, reply) => run(reply, () => shopPriceList(db, myShop(req))));
+  app.put('/my/shops/:id/prices', need('sales.agent'), async (req, reply) => run(reply, () => savePrices(req, myShop(req))));
+  app.get('/shops/:id/prices', need(...VIEW), async (req, reply) => run(reply, () => shopPriceList(db, Number(req.params.id))));
+  app.put('/shops/:id/prices', need('sales.prices'), async (req, reply) => run(reply, () => savePrices(req, Number(req.params.id))));
   // ---------------------------------------------------------------- per-agent rules
   app.get('/agent-settings', need(...VIEW), async () => listAgents(db).map((a) => ({ id: a.id, name: a.name, ...agentSettings(db, a.id) })));
   app.get('/agent-rules', need(...VIEW), async () => Object.entries(AGENT_RULES).map(([key, r]) => ({ key, label: r.label, def: !!r.def })));

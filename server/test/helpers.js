@@ -49,12 +49,13 @@ export async function runShift(app, h, uuid, pickups, { close = false } = {}) {
 }
 
 // Set a price the way the panel does: 'base' / 't:<id>' (what a shop pays) → the 2-narx
-// (Agent → 2-narx, recommended price, sold to shops); 'r' → "Tanlanmagan mijozlar".
+// (Agent → 2-narx, standard price, sold to shops); 'r' → "Tanlanmagan mijozlar"; 'a' → the
+// 1-narx ("Barcha agentlar").
 export async function putPrice(app, t, productId, scope, price) {
-  if (scope !== 'r') return call(app, 'PUT', '/api/erp/sales/price2', t, { items: [{ productId, price, onSale: price != null }] });
-  const key = { target: 'default', targets: [], name: 'Chakana narx' };
+  if (scope !== 'r' && scope !== 'a') return call(app, 'PUT', '/api/erp/sales/price2', t, { items: [{ productId, price, onSale: price != null }] });
+  const key = scope === 'a' ? { target: 'layer', targets: ['agents'], name: 'Agent narx' } : { target: 'default', targets: [], name: 'Chakana narx' };
   const list = (await call(app, 'GET', '/api/erp/sales/price-types', t)).body.list ?? [];
-  let pt = list.find((x) => x.target === 'default');
+  let pt = list.find((x) => x.name === key.name);
   if (!pt) {
     const r = await call(app, 'POST', '/api/erp/sales/price-types', t, key);
     if (r.status !== 200) return r;

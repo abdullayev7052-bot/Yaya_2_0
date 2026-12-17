@@ -131,8 +131,9 @@ const agentCash = (db, id) => {
   return box ? r2(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ?').get(box).a) : 0;
 };
 const agentParty = (db, id) => r2(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'agent' AND party_id = ?").get(id).a);
-// The cash an agent holds counts as owed to us (they hand it over with "Agent to'lovi").
-export const agentTotal = (db, id) => r2(staffBalance(db, id) + agentParty(db, id) + agentCash(db, id));
+// What the agent owes for goods at the 1-narx, less what they gave back and paid. The cash in
+// their own cashbox is their shops' money, not a debt to us.
+export const agentTotal = (db, id) => r2(staffBalance(db, id) + agentParty(db, id));
 export function roleBalance(db, role, id) {
   if (role === 'person') return personBalance(db, id);
   if (role === 'staff') return staffBalance(db, id);
@@ -205,8 +206,13 @@ function writeTx(db, id, x, actor, extra = {}) {
   cashIns.run(box.id, sign * amount, method.id, id, t.role === 'household' ? 'household' : 'cash_tx', note ?? t.name, at, paymentId);
   if (t.role === 'person' || t.role === 'staff') party(t.role, -sign * amount);
   if (t.role === 'vendor') party('vendor', sign * amount);
-  // The agent hands over the cash they hold (their cashbox goes down), or gets some.
-  if (t.role === 'agent') cashIns.run(ensureAgentCashbox(db, p.id), -sign * amount, method.id, id, 'cash_tx', `${t.name}: ${box.name}`, at, null);
+  // The agent pays their debt: cash comes out of the cashbox they hold (what it lacks is their
+  // own money); money given to the agent raises the debt and, if cash, goes into it.
+  if (t.role === 'agent') {
+    party('agent', -sign * amount);
+    const own = method.name !== 'Naqd' ? 0 : t.direction === 'in' ? -Math.min(amount, Math.max(0, agentCash(db, p.id))) : amount;
+    if (Math.abs(own) >= 0.005) cashIns.run(ensureAgentCashbox(db, p.id), own, method.id, id, 'cash_tx', `${t.name}: ${box.name}`, at, null);
+  }
   if (!t.role && t.pnl) pnl(db, ctx, { kind: t.direction === 'in' ? 'income' : 'expense', name: t.name }, amount, note ?? t.name);
   const meta = { ...txMeta(x), paymentId, balance_before: before, balance_after: p ? roleBalance(db, t.role, p.id) : null, ...extra };
   db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ?, meta = ? WHERE id = ?").run(actor, at, JSON.stringify(meta), id);

@@ -426,7 +426,7 @@ export function AgentShop({ shopId, onBack, onDone, onOrder }) {
   const saleList = [...new Set([...(order?.lines ?? []).map((l) => l.product_id), ...b.products.map((p) => p.id).filter((pid) => allowedFor(b, sh, pid) > 0 && sh.prices[pid] != null)])].filter((pid) => prod[pid]);
   const retLines = retList.map((pid) => ({ productId: pid, qty: toNumber(ret[pid] || 0) })).filter((l) => l.qty > 0);
   const saleLines = saleList.map((pid) => ({ productId: pid, qty: toNumber(saleVals[pid] || 0) })).filter((l) => l.qty > 0);
-  const retPrice = (pid) => sh.last_sale?.[pid]?.price ?? sh.prices[pid] ?? 0;
+  const retPrice = (pid) => sh.prices[pid] ?? sh.last_sale?.[pid]?.price ?? 0;
   const returnsSum = r2(retLines.reduce((a, l) => a + l.qty * retPrice(l.productId), 0));
   const saleSum = r2(saleLines.reduce((a, l) => a + l.qty * (sh.prices[l.productId] ?? 0), 0));
   const paid = r2(toNumber(pay.cash || 0) + toNumber(pay.card || 0) + toNumber(pay.bank || 0));

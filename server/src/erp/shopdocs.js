@@ -1,10 +1,14 @@
 // The documents of an agent in a shop — return, sale, payment — used by a visit
 // (tashrif, source 'visit') and by the ordinary actions (source 'direct'), and how such a
 // document is cancelled. Every function runs inside the caller's transaction.
-import { StockError, addIn, cancelDocTx, getDoc, insertMove, nextNumber, pnl, r2, r3, takeOut } from './stock.js';
+// These are the agent's own dealings at the 2-narx: they change the shop's debt to the agent
+// and the agent's goods and money, never the company's profit and loss (agentacc.js). Each line
+// keeps the agent's 1-narx of the moment (price1) for the agent's own profit.
+import { StockError, addIn, cancelDocTx, getDoc, nextNumber, r2, r3, takeOut } from './stock.js';
 import { ensureAgentCashbox, priceFor } from './sales.js';
 import { needCash } from './cashlimit.js';
 import { pendingCash } from './evening.js';
+import { agentParty, price1, undoAgentReturn } from './agentacc.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const nowIso = () => new Date().toISOString();
@@ -38,7 +42,8 @@ export function lastVisitSale(db, customerId) {
   if (!v) return null;
   return v.sale_doc ? saleLines(db, v.sale_doc) : {};
 }
-// The price and cost a returned product was last sold to the shop at (any sale).
+// What a returned product was last sold to the shop at: its cost; its price only when the
+// product is no longer on sale there.
 function lastSold(db, customerId, pid) {
   return db.prepare(`SELECT l.price, l.unit_cost FROM doc_lines l JOIN docs d ON d.id = l.doc_id
     WHERE d.type = 'sale' AND d.status = 'posted' AND d.customer_id = ? AND l.product_id = ? ORDER BY d.doc_date DESC, d.id DESC LIMIT 1`).get(customerId, pid) ?? null;
@@ -87,40 +92,36 @@ export function postReturn(db, c, uuid, returns) {
   const ew = expiredWarehouse(db, c.vehicle);
   const d = newDoc(db, c, { uuid, type: 'return', toWh: ew, note: `Qaytarish: ${c.shop.name}` });
   const ctx = { doc: d, at: c.at, touched: new Set() };
-  let sum = 0; let cost = 0; let i = 0;
+  let sum = 0; let i = 0;
   for (const [pid, q] of returns) {
     const ls = lastSold(db, c.shop.id, pid);
-    const price = ls?.price ?? priceFor(db, pid, { customerId: c.shop.id })?.price ?? 0;
+    const price = priceFor(db, pid, { customerId: c.shop.id })?.price ?? ls?.price ?? 0; // the shop's price now
     const unit = ls?.unit_cost ?? db.prepare('SELECT unit_cost FROM lots WHERE product_id = ? ORDER BY id DESC LIMIT 1').get(pid)?.unit_cost ?? 0;
-    const lineId = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, unit_cost, price, meta, sort) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(d.id, pid, q, unit, price, JSON.stringify({ expired: true }), i).lastInsertRowid);
+    const lineId = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, unit_cost, price, price1, meta, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(d.id, pid, q, unit, price, price1(db, c.agentId, pid), JSON.stringify({ expired: true }), i).lastInsertRowid);
     const lotId = addIn(db, ctx, { productId: pid, h: { warehouseId: ew }, qty: q, cost: r2(q * unit), lineId, kind: 'return', lot: { unitCost: unit, seq: ++i } });
     db.prepare("UPDATE lots SET status = 'expired' WHERE id = ?").run(lotId);
-    sum += q * price; cost += q * unit;
+    sum += q * price;
   }
   sum = r2(sum);
-  pnl(db, ctx, 'sales_revenue', -sum, `Qaytarish: ${c.shop.name}`);
-  pnl(db, ctx, 'cogs', -r2(cost), `Qaytarish: ${c.shop.name}`);
   if (sum) party(db, c, 'return', -sum, d.id, "Muddati o'tgan qaytarish");
   return finish(db, c, d.id, { sum });
 }
 export function postSale(db, c, uuid, sale, prices) {
   const d = newDoc(db, c, { uuid, type: 'sale', fromWh: c.vehicle.warehouse_id, note: `Sotuv: ${c.shop.name}` });
   const ctx = { doc: d, at: c.at, touched: new Set() };
-  let sum = 0; let cost = 0; let i = 0;
+  let sum = 0; let i = 0;
   for (const [pid, q] of sale) {
-    const lineId = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, price, sort) VALUES (?, ?, ?, ?, ?)').run(d.id, pid, q, prices[pid], i++).lastInsertRowid);
+    const lineId = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, price, price1, sort) VALUES (?, ?, ?, ?, ?, ?)').run(d.id, pid, q, prices[pid], price1(db, c.agentId, pid), i++).lastInsertRowid);
     const k = takeOut(db, ctx, { productId: pid, h: { warehouseId: c.vehicle.warehouse_id }, qty: q, lineId, kind: 'sale' }).reduce((a, t) => a + t.cost, 0);
     db.prepare('UPDATE doc_lines SET unit_cost = ? WHERE id = ?').run(k / q, lineId);
-    sum += q * prices[pid]; cost += k;
+    sum += q * prices[pid];
   }
   sum = r2(sum);
-  pnl(db, ctx, 'sales_revenue', sum, `Sotuv: ${c.shop.name}`);
-  pnl(db, ctx, 'cogs', r2(cost), `Sotuv: ${c.shop.name}`);
   party(db, c, 'sale', sum, d.id, 'Sotuv');
   return finish(db, c, d.id, { sum });
 }
-// cash → the agent's cashbox, card / bank → the main cashbox
+// cash → the agent's cashbox; card / bank → the main cashbox, and off the agent's own debt
 export function postPayment(db, c, uuid, pay) {
   const d = newDoc(db, c, { uuid, type: 'payment', note: `To'lov: ${c.shop.name}` });
   const put = (box, amount, m) => { if (amount > 0) db.prepare("INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at) VALUES (?, ?, ?, ?, 'shop_payment', ?, ?)").run(box, amount, methodId(db, m), d.id, c.shop.name, c.at); };
@@ -128,6 +129,7 @@ export function postPayment(db, c, uuid, pay) {
   put(mainBox(db), pay.card, 'Karta');
   put(mainBox(db), pay.bank, "O'tkazma");
   party(db, c, 'payment', -pay.sum, d.id, "To'lov");
+  agentParty(db, c.agentId, -(pay.card + pay.bank), 'shop_payment', d.id, c.shop.name, c.at);
   return finish(db, c, d.id, pay);
 }
 
@@ -161,13 +163,14 @@ export function cancelShopDoc(db, d, { agentId, actor, reason, leader }) {
       const ins = db.prepare("INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at) VALUES (?, ?, ?, ?, 'reversal', ?, ?)");
       ins.run(main, -short, naqd, d.id, "Bekor qilingan to'lov: pul kassaga topshirilgan edi", at);
       ins.run(box, short, naqd, d.id, "Bekor qilingan to'lov: asosiy kassadan", at);
+      agentParty(db, agentId, short, 'cash_back', d.id, "Bekor qilingan to'lov", at);
     }
     return;
   }
   if (d.type !== 'return' || !leader) { cancelDocTx(db, d, actor, reason); return; }
   if (db.prepare("SELECT 1 FROM docs WHERE source = 'evening' AND status = 'sent' AND from_wh = ?").get(d.to_wh)) fail('Avval agentning omborga qaytarishini qabul qiling yoki rad eting');
   cancelDocTx(db, d, actor, reason, { force: true });
-  const ctx = { doc: d, at, touched: new Set() };
+  const moves = [];
   for (const x of db.prepare('SELECT DISTINCT product_id, lot_id FROM stock_moves WHERE doc_id = ?').all(d.id)) {
     const here = db.prepare('SELECT ROUND(COALESCE(SUM(qty), 0), 3) q, ROUND(COALESCE(SUM(cost), 0), 2) c FROM stock_moves WHERE warehouse_id = ? AND product_id = ? AND lot_id IS ?').get(d.to_wh, x.product_id, x.lot_id);
     let need = r3(-here.q);
@@ -177,10 +180,10 @@ export function cancelShopDoc(db, d, { agentId, actor, reason, leader }) {
       WHERE m.product_id = ? AND m.lot_id IS ? AND w.kind <> 'vehicle' GROUP BY m.warehouse_id HAVING SUM(m.qty) > 0.0005 ORDER BY q DESC`).all(x.product_id, x.lot_id)) {
       const q = Math.min(need, p.q);
       if (q <= 0.0005) break;
-      insertMove(db, ctx, { productId: x.product_id, lotId: x.lot_id, h: { warehouseId: p.wh }, qty: -q, cost: -r2(q * unit), kind: 'reversal' });
-      insertMove(db, ctx, { productId: x.product_id, lotId: x.lot_id, h: { warehouseId: d.to_wh }, qty: q, cost: r2(q * unit), kind: 'reversal' });
+      moves.push({ productId: x.product_id, lotId: x.lot_id, from: p.wh, to: d.to_wh, qty: q, unitCost: unit });
       need = r3(need - q);
     }
     if (need > 0.0005) fail(`Bekor qilib bo'lmaydi: qaytgan "${pname(db, x.product_id)}" omborda ham qolmagan (ishlatilgan yoki hisobdan chiqarilgan)`);
   }
+  undoAgentReturn(db, { agentId, moves, actor, note: "Do'kon qaytarishi bekor qilindi" });
 }

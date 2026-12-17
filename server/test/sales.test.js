@@ -5,6 +5,7 @@ import ExcelJS from 'exceljs';
 import { setup, call, login, boss, putPrice } from './helpers.js';
 import { roleIdByCode, ensureDeviceSlots } from '../src/db/index.js';
 import { priceFor } from '../src/erp/sales.js';
+import { dashBalance, dashSales, dashStock } from '../src/erp/dashboard.js';
 
 const localToday = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
 const plusDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -148,6 +149,7 @@ test('orders: agent rules, one order per shop and date, next visit, lock, cancel
   const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq 400', kind: 'finished', unit: 'dona' }), 'p1')).id;
   const p2 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Tvorog', kind: 'raw', unit: 'kg' }), 'p2')).id;
   await ok(putPrice(app, b, p1, 'base', 9000), 'price');
+  await ok(putPrice(app, b, p1, 'a', 7000), '1-narx');
   const my = await ok(call(app, 'GET', '/api/erp/sales/my', T1), 'my');
   assert.equal(my.shops.length, 1);
   const day = my.defaultDate;
@@ -227,6 +229,7 @@ test('loading: sheet, send with reserve, agent accepts or rejects, receipts', as
   const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq 400', kind: 'finished', unit: 'dona' }), 'p1')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: [{ productId: p1, qty: 100, unitCost: 5000 }] }), 'opening');
   await ok(putPrice(app, b, p1, 'base', 9000), 'price');
+  await ok(putPrice(app, b, p1, 'a', 7000), '1-narx');
   const shop = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'Baraka', agentId: a1, openingBalance: 50000 }), 'shop')).id;
   const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
   // an order delivered today (written earlier by the panel)
@@ -286,6 +289,7 @@ test('visits: returns limited by the last sale, sale only from order + reserve, 
   const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq', kind: 'finished', unit: 'dona' }), 'p1')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: [{ productId: p1, qty: 100, unitCost: 5000 }] }), 'opening');
   await ok(putPrice(app, b, p1, 'base', 9000), 'price');
+  await ok(putPrice(app, b, p1, 'a', 7000), '1-narx');
   const sA = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'A', agentId: a1 }), 'A')).id;
   const sB = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'B', agentId: a1 }), 'B')).id;
   const sC = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'C', agentId: a1 }), 'C')).id;
@@ -359,7 +363,7 @@ test('evening: the agent sends the vehicle back and the cash; storekeeper / cash
   const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq', kind: 'finished', unit: 'dona' }), 'p1')).id;
   const p2 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Smetana', kind: 'finished', unit: 'dona' }), 'p2')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: [{ productId: p1, qty: 100, unitCost: 5000 }, { productId: p2, qty: 100, unitCost: 8000 }] }), 'opening');
-  for (const p of [p1, p2]) await ok(putPrice(app, b, p, 'base', 10000), 'price');
+  for (const p of [p1, p2]) { await ok(putPrice(app, b, p, 'base', 10000), 'price'); await ok(putPrice(app, b, p, 'a', 7000), '1-narx'); }
   const sA = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'A', agentId: a1 }), 'A')).id;
   await ok(call(app, 'POST', '/api/erp/sales/vehicles', b, { name: 'Damas', agentId: a1 }), 'veh');
   const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
@@ -374,18 +378,19 @@ test('evening: the agent sends the vehicle back and the cash; storekeeper / cash
   await ok(call(app, 'POST', `/api/erp/sales/loads/${l.id}/accept`, TA, {}), 'accept');
   await ok(call(app, 'POST', '/api/erp/sales/visits', TA, { customerId: sA, sale: [{ productId: p1, qty: 10 }], returns: [{ productId: p1, qty: 3 }], payment: { cash: 60000 }, nextOrder: next(p1) }), 'visit');
   const pl = (code) => db.prepare('SELECT COALESCE(SUM(e.amount), 0) a FROM pnl_entries e WHERE e.code = ?').get(code).a;
-  assert.equal(pl('sales_revenue'), 100000 - 30000);
-  assert.equal(pl('cogs'), 50000 - 15000);
+  // the company sold the load to the agent at the 1-narx; the shop's sale and return are the agent's
+  assert.equal(pl('sales_revenue'), 25 * 7000);
+  assert.equal(pl('cogs'), 20 * 5000 + 5 * 8000);
   // statuses: the returned goods are "Muddati o'tgan"
   const v = db.prepare('SELECT * FROM vehicles WHERE agent_id = ?').get(a1);
   const st1 = await ok(call(app, 'GET', `/api/erp/stock?warehouseId=${v.expired_warehouse_id}`, b), 'stock');
   assert.equal(st1.rows[0].expired_qty, 3);
-  // the agent writes off 1 broken smetana (a reason at the worker's fault → the agent's balance)
+  // the agent writes off 1 broken smetana at their own fault: they still owe its 1-narx, nothing more
   const reasons = await ok(call(app, 'GET', '/api/erp/sales/my/reasons', TA), 'reasons');
-  const staffReason = reasons.find((r) => r.charge === 'staff') ?? reasons[0];
+  const staffReason = reasons.find((r) => r.charge === 'staff');
   await ok(call(app, 'POST', '/api/erp/sales/my/writeoff', TA, { reasonId: staffReason.id, lines: [{ productId: p2, qty: 1, place: 'clean' }] }), 'writeoff');
   const stt = await ok(call(app, 'GET', '/api/erp/sales/my/statement', TA), 'statement');
-  assert.equal(stt.balance, staffReason.charge === 'staff' ? 8000 : 0);
+  assert.equal(stt.balance, 175000);
   // the agent sends everything back; nothing moves until the storekeeper accepts
   const sh = await ok(call(app, 'GET', `/api/erp/sales/evening/${a1}`, TK), 'sheet');
   assert.deepEqual(sh.clean.map((r) => [r.product, r.qty]), [['Qatiq', 10], ['Smetana', 4]]);
@@ -422,6 +427,12 @@ test('evening: the agent sends the vehicle back and the cash; storekeeper / cash
   const day = await ok(call(app, 'GET', '/api/erp/sales/evening', TK), 'day');
   assert.equal(day.agents[0].return_status, 'accepted');
   assert.equal(day.agents[0].handed, 60000);
+  // the account: 25 loaded, 14 clean + 3 expired given back, 60 000 paid (4 000 too much)
+  const st3 = await ok(call(app, 'GET', '/api/erp/sales/my/statement', TA), 'statement 2');
+  assert.deepEqual(st3.rows.filter((r) => r.kind !== 'price').map((r) => r.amount).sort((x, y) => x - y), [-98000, -60000, -21000, 175000]);
+  assert.equal(st3.balance, -4000);
+  assert.equal(pl('sales_revenue'), 8 * 7000);
+  assert.equal(pl('cogs'), 7 * 5000 + 8000);
 });
 
 test('reports: order vs sale, sales by agent / shop / product, debts per agent, shop statement, returns, analytics', async () => {
@@ -433,6 +444,7 @@ test('reports: order vs sale, sales by agent / shop / product, debts per agent, 
   const p1 = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq', kind: 'finished', unit: 'dona' }), 'p1')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: [{ productId: p1, qty: 100, unitCost: 5000 }] }), 'opening');
   await ok(putPrice(app, b, p1, 'base', 10000), 'price');
+  await ok(putPrice(app, b, p1, 'a', 7000), '1-narx');
   const sA = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'A', agentId: a1, creditLimit: 50000 }), 'A')).id;
   const sB = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'B', agentId: a1 }), 'B')).id;
   await ok(call(app, 'POST', '/api/erp/sales/vehicles', b, { name: 'Damas', agentId: a1 }), 'veh');
@@ -452,7 +464,7 @@ test('reports: order vs sale, sales by agent / shop / product, debts per agent, 
   assert.deepEqual([ovs.agents[0].ordered, ovs.agents[0].sold, ovs.agents[0].more, ovs.agents[0].less], [15, 15, 2, 2]);
   const sales = await ok(call(app, 'GET', `/api/erp/sales/reports/sales?${q}&group=agent`, b), 'sales');
   assert.deepEqual([sales.rows[0].sale, sales.rows[0].ret, sales.rows[0].net, sales.rows[0].paid], [150000, 20000, 130000, 30000]);
-  assert.equal(sales.rows[0].profit, 130000 - (15 - 2) * 5000);
+  assert.equal(sales.rows[0].profit, 130000 - (15 - 2) * 7000);
   const byShop = await ok(call(app, 'GET', `/api/erp/sales/reports/sales?${q}&group=shop`, b), 'by shop');
   assert.equal(byShop.rows.find((r) => r.label === 'A').net, 100000);
   // someone without costs (the storekeeper has reports.view) sees no cost of goods or profit
@@ -485,7 +497,7 @@ async function world(stock = 100) {
   const p = [];
   for (const name of ['Qatiq', 'Smetana']) {
     const id = (await ok(call(app, 'POST', '/api/erp/products', b, { name, kind: 'finished', unit: 'dona' }), name)).id;
-    for (const s of ['base', 'r']) await ok(putPrice(app, b, id, s, 10000), 'price');
+    for (const [s, x] of [['base', 10000], ['r', 10000], ['a', 7000]]) await ok(putPrice(app, b, id, s, x), 'price');
     p.push(id);
   }
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: p.map((productId) => ({ productId, qty: stock, unitCost: 5000 })) }), 'opening');
@@ -727,6 +739,107 @@ test('the return limit passes over a cancelled visit; a visit without a sale mak
   await day(1);
   await bad(visit({ customerId: shops[0], returns: [{ productId: p[0], qty: 1 }] }), /0 ta sotilgan/);
   assert.ok(v1.id && today);
+});
+
+test('1-narx: the company sells to the agent; it is fixed while goods are in the vehicle; the agent\'s debt, the dashboard and the report use it, never the 2-narx', async () => {
+  const { app, b, db, ok, bad, TA, TK, p, shops, a1, today, act, veh } = await world();
+  const F = '/api/erp/finance';
+  const debtA = async () => (await ok(call(app, 'GET', '/api/erp/sales/agents', b), 'agents')).find((x) => x.id === a1).balance;
+  const pl = (code) => db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM pnl_entries WHERE code = ?').get(code).a;
+  const send = (lines) => call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, lines });
+  // no 1-narx — no sale to the agent
+  await ok(putPrice(app, b, p[1], 'a', null), 'off');
+  await bad(send([{ productId: p[1], reserveQty: 1 }]), /1-narx belgilanmagan/);
+  await ok(putPrice(app, b, p[1], 'a', 8000), 'on again');
+  const l = await ok(send([{ productId: p[0], reserveQty: 20 }]), 'load');
+  assert.deepEqual([l.lines[0].price1, l.sum1], [7000, 140000]);
+  await bad(putPrice(app, b, p[0], 'a', 7500), /yo'lda mahsulot bor \(Ali\)/); // on its way
+  assert.equal(await debtA(), 0);
+  await ok(call(app, 'POST', `/api/erp/sales/loads/${l.id}/accept`, TA, {}), 'accept');
+  assert.deepEqual([await debtA(), pl('sales_revenue'), pl('cogs')], [140000, 140000, 100000]);
+  await bad(putPrice(app, b, p[0], 'a', 7500), /Ali/);
+  await bad(call(app, 'POST', `/api/erp/sales/vehicles/${veh().id}/agent`, b, { agentId: null }), /omborga qaytarilsin/);
+  const pt = (await ok(call(app, 'GET', '/api/erp/sales/price-types', b), 'pt')).list.find((x) => x.name === 'Agent narx').id;
+  await bad(call(app, 'DELETE', `/api/erp/sales/price-types/${pt}`, b), /Ali/);
+  assert.equal(priceFor(db, p[0], { agentId: a1 }).price, 7000, 'the refused changes left nothing');
+  // what the agent sells at does not matter to the company; card money pays the agent's debt
+  await ok(act({ kind: 'sale', customerId: shops[0], lines: [{ productId: p[0], qty: 10 }] }), 'sale');
+  const pay = await ok(act({ kind: 'payment', customerId: shops[0], payment: { cash: 40000, card: 30000 } }), 'payment');
+  assert.deepEqual([await debtA(), pl('sales_revenue'), pl('cogs')], [110000, 140000, 100000]);
+  const ds = dashSales(db, { from: today, to: today });
+  assert.deepEqual(ds.lines.map((x) => [x.t, x.customer_type, x.customer, x.sum, x.profit]), [['sale', 'Agent', 'Ali', 140000, 40000]]);
+  assert.equal(dashStock(db).total, 180 * 5000, 'what is in the vehicle is sold');
+  const db1 = dashBalance(db);
+  assert.ok(JSON.stringify(db1).includes('110000') && !JSON.stringify(db1).includes("Do'kon"), 'the agent owes, not the shop');
+  const tr = await ok(call(app, 'GET', `/api/erp/sales/reports/agent-trade?from=${today}&to=${today}`, b), 'trade');
+  assert.deepEqual([tr.rows[0].label, tr.rows[0].sale, tr.rows[0].cogs, tr.rows[0].profit], ['Ali', 140000, 100000, 40000]);
+  const ag = (await ok(call(app, 'GET', `/api/erp/sales/reports/sales?from=${today}&to=${today}&group=agent`, b), 'agent side')).rows[0];
+  assert.equal(ag.profit, 10 * 3000, "the agent's own profit: 2-narx − 1-narx");
+  // Agent to'lovi at the till lowers the debt and the cash they hold
+  const type = db.prepare("SELECT id FROM cash_types WHERE name = 'Agent to''lovi'").get().id;
+  const main = db.prepare('SELECT id FROM cashboxes WHERE is_main = 1').get().id;
+  const naqd = db.prepare("SELECT id FROM payment_methods WHERE name = 'Naqd'").get().id;
+  await ok(call(app, 'POST', `${F}/cash/tx`, b, { typeId: type, cashboxId: main, methodId: naqd, amount: 60000, partyId: a1 }), 'tx');
+  const box = () => db.prepare("SELECT COALESCE(SUM(e.amount), 0) a FROM cash_entries e JOIN cashboxes c ON c.id = e.cashbox_id WHERE c.kind = 'agent'").get().a;
+  assert.deepEqual([await debtA(), box()], [50000, 0], '20 000 of it was their own money');
+  // the leader cancels the payment: the card money is owed again
+  await ok(call(app, 'POST', `/api/erp/sales/actions/${pay.id}/cancel`, b, { reason: 'xato' }), 'cancel');
+  assert.deepEqual([await debtA(), box()], [120000, 0]);
+  // a loss the company takes: off the agent's account at the 1-narx, the company's at cost
+  const reason = (await ok(call(app, 'GET', '/api/erp/sales/my/reasons', TA), 'reasons')).find((x) => x.charge !== 'staff');
+  await ok(call(app, 'POST', '/api/erp/sales/my/writeoff', TA, { reasonId: reason.id, lines: [{ productId: p[0], qty: 2, place: 'clean' }] }), 'writeoff');
+  assert.deepEqual([await debtA(), pl('sales_revenue'), pl('cogs')], [106000, 126000, 90000]);
+  // the rest goes back: the vehicle is empty, the price may change; the next load is at the new one
+  const r = await ok(call(app, 'POST', '/api/erp/sales/my/return', TA, {}), 'return');
+  await ok(call(app, 'POST', `/api/erp/sales/returns/${r.id}/accept`, TK, {}), 'accepted');
+  assert.deepEqual([await debtA(), pl('sales_revenue'), pl('cogs')], [50000, 70000, 50000]);
+  await ok(putPrice(app, b, p[0], 'a', 7500), 'empty now');
+  const l2 = await ok(send([{ productId: p[0], reserveQty: 2 }]), 'load 2');
+  await ok(call(app, 'POST', `/api/erp/sales/loads/${l2.id}/accept`, TA, {}), 'accept 2');
+  const st = await ok(call(app, 'GET', '/api/erp/sales/my/statement', TA), 'statement');
+  assert.equal(st.balance, 65000);
+  const ch = st.rows.filter((x) => x.kind === 'price' && x.prices.some((y) => y.product === 'Qatiq'));
+  assert.deepEqual(ch.map((x) => x.prices.map((y) => [y.old, y.price])), [[[null, 7000]], [[7000, 7500]]]);
+  assert.deepEqual(st.rows[st.rows.length - 1].lines, [{ product: 'Qatiq', unit: 'dona', qty: 2, price: 7500 }]);
+  assert.equal(st.rows[st.rows.length - 1].balance, 65000);
+  // goods do not enter a vehicle past the load
+  await bad(call(app, 'POST', '/api/erp/docs', b, { type: 'transfer', from: { warehouseId: 1 }, to: { warehouseId: veh().warehouse_id }, direct: true, lines: [{ productId: p[0], qty: 1 }] }), /yuklama orqali/);
+});
+
+test('shop prices: the agent sets them inside the range, the standard price by one button; orders, sales and returns take the price of the moment', async () => {
+  const { app, b, db, ok, bad, add, TA, TK, p, shops, today, order, load, visit, act, debt } = await world();
+  const url = (id) => `/api/erp/sales/my/shops/${id}/prices`;
+  await bad(call(app, 'PUT', '/api/erp/sales/price2', b, { items: [{ productId: p[0], min: 11000, price: 10000, max: 12000, onSale: true }] }), /standart narx/);
+  await ok(call(app, 'PUT', '/api/erp/sales/price2', b, { items: [{ productId: p[0], min: 8000, price: 10000, max: 12000, onSale: true }] }), 'range');
+  const l0 = await ok(call(app, 'GET', url(shops[0]), TA), 'list');
+  assert.deepEqual(l0.products.filter((x) => x.id === p[0]).map((x) => [x.price1, x.min, x.max, x.standard, x.own, x.price]), [[7000, 8000, 12000, 10000, null, 10000]]);
+  const set = (id, price, t = TA) => call(app, 'PUT', url(id), t, { items: [{ productId: p[0], price }] });
+  await bad(set(shops[0], 7900), /8000 – 12000/);
+  await bad(set(shops[0], 12001), /oralig'ida/);
+  // an order keeps no price: 5 × 10 000, after the change 5 × 12 000
+  await ok(order(shops[0], 5, TK, { confirm: true }), 'order');
+  const sum = async () => (await ok(call(app, 'GET', '/api/erp/sales/my', TA), 'my')).shops.find((s) => s.id === shops[0]).orders.find((o) => o.delivery_date === today).total_sum;
+  assert.equal(await sum(), 50000);
+  await ok(set(shops[0], 12000), 'dearer');
+  assert.equal(await sum(), 60000);
+  await load(5, 5);
+  assert.equal((await ok(visit({ customerId: shops[0], sale: [{ productId: p[0], qty: 5 }] }), 'visit')).sale_sum, 60000);
+  // another shop keeps the standard price; a return is at the price of now, not of the sale
+  assert.equal((await ok(act({ kind: 'sale', customerId: shops[1], lines: [{ productId: p[0], qty: 1 }] }), 'B')).sum, 10000);
+  await ok(set(shops[1], 9000), 'cheaper');
+  await ok(act({ kind: 'return', customerId: shops[1], lines: [{ productId: p[0], qty: 1 }] }), 'return');
+  assert.equal(debt(shops[1]), 1000);
+  // the standard price for all, one product by hand; the range moves a price left outside it
+  const st = await ok(call(app, 'PUT', url(shops[2]), TA, { standard: true, items: [{ productId: p[1], price: 9500 }] }), 'standard');
+  assert.deepEqual(st.products.map((x) => [x.id, x.own]).sort((x, y) => x[0] - y[0]), [[p[0], 10000], [p[1], 9500]]);
+  await ok(call(app, 'PUT', '/api/erp/sales/price2', b, { items: [{ productId: p[0], min: 8000, price: 10000, max: 11000, onSale: true }] }), 'a lower maximum');
+  assert.equal(priceFor(db, p[0], { customerId: shops[0] }).price, 11000);
+  // back to the standard one; only the shop's own agent; the panel sees the changes
+  assert.equal((await ok(set(shops[0], null), 'clear')).products.find((x) => x.id === p[0]).price, 10000);
+  add('ag2', 'agent', 'Vali');
+  await bad(set(shops[0], 9000, await login(app, 'ag2', 'pass1234')), /biriktirilmagan/);
+  const log = (await ok(call(app, 'GET', `/api/erp/sales/shops/${shops[0]}/prices`, b), 'panel')).log;
+  assert.deepEqual(log.map((x) => [x.old_price, x.new_price]), [[11000, 10000], [10000, 12000]]);
 });
 
 test('an old database: the visits table learns to be cancelled, nothing is lost', async () => {

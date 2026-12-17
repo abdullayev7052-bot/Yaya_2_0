@@ -48,6 +48,7 @@ test('a pack product marked for sale goes on an agent load, is sold to a shop an
   const pail = (await ok(call(app, 'POST', '/api/erp/products', b, { name: "Bo'sh paqir 8 kg", kind: 'pack', unit: 'dona', forSale: true }), 'pail')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: packWh }, lines: [{ productId: pail, qty: 50, unitCost: 4000 }] }), 'opening');
   await ok(putPrice(app, b, pail, 'base', 7000), 'price');
+  await ok(putPrice(app, b, pail, 'a', 6000), '1-narx');
   const shop = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'A', agentId: a1 }), 'shop')).id;
   await ok(call(app, 'POST', '/api/erp/sales/vehicles', b, { name: 'Damas', agentId: a1 }), 'veh');
   const l = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, lines: [{ productId: pail, reserveQty: 10 }] }), 'load');

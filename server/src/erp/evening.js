@@ -4,17 +4,20 @@
 //   o'tgan" until a reprocessor takes them); the storekeeper accepts or rejects the
 //   whole return. Until then it is "qabul kutilmoqda" and stays in the vehicle;
 // - the agent hands cash over (all or part); the cashier accepts (main cashbox) or
-//   rejects (it stays in the agent's cashbox);
+//   rejects (it stays in the agent's cashbox); accepted cash lowers the agent's debt;
 // - the agent writes goods off their own vehicle with a reason (Hisobdan chiqarish);
-//   a reason "at the worker's fault" goes to the agent's own balance.
+//   at the agent's fault nothing changes (they bought the goods and still owe the 1-narx);
+//   otherwise the company takes them back at the 1-narx and the loss is its own.
 //
 // The agent's balance (party_type 'agent') is apart from the cashbox and wages and
-// is not shown with today's work; only a writeoff at the agent's fault changes it.
+// is not shown with today's work. It is what the agent owes for goods at the 1-narx, less
+// what they gave back and paid (agentacc.js).
 import { randomUUID } from 'node:crypto';
 import { StockError, createDoc, getDoc, placeOf, nextNumber, pnl, postDoc, reasonLine, lossPnl, r3, rejectDoc, takeOut } from './stock.js';
 import { stageByCode } from './stages.js';
 import { ensureAgentCashbox } from './sales.js';
 import { openVisits, vehicleFree } from './band.js';
+import { agentParty, bookAgentDoc, price1Log } from './agentacc.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -123,7 +126,10 @@ export function decideReturn(db, id, accept, reason, { actor }) {
   db.transaction(() => {
     for (const did of r.doc_ids) {
       if (getDoc(db, did).status !== 'sent') continue;
-      if (accept) postDoc(db, did, actor); else rejectDoc(db, did, actor, reason || 'Omborchi rad etdi');
+      if (accept) {
+        postDoc(db, did, actor);
+        bookAgentDoc(db, did, e.agent_id, 'return', { kind: 'load_return', note: `Omborga qaytarish №${e.number}` });
+      } else rejectDoc(db, did, actor, reason || 'Omborchi rad etdi');
     }
     db.prepare("UPDATE sales_evenings SET status = ?, decided_by = ?, decided_at = datetime('now'), reject_reason = ? WHERE id = ?")
       .run(accept ? 'accepted' : 'rejected', actor, accept ? null : (reason || 'Omborchi rad etdi'), id);
@@ -179,6 +185,7 @@ export function decideCash(db, id, accept, reason, { actor, userId }) {
     const ins = db.prepare('INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at) VALUES (?, ?, ?, ?, ?, ?, ?)');
     ins.run(box, -h.amount, naqd, docId, 'move', 'Kassaga topshirildi', at);
     ins.run(main, h.amount, naqd, docId, 'move', `Agent: ${userName(db, h.agent_id)}`, at);
+    agentParty(db, h.agent_id, -h.amount, 'cash', docId, 'Naqd topshirildi', at);
     db.prepare("UPDATE sales_handovers SET status = 'accepted', doc_id = ?, decided_by = ?, decided_at = datetime('now') WHERE id = ?").run(docId, actor, id);
   })();
   return handRow(db, db.prepare('SELECT * FROM sales_handovers WHERE id = ?').get(id));
@@ -186,8 +193,9 @@ export function decideCash(db, id, accept, reason, { actor, userId }) {
 
 // ---------------------------------------------------------------- the agent's writeoff
 // From the agent's own vehicle: lines [{productId, qty, place: 'clean'|'expired'}] and
-// a warehouse reason. A reason charged to the worker goes to the agent's balance;
-// otherwise it is the company's expense (the reason's category).
+// a warehouse reason. A reason charged to the worker: the agent's own loss (the goods are
+// already on their account at the 1-narx); otherwise they come off the account and are the
+// company's expense at cost (the reason's category).
 export function agentWriteoff(db, input, { actor, userId }) {
   const b = input ?? {};
   const uuid = String(b.uuid || randomUUID()).slice(0, 80);
@@ -214,9 +222,11 @@ export function agentWriteoff(db, input, { actor, userId }) {
       total += takeOut(db, ctx, { productId: l.productId, h: { warehouseId: l.wh }, qty: l.qty, lineId, kind: 'writeoff' }).reduce((a, t) => a + t.cost, 0);
     });
     total = r2(total);
-    if (reason.charge === 'staff') db.prepare("INSERT INTO party_entries (party_type, party_id, amount, kind, doc_id, note, at) VALUES ('agent', ?, ?, 'writeoff', ?, ?, ?)").run(userId, total, docId, reason.name, at);
-    else lossPnl(db, ctx, reason, 'warehouse', total, `Agent: ${reason.name}`);
     db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ? WHERE id = ?").run(actor, at, docId);
+    if (reason.charge !== 'staff') {
+      bookAgentDoc(db, docId, userId, 'return', { kind: 'writeoff', note: `Agent hisobdan chiqardi: ${reason.name}` });
+      lossPnl(db, ctx, reason, 'warehouse', total, `Agent: ${reason.name}`);
+    }
     return getDoc(db, docId);
   })();
 }
@@ -268,8 +278,12 @@ export function eveningDay(db, day) {
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-// The agent's own account (read-only): only a writeoff at the agent's fault changes it.
-export const AGENT_KINDS = { writeoff: 'Hisobdan chiqarish (xodim aybi bilan)' };
+// The agent's own account (read-only), at the 1-narx; a change of the 1-narx is a line too.
+export const AGENT_KINDS = {
+  load: 'Yuklama (1-narxda)', load_return: 'Omborga qaytarish (1-narxda)', return_undo: 'Qaytarish bekor qilindi', cash: 'Naqd topshirildi',
+  shop_payment: "Do'kon kompaniyaga to'ladi (karta / bank)", cash_back: "Bekor qilingan to'lov: pul agentga qaytdi", cash_in: "Kassaga to'lov", cash_out: 'Kassadan berildi',
+  writeoff: 'Hisobdan chiqarish (kompaniya hisobiga)', balance_set: "Balans o'rnatildi", reversal: 'Bekor qilindi', price: "1-narx o'zgardi",
+};
 export function agentStatement(db, agentId, { from, to } = {}) {
   const where = ["party_type = 'agent'", 'party_id = ?']; const args = [agentId];
   const before = from ? r2(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'agent' AND party_id = ? AND date(at, '+5 hours') < ?").get(agentId, from).a) : 0;
@@ -277,6 +291,21 @@ export function agentStatement(db, agentId, { from, to } = {}) {
   if (to) { where.push("date(at, '+5 hours') <= ?"); args.push(to); }
   let run = before;
   const rows = db.prepare(`SELECT id, amount, kind, doc_id, note, at FROM party_entries WHERE ${where.join(' AND ')} ORDER BY at, id`).all(...args)
-    .map((r) => { run = r2(run + r.amount); return { ...r, kind_label: AGENT_KINDS[r.kind] ?? r.kind, balance: run }; });
+    .map((r) => { run = r2(run + r.amount);
+      const lines = ['load', 'load_return', 'return_undo', 'writeoff'].includes(r.kind) ? db.prepare('SELECT p.name AS product, p.unit, l.qty, l.price FROM doc_lines l JOIN products p ON p.id = l.product_id WHERE l.doc_id = ? ORDER BY l.sort, l.id').all(r.doc_id) : [];
+      return { ...r, kind_label: AGENT_KINDS[r.kind] ?? r.kind, balance: run, lines }; });
+  // changes of the 1-narx, in their place between the movements
+  const changes = new Map();
+  for (const g of price1Log(db, agentId)) {
+    const d = localDay(Date.parse(g.at));
+    if ((!from || d >= from) && (!to || d <= to)) changes.set(g.at, [...(changes.get(g.at) ?? []), g]);
+  }
+  for (const [at, list] of changes) {
+    const i = rows.findIndex((r) => r.at > at);
+    const prev = i < 0 ? rows[rows.length - 1] : rows[i - 1];
+    const row = { id: `p${list[0].id}`, amount: 0, kind: 'price', kind_label: AGENT_KINDS.price, doc_id: null, at, note: list[0].by ?? null, lines: [],
+      prices: list.map((g) => ({ product: g.product, old: g.old_price, price: g.new_price })), balance: prev?.balance ?? before };
+    if (i < 0) rows.push(row); else rows.splice(i, 0, row);
+  }
   return { before, rows, after: run, balance: agentBalance(db, agentId) };
 }

@@ -7,6 +7,7 @@ import { permsOf } from '../permissions.js';
 import { getSetting, setSetting } from '../settings.js';
 import { StockError } from './stock.js';
 import { dropPriceTarget } from './prices.js';
+import { vehicleHolds } from './agentacc.js';
 
 const str = (v, max = 200) => (v == null ? null : String(v).trim().slice(0, max) || null);
 const numOrNull = (v) => (v === '' || v == null ? null : Number.isFinite(Number(v)) ? Number(v) : NaN);
@@ -78,6 +79,8 @@ export function listAgents(db) {
     const cb = ensureAgentCashbox(db, id);
     const v = db.prepare('SELECT id, name, plate FROM vehicles WHERE agent_id = ? AND active = 1').get(id);
     return { ...u, vehicle: v ?? null, cashbox_id: cb, cash: cashBalance(db, cb),
+      // what they owe the company (goods at the 1-narx less returns and payments)
+      balance: r2(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type IN ('agent', 'staff') AND party_id = ?").get(id).a),
       shops: db.prepare('SELECT COUNT(*) n FROM customers WHERE agent_id = ? AND active = 1').get(id).n };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -166,6 +169,9 @@ export function setVehicleAgent(db, vehicleId, userId, actor) {
   if ((v.agent_id ?? null) === (userId ?? null)) return;
   const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
   const close = (vid) => {
+    // the goods are on the account of the agent who loaded them
+    const cur = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(vid);
+    if (cur.agent_id && vehicleHolds(db, cur)) fail(`"${cur.name}": mashinada yoki yo'lda mahsulot bor — avval omborga qaytarilsin`);
     db.prepare('UPDATE vehicle_agents SET to_at = ? WHERE vehicle_id = ? AND to_at IS NULL').run(now, vid);
     const w = db.prepare('SELECT warehouse_id FROM vehicles WHERE id = ?').get(vid).warehouse_id;
     db.prepare('DELETE FROM warehouse_keepers WHERE warehouse_id = ?').run(w);

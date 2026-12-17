@@ -15,7 +15,7 @@
 //   confirmed only in full; a short one stays waiting and its quantities are changed by
 //   hand. Only confirmed orders are loaded; once in a load nobody changes the order.
 import { randomUUID } from 'node:crypto';
-import { StockError, r3 } from './stock.js';
+import { StockError, r2, r3 } from './stock.js';
 import { agentMay, agentSettings, priceFor, salesSettings, sellable } from './sales.js';
 import { pricesFor } from './prices.js';
 import { agentDay } from './visits.js';
@@ -221,7 +221,13 @@ const ORDER_SELECT = `SELECT o.*, c.name AS shop, c.region, COALESCE(u.name, u.l
 const withLines = (db, o) => {
   const lines = db.prepare(`SELECT l.product_id, p.name AS product, p.unit, l.qty, l.suggested FROM sales_order_lines l JOIN products p ON p.id = l.product_id
     WHERE l.order_id = ? ORDER BY l.sort, l.id`).all(o.id);
-  return { ...o, confirmed: !!o.confirmed_at, lines, total: r3(lines.reduce((a, l) => a + l.qty, 0)), production_day: productionDay(db, o.delivery_date), lock_at: lockLocal(db, o.delivery_date), locked: isLocked(db, o.delivery_date) };
+  // an order holds no price: while it is open it is worth the shop's prices of today
+  const open = ['new', 'loaded'].includes(o.status);
+  if (open) {
+    const pr = pricesFor(db, { customerId: o.customer_id });
+    for (const l of lines) { l.price = pr.get(l.product_id) ?? null; l.sum = l.price == null ? null : r2(l.price * l.qty); }
+  }
+  return { ...o, confirmed: !!o.confirmed_at, lines, total_sum: open ? r2(lines.reduce((a, l) => a + (l.sum ?? 0), 0)) : null, total: r3(lines.reduce((a, l) => a + l.qty, 0)), production_day: productionDay(db, o.delivery_date), lock_at: lockLocal(db, o.delivery_date), locked: isLocked(db, o.delivery_date) };
 };
 export function orderDetail(db, id) {
   const o = db.prepare(`${ORDER_SELECT} WHERE o.id = ?`).get(id);

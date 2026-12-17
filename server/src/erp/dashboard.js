@@ -12,6 +12,7 @@
 import { commonPlaces, commonStore, milkWarehouse, r2, r3 } from './stock.js';
 import { listCounterparties } from './counterparties.js';
 import { CASH_ROLES } from './cash.js';
+import { agentTradeLines } from './agentacc.js';
 
 const EPS = 0.0005;
 const day = (col) => `date(${col}, '+5 hours')`;
@@ -123,7 +124,8 @@ export function dashProduction(db, { from, to }) {
 // ---------------------------------------------------------------- 2. warehouses (now)
 export function dashStock(db) {
   const who = people(db);
-  const whs = db.prepare('SELECT id, name, kind, is_stage, stage_type, stage_code, sort, active FROM warehouses').all();
+  // goods in an agent's vehicle are sold to the agent (1-narx): not the company's stock
+  const whs = db.prepare("SELECT id, name, kind, is_stage, stage_type, stage_code, sort, active FROM warehouses WHERE kind <> 'vehicle'").all();
   const rank = (w) => (w.kind === 'vehicle' ? 3 : w.kind === 'expired' || w.stage_code === 'returns' ? 4 : w.stage_code === 'finished' ? 2.5 : w.is_stage ? 2 : 1);
   whs.sort((a, b) => rank(a) - rank(b) || (a.sort ?? 0) - (b.sort ?? 0) || a.id - b.id);
   const stock = db.prepare(`SELECT m.warehouse_id, m.holder_id, m.product_id, p.name AS product, p.unit, p.kind, SUM(m.qty) AS qty, SUM(m.cost) AS cost
@@ -188,7 +190,7 @@ export function dashSales(db, { from, to }) {
   const lines = db.prepare(`SELECT d.type, d.number, d.doc_date, d.customer_id, d.person_id, d.created_by_id, d.source, d.note AS dnote,
       l.product_id, p.name AS product, p.unit, l.qty, l.price, l.unit_cost, l.meta
     FROM docs d JOIN doc_lines l ON l.doc_id = d.id JOIN products p ON p.id = l.product_id
-    WHERE d.type IN ('sale', 'return') AND d.status = 'posted' AND ${day('d.doc_date')} BETWEEN ? AND ? ORDER BY d.doc_date, l.sort`).all(from, to)
+    WHERE d.type IN ('sale', 'return') AND d.status = 'posted' AND COALESCE(d.source, '') NOT IN ('visit', 'direct') AND ${day('d.doc_date')} BETWEEN ? AND ? ORDER BY d.doc_date, l.sort`).all(from, to)
     .map((x) => {
       const meta = J(x.meta);
       const ret = x.type === 'return';
@@ -203,6 +205,14 @@ export function dashSales(db, { from, to }) {
         customer_type: x.customer_id ? "Do'kon" : 'Mijoz', seller: who(x.created_by_id) ?? '—', at: x.doc_date, doc: docLabel(x.type, x.number),
       };
     });
+  // the agents: what they loaded and gave back, at the 1-narx (what they sell to shops is theirs)
+  for (const x of agentTradeLines(db, { from, to })) {
+    const ret = x.dir === 'return'; const kind = !ret ? null : x.expired ? 'expired' : 'clean';
+    const sum = r2(x.qty * x.price); const cost = r2(x.qty * x.unit_cost);
+    lines.push({ t: ret ? 'return' : 'sale', kind, kind_label: kind === 'clean' ? 'Toza' : kind === 'expired' ? "Muddati o'tgan" : null, product_id: x.product_id, product: x.product, unit: x.unit,
+      qty: r3(x.qty), price: r2(x.price), sum, cost, profit: r2(sum - cost), customer: x.agent ?? `Agent #${x.agent_id}`, customer_type: 'Agent', seller: who(x.created_by_id) ?? '—', at: x.at, doc: docLabel(x.type, x.number) });
+  }
+  lines.sort((a, b) => String(a.at).localeCompare(String(b.at)));
   const tot = (rows) => ({ qty: r3(rows.reduce((a, x) => a + x.qty, 0)), sum: r2(rows.reduce((a, x) => a + x.sum, 0)), cost: r2(rows.reduce((a, x) => a + x.cost, 0)) });
   const sale = tot(lines.filter((x) => x.t === 'sale'));
   const ret = tot(lines.filter((x) => x.t === 'return'));
@@ -251,9 +261,8 @@ export function dashPnl(db, { from, to }) {
 export function dashBalance(db) {
   const stock = dashStock(db);
   const parties = listCounterparties(db).map((c) => ({ name: c.name, group: c.roles.map((r) => CASH_ROLES[r] ?? r).join(', ') || 'Kontragent', balance: r2(c.balance) }));
-  const shops = db.prepare(`SELECT c.name, ROUND(c.opening_balance + COALESCE((SELECT SUM(amount) FROM party_entries p WHERE p.party_type = 'customer' AND p.party_id = c.id), 0), 2) AS balance
-    FROM customers c`).all().map((c) => ({ name: c.name, group: "Do'kon", balance: r2(c.balance) }));
-  const all = [...parties, ...shops].filter((x) => Math.abs(x.balance) >= 0.01);
+  // shops owe their agents, not the company: the company's receivable is the agents' balance
+  const all = parties.filter((x) => Math.abs(x.balance) >= 0.01);
   const debtors = all.filter((x) => x.balance > 0).sort((a, b) => b.balance - a.balance);
   const creditors = all.filter((x) => x.balance < 0).map((x) => ({ ...x, balance: r2(-x.balance) })).sort((a, b) => b.balance - a.balance);
   const cashboxes = db.prepare("SELECT id, name, is_main FROM cashboxes WHERE active = 1 AND COALESCE(kind, '') <> 'agent' ORDER BY is_main DESC, name").all()

@@ -373,6 +373,8 @@ export function revalueLot(db, ctx, lotId, amount, depth = 0) {
   for (const x of onHand) {
     const c = r2(per * x.q);
     insertMove(db, ctx, { productId: lot.product_id, lotId, h: x.warehouse_id ? { warehouseId: x.warehouse_id } : { userId: x.holder_id }, qty: 0, cost: c, kind: 'reval' });
+    // in an agent's vehicle: already sold to them, so the company's result changes too
+    if (x.warehouse_id && db.prepare('SELECT 1 FROM vehicles WHERE warehouse_id = ? OR expired_warehouse_id = ?').get(x.warehouse_id, x.warehouse_id)) pnl(db, ctx, 'cost_variance', c, `Partiya ${lot.number}: agentga sotilgan qismi`);
     rest -= c;
   }
   for (const ch of children) {

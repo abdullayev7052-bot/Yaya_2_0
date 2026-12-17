@@ -21,7 +21,9 @@ export function overview(db, perms, day = todayLocal()) {
 
   if (can('stock.view_all')) {
     const rows = db.prepare(`SELECT p.kind, m.product_id, p.name, p.unit, m.warehouse_id, m.holder_id, SUM(m.qty) AS q, SUM(m.cost) AS c
-      FROM stock_moves m JOIN products p ON p.id = m.product_id GROUP BY m.product_id, m.warehouse_id, m.holder_id HAVING ABS(SUM(m.qty)) > ${EPS}`).all();
+      FROM stock_moves m JOIN products p ON p.id = m.product_id
+      WHERE m.warehouse_id IS NULL OR m.warehouse_id NOT IN (SELECT id FROM warehouses WHERE kind = 'vehicle') -- sold to the agent
+      GROUP BY m.product_id, m.warehouse_id, m.holder_id HAVING ABS(SUM(m.qty)) > ${EPS}`).all();
     const byKind = {};
     for (const r of rows) {
       const k = (byKind[r.kind] ??= { qty: 0, cost: 0, items: 0 });

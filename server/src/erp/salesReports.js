@@ -1,8 +1,8 @@
 // Sales reports (stage 11.6), all from the documents of visits:
 // - order ↔ sale: what each shop ordered, what it got, the difference (and the
 //   system's suggestion, once the suggestion rule exists);
-// - sales by agent / vehicle / shop / product: sold, returned, paid, net, and —
-//   for those who see costs — cost of goods and profit;
+// - sales by agent / vehicle / shop / product: sold, returned, paid, net, and the agent's own
+//   cost (1-narx) and profit (2-narx − 1-narx); the company's result is agentTrade (agentacc.js);
 // - shops' debts: per agent, the total and each shop (no debt "by vehicle");
 // - a shop's statement (akt-sverka); returns by shop and product; shop analytics.
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -19,7 +19,7 @@ function visitLines(db, { from, to, agentId, customerId }) {
   if (customerId) { where.push('v.customer_id = ?'); args.push(Number(customerId)); }
   const visits = db.prepare(`SELECT v.*, c.name AS shop, c.region, ve.name AS vehicle FROM sales_visits v JOIN customers c ON c.id = v.customer_id
     LEFT JOIN vehicles ve ON ve.id = v.vehicle_id WHERE ${where.join(' AND ')} ORDER BY v.day, v.id`).all(...args);
-  const lines = db.prepare(`SELECT l.product_id, p.name AS product, p.unit, l.qty, COALESCE(l.price, 0) AS price, COALESCE(l.unit_cost, 0) AS unit_cost
+  const lines = db.prepare(`SELECT l.product_id, p.name AS product, p.unit, l.qty, COALESCE(l.price, 0) AS price, COALESCE(l.price1, 0) AS unit_cost
     FROM doc_lines l JOIN products p ON p.id = l.product_id WHERE l.doc_id = ?`);
   // ordinary (out of the route) sales, returns and payments: the same rows, not counted as a visit
   const dw = ["d.source = 'direct'", "d.status = 'posted'", "json_extract(d.meta, '$.day') BETWEEN ? AND ?"]; const da = [from, to];

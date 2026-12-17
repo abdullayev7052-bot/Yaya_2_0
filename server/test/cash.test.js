@@ -84,10 +84,11 @@ test("Kassa: agent cashboxes are not company cashboxes; Agent to'lovi takes the 
   const agent = Number(db.prepare("INSERT INTO users (login, name, role_id, password_hash, active) VALUES ('agentx', 'Agent X', ?, 'x', 1)").run(role).lastInsertRowid);
   const box = Number(db.prepare("INSERT INTO cashboxes (name, kind, user_id) VALUES ('Agent X — agent kassasi', 'agent', ?)").run(agent).lastInsertRowid);
   db.prepare("INSERT INTO cash_entries (cashbox_id, amount, method_id, kind, at) VALUES (?, 70000, ?, 'sale', datetime('now'))").run(box, naqd);
+  db.prepare("INSERT INTO party_entries (party_type, party_id, amount, kind, at) VALUES ('agent', ?, 70000, 'load', datetime('now'))").run(agent);
   assert.ok(!(await call(app, 'GET', `${F}/cashboxes`, b)).body.some((c) => c.id === box), 'not in Kassalar');
   assert.ok(!(await call(app, 'GET', `${F}/cash`, b)).body.boxes.some((c) => c.id === box));
   const ag = (await call(app, 'GET', `${F}/cash/parties?role=agent`, b)).body.find((x) => x.id === agent);
-  assert.equal(ag.balance, 70000, 'the cash they hold is owed');
+  assert.equal(ag.balance, 70000, 'what they owe for goods; the cash they hold is not added');
   const type = db.prepare("SELECT id FROM cash_types WHERE name = 'Agent to''lovi'").get().id;
   const r = (await call(app, 'POST', `${F}/cash/tx`, b, { typeId: type, cashboxId: main, methodId: naqd, amount: 50000, partyId: agent })).body;
   assert.deepEqual([r.balance_before, r.balance_after], [70000, 20000]);

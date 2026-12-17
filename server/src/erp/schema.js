@@ -763,6 +763,27 @@ CREATE TABLE IF NOT EXISTS agent_prices (
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_by TEXT
 );
+-- A shop's own 2-narx, set by its agent inside the company's range (no row: the standard price).
+CREATE TABLE IF NOT EXISTS shop_prices (
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  price REAL NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_by TEXT,
+  PRIMARY KEY (customer_id, product_id)
+);
+-- Every change of a price: 'agent' (the 1-narx of an agent), 'shop' (a shop's 2-narx).
+CREATE TABLE IF NOT EXISTS price_log (
+  id INTEGER PRIMARY KEY,
+  scope TEXT NOT NULL CHECK (scope IN ('agent','shop')),
+  ref_id INTEGER NOT NULL,
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  old_price REAL,
+  new_price REAL,
+  at TEXT NOT NULL,
+  by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_price_log ON price_log(scope, ref_id, at);
 -- Per-agent rules set by the company: the credit limit (only warns the admin) and
 -- whether the shop return limit applies to this agent.
 CREATE TABLE IF NOT EXISTS agent_settings (
@@ -918,6 +939,7 @@ export function setupErp(db, addColumn) {
   // Sales (stage 4): the customer of a sale / return / payment, and the price of a line.
   addColumn('docs', 'customer_id', 'INTEGER REFERENCES customers(id)');
   addColumn('doc_lines', 'price', 'REAL');
+  addColumn('doc_lines', 'price1', 'REAL'); // the agent's 1-narx when they sold to / took back from a shop
   // Finance (stage 6): the vendor of a purchase / payment; each person's fixed salary,
   // the day of the month it is earned, and since when (no back pay before that).
   addColumn('docs', 'vendor_id', 'INTEGER REFERENCES vendors(id)');
