@@ -685,7 +685,9 @@ test('the return limit is the last visit; the suggestion; shops not visited for 
   const un = async (days) => (await ok(call(app, 'GET', `/api/erp/sales/reports/unvisited?days=${days}`, b), 'unvisited')).rows.map((r) => [r.shop, r.last_visit]);
   assert.deepEqual((await un(3)).filter((r) => r[1]), [['A', plusDays(today, -4)]]);
   assert.equal((await un(5)).filter((r) => r[1]).length, 0);
-  assert.deepEqual((await un(3)).map((r) => r[0]).sort(), ['A', 'B', 'C'], 'B and C were never visited');
+  assert.deepEqual((await un(3)).map((r) => r[0]), ['A'], 'B and C were added today');
+  db.prepare("UPDATE customers SET created_at = datetime('now', '-6 days') WHERE id = ?").run(shops[1]);
+  assert.deepEqual((await un(5)).map((r) => r[0]), ['B'], 'never visited, added six days ago');
 });
 
 test('an old database: the visits table learns to be cancelled, nothing is lost', async () => {

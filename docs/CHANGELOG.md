@@ -10,7 +10,14 @@ Eng yangisi tepada. Qavs ichida Android `versionCode`.
 - Har agentga alohida ruxsatlar; tashrif, sotuv, qaytarish va to'lovni bekor qilish.
 - Omborga qisman qaytarish; bugungi tashriflar yopilmaguncha qaytarib bo'lmaydi.
 - Buyurtma tavsiyasi va borilmagan do'konlar hisoboti.
-- Hali yo'q: paneldagi va telefondagi sahifalar.
+- Hali yo'q: telefondagi sahifalar.
+
+### Panel sahifalari
+- Agent → Buyurtmalarni tasdiqlash: mahsulotlar bo'yicha yetishmovchilik, do'konlar bo'yicha miqdorni o'zgartirish, yetmagani qizil, birma-bir yoki yetadiganlarining hammasini tasdiqlash, tasdiqni olish. Omborchi va rahbar uchun.
+- Agent → Agent ruxsatlari: har agentga 11 ta ruxsat, qaytarish va qarz limiti.
+- Agent → Amallar tarixi: tashrif, sotuv, qaytarish, to'lov va buyurtmalar, sababi bilan bekor qilish.
+- Agent → Borilmagan do'konlar: 3, 5, 7 yoki istalgan kun. Hali borilmagan do'kon qo'shilgan kunidan hisoblanadi.
+- Agentga sotuv: buyurtma miqdori tasdiqlangan buyurtmalardan olinadi, qo'lda faqat zaxira yoziladi. Qaytarishda yakunlanmagan tashriflar va band mahsulot ko'rinadi.
 
 ## Quyilmaydigan mahsulot (Bochkaga) uchun partiya, 2026-12-17
 - Tex kartasida Quyish / Qadoqlash bo'lmagan tayyor mahsulotni texnolog yakunlaganda partiya o'zi ochiladi: keyingi bosqich sonini yozadi, omborchi qabul qiladi. Qabulgacha u sotilmaydi, Qoldiqlarda "ochiq partiyada" deb turadi.

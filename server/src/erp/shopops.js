@@ -173,6 +173,6 @@ export function unvisitedShops(db, { days = 3, agentId } = {}) {
     FROM customers c LEFT JOIN users u ON u.id = c.agent_id WHERE ${where.join(' AND ')}`).all(...args).map((r) => {
     const since = r.last_visit ?? r.added;
     return { ...r, days: since ? Math.round((Date.parse(today) - Date.parse(since)) / 864e5) : null, balance: r2(shopBalance(db, r.id)) };
-  }).filter((r) => !r.last_visit || r.days >= n).sort((a, b) => Number(!!a.last_visit) - Number(!!b.last_visit) || b.days - a.days);
+  }).filter((r) => r.days == null || r.days >= n).sort((a, b) => Number(!!a.last_visit) - Number(!!b.last_visit) || b.days - a.days);
   return { today, days: n, rows };
 }

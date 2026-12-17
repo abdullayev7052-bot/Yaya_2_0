@@ -119,7 +119,8 @@ Standart o'chiq: buyurtma sanasini keyinroqqa o'tkazish; tashrifni, sotuvni, qay
 2. ✅ (2026-12-17) Server: tashrif qoidalari, oddiy amallar, bekor qilish, qisman qaytarish, tarix, tavsiya, borilmaganlar
    (`visits.js`, `shopdocs.js`, `shopops.js`, `evening.js`).
 3. Server: kompaniya–agent hisobi 1-narxda (quyidagi 4–5-bosqich).
-4. Panel (va omborchiga Yaya 2.0 ilovasi): buyurtmalarni tasdiqlash, agent ruxsatlari, amallar tarixi, borilmagan do'konlar.
+4. ✅ (2026-12-17) Panel: buyurtmalarni tasdiqlash, agent ruxsatlari, amallar tarixi, borilmagan do'konlar (`admin/sales.js`).
+   Qolgani: omborchiga Yaya 2.0 ilovasida tasdiqlash ekrani.
 5. Yaya Agent ilovasi (konstruktor bo'yicha), keyin APK.
 
 Ekranlar: "Yaya Agent konstruktor" artifacti.
