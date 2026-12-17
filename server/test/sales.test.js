@@ -429,7 +429,7 @@ test('evening: the agent sends the vehicle back and the cash; storekeeper / cash
   assert.equal(day.agents[0].handed, 60000);
   // the account: 25 loaded, 14 clean + 3 expired given back, 60 000 paid (4 000 too much)
   const st3 = await ok(call(app, 'GET', '/api/erp/sales/my/statement', TA), 'statement 2');
-  assert.deepEqual(st3.rows.filter((r) => r.kind !== 'price').map((r) => r.amount).sort((x, y) => x - y), [-98000, -60000, -21000, 175000]);
+  assert.deepEqual(st3.rows.map((r) => r.amount).sort((x, y) => x - y), [-98000, -60000, -21000, 175000]);
   assert.equal(st3.balance, -4000);
   assert.equal(pl('sales_revenue'), 8 * 7000);
   assert.equal(pl('cogs'), 7 * 5000 + 8000);
@@ -798,8 +798,8 @@ test('1-narx: the company sells to the agent; it is fixed while goods are in the
   await ok(call(app, 'POST', `/api/erp/sales/loads/${l2.id}/accept`, TA, {}), 'accept 2');
   const st = await ok(call(app, 'GET', '/api/erp/sales/my/statement', TA), 'statement');
   assert.equal(st.balance, 65000);
-  const ch = st.rows.filter((x) => x.kind === 'price' && x.prices.some((y) => y.product === 'Qatiq'));
-  assert.deepEqual(ch.map((x) => x.prices.map((y) => [y.old, y.price])), [[[null, 7000]], [[7000, 7500]]]);
+  assert.ok(!st.rows.some((x) => x.kind === 'price'), 'a price is no movement of the account');
+  assert.deepEqual(st.prices.filter((x) => x.product === 'Qatiq').map((x) => [x.old, x.price]), [[null, 7000], [7000, 7500]]);
   assert.deepEqual(st.rows[st.rows.length - 1].lines, [{ product: 'Qatiq', unit: 'dona', qty: 2, price: 7500 }]);
   assert.equal(st.rows[st.rows.length - 1].balance, 65000);
   // goods do not enter a vehicle past the load

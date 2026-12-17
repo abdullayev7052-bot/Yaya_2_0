@@ -281,12 +281,12 @@ export function eveningDay(db, day) {
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-// The agent's own account (read-only), at the 1-narx; a change of the 1-narx is a line too.
+// The agent's own account (read-only), at the 1-narx: only what changes the debt.
 export const AGENT_KINDS = {
   load: 'Yuklama (1-narxda)', load_return: 'Omborga qaytarish (1-narxda)', return_undo: 'Qaytarish bekor qilindi', cash: 'Naqd topshirildi',
   expense: "Xarajat (kompaniya hisobiga)",
   shop_payment: "Do'kon kompaniyaga to'ladi (karta / bank)", cash_back: "Bekor qilingan to'lov: pul agentga qaytdi", cash_in: "Kassaga to'lov", cash_out: 'Kassadan berildi',
-  writeoff: 'Hisobdan chiqarish (kompaniya hisobiga)', balance_set: "Balans o'rnatildi", reversal: 'Bekor qilindi', price: "1-narx o'zgardi",
+  writeoff: 'Hisobdan chiqarish (kompaniya hisobiga)', balance_set: "Balans o'rnatildi", reversal: 'Bekor qilindi',
 };
 export function agentStatement(db, agentId, { from, to } = {}) {
   const where = ["party_type = 'agent'", 'party_id = ?']; const args = [agentId];
@@ -298,18 +298,8 @@ export function agentStatement(db, agentId, { from, to } = {}) {
     .map((r) => { run = r2(run + r.amount);
       const lines = ['load', 'load_return', 'return_undo', 'writeoff'].includes(r.kind) ? db.prepare('SELECT p.name AS product, p.unit, l.qty, l.price FROM doc_lines l JOIN products p ON p.id = l.product_id WHERE l.doc_id = ? ORDER BY l.sort, l.id').all(r.doc_id) : [];
       return { ...r, kind_label: AGENT_KINDS[r.kind] ?? r.kind, balance: run, lines }; });
-  // changes of the 1-narx, in their place between the movements
-  const changes = new Map();
-  for (const g of price1Log(db, agentId)) {
-    const d = localDay(Date.parse(g.at));
-    if ((!from || d >= from) && (!to || d <= to)) changes.set(g.at, [...(changes.get(g.at) ?? []), g]);
-  }
-  for (const [at, list] of changes) {
-    const i = rows.findIndex((r) => r.at > at);
-    const prev = i < 0 ? rows[rows.length - 1] : rows[i - 1];
-    const row = { id: `p${list[0].id}`, amount: 0, kind: 'price', kind_label: AGENT_KINDS.price, doc_id: null, at, note: list[0].by ?? null, lines: [],
-      prices: list.map((g) => ({ product: g.product, old: g.old_price, price: g.new_price })), balance: prev?.balance ?? before };
-    if (i < 0) rows.push(row); else rows.splice(i, 0, row);
-  }
-  return { before, rows, after: run, balance: agentBalance(db, agentId) };
+  // changes of the 1-narx are no movement of the account: apart from its lines, for the panel
+  const prices = price1Log(db, agentId).filter((g) => { const d = localDay(Date.parse(g.at)); return (!from || d >= from) && (!to || d <= to); })
+    .map((g) => ({ id: g.id, at: g.at, by: g.by ?? null, product: g.product, old: g.old_price, price: g.new_price }));
+  return { before, rows, after: run, balance: agentBalance(db, agentId), prices };
 }

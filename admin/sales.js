@@ -1299,7 +1299,7 @@ views.closing = async (v) => {
 };
 
 // The agent's own account (akt-sverka), read-only, at the 1-narx: loads, goods given back,
-// payments; a change of the 1-narx is a line too. Not shown with the day's work.
+// payments; changes of the 1-narx are a table of their own below. Not shown with the day's work.
 views['agent-statement'] = async (v) => {
   const q = hashParams();
   const id = Number(q.get('id'));
@@ -1311,9 +1311,11 @@ views['agent-statement'] = async (v) => {
     <p class="muted">Hammasi 1-narxda: yuklama qarzni oshiradi; omborga qaytarish, topshirilgan naqd, do'konning karta / bank to'lovi va qabul qilingan xarajat kamaytiradi. Musbat — agent bizga qarzdor. Agentning do'konlarga sotuvi (2-narx) bu yerga kirmaydi.</p>
     <div class="table-wrap"><table><thead><tr><th>Sana</th><th>Turi</th><th>Izoh</th><th class="num">Summa</th><th class="num">Qoldiq</th></tr></thead><tbody>
       ${f.from ? `<tr class="muted"><td colspan="4">Boshlang'ich qoldiq</td><td class="num">${fmtMoney(st.before)}</td></tr>` : ''}
-      ${st.rows.map((r) => `<tr><td>${fmtDate(r.at)}</td><td>${esc(r.kind_label)}</td><td class="muted">${esc((r.note ?? '').replace(/^user:/, ''))}${(r.lines ?? []).map((l) => `<div>${esc(l.product)}: ${fmtNum(l.qty, 3)} × ${fmtMoney(l.price)}</div>`).join('')}${(r.prices ?? []).map((p) => `<div>${esc(p.product)}: ${p.old == null ? '—' : fmtMoney(p.old)} → <b>${p.price == null ? '—' : fmtMoney(p.price)}</b></div>`).join('')}</td><td class="num">${r.kind === 'price' ? '' : `${r.amount > 0 ? '+' : ''}${fmtMoney(r.amount)}`}</td><td class="num"><b>${fmtMoney(r.balance)}</b></td></tr>`).join('')
+      ${st.rows.map((r) => `<tr><td>${fmtDate(r.at)}</td><td>${esc(r.kind_label)}</td><td class="muted">${esc((r.note ?? '').replace(/^user:/, ''))}${(r.lines ?? []).map((l) => `<div>${esc(l.product)}: ${fmtNum(l.qty, 3)} × ${fmtMoney(l.price)}</div>`).join('')}</td><td class="num">${r.amount > 0 ? '+' : ''}${fmtMoney(r.amount)}</td><td class="num"><b>${fmtMoney(r.balance)}</b></td></tr>`).join('')
         || '<tr><td colspan="5" class="muted">Yozuv yo\'q</td></tr>'}
-      <tr><td colspan="4"><b>Hozirgi balans</b></td><td class="num"><b>${fmtMoney(st.balance)}</b></td></tr></tbody></table></div></div>`;
+      <tr><td colspan="4"><b>Hozirgi balans</b></td><td class="num"><b>${fmtMoney(st.balance)}</b></td></tr></tbody></table></div></div>
+    ${st.prices.length ? `<div class="card"><h2>1-narx o'zgarishlari</h2><p class="muted">Ma'lumot uchun: narx o'zgarishi balansni o'zgartirmaydi, keyingi yuklama va qaytarishlarga ta'sir qiladi.</p><div class="table-wrap"><table><thead><tr><th>Sana</th><th>Mahsulot</th><th class="num">Eski</th><th class="num">Yangi</th><th>Kim</th></tr></thead><tbody>
+      ${[...st.prices].reverse().map((p) => `<tr><td>${fmtDate(p.at)}</td><td>${esc(p.product)}</td><td class="num">${p.old == null ? '—' : fmtMoney(p.old)}</td><td class="num"><b>${p.price == null ? '—' : fmtMoney(p.price)}</b></td><td class="muted">${esc((p.by ?? '').replace(/^user:/, ''))}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
   $('#from', v).onchange = (e) => setHash('agent-statement', { id, ...f, from: e.target.value });
   $('#to', v).onchange = (e) => setHash('agent-statement', { id, ...f, to: e.target.value });
 };

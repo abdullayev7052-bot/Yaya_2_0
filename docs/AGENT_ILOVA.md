@@ -141,7 +141,7 @@ Ekranlar: "Yaya Agent konstruktor" artifacti.
   chegara va **standart narx** qo'yadi. Agent har do'kon uchun shu chegara ichida narx belgilaydi (bir tugma bilan standart narxlar tushadi).
   Do'konning o'z narxi yo'q bo'lsa — standart narx. Chegara keyin o'zgarsa, tashqarida qolgan narx chegaraga suriladi.
 - **Narx hujjatda emas, shu ondagi narx**: buyurtmada narx saqlanmaydi; sotuv, qaytarish va ochiq buyurtmalar summasi hozirgi narxda.
-- **1-narx agent mashinasida yoki yo'lda mahsulot turganda o'zgarmaydi** (mashina boshqa agentga ham o'tmaydi). O'zgarishlar akt-sverkada qator bo'ladi.
+- **1-narx agent mashinasida yoki yo'lda mahsulot turganda o'zgarmaydi** (mashina boshqa agentga ham o'tmaydi). O'zgarishlar akt-sverkaga kirmaydi (qarz o'zgarmaydi); panelda akt-sverka ostida alohida jadval.
 
 ### Hisob (1-narxda)
 

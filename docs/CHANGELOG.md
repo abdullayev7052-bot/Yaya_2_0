@@ -9,7 +9,7 @@ Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
 ## Agent bilan hisob 1-narxda, do'kon narxlari, 2026-12-17
 - Yuklama agent qabul qilganda kompaniyaning 1-narxdagi sotuvi bo'ladi, omborga qaytarish uni kamaytiradi. Kompaniya foydasi = 1-narx − tannarx. Agentning do'konlarga sotuvi foyda-zarar, Bosh panel va qoldiq qiymatiga kirmaydi.
-- Agent balansi (akt-sverka): yuklama, qaytarish, naqd topshirish, do'konning karta / bank to'lovi, 1-narx o'zgarishlari. Agentlar ro'yxatida qarz ustuni.
+- Agent balansi (akt-sverka): yuklama, qaytarish, naqd topshirish, do'konning karta / bank to'lovi; 1-narx o'zgarishlari ostida alohida jadvalda. Agentlar ro'yxatida qarz ustuni.
 - 1-narx agent mashinasida yoki yo'lda mahsulot turganda o'zgarmaydi. 1-narxi yo'q mahsulot agentga yuklanmaydi.
 - Har do'konga o'z narxi (minimal va maksimal oraliqda), standart narxlarni bir tugma bilan qo'yish, o'zgarishlar tarixi. Sotuv, qaytarish va yozilgan buyurtmalar summasi hozirgi narxda.
 - Hisobotlar: "Kompaniya → agent (1-narx)" va "Agent → do'kon" (agent foydasi).
