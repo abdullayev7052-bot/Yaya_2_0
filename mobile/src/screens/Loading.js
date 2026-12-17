@@ -60,7 +60,7 @@ function Num({ value, onChange }) {
     value={value} {...kioskField(value, onChange)} placeholder="0" placeholderTextColor={C.placeholder} />;
 }
 
-export function LoadingSheet({ agentId, onBack, onDone }) {
+export function LoadingSheet({ agentId, onBack, onDone, onConfirm }) {
   const day = todayLocal();
   const { data: sh, err, load } = useLoad(() => api.erp('GET', `/sales/loading/${agentId}?day=${day}`), [agentId]);
   const [vals, setVals] = useState({});
@@ -73,7 +73,8 @@ export function LoadingSheet({ agentId, onBack, onDone }) {
   if (!sh) return <View style={{ flex: 1 }}><Header title="Yuklama" onBack={onBack} /><Err err={err} /></View>;
   const val = (pid, k, def) => (vals[pid]?.[k] ?? (def ? String(def) : ''));
   const set = (pid, k, v) => setVals((x) => ({ ...x, [pid]: { ...(x[pid] ?? {}), [k]: v } }));
-  const lines = [...sh.totals.map((t) => ({ productId: t.product_id, orderQty: toNumber(val(t.product_id, 'o', t.left) || 0), reserveQty: toNumber(val(t.product_id, 'r') || 0) })),
+  // the order part is exactly the confirmed orders; only the reserve is typed
+  const lines = [...sh.totals.map((t) => ({ productId: t.product_id, orderQty: t.left, reserveQty: toNumber(val(t.product_id, 'r') || 0) })),
     ...extra.map((x) => ({ productId: x.id, orderQty: 0, reserveQty: toNumber(val(x.id, 'r') || 0) }))]
     .filter((l) => l.orderQty + l.reserveQty > 0);
   const found = search.trim().length >= 2 ? (all ?? []).filter((p) => ['finished', 'semi'].includes(p.kind) && !p.has_variants && textMatch(p.name, search)
@@ -101,12 +102,18 @@ export function LoadingSheet({ agentId, onBack, onDone }) {
             <Btn title="🖨 Agentga jami" kind="ghost" style={{ flex: 1 }} onPress={() => printLoading({ day, agentId, what: 'summary' })} />
           </View>
         </View>
+        {sh.waiting > 0 && (
+          <View style={[s.card, { gap: 8, backgroundColor: C.warnSoft, borderColor: C.warnSoft }]}>
+            <Text style={[s.text, { fontWeight: '700' }]}>{sh.waiting} ta buyurtma tasdiqlanmagan — yuklamaga tushmaydi.</Text>
+            {!!onConfirm && <Btn title="Tasdiqlashga o'tish" kind="ghost" onPress={onConfirm} />}
+          </View>
+        )}
         <View style={[s.card, { gap: 6 }]}>
           <Text style={s.muted}>Do'konlar ({sh.shops.length})</Text>
           {sh.shops.map((x) => (
             <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, borderBottomWidth: 1, borderColor: C.line }}>
               <View style={{ flex: 1 }}>
-                <Text style={[s.text, { fontWeight: '700' }]}>{x.shop}</Text>
+                <Text style={[s.text, { fontWeight: '700' }]}>{x.shop}{x.status === 'new' && !x.confirmed ? <Text style={{ color: C.warn }}>  tasdiqlanmagan</Text> : null}</Text>
                 <Text style={s.muted}>{x.lines.map((l) => `${l.product} ${fmtQty(l.qty)}`).join(', ')}</Text>
                 <Text style={s.muted}>Summa {fmtMoney(x.total_sum)} · qarzi {fmtMoney(x.debt)}</Text>
               </View>
@@ -119,9 +126,9 @@ export function LoadingSheet({ agentId, onBack, onDone }) {
             <View key={t.product_id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, borderBottomWidth: 1, borderColor: C.line }}>
               <View style={{ flex: 1 }}>
                 <Text style={s.text}>{t.product}</Text>
-                <Text style={s.muted}>Buyurtma {fmtQty(t.order_qty)}{t.loaded ? ` · yuklangan ${fmtQty(t.loaded)}` : ''} · omborda {t.stock == null ? '—' : fmtQty(t.stock)}</Text>
+                <Text style={s.muted}>Buyurtma {fmtQty(t.order_qty)}{t.loaded ? ` · yuklangan ${fmtQty(t.loaded)}` : ''} · omborda {t.stock == null ? '—' : fmtQty(t.stock)}{t.free == null ? '' : ` · bo'sh ${fmtQty(t.free)}`}</Text>
               </View>
-              <Num value={val(t.product_id, 'o', t.left)} onChange={(v) => set(t.product_id, 'o', v)} />
+              <Text style={[s.text, { width: 84, textAlign: 'right', fontSize: 18, fontWeight: '700' }]}>{fmtQty(t.left)}</Text>
               <Num value={val(t.product_id, 'r')} onChange={(v) => set(t.product_id, 'r', v)} />
             </View>
           ))}
@@ -139,7 +146,7 @@ export function LoadingSheet({ agentId, onBack, onDone }) {
           {found.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {found.map((p) => <Chip key={p.id} label={p.name} on={false} onPress={() => { setExtra((xs) => [...xs, { id: p.id, name: p.name, unit: p.unit }]); setSearch(''); }} />)}
           </View>}
-          <Text style={[s.muted, { textAlign: 'right' }]}>chap: buyurtma uchun · o'ng: zaxira</Text>
+          <Text style={[s.muted, { textAlign: 'right' }]}>chap: tasdiqlangan buyurtmalar · o'ng: zaxira (faqat bo'sh moldan)</Text>
           {Platform.OS === 'web' && (
             <Pressable onPress={() => setAutoPrint(!autoPrint)} style={{ flexDirection: 'row', gap: 8, alignItems: 'center', paddingVertical: 6 }}>
               <Text style={{ fontSize: 20 }}>{autoPrint ? '☑' : '☐'}</Text><Text style={s.text}>Yuborgach cheklarni chop etish</Text>
@@ -187,8 +194,9 @@ function Evening({ agentId, onDone }) {
       <View style={[s.card, { gap: 6 }]}>
         <Text style={s.h2}>Kechki qaytarish</Text>
         {[...e.clean, ...e.expired].map((r) => (
-          <Text key={`${r.status}${r.product_id}`} style={[s.text, r.status === 'expired' && { color: C.warn }]}>• {r.product}: {fmtQty(r.qty)} {r.unit} — {r.status === 'expired' ? "Muddati o'tgan" : 'Yangi'} → {r.to ?? ''}</Text>
+          <Text key={`${r.status}${r.product_id}`} style={[s.text, r.status === 'expired' && { color: C.warn }]}>• {r.product}: {fmtQty(r.qty)} {r.unit} — {r.status === 'expired' ? "Muddati o'tgan" : 'Yangi'}{r.band > 0 ? ` (shundan band ${fmtQty(r.band)})` : ''} → {r.to ?? ''}</Text>
         ))}
+        {e.open_visits?.length > 0 && <Text style={{ color: C.warn, fontWeight: '700' }}>Yakunlanmagan tashriflar: {e.open_visits.map((o) => o.shop).join(', ')}. Ular yopilmaguncha qaytarib bo'lmaydi.</Text>}
         {!e.clean.length && !e.expired.length && <Text style={s.muted}>Mashina bo'sh.</Text>}
         {e.returns.map((r) => (
           <View key={r.id} style={{ gap: 6, paddingTop: 6, borderTopWidth: 1, borderColor: C.line }}>

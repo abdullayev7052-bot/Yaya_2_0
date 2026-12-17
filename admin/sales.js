@@ -858,7 +858,7 @@ views['agent-history'] = async (v) => {
   const row = (r) => {
     const off = r.status === 'cancelled';
     const where = r.kind === 'order' ? '' : r.kind === 'visit' ? 'marshrut' : 'oddiy';
-    const main = `<tr ${off ? 'class="muted"' : ''}><td>${fmtDate(r.at)}</td><td><b>${ACT_KIND[r.kind]}</b>${where ? ` <span class="muted">${where}</span>` : ''}${off ? ' <span class="badge error">bekor</span>' : r.status === 'skipped' ? ' <span class="badge pending">bo\'lmadi</span>' : r.kind === 'order' && r.confirmed && r.status === 'new' ? ' <span class="badge sent">tasdiqlangan</span>' : ''}</td>
+    const main = `<tr ${off ? 'class="muted"' : ''}><td>${fmtDate(r.at)}</td><td><b>${ACT_KIND[r.kind]}</b>${where ? ` <span class="muted">${where}</span>` : ''}${off ? ' <span class="badge error">bekor</span>' : r.status === 'skipped' ? ' <span class="badge pending">bo\'lmadi</span>' : r.kind === 'visit' && !(r.docs ?? []).some((d) => d.kind === 'sale') ? ' <span class="badge pending">sotuvsiz</span>' : r.kind === 'order' && r.confirmed && r.status === 'new' ? ' <span class="badge sent">tasdiqlangan</span>' : ''}</td>
       <td>${esc(r.shop ?? '')}</td><td>${esc(r.agent ?? name.get(r.agent_id) ?? '')}</td>
       <td>${r.kind === 'visit' ? (r.status === 'skipped' ? esc(r.skip_reason ?? '') : '') : r.kind === 'order' ? `${dmy(r.day)} ga: ${lines(r)}` : lines(r)}${r.cancel_reason && off ? `<div class="err">${esc(r.cancel_reason)}</div>` : ''}</td>
       <td class="num">${r.kind === 'visit' || r.kind === 'order' ? '' : fmtMoney(r.sum)}</td>
@@ -950,7 +950,7 @@ views['sales-settings'] = async (v) => {
     <div class="card"><h2>Buyurtma va tashrif sozlamalari</h2>
       <p class="muted">Agent do'konda keyingi tashrif uchun buyurtma oladi. Do'konda bir vaqtda faqat bitta keyingi tashrif sanasi bo'ladi.
         Har tashrifda do'kondagi eski mahsulot to'liq qaytarib olinadi, shuning uchun tashriflar orasi kamida belgilangan kundan qisqa bo'lmaydi.</p>
-      <form id="st" class="grid2">${Object.entries(s.fields).filter(([k]) => k !== 'box_mode').map(([k, d]) => (d.max === 1
+      <form id="st" class="grid2">${Object.entries(s.fields).filter(([k, d]) => k !== 'box_mode' && !d.hidden).map(([k, d]) => (d.max === 1
         ? `<label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="${k}" ${s.values[k] ? 'checked' : ''} ${manage ? '' : 'disabled'}> ${esc(d.label)}</label>`
         : `<label>${esc(d.label)}<input type="number" name="${k}" min="${d.min}" max="${d.max}" step="1" value="${s.values[k]}" ${manage ? '' : 'disabled'}></label>`)).join('')}
         <p class="muted" style="grid-column:1/-1">Masalan: "Reja yetkazishdan 1 kun oldin" — 3-dekabrga yozilgan buyurtmalar 2-dekabr ishlab chiqarish rejasiga tushadi.

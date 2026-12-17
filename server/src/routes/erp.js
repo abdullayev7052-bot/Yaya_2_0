@@ -9,6 +9,7 @@ import { getSetting, setSetting } from '../settings.js';
 import { lotCostReport } from '../erp/lotcost.js';
 import { ImageError, setPhoto } from '../images.js';
 import { cancelCostSet, costInfo, createCostSet, listCostSets } from '../erp/costset.js';
+import { withBand } from '../erp/band.js';
 import { commonState, enableCommon, missingReceipts } from '../erp/common.js';
 import { saveSafety } from '../backup.js';
 import { PRODUCT_KINDS, REASON_EFFECTS, REASON_SECTIONS, SHAPES, STAGE_TYPES, WAREHOUSE_KINDS } from '../erp/schema.js';
@@ -530,24 +531,24 @@ export default async function erpRoutes(app, { db }) {
     if (commonStore(db) && (!h || h.warehouseId === commonStore(db))) {
       const q = { productId: Number(req.query.productId) || null, kind: req.query.kind || null };
       const rest = h ? [] : stockReport(db, q).filter((r) => !isCommon(r.holder) && canSee(req, r.holder));
-      const all = [...(seesCommon(req) ? commonReport(db, q) : []), ...rest];
+      const all = withBand(db, [...(seesCommon(req) ? commonReport(db, q) : []), ...rest]);
       return { rows: all, totals: { cost: all.reduce((a, r) => a + r.cost, 0) } };
     }
     let rows = stockReport(db, { holder: h, productId: Number(req.query.productId) || null, kind: req.query.kind || null });
     if (!h && !has(req, 'stock.view_all')) rows = rows.filter((r) => canSee(req, r.holder));
     const totals = { cost: rows.reduce((a, r) => a + r.cost, 0) };
-    return { rows, totals };
+    return { rows: withBand(db, rows), totals };
   });
   // What I am holding and what is in the warehouses I keep, plus hand-overs waiting for me.
   app.get('/stock/mine', need(), async (req) => ({
     mine: [], common: !!commonStore(db),
     warehouses: [...(commonStore(db) && seesCommon(req) ? [
-      { id: commonStore(db), name: 'Umumiy qoldiq', is_stage: false, active: 1, rows: commonReport(db, { part: 'good' }) },
+      { id: commonStore(db), name: 'Umumiy qoldiq', is_stage: false, active: 1, rows: withBand(db, commonReport(db, { part: 'good' })) },
       { id: retId(), name: "Muddati o'tgan", is_stage: false, active: 1, rows: commonReport(db, { part: 'expired' }) }] : []),
     ...keeperOf(req.me.id).filter((id) => !commonStore(db) || !isCommon({ warehouseId: id }))].map((id) => {
       if (typeof id === 'object') return id;
       const w = db.prepare('SELECT name, is_stage, active FROM warehouses WHERE id = ?').get(id);
-      return { id, name: w?.name, is_stage: !!w?.is_stage, active: w?.active, rows: stockReport(db, { holder: { warehouseId: id } }) };
+      return { id, name: w?.name, is_stage: !!w?.is_stage, active: w?.active, rows: withBand(db, stockReport(db, { holder: { warehouseId: id } })) };
     }).filter((w) => w.active),
     // places they answer for partly: what they may do there (no stock)
     partial: partialWarehouses(db, req.me.id).filter((p) => !p.balance).map((p) => ({ ...p, name: db.prepare('SELECT name FROM warehouses WHERE id = ?').get(p.id)?.name })),

@@ -4,7 +4,7 @@
 //   may only take what is free.
 // - In the vehicle: a loaded order keeps its goods until its visit is finished or cancelled.
 //   Whatever is not kept is Yangi: only that is sold outside the orders or sent back.
-import { placeOf, productBalance, r3, reservedOf } from './stock.js';
+import { commonStore, placeOf, productBalance, r3, reservedOf } from './stock.js';
 
 // The order is in a load that is sent or accepted.
 export const IN_LOAD = `(o.load_id IS NOT NULL AND EXISTS (SELECT 1 FROM sales_loads ld WHERE ld.id = o.load_id AND ld.status NOT IN ('rejected','cancelled')
@@ -58,4 +58,14 @@ export function vehicleFree(db, vehicle, agentId, opts = {}) {
     const b = band.get(pid) ?? 0; const o = out.get(pid) ?? 0;
     return { have, band: b, out: o, free: Math.max(0, r3(have - b - o)) };
   };
+}
+
+// The stock report with its Band part: on the row of the place the orders take goods from.
+export function withBand(db, rows) {
+  const band = warehouseBand(db); const store = commonStore(db);
+  return rows.map((r) => {
+    const wh = r.holder?.warehouseId;
+    const q = wh && (wh === store || wh === placeOf(db, r.product_id)) ? band.get(r.product_id) ?? 0 : 0;
+    return q > 0 ? { ...r, band: q } : r;
+  });
 }

@@ -498,9 +498,9 @@ const stockTabs = {
     if (kind) q.set('kind', kind);
     const r = await erp('GET', `/stock?${q}`);
     // Status: Yangi / Yuvilgan (containers back from Oxliq) / Muddati o'tgan (returned from shops; the Vozvrat ombori)
-    const parts = (x) => ({ new: x.qty - (x.expired_qty ?? 0) - (x.washed_qty ?? 0), washed: x.washed_qty ?? 0, expired: x.expired_qty ?? 0 });
+    const parts = (x) => ({ new: x.qty - (x.expired_qty ?? 0) - (x.washed_qty ?? 0) - (x.band ?? 0), band: x.band ?? 0, washed: x.washed_qty ?? 0, expired: x.expired_qty ?? 0 });
     r.rows = r.rows.filter((x) => !status || parts(x)[status] > 0.0005);
-    const ST_HTML = { new: 'Yangi', washed: '<span style="color:#2563eb">Yuvilgan</span>', expired: '<span class="warn">Muddati o\'tgan</span>' };
+    const ST_HTML = { new: 'Yangi', band: '<span style="color:var(--accent)" title="Agentlarning tasdiqlangan buyurtmasiga band, sotib bo\'lmaydi">Band</span>', washed: '<span style="color:#2563eb">Yuvilgan</span>', expired: '<span class="warn">Muddati o\'tgan</span>' };
     const stCell = (x) => {
       const on = Object.entries(parts(x)).filter(([, q]) => q > 0.0005);
       return on.length === 1 ? ST_HTML[on[0][0]] : on.map(([k, q]) => `${ST_HTML[k]} ${fmtQty(q)}`).join(' · ') || 'Yangi';
@@ -515,7 +515,7 @@ const stockTabs = {
         <label style="flex:2;min-width:200px">Qidirish<input id="sq" type="search" value="${esc(p.get('q') || '')}" placeholder="Mahsulot nomi"></label>
         ${m.common ? '' : `<label>Joy<select id="place">${holderOptions(m, { empty: 'Hammasi' })}</select></label>`}
         <label>Mahsulot turi<select id="kind"><option value="">Hammasi</option>${optionsHtml(Object.entries(m.productKinds), kind)}</select></label>
-        <label>Status<select id="status" data-plain><option value="">Hammasi</option>${optionsHtml([['new', 'Yangi'], ['washed', 'Yuvilgan'], ['expired', "Muddati o'tgan"]], status)}</select></label>
+        <label>Status<select id="status" data-plain><option value="">Hammasi</option>${optionsHtml([['new', 'Yangi'], ['band', 'Band'], ['washed', 'Yuvilgan'], ['expired', "Muddati o'tgan"]], status)}</select></label>
         <div class="row" style="flex:2;justify-content:flex-end">
           ${m.common ? '' : btn('move', "+ Ko'chirish", 'stock.manage')} ${btn('writeoff', '+ Hisobdan chiqarish', 'stock.writeoff')} ${btn('inventory', '+ Inventarizatsiya', 'stock.inventory')}
         </div>

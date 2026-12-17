@@ -1,3 +1,4 @@
+import { IN_LOAD } from '../erp/band.js';
 import { bookHouseholdPayment } from '../erp/finance.js';
 import { audit } from '../db/index.js';
 import { makeGuard, publicUser } from '../auth.js';
@@ -87,6 +88,12 @@ export default async function mobileRoutes(app, { db }) {
       for (const sh of listShifts(db, { status: 'closed', limit: 30 }).filter((x) => !x.is_test)) {
         tasks.push({ key: `shift-${sh.id}`, title: `${sh.label} · ${sh.employee_name} — ${sh.quantity} kg`, sub: "Sut yig'ish · qabul qilish", action: 'Ochish', go: 'shift', id: sh.id });
       }
+    }
+    // agents' orders up to tomorrow waiting for the storekeeper's confirmation
+    if (p.has('sales.load')) {
+      const n = db.prepare(`SELECT COUNT(*) n FROM sales_orders o WHERE o.status = 'new' AND o.confirmed_at IS NULL AND NOT ${IN_LOAD}
+        AND o.delivery_date BETWEEN date('now', '+5 hours', '-7 days') AND date('now', '+5 hours', '+1 day')`).get().n;
+      if (n) tasks.push({ key: 'orders', title: `${n} ta buyurtma tasdiqlanishi kerak`, sub: 'Agent · buyurtmalarni tasdiqlash', action: 'Ochish', go: 'orders' });
     }
     const box = inbox(db, req.me.id);
     if (box.length) {

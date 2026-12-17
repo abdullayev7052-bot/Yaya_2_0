@@ -12,6 +12,7 @@ import { CloseShift, MoveScreen, NewTask, Production, TaskScreen, ToSaleForm, Ke
 import { BatchAccept, BatchStep } from './Batch';
 import { AgentOrder, AgentShop, AgentShops, AgentWriteoff, canAgent } from './Agent';
 import { LoadingDay, LoadingSheet, canLoad } from './Loading';
+import { OrderConfirm, canConfirm } from './OrderConfirm';
 import { Pos, canPos, canPosHistory } from './Pos';
 import { ProdJournal, StockDocs, canDocs, canProdJournal, canReceived } from './Journal';
 import { PosHistory } from './PosHistory';
@@ -54,9 +55,11 @@ const SECTIONS = [
   { key: 'sales', no: 5, name: 'Savdo', sub: 'sotuv, savdolar, mijozlar', screens: [
     ['pos', 'Sotuv', canPos, 'sotuv'], ['posHist', 'Savdolar', canPosHistory, 'savdolar'], ['customers', 'Mijozlar', canPos, 'mijozlar'],
   ] },
-  // Agent work lives in the separate "Yaya Agent" build (EXPO_PUBLIC_APP=agent)
-  { key: 'agent', no: 6, name: 'Agent', sub: "do'konlar, yuklama", screens: [
-    ['agent', "Do'konlar", () => AGENT_APP && canAgent(), "do'konlar"], ['loading', 'Yuklama', () => AGENT_APP && canLoad(), 'yuklama'],
+  // The agent's own work lives in the separate "Yaya Agent" build (EXPO_PUBLIC_APP=agent);
+  // the storekeeper's part (confirming orders, loading, the evening) is here.
+  { key: 'agent', no: 6, name: 'Agent', sub: 'buyurtmalar, yuklama', screens: [
+    ['agent', "Do'konlar", () => AGENT_APP && canAgent(), "do'konlar"], ['orders', 'Tasdiqlash', () => !AGENT_APP && canConfirm(), 'buyurtmalarni tasdiqlash'],
+    ['loading', 'Yuklama', canLoad, 'yuklama va kechki qaytarish'],
   ] },
   // Moliya: the Kassa (cashbox rights), the open balances (7.8–7.11) and, for a balances
   // right without 7.4, every cashbox's movements of the day (amounts, no balances)
@@ -95,7 +98,7 @@ function QuickCash({ dir, preset, onBack, onDone }) {
   );
   return <TxForm dir={dir} overview={o} preset={preset} onBack={onBack} onDone={onDone} />;
 }
-const TASK_SECTION = { shift: 'milk', stock: 'stock', prod: 'prod', kirim: 'cash' };
+const TASK_SECTION = { shift: 'milk', stock: 'stock', prod: 'prod', kirim: 'cash', orders: 'agent' };
 const DAYS = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
 const MONTHS = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
 const dateLine = () => { const d = new Date(); return `${DAYS[d.getDay()]}, ${d.getDate()}-${MONTHS[d.getMonth()]}`; };
@@ -358,6 +361,7 @@ export default function Home({ tick, refresh, onLogout }) {
     if (t.go === 'shift') setShiftId(t.id);
     else if (t.go === 'kirim') setKirimKey(t.id);
     else if (t.go === 'stock') openSection('stock', 'stock');
+    else if (t.go === 'orders') openSection('agent', 'orders');
     else if (t.go === 'prod') {
       openSection('prod', 'prod');
       if (t.focus) setProdFocus({ stageId: t.stageId, key: t.focus });
@@ -389,7 +393,7 @@ export default function Home({ tick, refresh, onLogout }) {
 
   let body;
   if (quickCash) body = <QuickCash {...quickCash} onBack={() => setQuickCash(null)} onDone={(m) => { setQuickCash(null); say(m); refresh(); }} />;
-  else if (loadAgent) body = <LoadingSheet agentId={loadAgent} onBack={() => setLoadAgent(null)} onDone={(m) => { setLoadAgent(null); say(m); refresh(); }} />;
+  else if (loadAgent) body = <LoadingSheet agentId={loadAgent} onBack={() => setLoadAgent(null)} onConfirm={canConfirm() ? () => { setLoadAgent(null); openSection('agent', 'orders'); } : null} onDone={(m) => { setLoadAgent(null); say(m); refresh(); }} />;
   else if (agentWo) body = <AgentWriteoff onBack={() => setAgentWo(false)} onDone={(m) => { setAgentWo(false); say(m); refresh(); }} />;
   else if (visitShop) {
     body = <AgentShop shopId={visitShop} onBack={() => setVisitShop(null)} onOrder={(id) => { setVisitShop(null); setOrderShop(id); }}
@@ -420,6 +424,7 @@ export default function Home({ tick, refresh, onLogout }) {
   else {
     let inner;
     if (screen === 'agent') inner = <AgentShops tick={tick} onOrder={setVisitShop} onWriteoff={() => setAgentWo(true)} onChanged={(m) => { say(m); refresh(); }} />;
+    else if (screen === 'orders') inner = <OrderConfirm tick={tick} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'loading') inner = <LoadingDay tick={tick} onAgent={setLoadAgent} />;
     else if (screen === 'pos') inner = <Pos preset={posPreset} onPresetUsed={() => setPosPreset(null)} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'customers') inner = <Customers tick={tick} onDone={(m) => { say(m); refresh(); }} />;

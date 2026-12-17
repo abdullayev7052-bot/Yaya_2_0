@@ -526,6 +526,10 @@ test('confirmation: the oldest orders first, a short one waits, its goods are ke
   await bad(call(app, 'PUT', '/api/erp/sales/orders', TA, { customerId: shops[0], deliveryDate: today, lines: [{ productId: p[0], qty: 5 }] }), /tasdiqlangan/i);
   // unconfirmed: the goods are free again, for another shop
   await ok(call(app, 'POST', `/api/erp/sales/orders/${ids[1]}/unconfirm`, TK, {}), 'unconfirm');
+  // the stock shows the Band part (A 12 + C 8); one order still waits on the storekeeper's first screen
+  const seen = (await ok(call(app, 'GET', '/api/erp/stock', b), 'stock')).rows.filter((r) => r.band);
+  assert.deepEqual(seen.map((r) => [r.product, r.qty, r.band]), [['Qatiq', 30, 20]]);
+  assert.match((await ok(call(app, 'GET', '/api/mobile/today', TK), 'today')).tasks.find((t) => t.go === 'orders').title, /^1 ta buyurtma/);
   // the till sells only the free 10
   await bad(call(app, 'POST', '/api/erp/sales/pos/sale', b, { uuid: 'p1', lines: [{ productId: p[0], qty: 11 }], payments: [{ method: 'cash', amount: 110000 }] }), /band/);
   await ok(call(app, 'POST', '/api/erp/sales/pos/sale', b, { uuid: 'p2', lines: [{ productId: p[0], qty: 4 }], payments: [{ method: 'cash', amount: 40000 }] }), 'pos');
@@ -675,6 +679,8 @@ test('the return limit is the last visit; the suggestion; shops not visited for 
   }
   const shop = async () => (await ok(call(app, 'GET', '/api/erp/sales/my', TA), 'my')).shops.find((s) => s.id === shops[0]);
   assert.equal((await shop()).last_sale[p[0]].qty, 12, 'not 20');
+  assert.equal((await shop()).suggested, null, 'paused: off until it is switched on');
+  await ok(call(app, 'PUT', '/api/erp/sales/settings', b, { suggest_on: 1 }), 'on');
   assert.equal((await shop()).suggested[p[0]], 8, '(8 + 12) / 2 − 2');
   await ok(call(app, 'PUT', '/api/erp/sales/settings', b, { suggest_visits: 1 }), 'last visit');
   assert.equal((await shop()).suggested[p[0]], 10);
@@ -688,6 +694,39 @@ test('the return limit is the last visit; the suggestion; shops not visited for 
   assert.deepEqual((await un(3)).map((r) => r[0]), ['A'], 'B and C were added today');
   db.prepare("UPDATE customers SET created_at = datetime('now', '-6 days') WHERE id = ?").run(shops[1]);
   assert.deepEqual((await un(5)).map((r) => r[0]), ['B'], 'never visited, added six days ago');
+});
+
+test('the return limit passes over a cancelled visit; a visit without a sale makes it 0; an empty visit only after the warning', async () => {
+  const { app, b, ok, bad, p, shops, today, order, visit, load, db, TK } = await world();
+  const shift = (n) => { // the days before: what was done today becomes n days old
+    db.prepare("UPDATE sales_visits SET day = date(day, ?) WHERE customer_id = ?").run(`-${n} days`, shops[0]);
+    db.prepare("UPDATE sales_orders SET status = 'cancelled' WHERE customer_id = ? AND status = 'new'").run(shops[0]);
+    db.prepare("UPDATE sales_orders SET delivery_date = date(delivery_date, ?) WHERE customer_id = ? AND status <> 'new'").run(`-${n} days`, shops[0]);
+  };
+  const day = async (q) => { await ok(order(shops[0], q, TK, { confirm: true }), 'order'); await load(q); };
+  await day(10);
+  const v1 = await ok(visit({ customerId: shops[0], sale: [{ productId: p[0], qty: 10 }] }), 'visit 1');
+  shift(6);
+  // visit 2: given up before it was finished ("Bekor qilish")
+  await day(5);
+  await ok(visit({ customerId: shops[0], skip: true, skipReason: 'Yopiq' }), 'visit 2, not made');
+  shift(3);
+  // visit 3: finished, then cancelled
+  await day(3);
+  await bad(visit({ customerId: shops[0], returns: [{ productId: p[0], qty: 11 }] }), /10 ta sotilgan/);
+  const v3 = await ok(visit({ customerId: shops[0], sale: [{ productId: p[0], qty: 3 }] }), 'visit 3');
+  await ok(call(app, 'POST', `/api/erp/sales/visits/${v3.id}/cancel`, b, { reason: 'xato' }), 'cancelled');
+  shift(3);
+  await day(2);
+  await bad(visit({ customerId: shops[0], returns: [{ productId: p[0], qty: 11 }] }), /10 ta sotilgan/);
+  // nothing in it: the agent must say yes to the warning; then the next limit is 0
+  await bad(visit({ customerId: shops[0] }), /ogohlantirishni tasdiqlang/);
+  const v4 = await ok(visit({ customerId: shops[0], confirmed: true }), 'empty visit');
+  assert.equal(v4.status, 'done');
+  shift(3);
+  await day(1);
+  await bad(visit({ customerId: shops[0], returns: [{ productId: p[0], qty: 1 }] }), /0 ta sotilgan/);
+  assert.ok(v1.id && today);
 });
 
 test('an old database: the visits table learns to be cancelled, nothing is lost', async () => {

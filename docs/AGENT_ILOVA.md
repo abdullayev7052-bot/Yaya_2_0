@@ -77,6 +77,13 @@ Oddiy yo'l boshlanish davri uchun; keyin har agentga alohida ruxsatdan o'chirila
 - "Keldim" bosilmaguncha sotuv, qaytarish va to'lov yopiq. Hozircha istalgan joydan bosiladi.
 - **Keyingi tashrif buyurtmasi yozilmaguncha tashrif yakunlanmaydi ham, bekor qilinmaydi ham.** Bugungi buyurtmani
   maydonlarga bir bosishda qo'yish tugmasi bor.
+- Tashrif **"Keldim"dan keyin ham** bekor qilinadi (sabab bilan): kiritilgan qaytarish, sotuv va to'lov bekor bo'ladi, keyingi buyurtma
+  qoladi. Natijasi "Keldim"siz bekor qilingani bilan bir xil.
+- **Yakunlash ogohlantirishi:** qaytarish yoki sotuv (yoki ikkalasi) yozilmagan bo'lsa, ilova nimasi yo'qligini aytadi: "Bu keyingi
+  tashriflarga ta'sir qilishi mumkin. Amalni tasdiqlaysizmi?" Agent tasdiqlasa, yakunlanadi. Butunlay bo'sh tashrif serverga
+  `confirmed: true` bilan yuboriladi.
+- **Qaytarish limiti:** oxirgi *yakunlangan* tashrifning sotuvi. Bekor qilingan tashrif o'tkazib yuboriladi, undan oldingisi olinadi.
+  Oxirgi yakunlangan tashrifda sotuv bo'lmasa, limit 0.
 - Tashrif bekor qilinsa, o'sha do'konga band mol mashinada **Yangi** bo'ladi.
 - Boshlangach: Qoralama (telefonda saqlanadi, hisobga yozilmaydi) / Yo'l / Yakunlash (haqiqiy hujjatlar).
 
@@ -88,6 +95,7 @@ Oddiy yo'l boshlanish davri uchun; keyin har agentga alohida ruxsatdan o'chirila
   kutishda qoladi; omborchi ularning miqdorini do'konma-do'kon o'zi o'zgartiradi, ombordagi bo'sh moldan ko'p yozib bo'lmaydi.
   Yetmayotgan mahsulotlar rangda, har mahsulotdan jami qancha yetishmayotgani alohida ko'rinadi.
 - Tasdiqlangan miqdor **omborda Band**: uni boshqa buyurtma, zaxira va kassa ololmaydi.
+- Ombor qoldig'i uch qismda ko'rinadi: **Yangi** (bo'sh), **Band**, **Muddati o'tgan**. Band mahsulot kompaniyaning oddiy sotuvida ham sotilmaydi.
 - Yuklama: aynan tasdiqlangan buyurtmalar (mashinada **Band**) va zaxira (mashinada **Yangi**). Miqdor yuklama berilguncha
   buyurtmaning o'zida o'zgaradi.
 - Band mol oddiy sotuvda sotilmaydi va omborga qaytarilmaydi.
@@ -106,8 +114,9 @@ Standart yoqiq: oddiy sotuv / qaytarish / buyurtma / to'lov; buyurtmani o'zgarti
 Standart o'chiq: buyurtma sanasini keyinroqqa o'tkazish; tashrifni, sotuvni, qaytarishni, to'lovni bekor qilish.
 
 ### Aqlli tavsiya va nazorat
-- Keyingi buyurtma tavsiyasi: oxirgi 1–4 tashrifdagi sotuvning **bir tashrifga o'rtachasi** minus oxirgi tashrifda qaytgani.
-  Faqat tashriflar; oddiy sotuv va qaytarish hisobga olinmaydi. Sozlamada yoqiladi / o'chiriladi.
+- **KUTISHDA** (2026-12-17): buyurtma tavsiyasi keyingi yangilanishda chuqur tahlil bilan qayta ko'riladi. Server kodi bor, o'chiq
+  (`suggest_on` = 0, sozlamada yashirin). Hozirgi hisobi: oxirgi 1–4 tashrifdagi sotuvning **bir tashrifga o'rtachasi** minus oxirgi tashrifda qaytgani.
+  Faqat tashriflar; oddiy sotuv va qaytarish hisobga olinmaydi. 
 - Borilmagan do'konlar (qizil ro'yxat): 3, 5, 7 yoki istalgan kun filtri bilan.
 
 ### Keyinroqqa
@@ -120,7 +129,7 @@ Standart o'chiq: buyurtma sanasini keyinroqqa o'tkazish; tashrifni, sotuvni, qay
    (`visits.js`, `shopdocs.js`, `shopops.js`, `evening.js`).
 3. Server: kompaniya–agent hisobi 1-narxda (quyidagi 4–5-bosqich).
 4. ✅ (2026-12-17) Panel: buyurtmalarni tasdiqlash, agent ruxsatlari, amallar tarixi, borilmagan do'konlar (`admin/sales.js`).
-   Qolgani: omborchiga Yaya 2.0 ilovasida tasdiqlash ekrani.
+   ✅ Desktop ilova: Tasdiqlash va Yuklama (`mobile/src/screens/OrderConfirm.js`, `Loading.js`). Telefonga keyingi APK bilan, APK eng oxirida.
 5. Yaya Agent ilovasi (konstruktor bo'yicha), keyin APK.
 
 Ekranlar: "Yaya Agent konstruktor" artifacti.

@@ -31,7 +31,8 @@ const saleLines = (db, docId) => {
   return out;
 };
 // What the shop bought in its last finished visit: the limit of the next visit's return.
-// Ordinary sales and earlier visits never count. {} = that visit had no sale, null = no visit yet.
+// Ordinary sales and earlier visits never count. A cancelled visit (finished or not) is passed
+// over: the one before it counts. {} = that visit had no sale (limit 0), null = no visit yet.
 export function lastVisitSale(db, customerId) {
   const v = db.prepare("SELECT sale_doc FROM sales_visits WHERE customer_id = ? AND status = 'done' ORDER BY day DESC, id DESC LIMIT 1").get(customerId);
   if (!v) return null;

@@ -31,6 +31,7 @@ function StockRows({ rows, empty }) {
     <View key={`${hKey(r.holder)}-${r.product_id}`} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, paddingVertical: 6, borderBottomWidth: 1, borderColor: C.line }}>
       <View style={{ flex: 1 }}>
         <Text style={s.text}>{r.product}</Text>
+        {r.band > 0 && <Text style={{ fontSize: 13, color: C.accent, fontWeight: '700' }}>Yangi {fmtQty(Math.max(0, r.qty - r.band))} · Band {fmtQty(r.band)}</Text>}
         {!!r.nearest_expiry && <Text style={{ fontSize: 13, color: C.muted }}>Muddati: {r.nearest_expiry.slice(0, 10)}</Text>}
       </View>
       <Text style={[s.text, { fontWeight: '700', color: r.qty < 0 ? C.err : C.text }]}>{fmtQty(r.qty)} {r.unit}</Text>

@@ -94,7 +94,9 @@ export function saveVisit(db, input, { actor, userId, manager = false }) {
     if (q > f.free + 0.0005) fail(`Sotuv: "${pname(db, pid)}" — mashinada ${r3(f.have)}, boshqa do'konlarga band ${f.band}; bu do'konga ko'pi bilan ${f.free}`);
   }
   const prices = salePrices(db, shop.id, sale);
-  if (!returns.size && !sale.size && !(pay.sum > 0)) fail("Tashrifda hech narsa yo'q — qaytarish, sotuv yoki to'lov kiriting (yoki \"Tashrif bo'lmadi\")");
+  // finished with nothing in it: only when the agent has said yes to the warning (it makes the
+  // next visit's return limit 0). The app warns about a missing sale or return the same way.
+  if (!returns.size && !sale.size && !(pay.sum > 0) && !b.confirmed) fail("Tashrifda qaytarish ham, sotuv ham, to'lov ham yo'q. Shundayligicha yakunlash uchun ogohlantirishni tasdiqlang yoki tashrifni bekor qiling");
 
   return db.transaction(() => {
     const next = nextOrder();
