@@ -5,6 +5,9 @@
 // accepts or rejects the whole load (no "difference" is typed in) — after a
 // rejection the storekeeper fixes it and sends a new load.
 //
+// Only confirmed orders are loaded (orders.js, Tasdiqlash), each in full; the reserve comes
+// from the warehouse's free goods — never what other confirmed orders keep.
+//
 // A load is one transfer document per source warehouse (each product's own
 // warehouse — where it really is); its status follows its documents.
 import { randomUUID } from 'node:crypto';
@@ -12,6 +15,7 @@ import { StockError, cancelDocTx, createDoc, getDoc, placeOf, postDoc, productBa
 import { getSetting, setSetting } from '../settings.js';
 import { priceFor, shopBalance } from './sales.js';
 import { boxOf, boxText } from './box.js';
+import { freeStock, inLoad, warehouseBand } from './band.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
@@ -30,7 +34,7 @@ export function loadingSheet(db, { day, agentId }) {
   const agent = db.prepare('SELECT id, COALESCE(name, login) AS name FROM users WHERE id = ?').get(agentId);
   if (!agent) fail('Agent topilmadi');
   const vehicle = agentVehicle(db, agentId) ?? null;
-  const orders = db.prepare(`SELECT o.id, o.number, o.status, o.customer_id, c.name AS shop, c.owner, c.phone, c.address, c.region
+  const orders = db.prepare(`SELECT o.id, o.number, o.status, o.confirmed_at, o.customer_id, c.name AS shop, c.owner, c.phone, c.address, c.region
     FROM sales_orders o JOIN customers c ON c.id = o.customer_id
     WHERE o.delivery_date = ? AND c.agent_id = ? AND o.status <> 'cancelled' ORDER BY c.name`).all(day, agentId);
   const shops = orders.map((o) => {
@@ -39,7 +43,7 @@ export function loadingSheet(db, { day, agentId }) {
       const pr = priceFor(db, l.product_id, { customerId: o.customer_id });
       return { ...l, price: pr?.price ?? null, sum: pr ? r2(pr.price * l.qty) : null };
     });
-    return { ...o, lines, total_qty: r3(lines.reduce((a, l) => a + l.qty, 0)), total_sum: r2(lines.reduce((a, l) => a + (l.sum ?? 0), 0)),
+    return { ...o, confirmed: !!o.confirmed_at, in_load: inLoad(db, o.id), lines, total_qty: r3(lines.reduce((a, l) => a + l.qty, 0)), total_sum: r2(lines.reduce((a, l) => a + (l.sum ?? 0), 0)),
       no_price: lines.filter((l) => l.price == null).map((l) => l.product), debt: shopBalance(db, o.customer_id) };
   });
   const loads = listLoads(db, { day, agentId });
@@ -48,22 +52,24 @@ export function loadingSheet(db, { day, agentId }) {
     for (const l of ld.lines) loaded.set(l.product_id, r3((loaded.get(l.product_id) ?? 0) + l.qty));
   }
   const tot = new Map();
-  for (const sh of shops) for (const l of sh.lines) {
-    const t = tot.get(l.product_id) ?? { product_id: l.product_id, product: l.product, unit: l.unit, order_qty: 0 };
+  for (const sh of shops.filter((x) => x.confirmed || x.status !== 'new')) for (const l of sh.lines) {
+    const t = tot.get(l.product_id) ?? { product_id: l.product_id, product: l.product, unit: l.unit, order_qty: 0, left: 0 };
     t.order_qty = r3(t.order_qty + l.qty);
+    if (sh.status === 'new' && !sh.in_load) t.left = r3(t.left + l.qty);
     tot.set(l.product_id, t);
   }
   for (const [pid, q] of loaded) if (!tot.has(pid)) {
     const p = db.prepare('SELECT name, unit FROM products WHERE id = ?').get(pid);
-    tot.set(pid, { product_id: pid, product: p.name, unit: p.unit, order_qty: 0 });
+    tot.set(pid, { product_id: pid, product: p.name, unit: p.unit, order_qty: 0, left: 0 });
   }
   const bx = boxOf(db);
+  const free = freeStock(db);
   const totals = [...tot.values()].map((t) => {
     const wh = placeOf(db, t.product_id);
-    return { ...t, box: bx(db.prepare('SELECT box_qty FROM products WHERE id = ?').get(t.product_id)?.box_qty), loaded: loaded.get(t.product_id) ?? 0, left: r3(Math.max(0, t.order_qty - (loaded.get(t.product_id) ?? 0))),
-      warehouse_id: wh, stock: wh ? r3(productBalance(db, { warehouseId: wh }, t.product_id)) : null };
+    return { ...t, box: bx(db.prepare('SELECT box_qty FROM products WHERE id = ?').get(t.product_id)?.box_qty), loaded: loaded.get(t.product_id) ?? 0,
+      warehouse_id: wh, stock: wh ? r3(productBalance(db, { warehouseId: wh }, t.product_id)) : null, free: Math.max(0, free(t.product_id)) };
   }).sort((a, b) => a.product.localeCompare(b.product));
-  return { day, agent, vehicle: vehicle && { id: vehicle.id, name: vehicle.name, plate: vehicle.plate }, shops, totals, loads };
+  return { day, agent, vehicle: vehicle && { id: vehicle.id, name: vehicle.name, plate: vehicle.plate }, shops, waiting: shops.filter((x) => x.status === 'new' && !x.confirmed).length, totals, loads };
 }
 
 // Every agent with orders (or loads) on a day: for the storekeeper's list.
@@ -135,16 +141,26 @@ export function sendLoad(db, input, { actor, userId }) {
     lines.set(pid, cur);
   }
   if (!lines.size) fail('Kamida bitta mahsulot kiriting');
-  // each product leaves its own warehouse; check there is enough
+  // the order part is exactly the day's confirmed orders not loaded yet (or none: only a reserve)
+  const orders = [...lines.values()].some((l) => l.orderQty > 0) ? db.prepare(`SELECT o.id FROM sales_orders o JOIN customers c ON c.id = o.customer_id
+    WHERE o.delivery_date = ? AND c.agent_id = ? AND o.status = 'new' AND o.confirmed_at IS NOT NULL`).all(day, agentId).map((o) => o.id).filter((id) => !inLoad(db, id)) : [];
+  const need = new Map(db.prepare('SELECT product_id, SUM(qty) q FROM sales_order_lines WHERE order_id IN (SELECT value FROM json_each(?)) GROUP BY product_id').all(JSON.stringify(orders)).map((r) => [r.product_id, r3(r.q)]));
+  for (const pid of new Set([...lines.keys(), ...need.keys()])) {
+    const got = lines.get(pid)?.orderQty ?? 0; const want = need.get(pid) ?? 0;
+    if (Math.abs(got - want) > 0.0005) fail(`"${db.prepare('SELECT name FROM products WHERE id = ?').get(pid).name}": tasdiqlangan buyurtmalar bo'yicha ${want}, yuklamada ${got}. Miqdorni buyurtmaning o'zida o'zgartiring`);
+  }
+  const free = freeStock(db, { except: orders }); const band = warehouseBand(db, { except: orders });
+  // each product leaves its own warehouse; a vehicle never takes what is not there, also
+  // from a warehouse that may go below zero
   const groups = new Map();
   const short = [];
   for (const l of lines.values()) {
     const wh = Number(b.fromWarehouseId) || placeOf(db, l.productId);
     if (!wh) fail(`"${l.name}": qaysi ombordan olinishi topilmadi`);
     const qty = r3(l.orderQty + l.reserveQty);
-    const allowNeg = db.prepare('SELECT allow_negative FROM warehouses WHERE id = ?').get(wh)?.allow_negative;
     const have = productBalance(db, { warehouseId: wh }, l.productId);
-    if (!allowNeg && have < qty - 0.0005) short.push(`${l.name}: bor ${r3(have)}, kerak ${qty}`);
+    if (have < qty - 0.0005) short.push(`${l.name}: bor ${r3(have)}, kerak ${qty}`);
+    else if (wh === placeOf(db, l.productId) && band.get(l.productId) > 0 && free(l.productId) < qty - 0.0005) short.push(`${l.name}: ${band.get(l.productId)} boshqa buyurtmalarga band, bo'sh ${Math.max(0, free(l.productId))}, kerak ${qty}`);
     if (!groups.has(wh)) groups.set(wh, []);
     groups.get(wh).push({ productId: l.productId, qty });
   }
@@ -164,12 +180,14 @@ export function sendLoad(db, input, { actor, userId }) {
     db.prepare('UPDATE sales_loads SET doc_ids = ? WHERE id = ?').run(JSON.stringify(docIds), id);
     const ins = db.prepare('INSERT INTO sales_load_lines (load_id, product_id, qty, order_qty, reserve_qty) VALUES (?, ?, ?, ?, ?)');
     for (const l of lines.values()) ins.run(id, l.productId, r3(l.orderQty + l.reserveQty), l.orderQty, l.reserveQty);
+    const mark = db.prepare('UPDATE sales_orders SET load_id = ? WHERE id = ?');
+    for (const o of orders) mark.run(id, o);
     return loadDetail(db, id);
   })();
 }
 
-// The agent accepts the whole load: goods move into the vehicle; today's orders of
-// the agent's shops become "yuklandi".
+// The agent accepts the whole load: goods move into the vehicle; its orders become
+// "yuklandi" and keep their goods there, the reserve is Yangi.
 export function acceptLoad(db, id, { actor, userId, manager = false }) {
   const l = loadDetail(db, id);
   if (!l) fail('Yuklama topilmadi');
@@ -178,7 +196,7 @@ export function acceptLoad(db, id, { actor, userId, manager = false }) {
   if (l.status !== 'sent') fail('Yuklama yopilgan');
   db.transaction(() => {
     for (const did of l.doc_ids) if (getDoc(db, did).status === 'sent') postDoc(db, did, actor);
-    db.prepare(`UPDATE sales_orders SET status = 'loaded' WHERE status = 'new' AND delivery_date = ? AND customer_id IN (SELECT id FROM customers WHERE agent_id = ?)`).run(l.day, l.agent_id);
+    db.prepare("UPDATE sales_orders SET status = 'loaded' WHERE status = 'new' AND load_id = ?").run(id);
     db.prepare("UPDATE sales_loads SET status = 'accepted', accepted_at = datetime('now') WHERE id = ?").run(id);
   })();
   return loadDetail(db, id);
@@ -192,6 +210,7 @@ export function rejectLoad(db, id, reason, { actor, userId, manager = false }) {
   db.transaction(() => {
     for (const did of l.doc_ids) if (getDoc(db, did).status === 'sent') rejectDoc(db, did, actor, why);
     db.prepare("UPDATE sales_loads SET status = 'rejected', reject_reason = ? WHERE id = ?").run(why.slice(0, 300), id);
+    db.prepare("UPDATE sales_orders SET load_id = NULL WHERE status = 'new' AND load_id = ?").run(id);
   })();
   return loadDetail(db, id);
 }
@@ -203,6 +222,7 @@ export function cancelLoad(db, id, reason, { actor }) {
   db.transaction(() => {
     for (const did of l.doc_ids) { const d = getDoc(db, did); if (d.status === 'sent') cancelDocTx(db, d, actor, reason || 'Yuklama bekor qilindi'); }
     db.prepare("UPDATE sales_loads SET status = 'cancelled', reject_reason = ? WHERE id = ?").run(reason ? String(reason).slice(0, 300) : null, id);
+    db.prepare("UPDATE sales_orders SET load_id = NULL WHERE status = 'new' AND load_id = ?").run(id);
   })();
   return loadDetail(db, id);
 }
@@ -316,7 +336,7 @@ export function loadingReceipt(db, { day, agentId, loadId, what = 'all', orderId
   const sections = [];
   if (what === 'all' || what === 'summary') sections.push(receiptBody(db, cfg, summaryData(sheet, load)));
   if (what === 'all' || what === 'shop') {
-    for (const sh of sheet.shops) if (what === 'all' || sh.id === Number(orderId)) sections.push(receiptBody(db, cfg, shopReceiptData(db, sheet, sh)));
+    for (const sh of sheet.shops) if (what === 'all' ? sh.confirmed || sh.status !== 'new' : sh.id === Number(orderId)) sections.push(receiptBody(db, cfg, shopReceiptData(db, sheet, sh)));
   }
   if (!sections.length) fail("Chop etiladigan narsa yo'q");
   return receiptPage(cfg, sections);

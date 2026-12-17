@@ -26,7 +26,10 @@ export const SALES_SETTINGS = {
   min_visit_days: { def: 3, min: 1, max: 30, label: "Tashriflar orasi kamida (kun)" },
   orders_to_plan: { def: 1, min: 0, max: 1, label: 'Buyurtmalar ishlab chiqarish rejasiga aylansin' },
   plan_offset_days: { def: 1, min: 0, max: 7, label: 'Reja yetkazishdan necha kun oldin (kun)' },
-  order_lock_hours: { def: 6, min: 0, max: 72, label: "Buyurtmani ishlab chiqarish kunidan necha soat oldingacha o'zgartirish mumkin" },
+  order_lock_hours: { def: 2, min: 0, max: 72, label: "Buyurtmani ishlab chiqarish kunidan necha soat oldingacha o'zgartirish mumkin" },
+  // the next order's suggestion: from the last visits of the shop (ordinary sales never count)
+  suggest_on: { def: 1, min: 0, max: 1, label: 'Aqlli buyurtma tavsiyasi' },
+  suggest_visits: { def: 2, min: 1, max: 4, label: 'Tavsiya oxirgi nechta tashrif sotuvidan hisoblanadi (1–4)' },
   // Quti turi bilan ishlash: quantities as "yashik + dona" where the card has a box size (erp/box.js)
   box_mode: { def: 0, min: 0, max: 1, label: 'Quti (yashik) turi bilan ishlash' },
 };
@@ -78,10 +81,31 @@ export function listAgents(db) {
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+// What an agent may do in the Agent app (apart from the staff's permissions). The ordinary
+// four actions are open at the start and are switched off later, agent by agent.
+export const AGENT_RULES = {
+  sale: { def: 1, label: 'Oddiy sotuv (marshrutdan tashqari)' },
+  return: { def: 1, label: 'Oddiy qaytarish (limitsiz)' },
+  order: { def: 1, label: 'Oddiy buyurtma' },
+  payment: { def: 1, label: "Oddiy to'lov" },
+  order_date: { def: 0, label: "Buyurtma sanasini keyinroqqa o'tkazish" },
+  order_edit: { def: 1, label: "Buyurtmani o'zgartirish (muddatigacha)" },
+  order_cancel: { def: 1, label: 'Buyurtmani bekor qilish (muddatigacha)' },
+  visit_cancel: { def: 0, label: 'Yakunlangan tashrifni bekor qilish' },
+  sale_cancel: { def: 0, label: 'Sotuvni bekor qilish' },
+  return_cancel: { def: 0, label: 'Qaytarishni bekor qilish' },
+  payment_cancel: { def: 0, label: "To'lovni bekor qilish" },
+};
+const permsFrom = (s) => {
+  let v = {}; try { v = JSON.parse(s || '{}') ?? {}; } catch { v = {}; }
+  return Object.fromEntries(Object.entries(AGENT_RULES).map(([k, d]) => [k, v[k] === undefined ? !!d.def : !!v[k]]));
+};
+export const agentMay = (db, userId, perm) => agentSettings(db, userId).perms[perm];
+
 // Per-agent rules: credit limit (warns the admin only) and the shop return limit on / off.
 export function agentSettings(db, userId) {
   const r = db.prepare('SELECT * FROM agent_settings WHERE user_id = ?').get(userId);
-  return { credit_limit: r?.credit_limit ?? null, return_limit_off: !!r?.return_limit_off, updated_at: r?.updated_at ?? null, updated_by: r?.updated_by ?? null };
+  return { credit_limit: r?.credit_limit ?? null, return_limit_off: !!r?.return_limit_off, perms: permsFrom(r?.perms), updated_at: r?.updated_at ?? null, updated_by: r?.updated_by ?? null };
 }
 export function saveAgentSettings(db, userId, b, actor) {
   if (!isAgent(db, userId)) fail('Bu xodim agent emas');
@@ -89,9 +113,11 @@ export function saveAgentSettings(db, userId, b, actor) {
   const credit = b.creditLimit === undefined ? cur.credit_limit : b.creditLimit === '' || b.creditLimit == null ? null : Number(b.creditLimit);
   if (credit != null && !(Number.isFinite(credit) && credit >= 0)) fail("Qarz limiti noto'g'ri");
   const off = b.returnLimitOff === undefined ? cur.return_limit_off : !!b.returnLimitOff;
-  db.prepare(`INSERT INTO agent_settings (user_id, credit_limit, return_limit_off, updated_at, updated_by) VALUES (?, ?, ?, datetime('now'), ?)
-    ON CONFLICT (user_id) DO UPDATE SET credit_limit = excluded.credit_limit, return_limit_off = excluded.return_limit_off, updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
-    .run(userId, credit, Number(off), actor ?? null);
+  const perms = { ...cur.perms };
+  for (const k of Object.keys(AGENT_RULES)) if (b.perms?.[k] !== undefined) perms[k] = !!b.perms[k];
+  db.prepare(`INSERT INTO agent_settings (user_id, credit_limit, return_limit_off, perms, updated_at, updated_by) VALUES (?, ?, ?, ?, datetime('now'), ?)
+    ON CONFLICT (user_id) DO UPDATE SET credit_limit = excluded.credit_limit, return_limit_off = excluded.return_limit_off, perms = excluded.perms, updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
+    .run(userId, credit, Number(off), JSON.stringify(perms), actor ?? null);
   return agentSettings(db, userId);
 }
 

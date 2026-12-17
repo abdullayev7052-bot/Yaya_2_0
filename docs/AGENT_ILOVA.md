@@ -66,47 +66,63 @@ Sotuv, Qaytarish, Buyurtma, To'lov — har biri **tashrifdagi** va **oddiy** bo'
 | | Tashrifdagi (Marshrut ichida) | Oddiy (Savdo bo'limi) |
 |---|---|---|
 | Sotuv | oldindan yozilgan buyurtma; qo'shish faqat mashinadagi Yangi moldan | istalgan do'kon; faqat mashinadagi Yangi moldan |
-| Qaytarish | o'tgan safar sotilganidan ko'p emas | limitsiz |
-| Buyurtma | sana o'zi qo'yiladi (standart 3 kun) | do'kon va sanani agent tanlaydi; tashrif o'sha kun marshrutiga o'zi tushadi |
+| Qaytarish | faqat **oxirgi tashrifdagi** sotuvdan ko'p emas (oddiy sotuv va oldingi tashriflar hisobga olinmaydi) | limitsiz; do'konda bugungi yoki oldingi kundan ochiq tashrif bo'lsa ishlamaydi |
+| Buyurtma | standart kunga (3 kun) o'zi qo'yiladi; "Keldim"siz ham yozsa bo'ladi | xuddi shu sana qoidasi |
 | To'lov | istalgan summa; butun qarz / bugungi sotuv tugmasi | istalgan do'kon, istalgan summa |
 
-Oddiy yo'l boshlanish davri uchun (do'konda oldingi sotuv va buyurtma yo'q); keyin agent ruxsatlaridan o'chiriladi.
+Oddiy yo'l boshlanish davri uchun; keyin har agentga alohida ruxsatdan o'chiriladi.
 
 ### Marshrut va tashrif
 - **Buyurtma = tashrif.** Buyurtma yozilgan sana marshrutga o'zi tushadi. Ro'yxat eng yaqin do'kondan boshlanadi.
-- "Keldim" bosilmaguncha to'rt amal yopiq. Boshlanmagan tashrif sabab bilan bekor qilinadi.
+- "Keldim" bosilmaguncha sotuv, qaytarish va to'lov yopiq. Hozircha istalgan joydan bosiladi.
+- **Keyingi tashrif buyurtmasi yozilmaguncha tashrif yakunlanmaydi ham, bekor qilinmaydi ham.** Bugungi buyurtmani
+  maydonlarga bir bosishda qo'yish tugmasi bor.
+- Tashrif bekor qilinsa, o'sha do'konga band mol mashinada **Yangi** bo'ladi.
 - Boshlangach: Qoralama (telefonda saqlanadi, hisobga yozilmaydi) / Yo'l / Yakunlash (haqiqiy hujjatlar).
 
 ### Mol holatlari va buyurtma yo'li
 - Buyurtma: **Kutishda → Tasdiqlangan → Yuklangan → Yetkazildi / qisman**; Bekor.
-- Tasdiqlash hozircha **qo'lda**: rahbar bitta yoki bir nechta buyurtmani tanlaydi; omborda hammasi yetsa tasdiqlanadi va
-  o'sha miqdor **omborda Band** bo'ladi; yetmasa kutishda qoladi.
-- Yuklama: tasdiqlangan buyurtmalar (mashinada **Band**) va zaxira (mashinada **Yangi**). Agent qabul qiladi.
-- Band mol oddiy sotuvda sotilmaydi. Tashrifda buyurtmadan kamaytirilgani Yangi bo'lib qoladi.
+- **Tasdiqlaydi: admin, menejer yoki omborchi** (panel, Yaya 2.0 ilovasi, desktop), mahsulot ishlab chiqarishdan olingach.
+  Agentda bu bo'lim yo'q: u faqat yuklamani qabul qiladi.
+- Buyurtma faqat to'liq tasdiqlanadi, navbat bo'yicha (yaqin sana, oldin yozilgani birinchi). Yetmay qolgan do'konlar
+  kutishda qoladi; omborchi ularning miqdorini do'konma-do'kon o'zi o'zgartiradi, ombordagi bo'sh moldan ko'p yozib bo'lmaydi.
+  Yetmayotgan mahsulotlar rangda, har mahsulotdan jami qancha yetishmayotgani alohida ko'rinadi.
+- Tasdiqlangan miqdor **omborda Band**: uni boshqa buyurtma, zaxira va kassa ololmaydi.
+- Yuklama: aynan tasdiqlangan buyurtmalar (mashinada **Band**) va zaxira (mashinada **Yangi**). Miqdor yuklama berilguncha
+  buyurtmaning o'zida o'zgaradi.
+- Band mol oddiy sotuvda sotilmaydi va omborga qaytarilmaydi.
+
+### Omborga qaytarish
+- To'liq yoki qisman. Bugungi (va oldingi kundan qolgan) tashriflar yakunlanmagan yoki bekor qilinmagan bo'lsa, qaytarib bo'lmaydi.
 
 ### Muddatlar
-- Yetkazish kuni D bo'lsa, ishlab chiqarish D−1, buyurtmani o'zgartirish va bekor qilish **D−2 kuni 22:00 gacha**
-  (hozirgi `order_lock_hours` = 2 ga to'g'ri keladi; jonlida hozir 6, ya'ni 18:00).
-- Keyingi tashrif sozlamasi: 3 kun, 4 kun yoki hafta kunlari.
+- Buyurtma sanasi: standart 3 kun (umumiy sozlama). Ruxsati bor agent faqat **keyinroqqa** o'tkazadi, oldinroqqa hech qachon.
+- Yetkazish kuni D bo'lsa, yozilgan buyurtmani o'zgartirish va bekor qilish **D−2 kuni 22:00 gacha** (`order_lock_hours` = 2).
+- Yakunlangan amalni bekor qilish: ruxsati bor agent mol omborga qaytarilguncha; keyin faqat rahbar. Mol agent mashinasiga,
+  pul kassasidan qaytadi; omborga yoki kassaga topshirilgani o'sha yerdan olinadi.
 
 ### Agent ruxsatlari (xodimlardan alohida, har agentga)
-Oddiy sotuv / qaytarish / buyurtma / to'lov; keyingi buyurtma sanasini o'zgartirish; buyurtmani tahrirlash / bekor qilish;
-tashrifni, sotuvni, qaytarishni, to'lovni bekor qilish.
+Standart yoqiq: oddiy sotuv / qaytarish / buyurtma / to'lov; buyurtmani o'zgartirish; buyurtmani bekor qilish.
+Standart o'chiq: buyurtma sanasini keyinroqqa o'tkazish; tashrifni, sotuvni, qaytarishni, to'lovni bekor qilish.
 
-### Kodda bor va yo'q
-- Bor: buyurtma va qulfi (`orders.js`), tashrif va limit (`visits.js`), yuklama va zaxira (`loads.js`), kechki topshirish
-  (`evening.js`), `agent_settings`.
-- Yo'q: "Tasdiqlangan" holati, omborda va mashinada Band, oddiy amallar, agent ruxsatlari, bekor qilishlar, qoralama,
-  masofa bo'yicha tartib, hafta kunlari; kompaniya–agent hisobi 1-narxda (4–5-bosqich).
-- Jonlida agent, mashina va do'kon hali yo'q: ko'chiriladigan eski ma'lumot yo'q.
+### Aqlli tavsiya va nazorat
+- Keyingi buyurtma tavsiyasi: oxirgi 1–4 tashrifdagi sotuvning **bir tashrifga o'rtachasi** minus oxirgi tashrifda qaytgani.
+  Faqat tashriflar; oddiy sotuv va qaytarish hisobga olinmaydi. Sozlamada yoqiladi / o'chiriladi.
+- Borilmagan do'konlar (qizil ro'yxat): 3, 5, 7 yoki istalgan kun filtri bilan.
+
+### Keyinroqqa
+- "Keldim"ni do'kon joylashuvi bo'yicha tekshirish.
+- Dam olish kunlari: sana dam olish kuniga tushsa, keyingi ish kuniga o'tishi.
 
 ### Qurish tartibi
-1. Server: agent ruxsatlari va sozlamalar, buyurtma holatlari, omborda va mashinada Band.
-2. Server: oddiy to'rt amal, tashrif bekor qilish va muddatlari; kompaniya–agent hisobi.
-3. Panel: buyurtmalarni tasdiqlash, agent ruxsatlari, nazorat.
-4. Yaya Agent ilovasi (konstruktor bo'yicha), keyin APK.
+1. ✅ (2026-12-17) Server: agent ruxsatlari, sozlamalar, tasdiqlash, omborda va mashinada Band (`band.js`, `orders.js`, `loads.js`).
+2. ✅ (2026-12-17) Server: tashrif qoidalari, oddiy amallar, bekor qilish, qisman qaytarish, tarix, tavsiya, borilmaganlar
+   (`visits.js`, `shopdocs.js`, `shopops.js`, `evening.js`).
+3. Server: kompaniya–agent hisobi 1-narxda (quyidagi 4–5-bosqich).
+4. Panel (va omborchiga Yaya 2.0 ilovasi): buyurtmalarni tasdiqlash, agent ruxsatlari, amallar tarixi, borilmagan do'konlar.
+5. Yaya Agent ilovasi (konstruktor bo'yicha), keyin APK.
 
-Ochiq savollar (q11–q18) va ekranlar: "Yaya Agent konstruktor" artifacti.
+Ekranlar: "Yaya Agent konstruktor" artifacti.
 
 ## Narxlar
 

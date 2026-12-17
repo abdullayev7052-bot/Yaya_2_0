@@ -772,11 +772,11 @@ views['sales-settings'] = async (v) => {
     <div class="card"><h2>Buyurtma va tashrif sozlamalari</h2>
       <p class="muted">Agent do'konda keyingi tashrif uchun buyurtma oladi. Do'konda bir vaqtda faqat bitta keyingi tashrif sanasi bo'ladi.
         Har tashrifda do'kondagi eski mahsulot to'liq qaytarib olinadi, shuning uchun tashriflar orasi kamida belgilangan kundan qisqa bo'lmaydi.</p>
-      <form id="st" class="grid2">${Object.entries(s.fields).filter(([k]) => k !== 'box_mode').map(([k, d]) => (k === 'orders_to_plan'
+      <form id="st" class="grid2">${Object.entries(s.fields).filter(([k]) => k !== 'box_mode').map(([k, d]) => (d.max === 1
         ? `<label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="${k}" ${s.values[k] ? 'checked' : ''} ${manage ? '' : 'disabled'}> ${esc(d.label)}</label>`
         : `<label>${esc(d.label)}<input type="number" name="${k}" min="${d.min}" max="${d.max}" step="1" value="${s.values[k]}" ${manage ? '' : 'disabled'}></label>`)).join('')}
         <p class="muted" style="grid-column:1/-1">Masalan: "Reja yetkazishdan 1 kun oldin" — 3-dekabrga yozilgan buyurtmalar 2-dekabr ishlab chiqarish rejasiga tushadi.
-          "6 soat oldingacha" — ishlab chiqarish kuni 00:00 dan 6 soat oldin, ya'ni oldingi kun soat 18:00 gacha buyurtmani o'zgartirish mumkin.
+          "2 soat oldingacha" — ishlab chiqarish kuni 00:00 dan 2 soat oldin, ya'ni oldingi kun soat 22:00 gacha buyurtmani o'zgartirish mumkin.
 </p>
         ${manage ? '<div><button>Saqlash</button></div>' : ''}</form></div>
     <div class="card"><h2>📦 Quti (yashik) turi bilan ishlash</h2>
@@ -819,7 +819,7 @@ views['sales-settings'] = async (v) => {
   $('#st', v).onsubmit = act(async (e) => {
     e.preventDefault();
     const fm = e.target;
-    const body = Object.fromEntries(Object.keys(s.fields).filter((k) => k !== 'box_mode').map((k) => [k, k === 'orders_to_plan' ? Number(fm[k].checked) : Number(fm[k].value)]));
+    const body = Object.fromEntries(Object.keys(s.fields).filter((k) => k !== 'box_mode').map((k) => [k, s.fields[k].max === 1 ? Number(fm[k].checked) : Number(fm[k].value)]));
     await salesApi('PUT', '/settings', body);
     flash('Saqlandi');
     route();

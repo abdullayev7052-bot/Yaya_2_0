@@ -54,9 +54,15 @@ test('a pack product marked for sale goes on an agent load, is sold to a shop an
   await ok(call(app, 'POST', `/api/erp/sales/loads/${l.id}/accept`, TA, {}), 'accept');
   const q = (w) => db.prepare('SELECT COALESCE(SUM(qty), 0) q FROM stock_moves WHERE warehouse_id = ? AND product_id = ?').get(w, pail).q;
   assert.equal(q(packWh), 40, 'loaded from the pack warehouse');
-  const v = await ok(call(app, 'POST', '/api/erp/sales/visits', TA, { uuid: 'v1', customerId: shop, sale: [{ productId: pail, qty: 3 }] }), 'sale');
+  const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
+  const order = () => ok(call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: shop, deliveryDate: today, lines: [{ productId: pail, qty: 1 }] }), 'order');
+  const nextOrder = { lines: [{ productId: pail, qty: 1 }] };
+  await order();
+  const v = await ok(call(app, 'POST', '/api/erp/sales/visits', TA, { uuid: 'v1', customerId: shop, sale: [{ productId: pail, qty: 3 }], nextOrder }), 'sale');
   assert.equal(v.sale_sum, 21000);
   db.prepare("UPDATE sales_visits SET day = '2000-01-01' WHERE customer_id = ?").run(shop);
-  const r = await ok(call(app, 'POST', '/api/erp/sales/visits', TA, { uuid: 'v2', customerId: shop, returns: [{ productId: pail, qty: 1 }] }), 'return');
+  db.prepare("UPDATE sales_orders SET delivery_date = '2000-01-01' WHERE customer_id = ? AND status = 'delivered'").run(shop);
+  await order();
+  const r = await ok(call(app, 'POST', '/api/erp/sales/visits', TA, { uuid: 'v2', customerId: shop, returns: [{ productId: pail, qty: 1 }], nextOrder }), 'return');
   assert.equal(r.returns_sum, 7000);
 });

@@ -6,20 +6,27 @@
 // Rules:
 // - one active order per shop and delivery date (saving again replaces its lines);
 // - the shop's next visit becomes the date of its latest active future order;
-// - an agent orders only for their own shops, at least min_visit_days ahead, and
-//   only until the lock (order_lock_hours before the start of the production day);
-//   managers (sales.manage) may still change an order after that.
+// - an agent orders only for their own shops, for the standard day (next_order_days
+//   ahead); with the permission a later day, never an earlier one. A written order is
+//   changed or cancelled (with the permission) only until the lock (order_lock_hours
+//   before the start of the production day); leaders may still change it after that;
+// - Tasdiqlash (2026-12-17): the storekeeper / leader confirms orders once the goods are
+//   made. A confirmed order keeps its goods in the warehouse (Band, band.js), so it is
+//   confirmed only in full; a short one stays waiting and its quantities are changed by
+//   hand. Only confirmed orders are loaded; once in a load nobody changes the order.
 import { randomUUID } from 'node:crypto';
 import { StockError, r3 } from './stock.js';
-import { priceFor, salesSettings, sellable } from './sales.js';
+import { agentMay, agentSettings, priceFor, salesSettings, sellable } from './sales.js';
 import { pricesFor } from './prices.js';
-import { agentDay, lastSale } from './visits.js';
+import { agentDay } from './visits.js';
+import { lastVisitSale } from './shopdocs.js';
+import { IN_LOAD, freeStock, inLoad, openVisits } from './band.js';
+import { suggestFor } from './shopops.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
 const localDay = (ms = Date.now()) => new Date(ms + 5 * 3600e3).toISOString().slice(0, 10);
 export const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
-const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
 
 // The production day of a delivery date, and the moment the order locks.
 export const productionDay = (db, delivery) => addDays(delivery, -salesSettings(db).plan_offset_days);
@@ -30,8 +37,6 @@ export function lockAt(db, delivery) {
 export const lockLocal = (db, delivery) => new Date(Date.parse(lockAt(db, delivery)) + 5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
 export const isLocked = (db, delivery, now = Date.now()) => now >= Date.parse(lockAt(db, delivery));
 
-// A load was sent (or accepted) to this agent for this delivery day.
-const loadedDay = (db, agentId, day) => !!(agentId && db.prepare("SELECT 1 FROM sales_loads WHERE agent_id = ? AND day = ? AND status IN ('sent','accepted')").get(agentId, day));
 const orderableProduct = (db, id) => db.prepare("SELECT id, name, kind, for_sale, active FROM products WHERE id = ? AND kind <> 'milk'").get(id);
 
 function cleanLines(db, lines, customerId = null) {
@@ -56,7 +61,19 @@ function syncNextVisit(db, customerId) {
   if (d) db.prepare('UPDATE customers SET next_visit = ? WHERE id = ?').run(d, customerId);
 }
 
-// Create or replace an order. by = { id, name, manager } (manager: sales.manage).
+const linesOf = (db, id) => db.prepare('SELECT product_id, SUM(qty) q FROM sales_order_lines WHERE order_id = ? GROUP BY product_id').all(id);
+const sameLines = (a, lines) => a.length === lines.length && a.every((x) => lines.some((l) => l.productId === x.product_id && Math.abs(l.qty - x.q) < 0.0005));
+// The products an order is short of: [{ product_id, product, qty, free, lack }]
+function shortOf(db, lines, free) {
+  return lines.map((l) => {
+    const f = Math.max(0, free(l.product_id));
+    return { product_id: l.product_id, product: orderableProduct(db, l.product_id)?.name, qty: l.q, free: f, lack: r3(l.q - f) };
+  }).filter((l) => l.lack > 0.0005);
+}
+
+// Create or replace an order. by = { id, name, manager, visit } (manager: the panel and the
+// storekeeper; visit { day, at }: the next order written inside a visit). confirm: true
+// (managers) also confirms it, if the warehouse covers it.
 export function saveOrder(db, input, by) {
   const b = input ?? {};
   const uuid = String(b.uuid || randomUUID()).slice(0, 80);
@@ -73,16 +90,31 @@ export function saveOrder(db, input, by) {
   // the same shop and date: replace that order (also when it came from another device)
   const same = db.prepare("SELECT * FROM sales_orders WHERE customer_id = ? AND delivery_date = ? AND status <> 'cancelled' AND uuid <> ?").get(shop.id, day, uuid);
   const cur = mine ?? same ?? null;
-  if (cur && cur.status !== 'new') fail('Buyurtma yuklangan — endi o\'zgartirib bo\'lmaydi');
-  if (loadedDay(db, shop.agent_id, day) || (cur && loadedDay(db, shop.agent_id, cur.delivery_date))) fail("Bu kunga agentga yuklama berilgan — buyurtmani endi hech kim o'zgartira olmaydi");
   if (cur?.status === 'cancelled') fail('Buyurtma bekor qilingan');
-  if (!by.manager) {
-    const dateChanged = !cur || cur.delivery_date !== day;
-    if (dateChanged && daysBetween(today, day) < s.min_visit_days) fail(`Keyingi tashrif kamida ${s.min_visit_days} kundan keyin bo'lishi kerak (${addDays(today, s.min_visit_days)} dan)`);
-    if (isLocked(db, day) || (cur && isLocked(db, cur.delivery_date))) fail(`Buyurtmani o'zgartirish muddati o'tgan (${lockLocal(db, cur?.delivery_date ?? day)} gacha edi)`);
-  }
+  if (cur && ['delivered', 'partial'].includes(cur.status)) fail("Bu kunga tashrif qilingan — buyurtma yopilgan");
+  if (cur && inLoad(db, cur.id)) fail("Bu buyurtma bo'yicha agentga yuklama berilgan — uni endi hech kim o'zgartira olmaydi");
   const lines = cleanLines(db, b.lines, shop.id);
   if (!lines.length) fail('Kamida bitta mahsulot va miqdor kiriting');
+  // a re-send of what is already saved
+  if (cur && !b.confirm && cur.delivery_date === day && sameLines(linesOf(db, cur.id), lines) && (b.note == null || (String(b.note).trim() || null) === cur.note)) return orderDetail(db, cur.id);
+  if (!by.manager) {
+    const rules = agentSettings(db, by.id).perms;
+    if (!by.visit && !rules.order && !openVisits(db, { customerId: shop.id, day: today }).length) fail("Oddiy buyurtma yozishga ruxsatingiz yo'q");
+    if (cur) {
+      if (!rules.order_edit) fail("Buyurtmani o'zgartirishga ruxsatingiz yo'q");
+      if (cur.confirmed_at) fail("Buyurtma tasdiqlangan — uni endi faqat ombor yoki rahbar o'zgartiradi");
+      const now = by.visit ? Math.min(Date.now(), Date.parse(by.visit.at)) : Date.now();
+      if (isLocked(db, cur.delivery_date, now)) fail(`Buyurtmani o'zgartirish muddati o'tgan (${lockLocal(db, cur.delivery_date)} gacha edi)`);
+    }
+    if (!cur || cur.delivery_date !== day) {
+      const std = addDays(by.visit?.day ?? today, s.next_order_days);
+      if (day < std) fail(`Buyurtma sanasi ${std} dan oldin bo'lmaydi (standart ${s.next_order_days} kun)`);
+      if (day > std && !rules.order_date) fail(`Buyurtma sanasini o'zgartirishga ruxsatingiz yo'q — standart sana ${std}`);
+    }
+  } else if (b.confirm || cur?.confirmed_at) {
+    const short = shortOf(db, lines.map((l) => ({ product_id: l.productId, q: l.qty })), freeStock(db, { except: cur ? [cur.id] : [] }));
+    if (short.length) fail(`Omborda bo'sh mahsulot yetarli emas — ${short.map((l) => `${l.product}: bo'sh ${l.free}, kerak ${l.qty}`).join('; ')}`);
+  }
   const note = b.note == null ? cur?.note ?? null : String(b.note).trim().slice(0, 300) || null;
   return db.transaction(() => {
     let id;
@@ -97,7 +129,7 @@ export function saveOrder(db, input, by) {
     }
     lines.forEach((l, i) => db.prepare('INSERT INTO sales_order_lines (order_id, product_id, qty, suggested, sort) VALUES (?, ?, ?, ?, ?)').run(id, l.productId, l.qty, l.suggested, i));
     syncNextVisit(db, shop.id);
-    if (cur && cur.delivery_date !== day) syncNextVisit(db, shop.id);
+    if (by.manager && b.confirm) db.prepare("UPDATE sales_orders SET confirmed_at = COALESCE(confirmed_at, datetime('now')), confirmed_by = COALESCE(confirmed_by, ?) WHERE id = ?").run(by.name, id);
     return orderDetail(db, id);
   })();
 }
@@ -106,10 +138,12 @@ export function cancelOrder(db, id, reason, by) {
   const o = db.prepare('SELECT * FROM sales_orders WHERE id = ?').get(id);
   if (!o) fail('Buyurtma topilmadi');
   if (o.status === 'cancelled') return orderDetail(db, id);
-  if (o.status !== 'new') fail('Buyurtma yuklangan — bekor qilib bo\'lmaydi');
-  if (loadedDay(db, db.prepare('SELECT agent_id FROM customers WHERE id = ?').get(o.customer_id)?.agent_id, o.delivery_date)) fail("Bu kunga agentga yuklama berilgan — buyurtmani endi bekor qilib bo'lmaydi");
+  if (inLoad(db, o.id)) fail("Bu buyurtma bo'yicha agentga yuklama berilgan — uni endi bekor qilib bo'lmaydi");
+  if (o.status !== 'new') fail("Buyurtma yopilgan — bekor qilib bo'lmaydi");
   if (!by.manager) {
     if (o.agent_id !== by.id) fail("Bu buyurtma sizniki emas");
+    if (!agentMay(db, by.id, 'order_cancel')) fail("Buyurtmani bekor qilishga ruxsatingiz yo'q");
+    if (o.confirmed_at) fail('Buyurtma tasdiqlangan — uni endi faqat ombor yoki rahbar bekor qiladi');
     if (isLocked(db, o.delivery_date)) fail("Buyurtmani o'zgartirish muddati o'tgan");
   }
   db.transaction(() => {
@@ -122,12 +156,72 @@ export function cancelOrder(db, id, reason, by) {
   return orderDetail(db, id);
 }
 
+// ---------------------------------------------------------------- confirmation (Tasdiqlash)
+// Waiting and confirmed orders not loaded yet: the nearest delivery and the oldest order first.
+const queue = (db, { from, to, agentId, ids } = {}) => {
+  const where = ["o.status = 'new'", `NOT ${IN_LOAD}`]; const args = [];
+  if (ids) { where.push('o.id IN (SELECT value FROM json_each(?))'); args.push(JSON.stringify(ids.map(Number))); }
+  if (isDay(from)) { where.push('o.delivery_date >= ?'); args.push(from); }
+  if (isDay(to)) { where.push('o.delivery_date <= ?'); args.push(to); }
+  if (agentId) { where.push('c.agent_id = ?'); args.push(Number(agentId)); }
+  return db.prepare(`${ORDER_SELECT} WHERE ${where.join(' AND ')} ORDER BY o.delivery_date, o.id`).all(...args);
+};
+// The confirmation screen: a waiting order's line shows what is left for it after the orders
+// before it (lack > 0 = short); the totals show per product how much is missing for all the
+// waiting orders.
+export function confirmBoard(db, f = {}) {
+  const free = freeStock(db);
+  const left = new Map(); const rest = (pid) => left.get(pid) ?? Math.max(0, free(pid));
+  const tot = new Map();
+  const orders = queue(db, f).map((o) => {
+    const d = withLines(db, o);
+    const lines = d.lines.map((l) => {
+      const t = tot.get(l.product_id) ?? { product_id: l.product_id, product: l.product, unit: l.unit, confirmed: 0, waiting: 0, free: Math.max(0, free(l.product_id)) };
+      const k = d.confirmed ? 'confirmed' : 'waiting';
+      t[k] = r3(t[k] + l.qty);
+      tot.set(l.product_id, t);
+      return d.confirmed ? { ...l, free: null, lack: 0 } : { ...l, free: rest(l.product_id), lack: r3(Math.max(0, l.qty - rest(l.product_id))) };
+    });
+    const short = lines.some((l) => l.lack > 0.0005);
+    // an order that fits takes its goods; a short one leaves them for the next
+    if (!d.confirmed && !short) for (const l of lines) left.set(l.product_id, r3(rest(l.product_id) - l.qty));
+    return { ...d, lines, short };
+  });
+  const products = [...tot.values()].map((t) => ({ ...t, missing: r3(Math.max(0, t.waiting - t.free)) })).sort((a, b) => b.missing - a.missing || a.product.localeCompare(b.product));
+  return { orders, products, waiting: orders.filter((o) => !o.confirmed).length, confirmed: orders.filter((o) => o.confirmed).length, short: orders.filter((o) => o.short).length };
+}
+// Confirm the given orders (ids) or every waiting one up to a day, each only in full. Returns
+// what was confirmed and what stays waiting, with its short products.
+export function confirmOrders(db, f, by) {
+  const ids = Array.isArray(f?.ids) ? f.ids : null;
+  if (!ids && !isDay(f?.to)) fail('Kunni yoki buyurtmalarni tanlang');
+  return db.transaction(() => {
+    const confirmed = []; const short = [];
+    for (const o of queue(db, { ...f, ids })) {
+      if (o.confirmed_at) continue;
+      const lack = shortOf(db, linesOf(db, o.id), freeStock(db));
+      if (lack.length) { short.push({ id: o.id, number: o.number, shop: o.shop, agent: o.agent, lines: lack }); continue; }
+      db.prepare("UPDATE sales_orders SET confirmed_at = datetime('now'), confirmed_by = ? WHERE id = ?").run(by.name, o.id);
+      confirmed.push({ id: o.id, number: o.number, shop: o.shop });
+    }
+    return { confirmed, short };
+  })();
+}
+// Back to waiting: its goods are free again.
+export function unconfirmOrder(db, id) {
+  const o = db.prepare('SELECT * FROM sales_orders WHERE id = ?').get(id);
+  if (!o) fail('Buyurtma topilmadi');
+  if (o.status !== 'new' || inLoad(db, id)) fail('Buyurtma yuklangan yoki yopilgan');
+  db.prepare('UPDATE sales_orders SET confirmed_at = NULL, confirmed_by = NULL WHERE id = ?').run(id);
+  return orderDetail(db, id);
+}
+
 const ORDER_SELECT = `SELECT o.*, c.name AS shop, c.region, COALESCE(u.name, u.login) AS agent
   FROM sales_orders o JOIN customers c ON c.id = o.customer_id LEFT JOIN users u ON u.id = o.agent_id`;
 const withLines = (db, o) => {
   const lines = db.prepare(`SELECT l.product_id, p.name AS product, p.unit, l.qty, l.suggested FROM sales_order_lines l JOIN products p ON p.id = l.product_id
     WHERE l.order_id = ? ORDER BY l.sort, l.id`).all(o.id);
-  return { ...o, lines, total: r3(lines.reduce((a, l) => a + l.qty, 0)), production_day: productionDay(db, o.delivery_date), lock_at: lockLocal(db, o.delivery_date), locked: isLocked(db, o.delivery_date) };
+  return { ...o, confirmed: !!o.confirmed_at, lines, total: r3(lines.reduce((a, l) => a + l.qty, 0)), production_day: productionDay(db, o.delivery_date), lock_at: lockLocal(db, o.delivery_date), locked: isLocked(db, o.delivery_date) };
 };
 export function orderDetail(db, id) {
   const o = db.prepare(`${ORDER_SELECT} WHERE o.id = ?`).get(id);
@@ -165,12 +259,15 @@ export function agentBoard(db, userId) {
   const open = db.prepare(`${ORDER_SELECT} WHERE o.agent_id = ? AND o.status <> 'cancelled' AND o.delivery_date >= ? ORDER BY o.delivery_date`).all(userId, today).map((o) => withLines(db, o));
   const products = sellable(db).map((p) => ({ id: p.id, name: p.name, unit: p.unit, box: p.box }));
   const ad = agentDay(db, userId);
+  const rules = agentSettings(db, userId);
   return {
-    today, settings: s, defaultDate: addDays(today, s.next_order_days), minDate: addDays(today, s.min_visit_days), products,
+    today, settings: s, defaultDate: addDays(today, s.next_order_days), minDate: addDays(today, s.next_order_days), products,
+    perms: rules.perms, return_limit_off: rules.return_limit_off, open_visits: ad.open_visits,
     vehicle: ad.vehicle, skipReasons: ad.skipReasons, cash: ad.cash, returns: ad.returns, handovers: ad.handovers,
     shops: shops.map((x) => ({ ...x, orders: open.filter((o) => o.customer_id === x.id),
       // only what is on sale for this shop (its price type) — the rest is not offered
       prices: Object.fromEntries(pricesFor(db, { customerId: x.id })),
-      last_sale: lastSale(db, x.id), visit: ad.visits.find((vv) => vv.customer_id === x.id) ?? null })),
+      // last_sale: the last visit's sale (the limit of this visit's return)
+      last_sale: lastVisitSale(db, x.id), suggested: suggestFor(db, x.id), visit: ad.visits.find((vv) => vv.customer_id === x.id) ?? null })),
   };
 }

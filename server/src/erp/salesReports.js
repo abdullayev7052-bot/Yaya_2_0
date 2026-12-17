@@ -21,7 +21,17 @@ function visitLines(db, { from, to, agentId, customerId }) {
     LEFT JOIN vehicles ve ON ve.id = v.vehicle_id WHERE ${where.join(' AND ')} ORDER BY v.day, v.id`).all(...args);
   const lines = db.prepare(`SELECT l.product_id, p.name AS product, p.unit, l.qty, COALESCE(l.price, 0) AS price, COALESCE(l.unit_cost, 0) AS unit_cost
     FROM doc_lines l JOIN products p ON p.id = l.product_id WHERE l.doc_id = ?`);
-  return visits.map((v) => ({ ...v, sale: v.sale_doc ? lines.all(v.sale_doc) : [], ret: v.return_doc ? lines.all(v.return_doc) : [] }));
+  // ordinary (out of the route) sales, returns and payments: the same rows, not counted as a visit
+  const dw = ["d.source = 'direct'", "d.status = 'posted'", "json_extract(d.meta, '$.day') BETWEEN ? AND ?"]; const da = [from, to];
+  if (agentId) { dw.push("json_extract(d.meta, '$.agentId') = ?"); da.push(Number(agentId)); }
+  if (customerId) { dw.push('d.customer_id = ?'); da.push(Number(customerId)); }
+  const direct = db.prepare(`SELECT d.id, d.type, d.customer_id, d.meta, c.name AS shop, c.region, ve.name AS vehicle FROM docs d JOIN customers c ON c.id = d.customer_id
+    LEFT JOIN vehicles ve ON ve.id = json_extract(d.meta, '$.vehicleId') WHERE ${dw.join(' AND ')} ORDER BY d.id`).all(...da).map((d) => {
+    const m = JSON.parse(d.meta);
+    return { direct: true, day: m.day, customer_id: d.customer_id, shop: d.shop, region: d.region, agent_id: m.agentId, vehicle_id: m.vehicleId ?? null, vehicle: d.vehicle,
+      paid_cash: m.cash ?? 0, paid_card: m.card ?? 0, paid_bank: m.bank ?? 0, sale: d.type === 'sale' ? lines.all(d.id) : [], ret: d.type === 'return' ? lines.all(d.id) : [] };
+  });
+  return [...visits.map((v) => ({ ...v, sale: v.sale_doc ? lines.all(v.sale_doc) : [], ret: v.return_doc ? lines.all(v.return_doc) : [] })), ...direct];
 }
 
 // ---------------------------------------------------------------- order ↔ sale
@@ -34,7 +44,7 @@ export function orderVsSale(db, f = {}) {
     JOIN customers c ON c.id = o.customer_id WHERE ${where.join(' AND ')} ORDER BY o.delivery_date, c.name`).all(...args);
   const rows = [];
   for (const o of orders) {
-    const visit = db.prepare('SELECT * FROM sales_visits WHERE customer_id = ? AND day = ?').get(o.customer_id, o.delivery_date);
+    const visit = db.prepare("SELECT * FROM sales_visits WHERE customer_id = ? AND (order_id = ? OR day = ?) AND status <> 'cancelled' ORDER BY (order_id IS ?) DESC").get(o.customer_id, o.id, o.delivery_date, o.id);
     const sold = new Map();
     if (visit?.sale_doc) for (const l of db.prepare('SELECT product_id, SUM(qty) q FROM doc_lines WHERE doc_id = ? GROUP BY product_id').all(visit.sale_doc)) sold.set(l.product_id, r3(l.q));
     const ordered = db.prepare(`SELECT l.product_id, p.name AS product, p.unit, SUM(l.qty) q, MAX(l.suggested) s FROM sales_order_lines l JOIN products p ON p.id = l.product_id
@@ -77,7 +87,7 @@ export function salesReport(db, f = {}) {
       continue;
     }
     const r = row(keyOf[0], keyOf[1]);
-    r.visits += 1;
+    if (!v.direct) r.visits += 1;
     for (const l of v.sale) { r.sale_qty = r3(r.sale_qty + l.qty); r.sale = r2(r.sale + l.qty * l.price); r.cogs = r2(r.cogs + l.qty * l.unit_cost); }
     for (const l of v.ret) { r.ret_qty = r3(r.ret_qty + l.qty); r.ret = r2(r.ret + l.qty * l.price); r.cogs = r2(r.cogs - l.qty * l.unit_cost); }
     r.cash = r2(r.cash + v.paid_cash); r.card = r2(r.card + v.paid_card); r.bank = r2(r.bank + v.paid_bank); r.paid = r2(r.cash + r.card + r.bank);
@@ -113,7 +123,7 @@ export function shopDebts(db, f = {}) {
 }
 
 // ---------------------------------------------------------------- a shop's statement
-const KIND = { sale: 'Sotuv', return: "Qaytarish (muddati o'tgan)", payment: "To'lov" };
+const KIND = { sale: 'Sotuv', return: "Qaytarish (muddati o'tgan)", payment: "To'lov", reversal: 'Bekor qilindi' };
 export function shopStatement(db, customerId, f = {}) {
   const shop = db.prepare('SELECT id, name, owner, phone, opening_balance, agent_id FROM customers WHERE id = ?').get(customerId);
   if (!shop) return null;
@@ -166,6 +176,7 @@ export function shopAnalytics(db, f = {}) {
   const rows = shops.map((s) => {
     const vs = visits.filter((v) => v.customer_id === s.id);
     const skipped = db.prepare("SELECT COUNT(*) n FROM sales_visits WHERE customer_id = ? AND status = 'skipped' AND day BETWEEN ? AND ?").get(s.id, from, to).n;
+    const trips = vs.filter((v) => !v.direct).length;
     const sale = r2(vs.reduce((a, v) => a + v.sale.reduce((x, l) => x + l.qty * l.price, 0), 0));
     const ret = r2(vs.reduce((a, v) => a + v.ret.reduce((x, l) => x + l.qty * l.price, 0), 0));
     const soldQ = vs.reduce((a, v) => a + v.sale.reduce((x, l) => x + l.qty, 0), 0);
@@ -173,8 +184,8 @@ export function shopAnalytics(db, f = {}) {
     const o = ovs.rows.filter((r) => r.shop_id === s.id);
     const ordered = o.reduce((a, r) => a + r.ordered, 0); const soldOrd = o.reduce((a, r) => a + r.sold, 0);
     const last = db.prepare("SELECT MAX(day) d FROM sales_visits WHERE customer_id = ? AND status = 'done'").get(s.id).d;
-    return { id: s.id, shop: s.name, region: s.region, agent: name(db, s.agent_id), visits: vs.length, skipped, sale, ret, net: r2(sale - ret),
-      paid: r2(vs.reduce((a, v) => a + v.paid_cash + v.paid_card + v.paid_bank, 0)), avg: vs.length ? r2(sale / vs.length) : null,
+    return { id: s.id, shop: s.name, region: s.region, agent: name(db, s.agent_id), visits: trips, skipped, sale, ret, net: r2(sale - ret),
+      paid: r2(vs.reduce((a, v) => a + v.paid_cash + v.paid_card + v.paid_bank, 0)), avg: trips ? r2(sale / trips) : null,
       return_pct: soldQ ? Math.round((retQ / soldQ) * 1000) / 10 : null, order_pct: ordered ? Math.round((soldOrd / ordered) * 1000) / 10 : null,
       balance: s.balance, over_limit: s.credit_limit != null && s.balance > s.credit_limit, last_visit: last };
   }).sort((a, b) => b.net - a.net);

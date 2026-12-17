@@ -12,6 +12,7 @@
 //   the Vozvrat ombori (status Muddati o'tgan). With a customer the money comes off
 //   their balance; without one it is paid back from the cashboxes.
 import { randomUUID } from 'node:crypto';
+import { warehouseBand } from './band.js';
 import { StockError, addIn, cancelDocTx, commonStore, placeOf, reservedOf, getDoc, lastUnitCost, nextNumber, pnl, productBalance, r2, r3, takeOut } from './stock.js';
 import { returnsWarehouse } from './evening.js';
 import { posReceiptHtml } from './loads.js';
@@ -97,7 +98,7 @@ function salePlaces(db, productId, any) {
   return home ? [home, ...others] : others;
 }
 // What the till may sell at a place: what the open Partiya cards have used is not there any more.
-const saleQty = (db, wh, pid) => r3(productBalance(db, { warehouseId: wh }, pid) - (commonStore(db) && placeOf(db, pid) === wh ? reservedOf(db, pid) : 0));
+const saleQty = (db, wh, pid) => r3(productBalance(db, { warehouseId: wh }, pid) - (commonStore(db) && placeOf(db, pid) === wh ? reservedOf(db, pid) : 0) - (placeOf(db, pid) === wh ? warehouseBand(db).get(pid) ?? 0 : 0));
 // The one place a till line is taken from: the first holding the whole quantity, else
 // the product's own warehouse (or the place holding most) — then the sale stops with
 // the usual shortage, as before.
@@ -263,6 +264,9 @@ export function posSale(db, b, { actor, userId, any = false, keepPrices = null }
     if (price == null) fail(`"${l.p.name}": bu mijozga sotuvda yo'q yoki narx belgilanmagan (Savdo → Narxlar)`);
     const wh = pickPlace(db, l.p.id, l.qty, any);
     if (!wh) fail(`"${l.p.name}": ${any ? "hech bir omborda qoldig'i yo'q" : "o'z ombori yo'q — boshqa ombordan sotish uchun 5.7 ruxsati kerak"}`);
+    // goods kept for the agents' confirmed orders are not sold here
+    const band = placeOf(db, l.p.id) === wh ? warehouseBand(db).get(l.p.id) ?? 0 : 0;
+    if (band > 0 && l.qty > saleQty(db, wh, l.p.id) + 0.0005) fail(`"${l.p.name}": ${band} agentlar buyurtmasiga band, sotish mumkin: ${Math.max(0, saleQty(db, wh, l.p.id))}`);
     return { ...l, price, wh };
   });
   const total = r2(lines.reduce((a, l) => a + l.qty * l.price, 0));

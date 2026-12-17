@@ -641,7 +641,7 @@ CREATE TABLE IF NOT EXISTS sales_visits (
   agent_id INTEGER REFERENCES users(id),
   vehicle_id INTEGER REFERENCES vehicles(id),
   order_id INTEGER REFERENCES sales_orders(id),
-  status TEXT NOT NULL CHECK (status IN ('done','skipped')),
+  status TEXT NOT NULL CHECK (status IN ('done','skipped','cancelled')),
   skip_reason TEXT,
   return_doc INTEGER REFERENCES docs(id),
   sale_doc INTEGER REFERENCES docs(id),
@@ -902,6 +902,7 @@ export function setupErp(db, addColumn) {
     db.prepare('UPDATE recipe_rates SET wage_type_id = (SELECT id FROM wage_types WHERE name = ?) WHERE name = ? AND wage_type_id IS NULL').run(r.name, r.name);
   }
   migrateRecipeKinds(db);
+  migrateVisitStatus(db);
   addColumn('recipes', 'max_minutes', 'REAL');
   // A Partiya card outside its weight limit: 'wait' (the leader decides), 'ok', 'rejected'
   addColumn('prod_batches', 'limit_state', 'TEXT');
@@ -997,6 +998,10 @@ export function setupErp(db, addColumn) {
   // "Xodim": a person of the company — their balance is kept, they show among the staff
   // (Balanslar → Xodimlar, payroll, "Kim bilan qildingiz"). Off for a shared login several
   // people use ("Foydalanuvchi" only): it signs in, but is nobody's balance.
+  // agents' orders (2026-12-17): confirmed by the storekeeper / leader, the load it went with
+  for (const [c, d] of [['confirmed_at', 'TEXT'], ['confirmed_by', 'TEXT'], ['load_id', 'INTEGER']]) addColumn('sales_orders', c, d);
+  for (const [c, d] of [['next_order_id', 'INTEGER'], ['cancelled_at', 'TEXT'], ['cancelled_by', 'TEXT'], ['cancel_reason', 'TEXT']]) addColumn('sales_visits', c, d);
+  addColumn('agent_settings', 'perms', 'TEXT');
   addColumn('users', 'is_staff', 'INTEGER NOT NULL DEFAULT 1');
   setupCounterparties(db);
   migratePriceTypes(db);
@@ -1031,6 +1036,23 @@ export function migrateRecipeKinds(db) {
   } finally {
     db.pragma(`foreign_keys = ${fk ? 'ON' : 'OFF'}`);
   }
+}
+
+// A visit can be cancelled (2026-12-17): the CHECK on its status gets 'cancelled' (the table is rebuilt once).
+export function migrateVisitStatus(db) {
+  const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'sales_visits'").get()?.sql ?? '';
+  if (!sql || sql.includes("'cancelled'")) return;
+  const def = sql.replace("('done','skipped')", "('done','skipped','cancelled')").replace(/^CREATE TABLE\s+(IF NOT EXISTS\s+)?["'`]?sales_visits["'`]?\s*\(/, 'CREATE TABLE sales_visits_v2 (');
+  if (!def.includes("'cancelled'") || !def.startsWith('CREATE TABLE sales_visits_v2 (')) throw new Error('sales_visits: the status CHECK could not be migrated');
+  const cols = db.prepare('PRAGMA table_info(sales_visits)').all().map((c) => c.name).join(', ');
+  db.transaction(() => {
+    db.exec(def);
+    db.exec(`INSERT INTO sales_visits_v2 (${cols}) SELECT ${cols} FROM sales_visits`);
+    db.exec('DROP TABLE sales_visits');
+    db.exec('ALTER TABLE sales_visits_v2 RENAME TO sales_visits');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_sales_visits ON sales_visits(day, agent_id)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_sales_visits_shop ON sales_visits(customer_id, day)');
+  })();
 }
 
 // Stage 10: a task outside the technologist's stage has no shift, so prod_tasks.shift_id

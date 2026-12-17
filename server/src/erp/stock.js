@@ -818,6 +818,7 @@ export function cancelDoc(db, id, actor, reason) {
   if (d.source === 'oxliq') throw new StockError("Oxliq hujjati Oxliq bo'limidan bekor qilinadi");
   if (d.source === 'reprocess') throw new StockError("Qayta ishlash hujjati Qayta ishlash bo'limidan bekor qilinadi");
   if (d.source === 'visit') throw new StockError('Do\'kon tashrifi hujjatini bu yerdan bekor qilib bo\'lmaydi');
+  if (d.source === 'direct') throw new StockError("Agentning do'kondagi amali Agent → Amallar tarixidan bekor qilinadi");
   if (d.type === 'cost_set') throw new StockError("Tannarx o'zgarishi Ombor → Tannarxni o'zgartirish sahifasidan bekor qilinadi");
   if (d.source === 'load') throw new StockError('Agent yuklamasi Savdo → Yuklama bo\'limidan bekor qilinadi');
   if (d.status === 'cancelled' || d.status === 'rejected') throw new StockError('Hujjat allaqachon yopilgan');
@@ -1329,7 +1330,7 @@ export function staffBalance(db, userId) {
 // listed (a stage move's own "in" line is not), with the document to open.
 export function originOf(d) {
   if (d.type === 'return') return d.source === 'pos' ? 'Mijoz qaytarishi' : 'Agent qaytarishi';
-  if (['load', 'evening', 'visit', 'agent'].includes(d.source)) return 'Agent qaytarishi';
+  if (['load', 'evening', 'visit', 'direct', 'agent'].includes(d.source)) return 'Agent qaytarishi';
   if (d.source === 'reprocess') return 'Qayta ishlash';
   if (d.source === 'oxliq') return 'Oxliq';
   if (d.source === 'expire') return "Yaroqsizga o'tkazish";

@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { StockError, createDoc, getDoc, placeOf, nextNumber, pnl, postDoc, reasonLine, lossPnl, r3, rejectDoc, takeOut } from './stock.js';
 import { stageByCode } from './stages.js';
 import { ensureAgentCashbox } from './sales.js';
+import { openVisits, vehicleFree } from './band.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -55,7 +56,9 @@ export const listReturns = (db, { day, agentId, status } = {}) => {
   return status ? rows.filter((r) => r.status === status) : rows;
 };
 
-// The agent sends back everything in the vehicle.
+// The agent sends goods back: everything free in the vehicle, or only the given lines
+// [{productId, qty, place: 'clean'|'expired'}]. Not while a visit of today (or earlier) is
+// neither finished nor cancelled; goods kept for a later day's loaded order stay.
 export function sendReturn(db, input, { actor, userId }) {
   const b = input ?? {};
   const uuid = String(b.uuid || randomUUID()).slice(0, 80);
@@ -65,20 +68,37 @@ export function sendReturn(db, input, { actor, userId }) {
   const v = vehicleOf(db, agentId);
   if (!v) fail('Sizga mashina biriktirilmagan');
   if (listReturns(db, { agentId }).some((r) => r.status === 'sent')) fail('Oldingi qaytarish hali qabul qilinmagan');
+  const open = openVisits(db, { agentId, day: localDay() });
+  if (open.length) fail(`Avval tashriflarni yakunlang yoki bekor qiling: ${open.slice(0, 5).map((o) => o.shop).join(', ')}${open.length > 5 ? ` va yana ${open.length - 5} ta` : ''}`);
+  const part = Array.isArray(b.lines) ? new Map() : null;
+  for (const l of part ? b.lines : []) {
+    const q = r3(Number(l?.qty)); const k = `${l?.place === 'expired' ? 'expired' : 'clean'}:${Number(l?.productId)}`;
+    if (!Number.isFinite(q) || q < 0) fail("Miqdor noto'g'ri");
+    if (q > 0) part.set(k, r3((part.get(k) ?? 0) + q));
+  }
+  if (part && !part.size) fail('Qaytariladigan mahsulot va miqdorni kiriting');
+  const free = vehicleFree(db, v, agentId);
   const ret = returnsWarehouse(db);
   const groups = new Map();
   const lines = [];
   for (const [kind, wh] of [['clean', v.warehouse_id], ['expired', v.expired_warehouse_id]]) {
     for (const r of stockRows(db, wh)) {
       if (r.qty < 0) fail(`"${r.product}": mashinada manfiy qoldiq — omborchiga ayting`);
+      const max = kind === 'clean' ? free(r.product_id).free : r.qty;
+      const k0 = `${kind}:${r.product_id}`;
+      const qty = part ? part.get(k0) ?? 0 : max;
+      if (qty > max + 0.0005) fail(`"${r.product}": qaytarish mumkin ${max}`);
+      part?.delete(k0);
+      if (qty <= 0) continue;
       const to = kind === 'clean' ? placeOf(db, r.product_id) : ret;
       if (!to) fail(`"${r.product}": qaytadigan ombor topilmadi (${kind === 'clean' ? 'Tayyor mahsulot ombori' : 'Vozvrat ombori'})`);
       const k = `${wh}>${to}`;
       if (!groups.has(k)) groups.set(k, { from: wh, to, lines: [] });
-      groups.get(k).lines.push({ productId: r.product_id, qty: r.qty });
-      lines.push({ kind, product_id: r.product_id, product: r.product, unit: r.unit, qty: r.qty, to: db.prepare('SELECT name FROM warehouses WHERE id = ?').get(to)?.name });
+      groups.get(k).lines.push({ productId: r.product_id, qty });
+      lines.push({ kind, product_id: r.product_id, product: r.product, unit: r.unit, qty, to: db.prepare('SELECT name FROM warehouses WHERE id = ?').get(to)?.name });
     }
   }
+  if (part?.size) fail("Tanlangan mahsulot mashinada yo'q");
   if (!lines.length) fail("Mashina bo'sh — qaytariladigan narsa yo'q");
   return db.transaction(() => {
     const ids = [];
@@ -120,7 +140,7 @@ export const listHandovers = (db, { day, agentId, status } = {}) => {
   if (status) { where.push('status = ?'); args.push(status); }
   return db.prepare(`SELECT * FROM sales_handovers ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT 300`).all(...args).map((h) => handRow(db, h));
 };
-const pendingCash = (db, agentId) => r2(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM sales_handovers WHERE agent_id = ? AND status = 'sent'").get(agentId).a);
+export const pendingCash = (db, agentId) => r2(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM sales_handovers WHERE agent_id = ? AND status = 'sent'").get(agentId).a);
 // The agent sends cash to the cashier (all or part of the cashbox).
 export function sendCash(db, input, { actor, userId }) {
   const b = input ?? {};
@@ -211,15 +231,24 @@ export function eveningSheet(db, { agentId, day }) {
   const visits = db.prepare("SELECT status, COUNT(*) n, SUM(sale_sum) sale, SUM(returns_sum) ret, SUM(paid_cash) cash, SUM(paid_card) card, SUM(paid_bank) bank FROM sales_visits WHERE agent_id = ? AND day = ? GROUP BY status").all(agentId, d);
   const done = visits.find((x) => x.status === 'done') ?? {};
   const loaded = db.prepare(`SELECT COALESCE(SUM(x.qty), 0) q FROM sales_load_lines x JOIN sales_loads l ON l.id = x.load_id WHERE l.agent_id = ? AND l.day = ? AND l.status = 'accepted'`).get(agentId, d).q;
+  // ordinary (out of the route) actions of the day count too
+  for (const x of db.prepare("SELECT type, meta FROM docs WHERE source = 'direct' AND status = 'posted' AND json_extract(meta, '$.agentId') = ? AND json_extract(meta, '$.day') = ?").all(agentId, d)) {
+    const m = json(x.meta, {});
+    if (x.type === 'sale') done.sale = (done.sale ?? 0) + m.sum;
+    else if (x.type === 'return') done.ret = (done.ret ?? 0) + m.sum;
+    else for (const k of ['cash', 'card', 'bank']) done[k] = (done[k] ?? 0) + (m[k] ?? 0);
+  }
+  const free = v ? vehicleFree(db, v, agentId) : null;
   const handovers = listHandovers(db, { day: d, agentId });
   const ret = returnsWarehouse(db);
   return {
     day: d, agent, vehicle: v ? { id: v.id, name: v.name, plate: v.plate } : null,
-    clean: stockRows(db, v?.warehouse_id).map((r) => ({ ...r, status: 'new', to: db.prepare('SELECT name FROM warehouses WHERE id = ?').get(placeOf(db, r.product_id))?.name ?? null })),
+    clean: stockRows(db, v?.warehouse_id).map((r) => ({ ...r, band: free(r.product_id).band, free: free(r.product_id).free, status: 'new', to: db.prepare('SELECT name FROM warehouses WHERE id = ?').get(placeOf(db, r.product_id))?.name ?? null })),
     expired: stockRows(db, v?.expired_warehouse_id).map((r) => ({ ...r, status: 'expired', to: db.prepare('SELECT name FROM warehouses WHERE id = ?').get(ret)?.name ?? null })),
     day_figures: { loaded: r3(loaded), visits: done.n ?? 0, skipped: visits.find((x) => x.status === 'skipped')?.n ?? 0, sale: r2(done.sale ?? 0), returns: r2(done.ret ?? 0),
       cash: r2(done.cash ?? 0), card: r2(done.card ?? 0), bank: r2(done.bank ?? 0),
       handed: r2(handovers.filter((h) => h.status === 'accepted').reduce((a, h) => a + h.amount, 0)) },
+    open_visits: openVisits(db, { agentId, day: d }).map((o) => ({ order_id: o.id, customer_id: o.customer_id, shop: o.shop, day: o.delivery_date })),
     cash: cashBalance(db, box), cash_pending: pendingCash(db, agentId),
     returns: listReturns(db, { day: d, agentId }), handovers,
   };

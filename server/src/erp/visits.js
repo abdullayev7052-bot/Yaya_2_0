@@ -1,22 +1,26 @@
-// A visit (tashrif, stage 11.4): what the agent does in a shop, in a fixed order —
-// 1) returns of expired goods, 2) the sale, 3) the payment (4) the next order is a
-// separate request, see orders.js). The phone sends the whole visit at once with
-// its own uuid, so a visit made offline is sent later exactly once.
+// A visit (tashrif): what the agent does in a shop on the route — 1) returns of expired goods,
+// 2) the sale, 3) the payment, 4) the next order. The phone sends the whole visit at once
+// with its own uuid, so a visit made offline is sent later exactly once.
 //
-// Rules:
-// - only the agent's own shops, from the agent's vehicle;
-// - returns: per product at most what the shop got at its last sale (everything
-//   is taken back at every visit); a shop with no sale in the system yet has no
-//   limit (start-up). Returned goods go to the vehicle's "expired" warehouse at the
-//   cost and price of that last sale, and always reduce the shop's debt;
-// - the sale: the order, changed as needed; more than ordered only from the
-//   reserve — never what other shops of today still have to get;
+// Rules (2026-12-17):
+// - an order is a visit: the shop must have an order for today (or an earlier day still open);
+// - a visit is neither finished nor cancelled until the shop has its next order: it is in
+//   the request (nextOrder) or was saved before;
+// - returns: per product at most what the shop bought in its LAST VISIT's sale (ordinary
+//   sales never count); off for an agent whose return limit is switched off;
+// - the sale: the order, changed as needed; more than ordered only from the vehicle's Yangi
+//   goods — never what other shops' loaded orders keep;
 // - money: cash → the agent's cashbox, card / bank → the main cashbox;
-// - no visit: a reason; the order moves to the next day or is cancelled.
+// - no visit: a reason; its order is cancelled and its goods in the vehicle become Yangi;
+// - cancelling a finished visit: the agent (with the permission) until goods are sent back to
+//   the warehouse, afterwards only the leader.
 import { randomUUID } from 'node:crypto';
-import { StockError, addIn, getDoc, nextNumber, pnl, productBalance, r3, takeOut } from './stock.js';
-import { ensureAgentCashbox, priceFor, shopBalance } from './sales.js';
+import { StockError, getDoc, r3 } from './stock.js';
+import { agentMay, agentSettings, ensureAgentCashbox, salesSettings, shopBalance } from './sales.js';
 import { listHandovers, listReturns } from './evening.js';
+import { openVisits, vehicleBand, vehicleFree, vehicleOutgoing } from './band.js';
+import { cancelShopDoc, dayClosedAfter, lastVisitSale, payOf, pname, postPayment, postReturn, postSale, qtyLines, salePrices } from './shopdocs.js';
+import { saveOrder } from './orders.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -24,60 +28,8 @@ const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
 const localDay = (ms = Date.now()) => new Date(ms + 5 * 3600e3).toISOString().slice(0, 10);
 const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const nowIso = () => new Date().toISOString();
-const pname = (db, id) => db.prepare('SELECT name FROM products WHERE id = ?').get(id)?.name ?? `#${id}`;
 
 export const SKIP_REASONS = ["Do'kon yopiq", "Egasi yo'q", "Pul yo'q / olmadi", "Vaqt yetmadi", 'Boshqa'];
-
-// The vehicle's warehouse for expired returns (made once, next to the vehicle).
-export function expiredWarehouse(db, v) {
-  if (v.expired_warehouse_id && db.prepare('SELECT 1 FROM warehouses WHERE id = ?').get(v.expired_warehouse_id)) return v.expired_warehouse_id;
-  const id = Number(db.prepare("INSERT INTO warehouses (name, kind, allow_negative, warn_negative) VALUES (?, 'vehicle', 0, 1)").run(`Mashina: ${v.name} (muddati o'tgan)`).lastInsertRowid);
-  db.prepare('UPDATE vehicles SET expired_warehouse_id = ? WHERE id = ?').run(id, v.id);
-  const keeper = v.agent_id && db.prepare('INSERT OR IGNORE INTO warehouse_keepers (warehouse_id, user_id) VALUES (?, ?)');
-  if (keeper) keeper.run(id, v.agent_id);
-  return id;
-}
-
-// The shop's last sale: per product qty, price and unit cost (null = never sold).
-export function lastSale(db, customerId) {
-  const d = db.prepare("SELECT id FROM docs WHERE type = 'sale' AND status = 'posted' AND customer_id = ? ORDER BY doc_date DESC, id DESC LIMIT 1").get(customerId);
-  if (!d) return null;
-  const out = {};
-  for (const l of db.prepare('SELECT product_id, qty, price, unit_cost FROM doc_lines WHERE doc_id = ?').all(d.id)) {
-    const cur = out[l.product_id] ?? { qty: 0, price: l.price, unit_cost: l.unit_cost };
-    cur.qty = r3(cur.qty + l.qty);
-    out[l.product_id] = cur;
-  }
-  return out;
-}
-
-// What today's other shops still have to get (orders of shops not visited yet).
-function othersPending(db, agentId, day, exceptShop) {
-  const rows = db.prepare(`SELECT l.product_id, SUM(l.qty) q FROM sales_orders o JOIN customers c ON c.id = o.customer_id JOIN sales_order_lines l ON l.order_id = o.id
-    WHERE o.delivery_date = ? AND c.agent_id = ? AND o.status IN ('new','loaded') AND o.customer_id <> ?
-      AND NOT EXISTS (SELECT 1 FROM sales_visits v WHERE v.customer_id = o.customer_id AND v.day = ?) GROUP BY l.product_id`).all(day, agentId, exceptShop, day);
-  return Object.fromEntries(rows.map((r) => [r.product_id, r3(r.q)]));
-}
-
-function newDoc(db, { uuid, type, fromWh = null, toWh = null, customerId, note, actor, userId, at }) {
-  const id = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, from_wh, to_wh, customer_id, source, note, created_by, created_by_id)
-    VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, 'visit', ?, ?, ?)`).run(uuid, type, nextNumber(db, type), at, fromWh, toWh, customerId, note, actor, userId).lastInsertRowid);
-  return getDoc(db, id);
-}
-const postIt = (db, docId, actor) => db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ? WHERE id = ?").run(actor, nowIso(), docId);
-const methodId = (db, name) => db.prepare('SELECT id FROM payment_methods WHERE name = ?').get(name)?.id ?? null;
-
-const qtyLines = (db, lines, what) => {
-  const m = new Map();
-  for (const l of Array.isArray(lines) ? lines : []) {
-    const pid = Number(l?.productId);
-    if (!db.prepare("SELECT 1 FROM products WHERE id = ? AND kind <> 'milk'").get(pid)) fail('Mahsulot topilmadi');
-    const q = r3(Number(l.qty));
-    if (!Number.isFinite(q) || q < 0) fail(`${what}: "${pname(db, pid)}" miqdori noto'g'ri`);
-    if (q > 0) m.set(pid, r3((m.get(pid) ?? 0) + q));
-  }
-  return m;
-};
 
 export function saveVisit(db, input, { actor, userId, manager = false }) {
   const b = input ?? {};
@@ -90,126 +42,119 @@ export function saveVisit(db, input, { actor, userId, manager = false }) {
   if (shop.agent_id !== agentId) fail("Bu do'kon sizga biriktirilmagan");
   const today = localDay();
   const day = isDay(b.day) && b.day <= today && b.day >= addDays(today, -3) ? b.day : today;
-  if (db.prepare('SELECT 1 FROM sales_visits WHERE customer_id = ? AND day = ?').get(shop.id, day)) fail("Bu do'konga bugun tashrif allaqachon yozilgan");
+  if (db.prepare("SELECT 1 FROM sales_visits WHERE customer_id = ? AND day = ? AND status <> 'cancelled'").get(shop.id, day)) fail("Bu do'konga bugun tashrif allaqachon yozilgan");
   const v = db.prepare('SELECT * FROM vehicles WHERE agent_id = ? AND active = 1').get(agentId);
   if (!v) fail('Sizga mashina biriktirilmagan');
-  const order = db.prepare("SELECT * FROM sales_orders WHERE customer_id = ? AND delivery_date = ? AND status IN ('new','loaded') ORDER BY id DESC LIMIT 1").get(shop.id, day);
+  // the visit's order: the latest one due; older ones still open are closed with it
+  const due = openVisits(db, { customerId: shop.id, day });
+  const order = due.pop() ?? null;
+  if (!order && !manager) fail("Bu do'konga bugun tashrif rejalanmagan — Savdo bo'limidan foydalaning");
   const at = b.at && !Number.isNaN(Date.parse(b.at)) ? new Date(b.at).toISOString() : nowIso();
   const debtBefore = shopBalance(db, shop.id);
+  const cancelOrderRow = db.prepare("UPDATE sales_orders SET status = 'cancelled', cancelled_by = ?, cancelled_at = datetime('now'), cancel_reason = ? WHERE id = ?");
+  const closeOlder = () => { for (const o of due) cancelOrderRow.run(actor, 'Keyingi tashrif bilan yopildi', o.id); };
+  // the next order: written with the visit, or already there
+  const nextOrder = () => {
+    if (b.nextOrder) {
+      saveOrder(db, { ...b.nextOrder, customerId: shop.id, deliveryDate: b.nextOrder.deliveryDate ?? addDays(day, salesSettings(db).next_order_days) },
+        { id: agentId, name: actor, manager, visit: { day, at } });
+    }
+    const n = db.prepare("SELECT id FROM sales_orders WHERE customer_id = ? AND status = 'new' AND delivery_date > ? ORDER BY delivery_date LIMIT 1").get(shop.id, day);
+    if (!n) fail('Keyingi tashrif uchun buyurtma yozing');
+    return n.id;
+  };
 
   // ---- no visit
   if (b.skip) {
     const reason = String(b.skipReason ?? '').trim().slice(0, 200);
     if (!reason) fail('Sababini tanlang');
     return db.transaction(() => {
-      if (order) {
-        if (b.orderAction === 'cancel') db.prepare("UPDATE sales_orders SET status = 'cancelled', cancelled_by = ?, cancelled_at = datetime('now'), cancel_reason = ? WHERE id = ?").run(actor, `Tashrif bo'lmadi: ${reason}`, order.id);
-        else {
-          const next = addDays(day, 1);
-          db.prepare("UPDATE sales_orders SET status = 'new', delivery_date = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?").run(next, actor, order.id);
-          db.prepare('UPDATE customers SET next_visit = ? WHERE id = ?').run(next, shop.id);
-        }
-      }
-      const id = Number(db.prepare(`INSERT INTO sales_visits (uuid, number, day, customer_id, agent_id, vehicle_id, order_id, status, skip_reason, debt_before, debt_after, at, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'skipped', ?, ?, ?, ?, ?)`).run(uuid, nextVisitNumber(db), day, shop.id, agentId, v.id, order?.id ?? null, reason, debtBefore, debtBefore, at, actor).lastInsertRowid);
+      const next = nextOrder();
+      closeOlder();
+      if (order) cancelOrderRow.run(actor, `Tashrif bo'lmadi: ${reason}`.slice(0, 200), order.id);
+      const id = Number(db.prepare(`INSERT INTO sales_visits (uuid, number, day, customer_id, agent_id, vehicle_id, order_id, next_order_id, status, skip_reason, debt_before, debt_after, at, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'skipped', ?, ?, ?, ?, ?)`).run(uuid, nextVisitNumber(db), day, shop.id, agentId, v.id, order?.id ?? null, next, reason, debtBefore, debtBefore, at, actor).lastInsertRowid);
       return visitDetail(db, id);
     })();
   }
 
   const returns = qtyLines(db, b.returns, 'Qaytarish');
   const sale = qtyLines(db, b.sale, 'Sotuv');
-  const pay = { cash: r2(Number(b.payment?.cash) || 0), card: r2(Number(b.payment?.card) || 0), bank: r2(Number(b.payment?.bank) || 0) };
-  if (Object.values(pay).some((x) => x < 0)) fail("To'lov summasi noto'g'ri");
-
-  // returns: never more than the last sale
-  const last = lastSale(db, shop.id);
-  if (last) {
+  const pay = payOf(b.payment);
+  if (returns.size && !agentSettings(db, agentId).return_limit_off) {
+    const last = lastVisitSale(db, shop.id);
     for (const [pid, q] of returns) {
-      const max = last[pid]?.qty ?? 0;
-      if (q > max + 0.0005) fail(`Qaytarish: "${pname(db, pid)}" — o'tgan safar ${max} ta sotilgan, undan ko'p qaytarib bo'lmaydi`);
+      const max = last?.[pid]?.qty ?? 0;
+      if (q > max + 0.0005) fail(`Qaytarish: "${pname(db, pid)}" — o'tgan tashrifda ${max} ta sotilgan, undan ko'p qaytarib bo'lmaydi`);
     }
   }
-  // the sale: from the vehicle, beyond the order only from the reserve
-  const vh = { warehouseId: v.warehouse_id };
-  const others = othersPending(db, agentId, day, shop.id);
-  const prices = {};
+  const free = vehicleFree(db, v, agentId, { exceptOrder: order?.id ?? 0 });
   for (const [pid, q] of sale) {
-    const have = productBalance(db, vh, pid);
-    const allowed = r3(have - (others[pid] ?? 0));
-    if (q > allowed + 0.0005) fail(`Sotuv: "${pname(db, pid)}" — mashinada ${r3(have)}, boshqa do'konlar buyurtmasi ${others[pid] ?? 0}; bu do'konga ko'pi bilan ${Math.max(0, allowed)}`);
-    const pr = priceFor(db, pid, { customerId: shop.id });
-    if (!pr) fail(`"${pname(db, pid)}": narx belgilanmagan (Savdo → Narxlar)`);
-    prices[pid] = pr.price;
+    const f = free(pid);
+    if (q > f.free + 0.0005) fail(`Sotuv: "${pname(db, pid)}" — mashinada ${r3(f.have)}, boshqa do'konlarga band ${f.band}; bu do'konga ko'pi bilan ${f.free}`);
   }
-  if (!returns.size && !sale.size && !(pay.cash + pay.card + pay.bank > 0)) fail("Tashrifda hech narsa yo'q — qaytarish, sotuv yoki to'lov kiriting (yoki \"Tashrif bo'lmadi\")");
+  const prices = salePrices(db, shop.id, sale);
+  if (!returns.size && !sale.size && !(pay.sum > 0)) fail("Tashrifda hech narsa yo'q — qaytarish, sotuv yoki to'lov kiriting (yoki \"Tashrif bo'lmadi\")");
 
   return db.transaction(() => {
-    let returnsSum = 0; let saleSum = 0; let retCost = 0; let saleCost = 0; let returnDoc = null; let saleDoc = null; let payDoc = null;
-    if (returns.size) {
-      const ew = expiredWarehouse(db, v);
-      const d = newDoc(db, { uuid: `${uuid}-r`, type: 'return', toWh: ew, customerId: shop.id, note: `Qaytarish: ${shop.name}`, actor, userId, at });
-      const ctx = { doc: d, at, touched: new Set() };
-      let i = 0;
-      for (const [pid, q] of returns) {
-        const ls = last?.[pid];
-        const price = ls?.price ?? priceFor(db, pid, { customerId: shop.id })?.price ?? 0;
-        const unit = ls?.unit_cost ?? db.prepare('SELECT unit_cost FROM lots WHERE product_id = ? ORDER BY id DESC LIMIT 1').get(pid)?.unit_cost ?? 0;
-        const lineId = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, unit_cost, price, meta, sort) VALUES (?, ?, ?, ?, ?, ?, ?)')
-          .run(d.id, pid, q, unit, price, JSON.stringify({ expired: true }), i).lastInsertRowid);
-        const lotId = addIn(db, ctx, { productId: pid, h: { warehouseId: ew }, qty: q, cost: r2(q * unit), lineId, kind: 'return', lot: { unitCost: unit, seq: ++i } });
-        db.prepare("UPDATE lots SET status = 'expired' WHERE id = ?").run(lotId);
-        returnsSum += q * price;
-        retCost += q * unit;
-      }
-      returnsSum = r2(returnsSum);
-      pnl(db, ctx, 'sales_revenue', -returnsSum, `Qaytarish: ${shop.name}`);
-      pnl(db, ctx, 'cogs', -r2(retCost), `Qaytarish: ${shop.name}`);
-      if (returnsSum) db.prepare("INSERT INTO party_entries (party_type, party_id, amount, kind, doc_id, note, at) VALUES ('customer', ?, ?, 'return', ?, ?, ?)").run(shop.id, -returnsSum, d.id, "Muddati o'tgan qaytarish", at);
-      postIt(db, d.id, actor);
-      returnDoc = d.id;
-    }
-    if (sale.size) {
-      const d = newDoc(db, { uuid: `${uuid}-s`, type: 'sale', fromWh: v.warehouse_id, customerId: shop.id, note: `Sotuv: ${shop.name}`, actor, userId, at });
-      const ctx = { doc: d, at, touched: new Set() };
-      let i = 0;
-      for (const [pid, q] of sale) {
-        const lineId = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, price, sort) VALUES (?, ?, ?, ?, ?)').run(d.id, pid, q, prices[pid], i++).lastInsertRowid);
-        const cost = takeOut(db, ctx, { productId: pid, h: vh, qty: q, lineId, kind: 'sale' }).reduce((a, t) => a + t.cost, 0);
-        db.prepare('UPDATE doc_lines SET unit_cost = ? WHERE id = ?').run(q > 0 ? cost / q : 0, lineId);
-        saleSum += q * prices[pid];
-        saleCost += cost;
-      }
-      saleSum = r2(saleSum);
-      pnl(db, ctx, 'sales_revenue', saleSum, `Sotuv: ${shop.name}`);
-      pnl(db, ctx, 'cogs', r2(saleCost), `Sotuv: ${shop.name}`);
-      db.prepare("INSERT INTO party_entries (party_type, party_id, amount, kind, doc_id, note, at) VALUES ('customer', ?, ?, 'sale', ?, ?, ?)").run(shop.id, saleSum, d.id, 'Sotuv', at);
-      postIt(db, d.id, actor);
-      saleDoc = d.id;
-    }
-    const paid = r2(pay.cash + pay.card + pay.bank);
-    if (paid > 0) {
-      const d = newDoc(db, { uuid: `${uuid}-p`, type: 'payment', customerId: shop.id, note: `To'lov: ${shop.name}`, actor, userId, at });
-      const agentBox = ensureAgentCashbox(db, agentId);
-      const mainBox = db.prepare('SELECT id FROM cashboxes WHERE is_main = 1 AND active = 1 ORDER BY id LIMIT 1').get()?.id;
-      const cash = db.prepare('INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at) VALUES (?, ?, ?, ?, ?, ?, ?)');
-      if (pay.cash > 0) cash.run(agentBox, pay.cash, methodId(db, 'Naqd'), d.id, 'shop_payment', shop.name, at);
-      if (pay.card > 0) cash.run(mainBox, pay.card, methodId(db, 'Karta'), d.id, 'shop_payment', shop.name, at);
-      if (pay.bank > 0) cash.run(mainBox, pay.bank, methodId(db, "O'tkazma"), d.id, 'shop_payment', shop.name, at);
-      db.prepare("INSERT INTO party_entries (party_type, party_id, amount, kind, doc_id, note, at) VALUES ('customer', ?, ?, 'payment', ?, ?, ?)").run(shop.id, -paid, d.id, "To'lov", at);
-      db.prepare('UPDATE docs SET meta = ? WHERE id = ?').run(JSON.stringify(pay), d.id);
-      postIt(db, d.id, actor);
-      payDoc = d.id;
-    }
-    // the order: delivered in full or in part
+    const next = nextOrder();
+    closeOlder();
+    const c = { source: 'visit', shop, vehicle: v, agentId, actor, userId, at, day };
+    const ret = returns.size ? postReturn(db, c, `${uuid}-r`, returns) : null;
+    const sold = sale.size ? postSale(db, c, `${uuid}-s`, sale, prices) : null;
+    const paid = pay.sum > 0 ? postPayment(db, c, `${uuid}-p`, pay) : null;
+    // the order: delivered in full or in part (what is left of it in the vehicle becomes Yangi)
     if (order) {
       const ol = db.prepare('SELECT product_id, SUM(qty) q FROM sales_order_lines WHERE order_id = ? GROUP BY product_id').all(order.id);
       const full = ol.every((l) => (sale.get(l.product_id) ?? 0) >= l.q - 0.0005);
       db.prepare('UPDATE sales_orders SET status = ? WHERE id = ?').run(full ? 'delivered' : 'partial', order.id);
     }
-    const id = Number(db.prepare(`INSERT INTO sales_visits (uuid, number, day, customer_id, agent_id, vehicle_id, order_id, status, return_doc, sale_doc, pay_doc,
+    const id = Number(db.prepare(`INSERT INTO sales_visits (uuid, number, day, customer_id, agent_id, vehicle_id, order_id, next_order_id, status, return_doc, sale_doc, pay_doc,
         returns_sum, sale_sum, paid_cash, paid_card, paid_bank, debt_before, debt_after, note, at, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'done', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(uuid, nextVisitNumber(db), day, shop.id, agentId, v.id, order?.id ?? null, returnDoc, saleDoc, payDoc,
-      returnsSum, saleSum, pay.cash, pay.card, pay.bank, debtBefore, shopBalance(db, shop.id), b.note ? String(b.note).slice(0, 300) : null, at, actor).lastInsertRowid);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'done', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(uuid, nextVisitNumber(db), day, shop.id, agentId, v.id, order?.id ?? null, next, ret?.id ?? null, sold?.id ?? null, paid?.id ?? null,
+      ret?.sum ?? 0, sold?.sum ?? 0, pay.cash, pay.card, pay.bank, debtBefore, shopBalance(db, shop.id), b.note ? String(b.note).slice(0, 300) : null, at, actor).lastInsertRowid);
+    return visitDetail(db, id);
+  })();
+}
+
+// ---------------------------------------------------------------- cancelling
+const laterVisit = (db, v) => db.prepare("SELECT 1 FROM sales_visits WHERE customer_id = ? AND status <> 'cancelled' AND (day > ? OR (day = ? AND id > ?))").get(v.customer_id, v.day, v.day, v.id);
+// Why this person may not cancel it now (null = may). by = { id, name, manager }
+export function cancelBlock(db, { agentId, docId, perm, visit = null }, by) {
+  if (!by.manager) {
+    if (agentId !== by.id) return 'Bu amal sizniki emas';
+    if (!agentMay(db, by.id, perm)) return "Bekor qilishga ruxsatingiz yo'q";
+    if (docId && dayClosedAfter(db, agentId, docId)) return 'Mahsulot omborga qaytarilgan — endi faqat rahbar bekor qiladi';
+  }
+  if (visit && laterVisit(db, visit)) return "Bu do'konga keyingi tashrif yozilgan — avval uni bekor qiling";
+  return null;
+}
+const firstDoc = (v) => { const ids = [v.return_doc, v.sale_doc, v.pay_doc].filter(Boolean); return ids.length ? Math.min(...ids) : null; };
+export const visitBlock = (db, v, by) => cancelBlock(db, { agentId: v.agent_id, docId: firstDoc(v), perm: 'visit_cancel', visit: v }, by);
+export function cancelVisit(db, id, reason, by) {
+  const v = db.prepare('SELECT * FROM sales_visits WHERE id = ?').get(id);
+  if (!v) fail('Tashrif topilmadi');
+  if (v.status === 'cancelled') return visitDetail(db, id);
+  const why = String(reason ?? '').trim().slice(0, 200);
+  if (!why) fail('Bekor qilish sababini yozing');
+  const block = visitBlock(db, v, by);
+  if (block) fail(block);
+  return db.transaction(() => {
+    for (const d of [v.pay_doc, v.sale_doc, v.return_doc].filter(Boolean)) cancelShopDoc(db, getDoc(db, d), { agentId: v.agent_id, actor: by.name, reason: why, leader: by.manager });
+    db.prepare("UPDATE sales_visits SET status = 'cancelled', cancelled_at = datetime('now'), cancelled_by = ?, cancel_reason = ? WHERE id = ?").run(by.name, why, id);
+    const o = v.order_id && db.prepare('SELECT * FROM sales_orders WHERE id = ?').get(v.order_id);
+    if (o) {
+      // the shop is to be visited again today while the goods are still with the agent;
+      // otherwise its order is closed and the goods in the vehicle stay Yangi
+      const again = v.day === localDay() && !(firstDoc(v) && dayClosedAfter(db, v.agent_id, firstDoc(v)));
+      const veh = db.prepare('SELECT * FROM vehicles WHERE agent_id = ? AND active = 1').get(v.agent_id);
+      const free = veh && vehicleFree(db, veh, v.agent_id, { exceptOrder: o.id });
+      const lines = db.prepare('SELECT product_id, SUM(qty) q FROM sales_order_lines WHERE order_id = ? GROUP BY product_id').all(o.id);
+      const open = 'cancelled_by = NULL, cancelled_at = NULL, cancel_reason = NULL';
+      if (!again) db.prepare("UPDATE sales_orders SET status = 'cancelled', cancelled_by = ?, cancelled_at = datetime('now'), cancel_reason = 'Tashrif bekor qilindi' WHERE id = ?").run(by.name, o.id);
+      else if (o.load_id && free && lines.every((l) => free(l.product_id).free >= l.q - 0.0005)) db.prepare(`UPDATE sales_orders SET status = 'loaded', ${open} WHERE id = ?`).run(o.id);
+      else db.prepare(`UPDATE sales_orders SET status = 'new', load_id = NULL, confirmed_at = NULL, confirmed_by = NULL, ${open} WHERE id = ?`).run(o.id);
+    }
     return visitDetail(db, id);
   })();
 }
@@ -237,11 +182,15 @@ export function listVisits(db, { day, from, to, agentId, customerId } = {}) {
 export function agentDay(db, agentId) {
   const day = localDay();
   const v = db.prepare('SELECT * FROM vehicles WHERE agent_id = ? AND active = 1').get(agentId);
+  const asObj = (m) => Object.fromEntries(m);
   const stockOf = (wh) => (wh ? Object.fromEntries(db.prepare(`SELECT product_id, ROUND(SUM(qty), 3) q FROM stock_moves WHERE warehouse_id = ? GROUP BY product_id HAVING ABS(SUM(qty)) > 0.0005`).all(wh).map((r) => [r.product_id, r.q])) : {});
   return {
     day,
-    vehicle: v ? { id: v.id, name: v.name, plate: v.plate, stock: stockOf(v.warehouse_id), expired: stockOf(v.expired_warehouse_id) } : null,
-    visits: listVisits(db, { day, agentId }),
+    vehicle: v ? { id: v.id, name: v.name, plate: v.plate, stock: stockOf(v.warehouse_id), expired: stockOf(v.expired_warehouse_id),
+      // kept for shops not visited yet; sent back and waiting: the rest of the stock is Yangi
+      band: asObj(vehicleBand(db, agentId)), outgoing: asObj(vehicleOutgoing(db, v.warehouse_id)) } : null,
+    visits: listVisits(db, { day, agentId }).filter((x) => x.status !== 'cancelled'),
+    open_visits: openVisits(db, { agentId, day }).map((o) => ({ order_id: o.id, customer_id: o.customer_id, shop: o.shop, day: o.delivery_date, status: o.status })),
     skipReasons: SKIP_REASONS,
     cash: r2(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ?').get(ensureAgentCashbox(db, agentId)).a),
     // today's returns to the warehouse and cash hand-overs (their status), newest first

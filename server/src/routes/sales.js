@@ -6,14 +6,15 @@ import { audit } from '../db/index.js';
 import { makeGuard } from '../auth.js';
 import { StockError } from '../erp/stock.js';
 import {
-  SALES_SETTINGS, agentSettings, assignShops, deleteRegion, deleteShop, deleteShopType, importShops, listAgents, listRegions, listShopTypes, listShops, listVehicles, moveRegion,
+  AGENT_RULES, SALES_SETTINGS, agentSettings, assignShops, deleteRegion, deleteShop, deleteShopType, importShops, listAgents, listRegions, listShopTypes, listShops, listVehicles, moveRegion,
   salesOverview, salesSettings, saveAgentSettings, saveRegion, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
 } from '../erp/sales.js';
-import { listVisits, saveVisit } from '../erp/visits.js';
+import { cancelVisit, listVisits, saveVisit } from '../erp/visits.js';
+import { actionHistory, cancelAction, saveDirect, unvisitedShops } from '../erp/shopops.js';
 import { cancelPosDoc, editPosDoc, listPersons, listPosDocs, personDetail, posDoc, posPreviewReceipt, posProducts, posReceipt, posReturn, posSale, posView, posViewProducts, savePerson, savePosView } from '../erp/pos.js';
 import { orderVsSale, returnsReport, salesReport, shopAnalytics, shopDebts, shopStatement } from '../erp/salesReports.js';
 import { AGENT_KINDS, agentStatement, agentWriteoff, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
-import { agentBoard, cancelOrder, listOrders, orderDetail, orderTotals, saveOrder } from '../erp/orders.js';
+import { agentBoard, cancelOrder, confirmBoard, confirmOrders, listOrders, orderDetail, orderTotals, saveOrder, unconfirmOrder } from '../erp/orders.js';
 import {
   RECEIPT_ROWS, acceptLoad, agentLoads, cancelLoad, listLoads, loadDetail, loadingDay, loadingReceipt, loadingSheet, localDay, receiptSettings, rejectLoad, sampleReceipt,
   saveReceiptSettings, sendLoad,
@@ -139,22 +140,35 @@ export default async function salesRoutes(app, { db }) {
   }));
 
   // ---------------------------------------------------------------- orders (11.2)
-  const by = (req) => ({ id: req.me.id, name: req.actor, manager: req.me.perms.has('sales.manage') });
-  app.get('/orders', need(...VIEW), async (req) => listOrders(db, { from: req.query.from, to: req.query.to, agentId: req.query.agentId, customerId: req.query.customerId, status: req.query.status, q: req.query.q }));
-  app.get('/orders/totals', need(...VIEW), async (req) => orderTotals(db, { from: req.query.from, to: req.query.to || req.query.from, agentId: req.query.agentId }));
-  app.get('/orders/:id', need(...VIEW, 'sales.agent'), async (req, reply) => {
+  const by = (req) => ({ id: req.me.id, name: req.actor, manager: req.me.perms.has('sales.manage') || req.me.perms.has('sales.load') });
+  app.get('/orders', need(...VIEW, 'sales.load'), async (req) => listOrders(db, { from: req.query.from, to: req.query.to, agentId: req.query.agentId, customerId: req.query.customerId, status: req.query.status, q: req.query.q }));
+  // confirmation (Tasdiqlash): the storekeeper / leader keeps the warehouse's goods for orders
+  const CONFIRM = ['sales.load', 'sales.manage'];
+  app.get('/orders/confirm', need(...CONFIRM), async (req) => confirmBoard(db, { from: req.query.from, to: req.query.to, agentId: req.query.agentId }));
+  app.post('/orders/confirm', need(...CONFIRM), async (req, reply) => run(reply, () => {
+    const r = confirmOrders(db, { ids: req.body?.ids, from: req.body?.from, to: req.body?.to, agentId: req.body?.agentId }, by(req));
+    log(req, 'order.confirm', { confirmed: r.confirmed.map((o) => o.number), short: r.short.map((o) => o.number) });
+    return r;
+  }));
+  app.post('/orders/:id/unconfirm', need(...CONFIRM), async (req, reply) => run(reply, () => {
+    const o = unconfirmOrder(db, Number(req.params.id));
+    log(req, 'order.unconfirm', { id: o.id, number: o.number, shop: o.shop });
+    return o;
+  }));
+  app.get('/orders/totals', need(...VIEW, 'sales.load'), async (req) => orderTotals(db, { from: req.query.from, to: req.query.to || req.query.from, agentId: req.query.agentId }));
+  app.get('/orders/:id', need(...VIEW, 'sales.agent', 'sales.load'), async (req, reply) => {
     const o = orderDetail(db, Number(req.params.id));
     if (!o) return reply.code(404).send({ error: 'Topilmadi' });
-    if (!req.me.perms.has('sales.view') && !req.me.perms.has('sales.manage') && o.agent_id !== req.me.id) return reply.code(403).send({ error: "Ruxsat yo'q" });
+    if (!req.me.perms.has('sales.view') && !by(req).manager && o.agent_id !== req.me.id) return reply.code(403).send({ error: "Ruxsat yo'q" });
     return o;
   });
   // create or replace (by uuid, or the same shop and date); agents and managers
-  app.put('/orders', need('sales.agent', 'sales.manage'), async (req, reply) => run(reply, () => {
+  app.put('/orders', need('sales.agent', 'sales.manage', 'sales.load'), async (req, reply) => run(reply, () => {
     const o = saveOrder(db, req.body ?? {}, by(req));
     log(req, 'order.save', { id: o.id, number: o.number, shop: o.shop, day: o.delivery_date, total: o.total });
     return o;
   }));
-  app.post('/orders/:id/cancel', need('sales.agent', 'sales.manage'), async (req, reply) => run(reply, () => {
+  app.post('/orders/:id/cancel', need('sales.agent', 'sales.manage', 'sales.load'), async (req, reply) => run(reply, () => {
     const o = cancelOrder(db, Number(req.params.id), req.body?.reason, by(req));
     log(req, 'order.cancel', { id: o.id, number: o.number, shop: o.shop, day: o.delivery_date });
     return o;
@@ -199,6 +213,26 @@ export default async function salesRoutes(app, { db }) {
     return v;
   }));
   app.get('/visits', need(...VIEW, 'sales.load'), async (req) => listVisits(db, { day: req.query.day, from: req.query.from, to: req.query.to, agentId: req.query.agentId, customerId: req.query.customerId }));
+
+  // cancelling a visit, the ordinary actions, the history (agent: own, by permission; leader: any)
+  const leaderBy = (req) => ({ id: req.me.id, name: req.actor, manager: req.me.perms.has('sales.manage') });
+  app.post('/visits/:id/cancel', need('sales.agent', 'sales.manage'), async (req, reply) => run(reply, () => {
+    const v = cancelVisit(db, Number(req.params.id), req.body?.reason, leaderBy(req));
+    log(req, 'visit.cancel', { id: v.id, shop: v.shop, reason: req.body?.reason });
+    return v;
+  }));
+  app.post('/actions', need('sales.agent', 'sales.manage'), async (req, reply) => run(reply, () => {
+    const d = saveDirect(db, req.body ?? {}, agentBy(req));
+    log(req, `direct.${d.kind}`, { id: d.id, number: d.number, shop: d.shop, sum: d.sum });
+    return d;
+  }));
+  app.post('/actions/:id/cancel', need('sales.agent', 'sales.manage'), async (req, reply) => run(reply, () => {
+    const d = cancelAction(db, Number(req.params.id), req.body?.reason, leaderBy(req));
+    log(req, 'action.cancel', { id: d.id, kind: d.kind, number: d.number, shop: d.shop, reason: req.body?.reason });
+    return d;
+  }));
+  app.get('/my/history', need('sales.agent'), async (req) => actionHistory(db, { agentId: req.me.id, customerId: req.query.customerId, from: req.query.from, to: req.query.to }, { ...leaderBy(req), manager: false }));
+  app.get('/actions', need(...VIEW), async (req) => actionHistory(db, { agentId: req.query.agentId, customerId: req.query.customerId, from: req.query.from, to: req.query.to }, { ...leaderBy(req), manager: true }));
 
   // ---------------------------------------------------------------- the evening (11.5)
   const EVENING = ['sales.load', 'sales.cash', 'sales.view', 'sales.manage'];
@@ -262,6 +296,7 @@ export default async function salesRoutes(app, { db }) {
   app.get('/reports/sales', need(...REP), async (req) => noCost(req, salesReport(db, rq(req))));
   app.get('/reports/debts', need(...REP, 'sales.cash'), async (req) => shopDebts(db, rq(req)));
   app.get('/reports/shop/:id', need(...REP, 'sales.cash'), async (req, reply) => shopStatement(db, Number(req.params.id), rq(req)) ?? reply.code(404).send({ error: 'Topilmadi' }));
+  app.get('/reports/unvisited', need(...REP), async (req, reply) => run(reply, () => unvisitedShops(db, { days: req.query.days || 3, agentId: req.query.agentId })));
   app.get('/reports/returns', need(...REP), async (req) => returnsReport(db, rq(req)));
   app.get('/reports/shops', need(...REP), async (req) => shopAnalytics(db, rq(req)));
 
@@ -397,6 +432,7 @@ export default async function salesRoutes(app, { db }) {
   }));
   // ---------------------------------------------------------------- per-agent rules
   app.get('/agent-settings', need(...VIEW), async () => listAgents(db).map((a) => ({ id: a.id, name: a.name, ...agentSettings(db, a.id) })));
+  app.get('/agent-rules', need(...VIEW), async () => Object.entries(AGENT_RULES).map(([key, r]) => ({ key, label: r.label, def: !!r.def })));
   app.put('/agent-settings/:id', need('sales.manage'), async (req, reply) => run(reply, () => {
     const r = saveAgentSettings(db, Number(req.params.id), req.body ?? {}, req.actor);
     log(req, 'agent.settings', { id: Number(req.params.id), ...r });

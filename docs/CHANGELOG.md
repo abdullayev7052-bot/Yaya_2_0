@@ -2,6 +2,16 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Agent ilovasi: server qismi, 2026-12-17
+- Buyurtmalarni tasdiqlash: omborchi yoki rahbar tasdiqlagan buyurtma mahsuloti omborda Band bo'ladi, uni kassa, zaxira va boshqa buyurtma ololmaydi. Yetmaganlari kutishda qoladi, har mahsulotdan qancha yetishmayotgani hisoblanadi. Yuklamaga faqat tasdiqlangan buyurtmalar tushadi.
+- Tashrif: keyingi buyurtmasiz yakunlanmaydi ham, bekor qilinmaydi ham. Qaytarish limiti faqat oxirgi tashrifdagi sotuv. Bekor qilingan tashrifning band moli mashinada bo'shaydi.
+- Marshrutdan tashqari sotuv, qaytarish va to'lov. Sotuv faqat band bo'lmagan moldan.
+- Buyurtma sanasi standart kundan oldin bo'lmaydi; keyinroqqa faqat ruxsati bor agent o'tkazadi. O'zgartirish muddati standarti 22:00.
+- Har agentga alohida ruxsatlar; tashrif, sotuv, qaytarish va to'lovni bekor qilish.
+- Omborga qisman qaytarish; bugungi tashriflar yopilmaguncha qaytarib bo'lmaydi.
+- Buyurtma tavsiyasi va borilmagan do'konlar hisoboti.
+- Hali yo'q: paneldagi va telefondagi sahifalar.
+
 ## Quyilmaydigan mahsulot (Bochkaga) uchun partiya, 2026-12-17
 - Tex kartasida Quyish / Qadoqlash bo'lmagan tayyor mahsulotni texnolog yakunlaganda partiya o'zi ochiladi: keyingi bosqich sonini yozadi, omborchi qabul qiladi. Qabulgacha u sotilmaydi, Qoldiqlarda "ochiq partiyada" deb turadi.
 - Miqdor noto'g'ri yozilgan bo'lsa, qabulda tuzatiladi: umumiy tannarx o'zgarmaydi, 1 kg tannarxi qayta hisoblanadi.
