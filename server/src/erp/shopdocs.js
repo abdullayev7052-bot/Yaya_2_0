@@ -7,7 +7,7 @@
 import { StockError, addIn, cancelDocTx, getDoc, nextNumber, r2, r3, takeOut } from './stock.js';
 import { ensureAgentCashbox, priceFor } from './sales.js';
 import { needCash } from './cashlimit.js';
-import { pendingCash } from './evening.js';
+import { heldCash } from './agentexp.js';
 import { agentParty, price1, undoAgentReturn } from './agentacc.js';
 
 const fail = (msg) => { throw new StockError(msg); };
@@ -152,7 +152,7 @@ export function cancelShopDoc(db, d, { agentId, actor, reason, leader }) {
     const m = JSON.parse(d.meta || '{}');
     const naqd = methodId(db, 'Naqd'); const box = ensureAgentCashbox(db, agentId); const main = mainBox(db);
     for (const [k, name] of [['card', 'Karta'], ['bank', "O'tkazma"]]) if (m[k] > 0) needCash(db, main, methodId(db, name), m[k], " — to'lovni bekor qilib bo'lmaydi");
-    const left = r2(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ?').get(box).a - pendingCash(db, agentId));
+    const left = r2(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ?').get(box).a - heldCash(db, agentId));
     const short = r2((m.cash ?? 0) - Math.max(0, left));
     if (m.cash > 0 && short > 0.005) {
       if (!leader) fail("Bu pul kassaga topshirilgan — to'lovni endi faqat rahbar bekor qiladi");

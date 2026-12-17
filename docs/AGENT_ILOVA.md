@@ -158,6 +158,11 @@ Ekranlar: "Yaya Agent konstruktor" artifacti.
 Mashinadagi mahsulot kompaniya qoldig'i qiymatiga, do'konlar qarzi kompaniya balansiga kirmaydi.
 - Narxlar endi do'konlarga emas, **shaxslarga** bo'linadi: kontragentlar, tanlanmagan mijozlar, agentlar.
 
+### Agent xarajati va foydasi
+- Agent xarajatni tur, summa va izoh bilan yozadi; kassir qabul qiladi yoki rad etadi (Agent → Agentdan qaytarish va to'lov). Qabul qilingach: agent kassasi −, agent qarzi −, kompaniya xarajati + (foyda-zararda turning nomi bilan). Kutayotgan summa agent kassasida band turadi.
+- Turlar: Kassa → Tranzaksiya turlari, "Agent ilovasida" belgisi. Ruxsat: "Xarajat yozish". Rahbar qabul qilinganini bekor qila oladi (Agent → Hisobotlar → Agent xarajatlari).
+- Agent foydasi = 2-narxdagi sof savdo − 1-narx; xarajat unga kirmaydi. Server: `GET /my/today` (Bugun kafellari), `GET /my/profit?from&to` (jami, do'kon, mahsulot, kun), `GET/POST /my/expenses`.
+
 ## Qoidalar (kompaniya belgilaydi)
 
 - **Qaytarish limiti** — do'kondan limitdan oshiq qaytarish olinmaydi; har agentga "limitni ochish / yopish" ruxsati (Agent → Agent ruxsatlari).
@@ -182,8 +187,8 @@ Do'konlarning hozirgi qarzi do'kon–agent balansi bo'lib qoladi.
 1. ✅ (2026-12-02) **Kontragentlar** — balansi bor hamma (xonadon, mijoz, ta'minotchi, xodim, agent) kontragent; bitta kontragent bir nechta bo'lim; umumiy akt-sverka va balans.
 2. ✅ (2026-12-02) Yaya 2.0 ilovasidan agent ishlari olib tashlandi; panelda **"Agent"** bo'limi; Ruxsatlar — faqat kompaniya xodimlari.
 3. ✅ (2026-12-02) Narxlar shaxslarga: kontragent / tanlanmagan mijoz / agentlar (1-narx); 2-narx min / max — Agent bo'limida.
-4. ✅ (2026-12-17) Kompaniya ↔ agent hujjatlari: agentga sotuv, agentdan qaytarish, agent to'lovi; agent tasdig'i. ⏳ Agent xarajati; agent qarz limiti ogohlantirishi (limit saqlanadi, ogohlantirish yo'q).
-5. ✅ (2026-12-17) Agentning ichki hisobi: ombor, kassa, do'kon balanslari; naqdsiz to'lov kompaniya kassasiga. Agent foydasi panelda bor. ⏳ Agentning o'ziga foyda hisoboti.
+4. ✅ (2026-12-17) Kompaniya ↔ agent hujjatlari: agentga sotuv, agentdan qaytarish, agent to'lovi; agent tasdig'i; agent xarajati. ⏳ Keyinroq: agent qarz limiti ogohlantirishi (limit saqlanadi, ogohlantirish yo'q).
+5. ✅ (2026-12-17) Agentning ichki hisobi: ombor, kassa, do'kon balanslari; naqdsiz to'lov kompaniya kassasiga. agentning o'z foydasi (ilovadagi "Foyda") — server qismi tayyor, ekrani ilova bilan.
 6. ✅ (2026-12-17) Agentning do'kon narxlari, qaytarish limitlari. ⏳ Buyurtma tavsiyalari (kutishda).
 7. ⏳ **Yaya Agent** ilovasi — alohida build.
 8. ⏳ Panel: agentlar nazorati, hisobotlar, rejalar bilan bog'lanish.

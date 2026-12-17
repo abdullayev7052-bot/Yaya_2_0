@@ -1,0 +1,127 @@
+// The agent's expenses (fuel and the like) and the agent's own figures.
+// An expense: the agent writes it down (a type, a sum), the company's cashier accepts or
+// rejects it. Accepted: the money leaves the agent's cashbox, the agent's debt is less by it and
+// it is the company's expense — the line of profit and loss named after its type. Until then
+// nothing moves, but the sum is held in the agent's cashbox. The types are the "Boshqa" Chiqim
+// types marked "Agent ilovasida" (Kassa → Tranzaksiya turlari).
+// The agent's profit is from the trade alone (2-narx − 1-narx), without expenses.
+import { randomUUID } from 'node:crypto';
+import { StockError, cancelDocTx, getDoc, nextNumber, pnl } from './stock.js';
+import { agentMay, ensureAgentCashbox } from './sales.js';
+import { agentParty } from './agentacc.js';
+import { salesReport, shopDebts } from './salesReports.js';
+
+const fail = (msg) => { throw new StockError(msg); };
+const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
+const localDay = (ms = Date.now()) => new Date(ms + 5 * 3600e3).toISOString().slice(0, 10);
+const boxCash = (db, agentId) => r2(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ?').get(ensureAgentCashbox(db, agentId)).a);
+const sent = (db, table, agentId) => r2(db.prepare(`SELECT COALESCE(SUM(amount), 0) a FROM ${table} WHERE agent_id = ? AND status = 'sent'`).get(agentId).a);
+
+export const pendingExpense = (db, agentId) => sent(db, 'agent_expenses', agentId);
+// what of the agent's cashbox is already promised: cash and expenses waiting for the cashier
+export const heldCash = (db, agentId) => r2(sent(db, 'sales_handovers', agentId) + pendingExpense(db, agentId));
+
+export const agentExpenseTypes = (db) => db.prepare("SELECT id, name FROM cash_types WHERE active = 1 AND agent = 1 AND direction = 'out' AND role IS NULL AND pnl = 1 ORDER BY sort, name").all();
+
+const SELECT = `SELECT e.*, t.name AS type, COALESCE(u.name, u.login) AS agent FROM agent_expenses e
+  JOIN cash_types t ON t.id = e.type_id JOIN users u ON u.id = e.agent_id`;
+const one = (db, id) => db.prepare(`${SELECT} WHERE e.id = ?`).get(id);
+// f.waiting: those still waiting are listed whatever their day
+export function listExpenses(db, f = {}) {
+  const where = []; const args = [];
+  if (f.agentId) { where.push('e.agent_id = ?'); args.push(Number(f.agentId)); }
+  if (f.status) { where.push('e.status = ?'); args.push(f.status); }
+  const d = []; const da = [];
+  if (isDay(f.from)) { d.push('e.day >= ?'); da.push(f.from); }
+  if (isDay(f.to)) { d.push('e.day <= ?'); da.push(f.to); }
+  if (d.length) { where.push(`(${d.join(' AND ')}${f.waiting ? " OR e.status = 'sent'" : ''})`); args.push(...da); }
+  return db.prepare(`${SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY e.id DESC LIMIT 1000`).all(...args);
+}
+export function expensesReport(db, f = {}) {
+  const rows = listExpenses(db, { agentId: f.agentId, from: isDay(f.from) ? f.from : localDay(), to: isDay(f.to) ? f.to : localDay() });
+  const sums = (key) => {
+    const m = new Map();
+    for (const r of rows) if (r.status === 'accepted') m.set(r[key], r2((m.get(r[key]) ?? 0) + r.amount));
+    return [...m].map(([label, amount]) => ({ label, amount })).sort((a, b) => b.amount - a.amount);
+  };
+  const of = (st) => r2(rows.filter((r) => r.status === st).reduce((a, r) => a + r.amount, 0));
+  return { rows, total: of('accepted'), waiting: of('sent'), types: sums('type'), agents: sums('agent') };
+}
+
+export function sendExpense(db, input, { actor, userId }) {
+  const b = input ?? {};
+  const uuid = String(b.uuid || randomUUID()).slice(0, 80);
+  const same = db.prepare('SELECT id FROM agent_expenses WHERE uuid = ?').get(uuid);
+  if (same) return one(db, same.id);
+  if (!agentMay(db, userId, 'expense')) fail("Xarajat yozishga ruxsatingiz yo'q");
+  const t = agentExpenseTypes(db).find((x) => x.id === Number(b.typeId));
+  if (!t) fail('Xarajat turini tanlang');
+  const amount = r2(Number(b.amount) || 0);
+  if (!(amount > 0)) fail('Summani kiriting');
+  const free = r2(boxCash(db, userId) - heldCash(db, userId));
+  if (amount > free + 0.005) fail(`Kassangizda bor: ${free} so'm`);
+  const number = (db.prepare('SELECT MAX(number) n FROM agent_expenses').get().n ?? 0) + 1;
+  const id = Number(db.prepare("INSERT INTO agent_expenses (uuid, number, day, agent_id, type_id, amount, note, status, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'sent', ?)")
+    .run(uuid, number, localDay(), userId, t.id, amount, b.note ? String(b.note).trim().slice(0, 300) || null : null, actor).lastInsertRowid);
+  return one(db, id);
+}
+
+export function decideExpense(db, id, accept, reason, { actor, userId }) {
+  const e = one(db, id);
+  if (!e) fail('Xarajat topilmadi');
+  if (e.status !== 'sent') fail('Bu xarajat yopilgan');
+  if (!accept) {
+    db.prepare("UPDATE agent_expenses SET status = 'rejected', decided_by = ?, decided_at = datetime('now'), reject_reason = ? WHERE id = ?").run(actor, String(reason || 'Kassir rad etdi').slice(0, 300), id);
+    return one(db, id);
+  }
+  if (boxCash(db, e.agent_id) < e.amount - 0.005) fail("Agent kassasida yetarli pul yo'q");
+  const naqd = db.prepare("SELECT id FROM payment_methods WHERE name = 'Naqd'").get()?.id ?? null;
+  db.transaction(() => {
+    const at = new Date().toISOString();
+    const note = `${e.agent}: ${e.note ?? e.type}`;
+    const docId = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, source, note, meta, created_by, created_by_id, posted_by, posted_at)
+      VALUES (?, 'expense', ?, 'posted', ?, 'agent', ?, ?, ?, ?, ?, ?)`).run(`${e.uuid}-x`, nextNumber(db, 'expense'), at, note,
+      JSON.stringify({ category: e.type, typeId: e.type_id, amount: e.amount, agentId: e.agent_id, expenseId: e.id }), e.created_by, userId, actor, at).lastInsertRowid);
+    db.prepare("INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at) VALUES (?, ?, ?, ?, 'expense', ?, ?)")
+      .run(ensureAgentCashbox(db, e.agent_id), -e.amount, naqd, docId, e.type, at);
+    agentParty(db, e.agent_id, -e.amount, 'expense', docId, e.note ? `${e.type}: ${e.note}` : e.type, at);
+    pnl(db, { doc: getDoc(db, docId), at }, { kind: 'expense', name: e.type }, e.amount, note);
+    db.prepare("UPDATE agent_expenses SET status = 'accepted', doc_id = ?, decided_by = ?, decided_at = datetime('now') WHERE id = ?").run(docId, actor, id);
+  })();
+  return one(db, id);
+}
+
+// An accepted expense taken back: the money is in the agent's cashbox again and is owed.
+export function cancelExpense(db, id, reason, { actor }) {
+  const e = one(db, id);
+  if (!e) fail('Xarajat topilmadi');
+  if (e.status !== 'accepted') fail('Faqat qabul qilingan xarajat bekor qilinadi');
+  const why = String(reason ?? '').trim().slice(0, 300);
+  if (!why) fail('Bekor qilish sababini yozing');
+  db.transaction(() => {
+    cancelDocTx(db, getDoc(db, e.doc_id), actor, why);
+    db.prepare("UPDATE agent_expenses SET status = 'cancelled', reject_reason = ?, decided_by = ?, decided_at = datetime('now') WHERE id = ?").run(why, actor, id);
+  })();
+  return one(db, id);
+}
+
+// ---------------------------------------------------------------- the agent's own figures
+// "Foyda" / Hisobot: the trade with the shops of a period, with the agent's profit, by shop,
+// product and day. Nothing of the company's (its cost, its profit) is here.
+export function agentProfit(db, agentId, f = {}) {
+  const from = isDay(f.from) ? f.from : localDay(); const to = isDay(f.to) ? f.to : localDay();
+  if (from > to) fail("Sana noto'g'ri");
+  const own = (r) => ({ sale_qty: r.sale_qty ?? 0, ret_qty: r.ret_qty ?? 0, sale: r.sale ?? 0, returns: r.ret ?? 0, net: r.net ?? 0, price1: r.cogs ?? 0, profit: r.profit ?? 0 });
+  const by = (group) => salesReport(db, { agentId, from, to, group });
+  const list = (r) => r.rows.map((x) => ({ id: x.key, name: x.label, ...own(x) })).sort((a, b) => b.profit - a.profit);
+  const days = by('day');
+  return { from, to, total: { ...own(days.total), paid: days.total.paid ?? 0, visits: days.total.visits ?? 0 },
+    shops: list(by('shop')), products: list(by('product')), days: days.rows.map((x) => ({ day: x.key, ...own(x) })) };
+}
+// The tiles of "Bugun".
+export function agentToday(db, agentId) {
+  const { total } = agentProfit(db, agentId);
+  const debt = r2(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'agent' AND party_id = ?").get(agentId).a);
+  return { day: localDay(), ...total, cash: boxCash(db, agentId), cash_held: heldCash(db, agentId), debt, shops_debt: shopDebts(db, { agentId }).total };
+}

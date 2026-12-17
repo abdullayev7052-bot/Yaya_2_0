@@ -842,6 +842,76 @@ test('shop prices: the agent sets them inside the range, the standard price by o
   assert.deepEqual(log.map((x) => [x.old_price, x.new_price]), [[11000, 10000], [10000, 12000]]);
 });
 
+test("the agent's expenses: accepted by the cashier they lower the cash and the debt and are the company's expense; the agent sees their own profit", async () => {
+  const { app, b, db, ok, bad, add, TA, TK, p, shops, a1, today, load, act, perms } = await world();
+  const S = '/api/erp/sales';
+  await load(0, 20);
+  await ok(act({ kind: 'sale', customerId: shops[0], lines: [{ productId: p[0], qty: 10 }] }), 'sale A');
+  await ok(act({ kind: 'sale', customerId: shops[1], lines: [{ productId: p[0], qty: 2 }] }), 'sale B');
+  await ok(act({ kind: 'return', customerId: shops[1], lines: [{ productId: p[0], qty: 1 }] }), 'return B');
+  await ok(act({ kind: 'payment', customerId: shops[0], payment: { cash: 80000 } }), 'payment');
+  const box = () => db.prepare("SELECT COALESCE(SUM(e.amount), 0) a FROM cash_entries e JOIN cashboxes c ON c.id = e.cashbox_id WHERE c.kind = 'agent' AND c.user_id = ?").get(a1).a;
+  const owes = () => db.prepare("SELECT SUM(amount) a FROM party_entries WHERE party_type = 'agent' AND party_id = ?").get(a1).a;
+  const lost = (line) => db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM pnl_entries WHERE kind = 'expense' AND line = ?").get(line).a;
+  assert.deepEqual([box(), owes()], [80000, 140000]);
+
+  // the profit: sales 120 000 - return 10 000 - the 1-narx of 11 = 33 000; nothing of the company's cost
+  const pr = await ok(call(app, 'GET', `${S}/my/profit?from=${today}&to=${today}`, TA), 'profit');
+  assert.deepEqual([pr.total.sale, pr.total.returns, pr.total.net, pr.total.price1, pr.total.profit], [120000, 10000, 110000, 77000, 33000]);
+  assert.deepEqual(pr.shops.map((x) => [x.id, x.profit]), [[shops[0], 30000], [shops[1], 3000]]);
+  assert.deepEqual([pr.products.map((x) => x.profit), pr.days.map((x) => [x.day, x.profit])], [[33000], [[today, 33000]]]);
+  assert.ok(!('cogs' in pr.total));
+  await bad(call(app, 'GET', `${S}/my/profit?from=2026-02-02&to=2026-01-01`, TA), /Sana/);
+
+  // the type: fuel is there from the start; another one only when marked, and only an expense
+  const types = async () => (await ok(call(app, 'GET', `${S}/my/expenses`, TA), 'types')).types;
+  assert.equal((await types()).length, 1);
+  const fuel = (await types())[0];
+  await ok(call(app, 'POST', '/api/erp/finance/cash-types', b, { name: 'Avtoturargoh', direction: 'out', pnl: true, agent: true }), 'type');
+  await ok(call(app, 'POST', '/api/erp/finance/cash-types', b, { name: 'Maxfiy', direction: 'out', pnl: false, agent: true }), 'not an expense');
+  assert.deepEqual((await types()).map((x) => x.name), [fuel.name, 'Avtoturargoh']);
+
+  const send = (amount, more = {}) => call(app, 'POST', `${S}/my/expenses`, TA, { typeId: fuel.id, amount, ...more });
+  await bad(send(0), /Summani/);
+  await bad(send(80001), /Kassangizda bor: 80000/);
+  await bad(send(1000, { typeId: 999 }), /turini/);
+  const e = await ok(send(50000, { uuid: 'x1', note: '20 litr' }), 'send');
+  assert.equal((await ok(send(50000, { uuid: 'x1' }), 'the same again')).id, e.id);
+  // nothing moves until the cashier; the sum is held
+  assert.deepEqual([e.status, box(), owes(), lost(fuel.name)], ['sent', 80000, 140000, 0]);
+  await bad(call(app, 'POST', `${S}/my/cash`, TA, { amount: 30001 }), /topshirish mumkin: 30000/);
+  await bad(send(30001), /Kassangizda bor: 30000/);
+  for (const t of [TA, TK]) assert.equal((await call(app, 'POST', `${S}/expenses/${e.id}/accept`, t, {})).status, 403);
+  const sheet = await ok(call(app, 'GET', `${S}/evening/${a1}`, b), 'sheet');
+  assert.deepEqual([sheet.expense_pending, sheet.expenses.map((x) => x.id), sheet.day_figures.expense], [50000, [e.id], 0]);
+  await ok(call(app, 'POST', `${S}/expenses/${e.id}/accept`, b, {}), 'accept');
+  assert.deepEqual([box(), owes(), lost(fuel.name)], [30000, 90000, 50000]);
+  await bad(call(app, 'POST', `${S}/expenses/${e.id}/accept`, b, {}), /yopilgan/);
+  // the trade's profit is the same; the statement has the line; the company's cashboxes did not move
+  const t = await ok(call(app, 'GET', `${S}/my/today`, TA), 'today');
+  assert.deepEqual([t.profit, t.cash, t.debt, t.shops_debt], [33000, 30000, 90000, 30000]);
+  const st = await ok(call(app, 'GET', `${S}/my/statement`, TA), 'statement');
+  assert.deepEqual([st.balance, st.rows.at(-1).kind, st.rows.at(-1).amount], [90000, 'expense', -50000]);
+  assert.equal(db.prepare("SELECT COALESCE(SUM(e.amount), 0) a FROM cash_entries e JOIN cashboxes c ON c.id = e.cashbox_id WHERE COALESCE(c.kind, '') <> 'agent'").get().a, 0);
+
+  // rejected: nothing happened; cancelled: the money and the debt are back
+  const e2 = await ok(send(5000), 'second');
+  assert.equal((await ok(call(app, 'POST', `${S}/expenses/${e2.id}/reject`, b, { reason: 'chek yoq' }), 'reject')).reject_reason, 'chek yoq');
+  const rep = await ok(call(app, 'GET', `${S}/reports/expenses?from=${today}&to=${today}`, b), 'report');
+  assert.deepEqual([rep.total, rep.waiting, rep.types], [50000, 0, [{ label: fuel.name, amount: 50000 }]]);
+  await bad(call(app, 'POST', `${S}/expenses/${e.id}/cancel`, b, {}), /sababini/);
+  await ok(call(app, 'POST', `${S}/expenses/${e.id}/cancel`, b, { reason: 'xato' }), 'cancel');
+  assert.deepEqual([box(), owes(), lost(fuel.name)], [80000, 140000, 0]);
+
+  // switched off for this agent; another agent does not see these
+  await perms({ expense: false });
+  await bad(send(1000), /ruxsatingiz yo'q/);
+  add('ag3', 'agent', 'Vali');
+  const T3 = await login(app, 'ag3', 'pass1234');
+  assert.deepEqual((await ok(call(app, 'GET', `${S}/my/expenses`, T3), 'other')).rows, []);
+  assert.equal((await ok(call(app, 'GET', `${S}/my/profit?from=${today}&to=${today}`, T3), 'other profit')).total.profit, 0);
+});
+
 test('an old database: the visits table learns to be cancelled, nothing is lost', async () => {
   const { db, ok, visit, shops, p, order } = await world();
   await ok(order(shops[0], 1), 'order');

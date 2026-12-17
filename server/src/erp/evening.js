@@ -18,6 +18,7 @@ import { stageByCode } from './stages.js';
 import { ensureAgentCashbox } from './sales.js';
 import { openVisits, vehicleFree } from './band.js';
 import { agentParty, bookAgentDoc, price1Log } from './agentacc.js';
+import { heldCash, listExpenses, pendingExpense } from './agentexp.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -156,7 +157,7 @@ export function sendCash(db, input, { actor, userId }) {
   const amount = r2(Number(b.amount) || 0);
   if (!(amount > 0)) fail('Summani kiriting');
   const box = ensureAgentCashbox(db, userId);
-  const free = r2(cashBalance(db, box) - pendingCash(db, userId));
+  const free = r2(cashBalance(db, box) - heldCash(db, userId));
   if (amount > free + 0.005) fail(`Kassangizda topshirish mumkin: ${free} so'm`);
   const number = (db.prepare('SELECT MAX(number) n FROM sales_handovers').get().n ?? 0) + 1;
   const id = Number(db.prepare("INSERT INTO sales_handovers (uuid, number, day, agent_id, amount, status, created_by) VALUES (?, ?, ?, ?, ?, 'sent', ?)")
@@ -250,6 +251,7 @@ export function eveningSheet(db, { agentId, day }) {
   }
   const free = v ? vehicleFree(db, v, agentId) : null;
   const handovers = listHandovers(db, { day: d, agentId });
+  const expenses = listExpenses(db, { agentId, from: d, to: d, waiting: true });
   const ret = returnsWarehouse(db);
   return {
     day: d, agent, vehicle: v ? { id: v.id, name: v.name, plate: v.plate } : null,
@@ -257,9 +259,10 @@ export function eveningSheet(db, { agentId, day }) {
     expired: stockRows(db, v?.expired_warehouse_id).map((r) => ({ ...r, status: 'expired', to: db.prepare('SELECT name FROM warehouses WHERE id = ?').get(ret)?.name ?? null })),
     day_figures: { loaded: r3(loaded), visits: done.n ?? 0, skipped: visits.find((x) => x.status === 'skipped')?.n ?? 0, sale: r2(done.sale ?? 0), returns: r2(done.ret ?? 0),
       cash: r2(done.cash ?? 0), card: r2(done.card ?? 0), bank: r2(done.bank ?? 0),
-      handed: r2(handovers.filter((h) => h.status === 'accepted').reduce((a, h) => a + h.amount, 0)) },
+      handed: r2(handovers.filter((h) => h.status === 'accepted').reduce((a, h) => a + h.amount, 0)),
+      expense: r2(expenses.filter((e) => e.status === 'accepted').reduce((a, e) => a + e.amount, 0)) },
     open_visits: openVisits(db, { agentId, day: d }).map((o) => ({ order_id: o.id, customer_id: o.customer_id, shop: o.shop, day: o.delivery_date })),
-    cash: cashBalance(db, box), cash_pending: pendingCash(db, agentId),
+    cash: cashBalance(db, box), cash_pending: pendingCash(db, agentId), expense_pending: pendingExpense(db, agentId), expenses,
     returns: listReturns(db, { day: d, agentId }), handovers,
   };
 }
@@ -272,7 +275,7 @@ export function eveningDay(db, day) {
   ]);
   return [...ids].map((id) => {
     const s = eveningSheet(db, { agentId: id, day: d });
-    return { id, name: s.agent.name, vehicle: s.vehicle?.name ?? null, ...s.day_figures, cash_now: s.cash, cash_pending: s.cash_pending,
+    return { id, name: s.agent.name, vehicle: s.vehicle?.name ?? null, ...s.day_figures, cash_now: s.cash, cash_pending: s.cash_pending, expense_pending: s.expense_pending,
       left_clean: r3(s.clean.reduce((a, r) => a + r.qty, 0)), left_expired: r3(s.expired.reduce((a, r) => a + r.qty, 0)),
       return_status: s.returns[0]?.status ?? null };
   }).sort((a, b) => a.name.localeCompare(b.name));
@@ -281,6 +284,7 @@ export function eveningDay(db, day) {
 // The agent's own account (read-only), at the 1-narx; a change of the 1-narx is a line too.
 export const AGENT_KINDS = {
   load: 'Yuklama (1-narxda)', load_return: 'Omborga qaytarish (1-narxda)', return_undo: 'Qaytarish bekor qilindi', cash: 'Naqd topshirildi',
+  expense: "Xarajat (kompaniya hisobiga)",
   shop_payment: "Do'kon kompaniyaga to'ladi (karta / bank)", cash_back: "Bekor qilingan to'lov: pul agentga qaytdi", cash_in: "Kassaga to'lov", cash_out: 'Kassadan berildi',
   writeoff: 'Hisobdan chiqarish (kompaniya hisobiga)', balance_set: "Balans o'rnatildi", reversal: 'Bekor qilindi', price: "1-narx o'zgardi",
 };

@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Agent xarajati va agentning o'z foydasi, 2026-12-17
+- Agent xarajati (yoqilg'i va boshqa): agent yozadi, kassir qabul qiladi yoki rad etadi. Qabul qilingach agent kassasi va qarzi kamayadi, kompaniya xarajatiga yoziladi. Panel: "Agentdan qaytarish va to'lov" va Hisobotlar → "Agent xarajatlari".
+- Tranzaksiya turlarida "Agent ilovasida" belgisi; agent ruxsatlarida "Xarajat yozish".
+- Agent ilovasi uchun server: bugungi ko'rsatkichlar va foyda (do'kon, mahsulot, kun bo'yicha).
+
 ## Agent bilan hisob 1-narxda, do'kon narxlari, 2026-12-17
 - Yuklama agent qabul qilganda kompaniyaning 1-narxdagi sotuvi bo'ladi, omborga qaytarish uni kamaytiradi. Kompaniya foydasi = 1-narx − tannarx. Agentning do'konlarga sotuvi foyda-zarar, Bosh panel va qoldiq qiymatiga kirmaydi.
 - Agent balansi (akt-sverka): yuklama, qaytarish, naqd topshirish, do'konning karta / bank to'lovi, 1-narx o'zgarishlari. Agentlar ro'yxatida qarz ustuni.

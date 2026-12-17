@@ -47,6 +47,14 @@ export function setupCash(db) {
       setSetting(db, 'cash_types_seeded', '1');
     })();
   }
+  // the agent's expenses begin with fuel: the existing type, else a new one (once)
+  if (!getSetting(db, 'agent_expense_type')) {
+    const OK = "direction = 'out' AND role IS NULL AND active = 1 AND pnl = 1";
+    const fuel = db.prepare(`SELECT id FROM cash_types WHERE ${OK} AND (lower(name) LIKE '%yoqil%' OR lower(name) LIKE '%benzin%') ORDER BY id LIMIT 1`).get();
+    if (fuel) db.prepare('UPDATE cash_types SET agent = 1 WHERE id = ?').run(fuel.id);
+    else db.prepare("INSERT INTO cash_types (name, direction, role, sort, pnl, agent) VALUES (?, 'out', NULL, (SELECT COALESCE(MAX(sort), 0) + 1 FROM cash_types), 1, 1)").run("Agent yoqilg'isi");
+    setSetting(db, 'agent_expense_type', '1');
+  }
   consolidateCashboxes(db);
 }
 
@@ -79,7 +87,8 @@ function consolidateCashboxes(db) {
 // ---------------------------------------------------------------- types
 const typeRow = (db, id) => db.prepare('SELECT t.* FROM cash_types t WHERE t.id = ?').get(Number(id));
 const typeOut = (db, t) => ({ ...t, active: !!t.active, pnl: !t.role && !!t.pnl, pnl_label: t.role || !t.pnl ? null : t.direction === 'in' ? 'Daromad moddasi' : 'Xarajat moddasi', role_label: t.role ? CASH_ROLES[t.role] : 'Boshqa', direction_label: DIRS[t.direction],
-  used: !!db.prepare("SELECT 1 FROM docs WHERE type = 'cash_tx' AND json_extract(meta, '$.typeId') = ? LIMIT 1").get(t.id) });
+  agent: !t.role && !!t.pnl && t.direction === 'out' && !!t.agent,
+  used: !!db.prepare("SELECT 1 FROM docs WHERE type = 'cash_tx' AND json_extract(meta, '$.typeId') = ? LIMIT 1").get(t.id) || !!db.prepare('SELECT 1 FROM agent_expenses WHERE type_id = ? LIMIT 1').get(t.id) });
 export const listCashTypes = (db, { all = false } = {}) => db.prepare(`SELECT t.* FROM cash_types t
   ${all ? '' : 'WHERE t.active = 1'} ORDER BY t.active DESC, t.direction, t.sort, t.name`).all().map((t) => typeOut(db, t));
 export function saveCashType(db, id, b) {
@@ -104,16 +113,18 @@ export function saveCashType(db, id, b) {
     // Daromad / Xarajat moddasi: only a "Boshqa" type; switching it on or off counts from
     // the next transaction (past lines stay as they were).
     const pnlOn = role ? 0 : b.pnl == null ? (cur ? cur.pnl : 0) : Number(!!b.pnl);
+    // "Agent ilovasida": the agent writes expenses with it (always an expense of the company)
+    const agentOn = direction === 'out' && pnlOn ? b.agent == null ? cur?.agent ?? 0 : Number(!!b.agent) : 0;
     if (id) {
-      db.prepare('UPDATE cash_types SET name = ?, direction = ?, role = ?, active = ?, pnl = ? WHERE id = ?').run(name, direction, role, active, pnlOn, id);
+      db.prepare('UPDATE cash_types SET name = ?, direction = ?, role = ?, active = ?, pnl = ?, agent = ? WHERE id = ?').run(name, direction, role, active, pnlOn, agentOn, id);
       if (!role && cur.name !== name) {
         db.prepare(`UPDATE pnl_entries SET line = ? WHERE line = ? AND code IS NULL
-          AND doc_id IN (SELECT id FROM docs WHERE type = 'cash_tx' AND json_extract(meta, '$.typeId') = ?)`).run(name, cur.name, id);
+          AND doc_id IN (SELECT id FROM docs WHERE type IN ('cash_tx', 'expense') AND json_extract(meta, '$.typeId') = ?)`).run(name, cur.name, id);
       }
       return id;
     }
     const sort = (db.prepare('SELECT MAX(sort) s FROM cash_types').get().s ?? 0) + 1;
-    return Number(db.prepare('INSERT INTO cash_types (name, direction, role, sort, pnl) VALUES (?, ?, ?, ?, ?)').run(name, direction, role, sort, pnlOn).lastInsertRowid);
+    return Number(db.prepare('INSERT INTO cash_types (name, direction, role, sort, pnl, agent) VALUES (?, ?, ?, ?, ?, ?)').run(name, direction, role, sort, pnlOn, agentOn).lastInsertRowid);
   })();
 }
 // A used type is only switched off (old transactions keep their name); an unused one goes.

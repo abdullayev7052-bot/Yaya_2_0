@@ -1250,7 +1250,7 @@ views.closing = async (v) => {
       ${agents.map((a) => `<tr ${String(a.id) === agentId ? 'style="background:var(--accent-soft)"' : ''}><td><a href="#closing?day=${day}&agentId=${a.id}"><b>${esc(a.name)}</b></a><div class="muted">${esc(a.vehicle ?? '—')}</div></td>
         <td class="num">${fmtNum(a.loaded, 3)}</td><td class="num">${a.visits}${a.skipped ? ` <span class="muted">(+${a.skipped} bo'lmadi)</span>` : ''}</td><td class="num">${fmtMoney(a.sale)}</td><td class="num">${fmtMoney(a.returns)}</td>
         <td class="num">${fmtMoney(a.cash)} / ${fmtMoney(a.card)} / ${fmtMoney(a.bank)}</td><td class="num">${fmtMoney(a.handed)}${a.cash_pending ? `<div class="muted">kutilmoqda ${fmtMoney(a.cash_pending)}</div>` : ''}</td>
-        <td class="num"><b>${fmtMoney(a.cash_now)}</b></td>
+        <td class="num"><b>${fmtMoney(a.cash_now)}</b>${a.expense || a.expense_pending ? `<div class="muted">xarajat ${fmtMoney(a.expense)}${a.expense_pending ? ` · <span class="warn">kutilmoqda ${fmtMoney(a.expense_pending)}</span>` : ''}</div>` : ''}</td>
         <td class="num">${a.left_clean || a.left_expired ? `${fmtNum(a.left_clean, 3)} + <span class="warn">${fmtNum(a.left_expired, 3)}</span>` : '<span class="muted">bo\'sh</span>'}</td>
         <td>${a.return_status ? evBadge(a.return_status) : ''}</td></tr>`).join('') || '<tr><td colspan="10" class="muted">Agent yo\'q</td></tr>'}
       </tbody></table></div></div><div id="ev"></div>`;
@@ -1276,7 +1276,13 @@ views.closing = async (v) => {
       ${sh.handovers.map((h) => `<div style="margin-top:10px;padding:8px;border:1px solid var(--line);border-radius:8px"><div class="row" style="justify-content:space-between"><b>№${h.number}: ${fmtMoney(h.amount)} so'm</b>${evBadge(h.status)}</div>
         <div class="muted">${fmtDate(h.created_at)}${h.decided_by ? ` · ${esc(h.decided_by.replace(/^user:/, ''))}` : ''}</div>${h.reject_reason ? `<div class="err">${esc(h.reject_reason)}</div>` : ''}
         ${canCash && h.status === 'sent' ? `<div class="row" style="margin-top:6px"><button class="small" data-cacc="${h.id}">Qabul qilish</button><button class="ghost small" data-crej="${h.id}">Rad etish</button></div>` : ''}</div>`).join('')
-        || '<p class="muted">Agent hali naqd topshirmagan (ilovadan "Kassaga topshirish").</p>'}</div></div>`;
+        || '<p class="muted">Agent hali naqd topshirmagan (ilovadan "Kassaga topshirish").</p>'}
+      <h2 style="margin-top:18px">Agent xarajatlari</h2>
+      <p class="muted">Qabul qilingach pul agent kassasidan chiqadi, uning qarzi shunchaga kamayadi va kompaniya xarajatiga yoziladi.</p>
+      ${sh.expenses.map((e) => `<div style="margin-top:10px;padding:8px;border:1px solid var(--line);border-radius:8px"><div class="row" style="justify-content:space-between"><b>№${e.number}: ${esc(e.type)} — ${fmtMoney(e.amount)} so'm</b>${evBadge(e.status)}</div>
+        <div class="muted">${e.day !== sh.day ? `${dmy(e.day)} · ` : ''}${fmtDate(e.created_at)}${e.note ? ` · ${esc(e.note)}` : ''}${e.decided_by ? ` · ${esc(e.decided_by.replace(/^user:/, ''))}` : ''}</div>${e.reject_reason ? `<div class="err">${esc(e.reject_reason)}</div>` : ''}
+        ${canCash && e.status === 'sent' ? `<div class="row" style="margin-top:6px"><button class="small" data-xacc="${e.id}">Qabul qilish</button><button class="ghost small" data-xrej="${e.id}">Rad etish</button></div>` : ''}</div>`).join('')
+        || '<p class="muted">Xarajat yo\'q.</p>'}</div></div>`;
   const decide = (path, msg, ask) => act(async () => {
     let reason = null;
     if (ask) { reason = prompt('Rad etish sababi:'); if (reason === null) return; }
@@ -1288,6 +1294,8 @@ views.closing = async (v) => {
   $$('[data-rrej]', box).forEach((b) => { b.onclick = decide(`/returns/${b.dataset.rrej}/reject`, 'Rad etildi — mahsulot mashinada qoldi', true); });
   $$('[data-cacc]', box).forEach((b) => { b.onclick = decide(`/handovers/${b.dataset.cacc}/accept`, 'Naqd qabul qilindi — asosiy kassaga tushdi'); });
   $$('[data-crej]', box).forEach((b) => { b.onclick = decide(`/handovers/${b.dataset.crej}/reject`, 'Rad etildi — pul agent kassasida qoldi', true); });
+  $$('[data-xacc]', box).forEach((b) => { b.onclick = decide(`/expenses/${b.dataset.xacc}/accept`, 'Xarajat qabul qilindi — kompaniya xarajatiga yozildi'); });
+  $$('[data-xrej]', box).forEach((b) => { b.onclick = decide(`/expenses/${b.dataset.xrej}/reject`, 'Xarajat rad etildi', true); });
 };
 
 // The agent's own account (akt-sverka), read-only, at the 1-narx: loads, goods given back,
@@ -1300,7 +1308,7 @@ views['agent-statement'] = async (v) => {
   const a = agents.find((x) => x.id === id);
   v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2>${esc(a?.name ?? `#${id}`)} — agent balansi (akt-sverka)</h2>
       <div class="row"><label>Dan<input type="date" id="from" value="${f.from}"></label><label>Gacha<input type="date" id="to" value="${f.to}"></label></div></div>
-    <p class="muted">Hammasi 1-narxda: yuklama qarzni oshiradi; omborga qaytarish, topshirilgan naqd va do'konning karta / bank to'lovi kamaytiradi. Musbat — agent bizga qarzdor. Agentning do'konlarga sotuvi (2-narx) bu yerga kirmaydi.</p>
+    <p class="muted">Hammasi 1-narxda: yuklama qarzni oshiradi; omborga qaytarish, topshirilgan naqd, do'konning karta / bank to'lovi va qabul qilingan xarajat kamaytiradi. Musbat — agent bizga qarzdor. Agentning do'konlarga sotuvi (2-narx) bu yerga kirmaydi.</p>
     <div class="table-wrap"><table><thead><tr><th>Sana</th><th>Turi</th><th>Izoh</th><th class="num">Summa</th><th class="num">Qoldiq</th></tr></thead><tbody>
       ${f.from ? `<tr class="muted"><td colspan="4">Boshlang'ich qoldiq</td><td class="num">${fmtMoney(st.before)}</td></tr>` : ''}
       ${st.rows.map((r) => `<tr><td>${fmtDate(r.at)}</td><td>${esc(r.kind_label)}</td><td class="muted">${esc((r.note ?? '').replace(/^user:/, ''))}${(r.lines ?? []).map((l) => `<div>${esc(l.product)}: ${fmtNum(l.qty, 3)} × ${fmtMoney(l.price)}</div>`).join('')}${(r.prices ?? []).map((p) => `<div>${esc(p.product)}: ${p.old == null ? '—' : fmtMoney(p.old)} → <b>${p.price == null ? '—' : fmtMoney(p.price)}</b></div>`).join('')}</td><td class="num">${r.kind === 'price' ? '' : `${r.amount > 0 ? '+' : ''}${fmtMoney(r.amount)}`}</td><td class="num"><b>${fmtMoney(r.balance)}</b></td></tr>`).join('')
@@ -1311,7 +1319,7 @@ views['agent-statement'] = async (v) => {
 };
 
 // ------------------------------------------------------------------ Savdo hisobotlari (11.6)
-const REP_TABS = [['trade', 'Kompaniya → agent (1-narx)'], ['ovs', 'Buyurtma ↔ sotuv'], ['sales', "Agent → do'kon"], ['debts', "Do'konlar qarzi"], ['shop', "Do'kon akt-sverkasi"], ['returns', 'Qaytarishlar'], ['shops', "Do'kon analitikasi"]];
+const REP_TABS = [['trade', 'Kompaniya → agent (1-narx)'], ['ovs', 'Buyurtma ↔ sotuv'], ['sales', "Agent → do'kon"], ['expenses', 'Agent xarajatlari'], ['debts', "Do'konlar qarzi"], ['shop', "Do'kon akt-sverkasi"], ['returns', 'Qaytarishlar'], ['shops', "Do'kon analitikasi"]];
 const diffCell = (d) => (Math.abs(d) < 0.0005 ? '<span class="muted">0</span>'
   : `<b style="color:${d > 0 ? 'var(--ok)' : 'var(--err)'}">${d > 0 ? '+' : ''}${fmtNum(d, 3)}</b>`);
 views['sales-reports'] = async (v) => {
@@ -1388,6 +1396,16 @@ views['sales-reports'] = async (v) => {
         <tr><td colspan="3"><b>Jami</b></td><td class="num"><b>${fmtMoney(r.totals.debit)}</b></td><td class="num"><b>${fmtMoney(r.totals.credit)}</b></td><td class="num"><b>${fmtMoney(r.after)}</b></td></tr>
         </tbody></table></div></div>`;
     }
+  } else if (f.tab === 'expenses') {
+    const r = await salesApi('GET', `/reports/expenses?${qs}`);
+    const sums = (rows, first) => `<div class="card"><h2>${first} bo'yicha</h2><table><tbody>${rows.map((x) => `<tr><td>${esc(x.label)}</td><td class="num"><b>${fmtMoney(x.amount)}</b></td></tr>`).join('') || '<tr><td class="muted">Yo\'q</td></tr>'}</tbody></table></div>`;
+    body = `<div class="card tiles"><div class="tile"><div class="k">Qabul qilingan xarajat</div><div class="v">${fmtMoney(r.total)}</div><div class="s">kompaniya xarajatiga yozilgan</div></div>
+        <div class="tile"><div class="k">Qabul kutilmoqda</div><div class="v">${fmtMoney(r.waiting)}</div></div></div>
+      <div class="grid2">${sums(r.agents, 'Agent')}${sums(r.types, 'Tur')}</div>
+      <div class="card table-wrap"><p class="muted">Xarajat turlari: Kassa → <a href="#cash-types">Tranzaksiya turlari</a>, "Agent ilovasida" belgisi. Qabul qilish: <a href="#closing">Agentdan qaytarish va to'lov</a>.</p><table><thead><tr><th>№</th><th>Sana</th><th>Agent</th><th>Turi</th><th>Izoh</th><th class="num">Summa</th><th>Holati</th><th></th></tr></thead><tbody>
+      ${r.rows.map((x) => `<tr class="${x.status === 'cancelled' || x.status === 'rejected' ? 'voided' : ''}"><td>${x.number}</td><td>${dmy(x.day)}</td><td>${esc(x.agent)}</td><td>${esc(x.type)}</td><td class="muted">${esc(x.note ?? '')}${x.reject_reason ? `<div class="err">${esc(x.reject_reason)}</div>` : ''}</td>
+        <td class="num"><b>${fmtMoney(x.amount)}</b></td><td>${evBadge(x.status)}</td><td>${x.status === 'sent' ? `<a href="#closing?day=${x.day}&agentId=${x.agent_id}">Ko'rish</a>` : x.status === 'accepted' && can('sales.manage') ? `<button class="ghost small" data-xcancel="${x.id}">Bekor qilish</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">Bu davrda xarajat yo\'q</td></tr>'}
+      </tbody></table></div>`;
   } else if (f.tab === 'returns') {
     const r = await salesApi('GET', `/reports/returns?${qs}`);
     const tbl = (rows, first) => `<div class="table-wrap"><table><thead><tr><th>${first}</th><th class="num">Sotildi</th><th class="num">Qaytdi</th><th class="num">Qaytish %</th><th class="num">Summa</th></tr></thead><tbody>
@@ -1413,6 +1431,13 @@ views['sales-reports'] = async (v) => {
   $('#ag', v)?.addEventListener('change', (e) => go({ agentId: e.target.value }));
   $('#grp', v)?.addEventListener('change', (e) => go({ group: e.target.value }));
   $('#shop', v)?.addEventListener('change', (e) => go({ shopId: e.target.value }));
+  $$('[data-xcancel]', v).forEach((b) => { b.onclick = act(async () => {
+    const reason = prompt('Bekor qilish sababi (pul agent kassasiga, qarzi balansiga qaytadi):');
+    if (!reason) return;
+    await salesApi('POST', `/expenses/${b.dataset.xcancel}/cancel`, { reason });
+    flash('Xarajat bekor qilindi');
+    route();
+  }); });
 };
 
 Object.assign(PAGE_PARENT, { 'agent-statement': 'agents', 'shop-prices': 'shops', 'price-type': 'prices', customer: 'customers', counterparty: 'counterparties' });

@@ -154,7 +154,7 @@ export function loadSafety(db, id) {
 // later has to be put in one of them on purpose.
 export const HISTORY_TABLES = [
   'prod_shift_milk', 'prod_batch_log', 'prod_batch_steps', 'prod_batches', 'neg_links', 'alert_seen', 'alerts', 'cash_entries', 'lot_sources', 'stock_moves', 'pnl_entries', 'party_entries',
-  'price_log', 'prod_tasks', 'prod_shifts', 'doc_lines', 'lots', 'docs', 'plan_lines', 'plans', 'sales_order_lines', 'sales_orders', 'sales_load_lines', 'sales_loads', 'sales_visits', 'sales_evenings', 'sales_handovers',
+  'price_log', 'prod_tasks', 'prod_shifts', 'doc_lines', 'lots', 'docs', 'plan_lines', 'plans', 'sales_order_lines', 'sales_orders', 'sales_load_lines', 'sales_loads', 'sales_visits', 'sales_evenings', 'sales_handovers', 'agent_expenses',
   'shift_accepts', 'collections', 'shifts', 'deleted_shifts', 'payments', 'adjustments', 'applied_ops', 'events',
 ];
 export const KEEP_TABLES = [

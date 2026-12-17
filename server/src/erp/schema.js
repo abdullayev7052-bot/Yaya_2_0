@@ -707,6 +707,25 @@ CREATE TABLE IF NOT EXISTS sales_handovers (
   created_by TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- The agent's expenses (agentexp.js): sent -> accepted / rejected by the cashier; cancelled.
+CREATE TABLE IF NOT EXISTS agent_expenses (
+  id INTEGER PRIMARY KEY,
+  uuid TEXT NOT NULL UNIQUE,
+  number INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  agent_id INTEGER NOT NULL REFERENCES users(id),
+  type_id INTEGER NOT NULL REFERENCES cash_types(id),
+  amount REAL NOT NULL,
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'sent',
+  reject_reason TEXT,
+  decided_by TEXT,
+  decided_at TEXT,
+  doc_id INTEGER REFERENCES docs(id),
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_agent_expenses ON agent_expenses(agent_id, day);
 CREATE TABLE IF NOT EXISTS sales_load_lines (
   id INTEGER PRIMARY KEY,
   load_id INTEGER NOT NULL REFERENCES sales_loads(id) ON DELETE CASCADE,
@@ -913,6 +932,8 @@ export function setupErp(db, addColumn) {
   // Tranzaksiya turlari: a "Boshqa" type writes to profit and loss only while this is on
   // (Daromad moddasi for Kirim, Xarajat moddasi for Chiqim); old types keep writing.
   addColumn('cash_types', 'pnl', 'INTEGER NOT NULL DEFAULT 1');
+  // a Chiqim type the agent may write an expense with
+  addColumn('cash_types', 'agent', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('recipes', 'suggest', 'INTEGER NOT NULL DEFAULT 1');
   addColumn('plans', 'suggest', 'INTEGER NOT NULL DEFAULT 1');
   addColumn('recipe_rates', 'wage_type_id', 'INTEGER REFERENCES wage_types(id)');

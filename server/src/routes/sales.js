@@ -14,6 +14,7 @@ import { actionHistory, cancelAction, saveDirect, unvisitedShops } from '../erp/
 import { cancelPosDoc, editPosDoc, listPersons, listPosDocs, personDetail, posDoc, posPreviewReceipt, posProducts, posReceipt, posReturn, posSale, posView, posViewProducts, savePerson, savePosView } from '../erp/pos.js';
 import { orderVsSale, returnsReport, salesReport, shopAnalytics, shopDebts, shopStatement } from '../erp/salesReports.js';
 import { AGENT_KINDS, agentStatement, agentWriteoff, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
+import { agentExpenseTypes, agentProfit, agentToday, cancelExpense, decideExpense, expensesReport, heldCash, listExpenses, sendExpense } from '../erp/agentexp.js';
 import { agentTrade, changingPrice1 } from '../erp/agentacc.js';
 import { agentBoard, cancelOrder, confirmBoard, confirmOrders, listOrders, orderDetail, orderTotals, saveOrder, unconfirmOrder } from '../erp/orders.js';
 import {
@@ -280,6 +281,28 @@ export default async function salesRoutes(app, { db }) {
     log(req, 'cash.reject', { id: h.id, reason: req.body?.reason });
     return h;
   }));
+  // the agent's expenses: written by the agent, accepted or rejected by the cashier
+  app.get('/my/expenses', need('sales.agent'), async (req) => ({ types: agentExpenseTypes(db), held: heldCash(db, req.me.id),
+    rows: listExpenses(db, { agentId: req.me.id, from: req.query.from, to: req.query.to, waiting: true }) }));
+  app.post('/my/expenses', need('sales.agent'), async (req, reply) => run(reply, () => {
+    const e = sendExpense(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+    log(req, 'expense.send', { id: e.id, type: e.type, amount: e.amount });
+    return e;
+  }));
+  app.get('/reports/expenses', need(...EVENING, 'reports.view'), async (req) => expensesReport(db, { agentId: req.query.agentId, from: req.query.from, to: req.query.to }));
+  for (const [path, accept] of [['accept', true], ['reject', false]]) app.post(`/expenses/:id/${path}`, need('sales.cash', 'sales.manage'), async (req, reply) => run(reply, () => {
+    const e = decideExpense(db, Number(req.params.id), accept, req.body?.reason, { actor: req.actor, userId: req.me.id });
+    log(req, `expense.${path}`, { id: e.id, amount: e.amount, reason: req.body?.reason });
+    return e;
+  }));
+  app.post('/expenses/:id/cancel', need('sales.manage'), async (req, reply) => run(reply, () => {
+    const e = cancelExpense(db, Number(req.params.id), req.body?.reason, { actor: req.actor });
+    log(req, 'expense.cancel', { id: e.id, amount: e.amount, reason: req.body?.reason });
+    return e;
+  }));
+  // the agent's own figures: today's tiles; sales and profit of a period by shop, product, day
+  app.get('/my/today', need('sales.agent'), async (req) => agentToday(db, req.me.id));
+  app.get('/my/profit', need('sales.agent'), async (req, reply) => run(reply, () => agentProfit(db, req.me.id, { from: req.query.from, to: req.query.to })));
   // the agent's own account (akt-sverka), read-only
   app.get('/agents/:id/statement', need('sales.view', 'sales.manage', 'sales.cash'), async (req) => ({ ...agentStatement(db, Number(req.params.id), { from: req.query.from, to: req.query.to }), kinds: AGENT_KINDS }));
   app.get('/my/statement', need('sales.agent'), async (req) => agentStatement(db, req.me.id, { from: req.query.from, to: req.query.to }));
