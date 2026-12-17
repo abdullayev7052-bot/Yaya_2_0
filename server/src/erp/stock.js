@@ -832,9 +832,17 @@ export function cancelDocTx(db, d, actor, reason, { force = false } = {}) {
     if (d.status === 'posted') {
       const ctx = { doc: d, at: nowIso(), touched: new Set() };
       const moves = db.prepare('SELECT * FROM stock_moves WHERE doc_id = ? ORDER BY id').all(id);
+      // One common stock: goods sold or written off from a stage before it was switched on come
+      // back into the common stock — stages hold nothing any more.
+      const common = ['sale', 'writeoff'].includes(d.type) && commonStore(db) ? commonPlaces(db) : null;
+      const isStage = (wh) => !!db.prepare('SELECT 1 FROM warehouses WHERE id = ? AND is_stage = 1').get(wh);
+      const backTo = (m) => {
+        if (!common || m.qty >= 0 || common.includes(m.warehouse_id) || !isStage(m.warehouse_id)) return m.warehouse_id;
+        return homeOf(db, m.product_id, db.prepare('SELECT status FROM lots WHERE id = ?').get(m.lot_id)?.status) ?? m.warehouse_id;
+      };
       for (const m of moves) {
         insertMove(db, ctx, { lineId: m.line_id, productId: m.product_id, lotId: m.lot_id,
-          h: m.warehouse_id ? { warehouseId: m.warehouse_id } : { userId: m.holder_id }, qty: -m.qty, cost: -m.cost, kind: 'reversal' });
+          h: m.warehouse_id ? { warehouseId: backTo(m) } : { userId: m.holder_id }, qty: -m.qty, cost: -m.cost, kind: 'reversal' });
       }
       // No lot may end up below zero where that is not allowed (it was already used further down the chain).
       const seen = new Set();

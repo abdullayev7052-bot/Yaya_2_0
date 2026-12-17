@@ -116,3 +116,17 @@ test('Purchases, write-offs and the till work from the common stock without nami
   assert.deepEqual([x.qty(p.g), x.qty(p.jar), x.qty(p.milk)], [107, 600, 200]);
   assert.deepEqual(await x.get(b, '/api/erp/common/missing'), []);
 });
+
+test('Goods taken from a stage before the switch, cancelled after it: they come back into the common stock', async () => {
+  const x = await world();
+  const { app, db, b, p, S } = x;
+  await x.post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.pour }, lines: [{ productId: p.g, qty: 11, unitCost: 5000 }] });
+  const d = await x.post(b, '/api/erp/docs', { type: 'writeoff', from: { warehouseId: S.pour }, reasonId: x.reason, lines: [{ productId: p.g, qty: 11, pack: 'with' }] });
+  await x.on();
+  const v = x.value();
+  await x.ok(call(app, 'POST', `/api/erp/docs/${d.id}/cancel`, b, { reason: 'xato' }), 'cancel');
+  const rows = (await x.get(b, '/api/erp/stock')).rows.filter((r) => r.product_id === p.g);
+  assert.deepEqual(rows.map((r) => [r.holder_name, r.qty, r.expired_qty]), [['Umumiy qoldiq', 118, 7]]);
+  assert.equal(x.value(), v + 55000);
+  assert.equal(db.prepare('SELECT COALESCE(SUM(qty), 0) q FROM stock_moves WHERE warehouse_id = ?').get(S.pour).q, 0);
+});

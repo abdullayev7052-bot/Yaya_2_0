@@ -506,8 +506,13 @@ const stockTabs = {
       return on.length === 1 ? ST_HTML[on[0][0]] : on.map(([k, q]) => `${ST_HTML[k]} ${fmtQty(q)}`).join(' · ') || 'Yangi';
     };
     const btn = (type, label, perm) => (can(perm) ? `<button class="small" data-new="${type}">${label}</button>` : '');
+    // one common stock: the place column only when something lies elsewhere (an agent's car, a stage)
+    const away = (x) => !m.common || x.holder.warehouseId !== m.common.store;
+    const showPlace = !m.common || r.rows.some(away);
+    const norm = (t) => String(t ?? '').toLowerCase().replace(/[ʻʼ‘’`´]/g, "'").trim();
     box.innerHTML = `
       <div class="row" style="margin-bottom:12px">
+        <label style="flex:2;min-width:200px">Qidirish<input id="sq" type="search" value="${esc(p.get('q') || '')}" placeholder="Mahsulot nomi"></label>
         ${m.common ? '' : `<label>Joy<select id="place">${holderOptions(m, { empty: 'Hammasi' })}</select></label>`}
         <label>Mahsulot turi<select id="kind"><option value="">Hammasi</option>${optionsHtml(Object.entries(m.productKinds), kind)}</select></label>
         <label>Status<select id="status" data-plain><option value="">Hammasi</option>${optionsHtml([['new', 'Yangi'], ['washed', 'Yuvilgan'], ['expired', "Muddati o'tgan"]], status)}</select></label>
@@ -515,26 +520,37 @@ const stockTabs = {
           ${m.common ? '' : btn('move', "+ Ko'chirish", 'stock.manage')} ${btn('writeoff', '+ Hisobdan chiqarish', 'stock.writeoff')} ${btn('inventory', '+ Inventarizatsiya', 'stock.inventory')}
         </div>
       </div>
-      ${costs() ? `<div class="tiles"><div class="tile"><div class="k">Qoldiq qiymati (tannarxda)</div><div class="v">${fmtMoney(r.totals.cost)}</div><div class="s">${r.rows.length} ta qator</div></div></div>` : ''}
+      ${costs() ? `<div class="tiles"><div class="tile"><div class="k">Qoldiq qiymati (tannarxda)</div><div class="v" id="sqCost"></div><div class="s" id="sqN"></div></div></div>` : ''}
       <div id="missBox"></div>
-      <div class="card table-wrap"><table><thead><tr><th>${m.common ? '' : 'Joy'}</th><th>Mahsulot</th><th>Turi</th><th>Status</th><th class="num">Miqdor</th><th class="num">Vazn, kg</th><th>Eng yaqin muddat</th>
+      <div class="card table-wrap"><table><thead><tr>${showPlace ? '<th>Joy</th>' : ''}<th>Mahsulot</th><th>Turi</th><th>Status</th><th class="num">Miqdor</th><th class="num">Vazn, kg</th><th>Eng yaqin muddat</th>
         ${costs() ? '<th class="num">1 birlik</th><th class="num">Summa</th>' : ''}</tr></thead><tbody>
-        ${r.rows.map((x) => `<tr data-lots="${holderValue(x.holder)}|${x.product_id}" style="cursor:pointer">
-          <td class="${m.common ? 'muted' : ''}">${m.common && x.holder.warehouseId === m.common.store ? '' : esc(x.holder_name)}${x.holder.userId ? ' <span class="muted">(qo\'lida)</span>' : ''}</td><td>${esc(x.product)}</td><td class="muted">${esc(m.productKinds[x.kind] ?? x.kind)}</td><td>${stCell(x)}</td>
+        ${r.rows.map((x) => `<tr data-lots="${holderValue(x.holder)}|${x.product_id}" data-n="${esc(norm(x.product))}" data-cost="${x.cost ?? 0}" data-title="${esc(x.product)}" data-place="${esc(x.holder_name)}" style="cursor:pointer">
+          ${showPlace ? `<td class="${m.common ? 'muted' : ''}">${away(x) ? esc(x.holder_name) : ''}${x.holder.userId ? ' <span class="muted">(qo\'lida)</span>' : ''}</td>` : ''}<td>${esc(x.product)}</td><td class="muted">${esc(m.productKinds[x.kind] ?? x.kind)}</td><td>${stCell(x)}</td>
           <td class="num" style="${x.qty < 0 ? 'color:var(--err)' : ''}">${fmtQty(x.qty)} ${esc(x.unit)}${x.reserved > 0 ? `<div class="muted" style="font-size:12px">shundan ${fmtQty(x.reserved)} ochiq partiyada</div>` : ''}</td><td class="num">${x.weight_kg == null ? '' : fmtQty(x.weight_kg)}</td>
           <td>${x.nearest_expiry ? fmtDate(x.nearest_expiry).slice(0, 10) : ''}</td>
           ${costs() ? `<td class="num">${fmtMoney(x.unit_cost)}</td><td class="num">${fmtMoney(x.cost)}</td>` : ''}</tr>`).join('')
           || `<tr><td colspan="9" class="muted">Qoldiq yo'q.</td></tr>`}
+        <tr id="sqNone" hidden><td colspan="9" class="muted">Mahsulot topilmadi.</td></tr>
       </tbody></table></div>`;
+    // the search filters what is on the screen; the tile follows it
+    const find = () => {
+      const s = norm($('#sq', box).value); let n = 0; let cost = 0;
+      $$('tr[data-n]', box).forEach((tr) => { tr.hidden = !tr.dataset.n.includes(s); if (!tr.hidden) { n += 1; cost += Number(tr.dataset.cost); } });
+      $('#sqNone', box).hidden = n > 0 || !r.rows.length;
+      if ($('#sqCost', box)) { $('#sqCost', box).textContent = fmtMoney(cost); $('#sqN', box).textContent = `${n} ta qator`; }
+    };
+    $('#sq', box).oninput = find;
+    find();
+    const go = (x) => setHash('stock', { tab: 'qoldiq', place, kind, status, q: $('#sq', box).value.trim(), ...x });
     if ($('#place', box)) $('#place', box).value = place;
-    if ($('#place', box)) $('#place', box).onchange = (e) => setHash('stock', { tab: 'qoldiq', place: e.target.value, kind, status });
-    $('#kind', box).onchange = (e) => setHash('stock', { tab: 'qoldiq', place, kind: e.target.value, status });
+    if ($('#place', box)) $('#place', box).onchange = (e) => go({ place: e.target.value });
+    $('#kind', box).onchange = (e) => go({ kind: e.target.value });
     if (m.common && can('stock.manage')) erp('GET', '/common/missing').then((miss) => {
       if (!miss.length || !$('#missBox', box)) return;
       $('#missBox', box).innerHTML = `<details class="card"><summary><b class="err">Kirimi kiritilmagan: ${miss.length} ta mahsulot</b> <span class="muted">— ishlatilgan yoki sotilgan, lekin kirimi yozilmagani uchun minusda</span></summary>
         <table><tbody>${miss.map((x) => `<tr><td>${esc(x.product)}</td><td class="muted">${esc(m.productKinds[x.kind] ?? '')}</td><td class="num err">${fmtQty(x.qty)} ${esc(x.unit)}</td><td class="muted">${fmtDate(x.last_at)}</td></tr>`).join('')}</tbody></table></details>`;
     }).catch(() => {});
-    $('#status', box).onchange = (e) => setHash('stock', { tab: 'qoldiq', place, kind, status: e.target.value });
+    $('#status', box).onchange = (e) => go({ status: e.target.value });
     $$('[data-new]', box).forEach((b) => { b.onclick = act(() => openDocForm(b.dataset.new, { preset: h ? { from: h, to: h } : {} })); });
     $$('[data-lots]', box).forEach((tr) => {
       tr.onclick = act(async () => {
@@ -542,8 +558,8 @@ const stockTabs = {
         const hh = parseHolderValue(hv);
         const lots = await erp('GET', `/stock/lots?${hh.warehouseId ? `warehouseId=${hh.warehouseId}` : `userId=${hh.userId}`}&productId=${pid}`);
         const dlg = $('#dlg');
-        dlg.innerHTML = `<form method="dialog"><h2>Partiyalar — ${esc(tr.children[1].textContent)}</h2>
-          <p class="muted" style="margin:0">${esc(tr.children[0].textContent)}. Chiqimda eng eski partiya birinchi ketadi (FIFO).</p>
+        dlg.innerHTML = `<form method="dialog"><h2>Partiyalar — ${esc(tr.dataset.title)}</h2>
+          <p class="muted" style="margin:0">${esc(tr.dataset.place)}. Chiqimda eng eski partiya birinchi ketadi (FIFO).</p>
           <div class="table-wrap"><table><thead><tr><th>Partiya</th><th>Kirgan</th><th>Yaroqlilik</th><th class="num">Miqdor</th>${costs() ? '<th class="num">1 birlik</th><th class="num">Summa</th>' : ''}</tr></thead><tbody>
           ${lots.map((l) => `<tr><td>${esc(l.number)}</td><td>${fmtDate(l.produced_at)}</td><td>${l.expires_at ? fmtDate(l.expires_at).slice(0, 10) : ''}</td><td class="num">${fmtQty(l.qty)}</td>
             ${costs() ? `<td class="num">${fmtMoney(l.unit_cost)}</td><td class="num">${fmtMoney(l.cost)}</td>` : ''}</tr>`).join('')}</tbody></table></div>

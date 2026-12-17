@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Qoldiqlar: qidiruv va bosqichga qaytib qolgan mahsulot, 2026-12-17
+- Ombor → Qoldiqlar: mahsulot nomi bo'yicha qidiruv; qator soni va qiymat topilganlarga qarab hisoblanadi.
+- Umumiy qoldiqda "Joy" ustuni faqat mahsulot boshqa joyda (agent mashinasi, bosqich) bo'lsa chiqadi.
+- Omborlar birlashtirilishidan oldin bosqichdan qilingan sotuv yoki hisobdan chiqarish bekor qilinsa, mahsulot bosqichga emas, umumiy qoldiqqa qaytadi.
+
 ## Kontragentlarni birlashtirish, 2026-12-17
 - Kontragent kartasida "Birlashtirish": bitta odamning ikkita kartasi bitta bo'ladi. Savdo, qaytarish, to'lov va balans yozuvlari ko'chadi, balans ikkalasining yig'indisi. Avval natija ko'rsatiladi, oldidan zaxira nusxa olinadi. Keyingi narx qaysi kartadan olinishi tanlanadi.
 - Ikkalasi ham xonadon, ta'minotchi yoki xodim bo'lsa, birlashtirilmaydi.
