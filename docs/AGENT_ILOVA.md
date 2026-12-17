@@ -54,6 +54,60 @@ Mashina **har kuni bo'shatiladi** — qolgan hamma mol kechqurun kompaniyaga qay
 
 Agent ilovasidagi foyda — faqat savdodan (sotuv va qaytarish), xarajatsiz.
 
+## Agentning ish tartibi (2026-12-17 qarori)
+
+**Maqsad:** qaytarishni kamaytirish; agentni nazorat qilish; har do'konga har 3 kunda borilishini ta'minlash;
+do'konlar joylashuvini aniqlash; do'konni kam bo'lsa ham muntazam mahsulot bilan ta'minlash.
+
+### To'rt amal, ikki yo'l
+Sotuv, Qaytarish, Buyurtma, To'lov — har biri **tashrifdagi** va **oddiy** bo'ladi. Bu so'zlar agentga ko'rinmaydi
+(biri Marshrutda, biri Savdo bo'limida), panelda ko'rinadi.
+
+| | Tashrifdagi (Marshrut ichida) | Oddiy (Savdo bo'limi) |
+|---|---|---|
+| Sotuv | oldindan yozilgan buyurtma; qo'shish faqat mashinadagi Yangi moldan | istalgan do'kon; faqat mashinadagi Yangi moldan |
+| Qaytarish | o'tgan safar sotilganidan ko'p emas | limitsiz |
+| Buyurtma | sana o'zi qo'yiladi (standart 3 kun) | do'kon va sanani agent tanlaydi; tashrif o'sha kun marshrutiga o'zi tushadi |
+| To'lov | istalgan summa; butun qarz / bugungi sotuv tugmasi | istalgan do'kon, istalgan summa |
+
+Oddiy yo'l boshlanish davri uchun (do'konda oldingi sotuv va buyurtma yo'q); keyin agent ruxsatlaridan o'chiriladi.
+
+### Marshrut va tashrif
+- **Buyurtma = tashrif.** Buyurtma yozilgan sana marshrutga o'zi tushadi. Ro'yxat eng yaqin do'kondan boshlanadi.
+- "Keldim" bosilmaguncha to'rt amal yopiq. Boshlanmagan tashrif sabab bilan bekor qilinadi.
+- Boshlangach: Qoralama (telefonda saqlanadi, hisobga yozilmaydi) / Yo'l / Yakunlash (haqiqiy hujjatlar).
+
+### Mol holatlari va buyurtma yo'li
+- Buyurtma: **Kutishda → Tasdiqlangan → Yuklangan → Yetkazildi / qisman**; Bekor.
+- Tasdiqlash hozircha **qo'lda**: rahbar bitta yoki bir nechta buyurtmani tanlaydi; omborda hammasi yetsa tasdiqlanadi va
+  o'sha miqdor **omborda Band** bo'ladi; yetmasa kutishda qoladi.
+- Yuklama: tasdiqlangan buyurtmalar (mashinada **Band**) va zaxira (mashinada **Yangi**). Agent qabul qiladi.
+- Band mol oddiy sotuvda sotilmaydi. Tashrifda buyurtmadan kamaytirilgani Yangi bo'lib qoladi.
+
+### Muddatlar
+- Yetkazish kuni D bo'lsa, ishlab chiqarish D−1, buyurtmani o'zgartirish va bekor qilish **D−2 kuni 22:00 gacha**
+  (hozirgi `order_lock_hours` = 2 ga to'g'ri keladi; jonlida hozir 6, ya'ni 18:00).
+- Keyingi tashrif sozlamasi: 3 kun, 4 kun yoki hafta kunlari.
+
+### Agent ruxsatlari (xodimlardan alohida, har agentga)
+Oddiy sotuv / qaytarish / buyurtma / to'lov; keyingi buyurtma sanasini o'zgartirish; buyurtmani tahrirlash / bekor qilish;
+tashrifni, sotuvni, qaytarishni, to'lovni bekor qilish.
+
+### Kodda bor va yo'q
+- Bor: buyurtma va qulfi (`orders.js`), tashrif va limit (`visits.js`), yuklama va zaxira (`loads.js`), kechki topshirish
+  (`evening.js`), `agent_settings`.
+- Yo'q: "Tasdiqlangan" holati, omborda va mashinada Band, oddiy amallar, agent ruxsatlari, bekor qilishlar, qoralama,
+  masofa bo'yicha tartib, hafta kunlari; kompaniya–agent hisobi 1-narxda (4–5-bosqich).
+- Jonlida agent, mashina va do'kon hali yo'q: ko'chiriladigan eski ma'lumot yo'q.
+
+### Qurish tartibi
+1. Server: agent ruxsatlari va sozlamalar, buyurtma holatlari, omborda va mashinada Band.
+2. Server: oddiy to'rt amal, tashrif bekor qilish va muddatlari; kompaniya–agent hisobi.
+3. Panel: buyurtmalarni tasdiqlash, agent ruxsatlari, nazorat.
+4. Yaya Agent ilovasi (konstruktor bo'yicha), keyin APK.
+
+Ochiq savollar (q11–q18) va ekranlar: "Yaya Agent konstruktor" artifacti.
+
 ## Narxlar
 
 - **1-narx** — kompaniya agentga sotadigan narx. Panel → Savdo → **Narxlar** (narx turi, kimlarga: "Agentlar" yoki tanlangan agentlar).
