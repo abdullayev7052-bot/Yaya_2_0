@@ -327,6 +327,17 @@ export function myCards(db, userId) {
     FROM prod_batch_steps s JOIN prod_batches b ON b.id = s.batch_id JOIN products p ON p.id = b.product_id JOIN warehouses w ON w.id = s.stage_id
     WHERE b.status = 'open' AND s.user_id = ? AND s.qty IS NOT NULL AND NOT (b.kind = 'made' AND s.sort = 0) ORDER BY s.at DESC LIMIT 60`).all(userId).map((x) => ({ ...x, label: batchLabel(x), last: !!x.last }));
 }
+// "Oxirgi ishlarim": counts this person wrote on cards the storekeeper has accepted since,
+// with the count as it was settled (was: what the person wrote, when it was changed).
+export function myDone(db, userId, days = 7) {
+  return db.prepare(`SELECT s.batch_id, s.stage_id, s.sort, s.qty, s.at, b.number, b.part, b.result, p.name AS product, p.unit
+    FROM prod_batch_steps s JOIN prod_batches b ON b.id = s.batch_id JOIN products p ON p.id = b.product_id
+    WHERE b.status = 'accepted' AND s.user_id = ? AND s.qty IS NOT NULL AND s.at >= ? AND NOT (b.kind = 'made' AND s.sort = 0) ORDER BY s.at DESC LIMIT 60`)
+    .all(userId, new Date(Date.now() - days * 86400e3).toISOString()).map(({ result, ...x }) => {
+      const qty = J(result)?.counts?.find((c) => c.stageId === x.stage_id)?.qty ?? x.qty;
+      return { ...x, label: batchLabel(x), qty, was: Math.abs(qty - x.qty) > EPS ? x.qty : null, done: true };
+    });
+}
 // The last accepted cards, for the storekeeper's corrections.
 export const acceptedCards = (db, days = 3) => db.prepare(`SELECT id FROM prod_batches WHERE status = 'accepted' AND accepted_at >= ? ORDER BY accepted_at DESC LIMIT 60`)
   .all(new Date(Date.now() - days * 86400e3).toISOString()).map((x) => batchDetail(db, x.id))

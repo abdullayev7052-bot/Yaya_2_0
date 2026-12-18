@@ -16,7 +16,7 @@ import {
   recipeDetail, setShiftCream, shiftToSale, keepToStore, setShiftKeep, toSaleProducts, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, listUnitLimits, saveUnitLimits,
 } from '../erp/production.js';
 import { getStage, isKeeper, keptWarehouses, prevStage, productMap, saveStage, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
-import { acceptBatch, acceptedCards, answerLimit, limitWaiting, batchDetail, batchReady, batchesOn, cancelBatch, correctBatch, fillOf, finishPour, freeQty, listBatches, myCards, pourBatch, setBatchMode, stepBatch } from '../erp/batches.js';
+import { acceptBatch, acceptedCards, answerLimit, limitWaiting, batchDetail, batchReady, batchesOn, cancelBatch, correctBatch, fillOf, finishPour, freeQty, listBatches, myCards, myDone, pourBatch, setBatchMode, stepBatch } from '../erp/batches.js';
 import { stripCosts } from './erp.js';
 import { cancelReprocess, finishReprocess, isReprocess, listReprocess, reprocessDetail, reprocessProducts, reprocessStages, startReprocess } from '../erp/reprocess.js';
 import { deletePlan, listPlans, planOf, planReport, planView, savePlan, today } from '../erp/plans.js';
@@ -114,7 +114,7 @@ export default async function productionRoutes(app, { db }) {
     // Today's plan: as quyma for the technologist, per product for the pourer.
     plan: planView(db),
     // Partiya cards: the counts I wrote and, for the storekeeper, the last accepted ones.
-    ...(batchesOn(db) ? { batches: { mine: myCards(db, req.me.id), accepted: runs(req, finishedId()) ? acceptedCards(db) : [] } } : {}),
+    ...(batchesOn(db) ? { batches: { mine: myCards(db, req.me.id), done: myDone(db, req.me.id), accepted: runs(req, finishedId()) ? acceptedCards(db) : [] } } : {}),
     // My unfinished tasks (started, waiting for a manager, or sent back).
     tasks: db.prepare("SELECT id FROM prod_tasks WHERE user_id = ? AND status IN ('open','approval') ORDER BY id DESC").all(req.me.id).map((t) => taskDetail(db, t.id)),
   }));

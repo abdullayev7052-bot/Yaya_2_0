@@ -240,6 +240,9 @@ export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove 
           {!focused && !!data.batches?.mine.some((x) => x.stage_id === st.id) && (
             <CardList title="Yozganlarim — omborchi qabul qilguncha tuzatish mumkin" items={data.batches.mine.filter((x) => x.stage_id === st.id)} onPick={(x) => onMove({ stage: st, item: { ...x, edit: true } })} />
           )}
+          {!focused && !!data.batches?.done?.some((x) => x.stage_id === st.id) && (
+            <CardList title="Oxirgi ishlarim — omborchi qabul qilgan" items={data.batches.done.filter((x) => x.stage_id === st.id)} />
+          )}
           {!focused && !!st.contents.length && st.code !== 'produce' && !(data.batches && st.code === 'finished') && (
             <View style={{ borderTopWidth: 1, borderColor: C.line, paddingTop: 6 }}>
               <Text style={s.muted}>Shu bosqichda turibdi:</Text>
@@ -257,24 +260,25 @@ export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove 
   );
 }
 
-// Partiya cards already written / accepted, folded until pressed.
+// Partiya cards already written / accepted. A worker's own stay open; the storekeeper's are folded.
 function CardList({ title, items, onPick }) {
-  const [open, setOpen] = useState(items.some((x) => x.sort === 0 && x.limit_state === 'rejected'));
+  const [open, setOpen] = useState(items.some((x) => x.sort != null));
   return (
     <View style={{ borderTopWidth: 1, borderColor: C.line, paddingTop: 6 }}>
       <Pressable onPress={() => setOpen(!open)} style={({ pressed }) => [{ paddingVertical: 6 }, pressed && { opacity: 0.6 }]}>
         <Text style={{ color: C.accent, fontWeight: '600' }}>{open ? '−' : '+'} {title} ({items.length})</Text>
       </Pressable>
       {open && items.map((x) => (
-        <Pressable key={x.batch_id} onPress={() => onPick(x)} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, borderTopWidth: 1, borderColor: C.line }, pressed && { opacity: 0.6 }]}>
+        <Pressable key={x.batch_id} disabled={!onPick} onPress={() => onPick?.(x)} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, borderTopWidth: 1, borderColor: C.line }, pressed && { opacity: 0.6 }]}>
           <View style={{ flex: 1 }}>
             <Text style={s.text}>{x.product}</Text>
             <Text style={s.muted}>{x.label} · {fmtDT(x.at)}</Text>
             {x.sort === 0 && x.limit_state === 'wait' && <Text style={{ color: C.warn }}>Vazni: rahbar tasdig'ini kutmoqda</Text>}
             {x.sort === 0 && x.limit_state === 'rejected' && <Text style={{ color: C.err }}>Rahbar rad etdi{x.limit_answer ? `: ${x.limit_answer}` : ''}. Sonini tuzating</Text>}
           </View>
+          {x.was != null && <Text style={[s.muted, { textDecorationLine: 'line-through' }]}>{fmtQty(x.was)}</Text>}
           <Text style={[s.text, { fontWeight: '700' }]}>{fmtQty(x.qty)} {x.unit}</Text>
-          <Text style={{ color: C.accent }}>✎</Text>
+          <Text style={{ color: onPick ? C.accent : C.ok }}>{onPick ? '✎' : '✓'}</Text>
         </Pressable>
       ))}
     </View>

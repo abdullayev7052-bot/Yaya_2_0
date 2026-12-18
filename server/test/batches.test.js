@@ -214,6 +214,10 @@ test('Partiya: the pouring screens stay (Boshlash → Yakunlash opens the card);
   const kb = await board(T.keep);
   assert.equal(kb.batches.accepted[0].qty, 50);
   assert.equal(st(kb, S.finished).waiting.length, 0);
+  // accepted work stays on the worker's own screen
+  const mine = (await board(T.cap)).batches;
+  assert.deepEqual([mine.mine.length, mine.done.map((m) => [m.label, m.stage_id, m.qty, m.was])], [0, [['P-1', S.cap, 50, null]]]);
+  assert.equal((await board(T.pour)).batches.done.length, 1);
   // the posted tasks show in the worker's history, but are changed only on the card
   const j = await x.ok(call(app, 'GET', '/api/erp/prod/journal', T.cap), 'journal');
   assert.equal(j[0].card, true);
