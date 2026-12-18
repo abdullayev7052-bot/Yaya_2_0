@@ -102,7 +102,7 @@ export const AGENT_RULES = {
   return_cancel: { def: 0, label: 'Qaytarishni bekor qilish' },
   payment_cancel: { def: 0, label: "To'lovni bekor qilish" },
   shop_add: { def: 1, label: "Yangi do'kon qo'shish" },
-  shop_phone: { def: 1, label: "Do'kon telefoni va egasini o'zgartirish" },
+  shop_phone: { def: 1, label: "Do'kon nomi, telefoni va egasini o'zgartirish" },
   shop_place: { def: 1, label: "Do'kon manzili va joylashuvini belgilash" },
   shop_price: { def: 1, label: "Do'kon narxlarini o'zgartirish (o'z standart narxi ham)" },
 };
@@ -280,10 +280,16 @@ export function saveShop(db, id, b) {
     VALUES (${vals.map(() => '?').join(', ')})`).run(...vals).lastInsertRowid);
 }
 // The agent app: a new shop is always the agent's own, with no debt, limit or code (those
-// are the panel's); of their own shop they change the phone and the place, each by permission.
+// are the panel's); of their own shop they change the name, the owner and the phone, and the place, each by permission.
 const PHONE_KEYS = ['phone', 'owner']; const PLACE_KEYS = ['address', 'region', 'lat', 'lng'];
 const only = (b, keys) => Object.fromEntries(keys.filter((k) => b?.[k] !== undefined).map((k) => [k, b[k]]));
+// always +998901234567, ready to dial; the app shows it as +998 90 123 45 67
+const phoneText = (v) => {
+  const d = String(v ?? '').replace(/\D/g, ''); const n = d.length === 12 && d.startsWith('998') ? d.slice(3) : d;
+  return n.length === 9 ? `+998${n}` : v;
+};
 function agentFields(db, f) {
+  if (f.phone !== undefined) f = { ...f, phone: phoneText(f.phone) };
   if (f.phone !== undefined && String(f.phone ?? '').replace(/\D/g, '').length < 9) fail("Telefon raqamini to'liq yozing");
   if ((f.lat == null) !== (f.lng == null)) fail("Joylashuv noto'g'ri");
   if (f.region && !shopRegions(db).some((r) => r.toLowerCase() === String(f.region).trim().toLowerCase())) fail("Hududni ro'yxatdan tanlang");
@@ -309,8 +315,8 @@ export function agentAddShop(db, agentId, b) {
 export function agentEditShop(db, agentId, id, b) {
   const cur = db.prepare('SELECT agent_id, active FROM customers WHERE id = ?').get(id);
   if (!cur || cur.agent_id !== agentId || !cur.active) fail("Bu do'kon sizga biriktirilmagan");
-  const phone = only(b, PHONE_KEYS); const place = only(b, PLACE_KEYS);
-  if (Object.keys(phone).length && !agentMay(db, agentId, 'shop_phone')) fail("Do'kon telefonini o'zgartirishga ruxsatingiz yo'q");
+  const phone = only(b, ['name', ...PHONE_KEYS]); const place = only(b, PLACE_KEYS);
+  if (Object.keys(phone).length && !agentMay(db, agentId, 'shop_phone')) fail("Do'kon nomi, egasi va telefonini o'zgartirishga ruxsatingiz yo'q");
   if (Object.keys(place).length && !agentMay(db, agentId, 'shop_place')) fail("Do'kon manzilini o'zgartirishga ruxsatingiz yo'q");
   const f = agentFields(db, { ...phone, ...place });
   if (!Object.keys(f).length) fail("O'zgarish yo'q");

@@ -114,12 +114,12 @@ Savat faqat son: narxi yo'q, hech qanday summa va balansga kirmaydi. Yuklama va 
 
 ### Agent ruxsatlari (xodimlardan alohida, har agentga)
 Standart yoqiq: oddiy sotuv / qaytarish / buyurtma / to'lov; buyurtmani o'zgartirish; buyurtmani bekor qilish;
-yangi do'kon qo'shish; do'kon telefoni va egasi; do'kon manzili va joylashuvi; do'kon narxlari (o'z standart narxi ham).
+yangi do'kon qo'shish; do'kon nomi, telefoni va egasi; do'kon manzili va joylashuvi; do'kon narxlari (o'z standart narxi ham).
 Standart o'chiq: buyurtma sanasini keyinroqqa o'tkazish; tashrifni, sotuvni, qaytarishni, to'lovni bekor qilish.
 
 ### Agent do'konlari (2026-12-18)
-- Agent yangi do'kon qo'shadi: nomi va telefoni shart, do'kon darhol o'ziniki bo'ladi. Keyin telefon, egasi, manzil, hudud va joylashuvni o'zgartiradi.
-- Nomini o'zgartirish, kod, qarz limiti va boshlang'ich qarz faqat panelda.
+- Agent yangi do'kon qo'shadi: nomi va telefoni shart, do'kon darhol o'ziniki bo'ladi. Keyin nomi, egasining ismi, telefon (+998 90 123 45 67 ko'rinishida, bosilsa qo'ng'iroq ochiladi), manzil, hudud va joylashuvni o'zgartiradi.
+- Kod, qarz limiti va boshlang'ich qarz faqat panelda.
 - Server: `GET /my/shop-options`, `POST /my/shops` (uuid bilan qayta yuborilsa takrorlanmaydi), `PATCH /my/shops/:id`.
 
 ### Mahsulot holati omborga qaytganda

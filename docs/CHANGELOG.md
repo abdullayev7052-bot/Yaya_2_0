@@ -3,7 +3,7 @@
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
 ## Agent do'kon qo'shadi va ma'lumotini o'zgartiradi, 2026-12-18
-- Agent yangi do'kon qo'sha oladi (nomi va telefoni shart), o'z do'konining telefoni, egasi, manzili, joylashuvi va narxlarini o'zgartira oladi. Nomi, kodi, qarz limiti va boshlang'ich qarz faqat panelda.
+- Agent yangi do'kon qo'sha oladi (nomi va telefoni shart), o'z do'konining nomi, egasi, telefoni, manzili, joylashuvi va narxlarini o'zgartira oladi. Kodi, qarz limiti va boshlang'ich qarz faqat panelda. Telefon doim +998 bilan saqlanadi.
 - Agent ruxsatlarida "Do'konlar" guruhi: to'rtta ruxsat, har agentga alohida; boshida hammasi yoqilgan.
 - Statuslar testda mustahkamlandi: sotilmagan mahsulot omborga "Yangi", do'kondan qaytgan mahsulot har doim "Muddati o'tgan" bo'lib tushadi.
 
