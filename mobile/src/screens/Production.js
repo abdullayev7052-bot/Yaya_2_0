@@ -261,7 +261,8 @@ export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove 
 }
 
 // Partiya cards already written / accepted. A worker's own stay open; the storekeeper's are folded.
-function CardList({ title, items, onPick }) {
+// stages: the rows name their stage (a list not shown under one)
+export function CardList({ title, items, onPick, stages }) {
   const [open, setOpen] = useState(items.some((x) => x.sort != null));
   return (
     <View style={{ borderTopWidth: 1, borderColor: C.line, paddingTop: 6 }}>
@@ -269,10 +270,10 @@ function CardList({ title, items, onPick }) {
         <Text style={{ color: C.accent, fontWeight: '600' }}>{open ? '−' : '+'} {title} ({items.length})</Text>
       </Pressable>
       {open && items.map((x) => (
-        <Pressable key={x.batch_id} disabled={!onPick} onPress={() => onPick?.(x)} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, borderTopWidth: 1, borderColor: C.line }, pressed && { opacity: 0.6 }]}>
+        <Pressable key={`${x.batch_id}-${x.stage_id ?? 0}`} disabled={!onPick} onPress={() => onPick?.(x)} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, borderTopWidth: 1, borderColor: C.line }, pressed && { opacity: 0.6 }]}>
           <View style={{ flex: 1 }}>
             <Text style={s.text}>{x.product}</Text>
-            <Text style={s.muted}>{x.label} · {fmtDT(x.at)}</Text>
+            <Text style={s.muted}>{stages ? `${x.stage} · ` : ''}{x.label} · {fmtDT(x.at)}</Text>
             {x.sort === 0 && x.limit_state === 'wait' && <Text style={{ color: C.warn }}>Vazni: rahbar tasdig'ini kutmoqda</Text>}
             {x.sort === 0 && x.limit_state === 'rejected' && <Text style={{ color: C.err }}>Rahbar rad etdi{x.limit_answer ? `: ${x.limit_answer}` : ''}. Sonini tuzating</Text>}
           </View>

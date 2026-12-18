@@ -144,6 +144,8 @@ export default async function productionRoutes(app, { db }) {
     log(req, 'product.map', { productId: Number(req.params.productId), stages: map.map((s) => s.name) });
     return map;
   }));
+  // "Oxirgi ishlarim" starts with the counts that can still be corrected
+  app.get('/journal/mine', need(), async (req, reply) => (viewAll(req) || has(req, 'prod.history_own') ? (batchesOn(db) ? myCards(db, req.me.id) : []) : deny(reply)));
   app.get('/journal', need(), async (req, reply) => {
     const stageId = Number(req.query.stageId) || null;
     if (!viewAll(req) && !has(req, 'prod.history_own')) return deny(reply);

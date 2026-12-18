@@ -4,6 +4,7 @@ import * as api from '../api';
 import { notify } from '../dialog';
 import { Btn, Err, Header, Pill, READABLE, fmtDT, useLoad } from '../components';
 import { C, fmtQty, s } from '../ui';
+import { CardList } from './Production';
 
 // "What I did lately" screens (Ruxsatlar):
 // - 3.10 Ishlab chiqarish → Oxirgi ishlarim: my finished / cancelled tasks at every stage;
@@ -19,11 +20,19 @@ export const canProdJournal = () => api.canAny('prod.history_own', 'prod.view');
 export const canReceived = () => api.canAny('stock.received', 'stock.view_all');
 export const canDocs = () => api.canAny('stock.docs_own', 'stock.view_all');
 
-export function ProdJournal({ tick, onTask }) {
+// onCard: correct a count the storekeeper has not accepted yet ("Yozganlarim")
+export function ProdJournal({ tick, onTask, onCard }) {
   const { data, err, busy, load } = useLoad(() => api.erp('GET', '/prod/journal'), [tick]);
+  const mine = useLoad(() => api.erp('GET', '/prod/journal/mine'), [tick]);
+  const cards = mine.data ?? [];
   return (
-    <ScrollView contentContainerStyle={{ padding: 12, gap: 8, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
-      <Err err={err} />
+    <ScrollView contentContainerStyle={{ padding: 12, gap: 8, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={() => { load(); mine.load(); }} />}>
+      <Err err={err ?? mine.err} />
+      {cards.length > 0 && (
+        <View style={[s.card, { paddingTop: 4 }]}>
+          <CardList stages title="Yozganlarim — omborchi qabul qilguncha tuzatish mumkin" items={cards} onPick={onCard} />
+        </View>
+      )}
       {(data ?? []).map((t) => {
         const [label, tone] = TASK[t.status] ?? [t.status, 'muted'];
         const out = (t.outputs ?? []).map((o) => `${o.product}: ${fmtQty(o.qty)} ${o.unit}`).join(' · ');
@@ -41,7 +50,7 @@ export function ProdJournal({ tick, onTask }) {
           </Pressable>
         );
       })}
-      {data && !data.length && <Text style={[s.muted, { padding: 12 }]}>Hali ish yo'q</Text>}
+      {data && mine.data && !data.length && !cards.length && <Text style={[s.muted, { padding: 12 }]}>Hali ish yo'q</Text>}
     </ScrollView>
   );
 }

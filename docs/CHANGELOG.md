@@ -15,6 +15,7 @@ Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
 ## Bosqichlarda oxirgi ishlar yana ko'rinadi, 2026-12-18
 - Ishlab chiqarish → Smena: quyuvchi, qadoqlovchi, issiqxona va qopqoq yopuvchi o'z bosqichi ostida yozgan sonlarini ochiq holda ko'radi; omborchi qabul qilganlari ham 7 kun turadi ("Oxirgi ishlarim"). Omborchi sonni o'zgartirgan bo'lsa, eskisi chizilgan holda chiqadi.
+- Ishlab chiqarish → Oxirgi ishlarim: tepada "Yozganlarim" — omborchi hali qabul qilmagan sonlar, shu yerning o'zida tuzatiladi.
 
 ## Yaya Agent ilovasi 1.0.1 (2): "Foydani olish", 2026-12-18
 - Kassa bo'limida "Xarajat yozish" ostida "Foydani olish": agent o'z foydasini o'z kassasidan oladi. Bir tugma bilan barcha olinmagan foydani, "Bugungi foyda" bilan bugungisini yoki qo'lda yozilgan summani oladi; izoh va tarix bor. Internetsiz ham ishlaydi.

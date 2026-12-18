@@ -198,6 +198,8 @@ test('Partiya: the pouring screens stay (Boshlash → Yakunlash opens the card);
   let pb = await board(T.pour);
   assert.equal(st(pb, S.pour).waiting[0].waiting.qty, 20);
   assert.deepEqual(pb.batches.mine.map((m) => [m.label, m.qty, m.last]), [['P-1', 49, true]]);
+  const written = async (h) => (await x.ok(call(app, 'GET', '/api/erp/prod/journal/mine', h), 'journal/mine')).map((m) => [m.label, m.stage_id, m.qty]);
+  assert.deepEqual([await written(T.pour), await written(T.cap)], [[['P-1', S.pour, 49]], []]);
   const e = await x.post(T.pour, B, { batchId: r.batch.id, units: 50 });
   assert.equal(e.inputs.find((l) => l.productId === x.q).qty, 20);
   assert.equal(e.inputs.find((l) => l.productId === x.jar).qty, 50);
@@ -218,6 +220,7 @@ test('Partiya: the pouring screens stay (Boshlash → Yakunlash opens the card);
   const mine = (await board(T.cap)).batches;
   assert.deepEqual([mine.mine.length, mine.done.map((m) => [m.label, m.stage_id, m.qty, m.was])], [0, [['P-1', S.cap, 50, null]]]);
   assert.equal((await board(T.pour)).batches.done.length, 1);
+  assert.deepEqual(await written(T.pour), [], 'accepted: the posted task below stands for it');
   // the posted tasks show in the worker's history, but are changed only on the card
   const j = await x.ok(call(app, 'GET', '/api/erp/prod/journal', T.cap), 'journal');
   assert.equal(j[0].card, true);

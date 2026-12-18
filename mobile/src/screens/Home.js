@@ -446,7 +446,7 @@ export default function Home({ tick, refresh, onLogout }) {
     else if (screen === 'prod') inner = <Production tick={tick} focus={prodFocus} onAll={() => setProdFocus(null)} onNew={(x) => setProdView({ screen: 'new', ...x })} onMove={(x) => setProdView({ screen: 'move', ...x })} onTask={(id) => setProdView({ screen: 'task', id })} onClose={() => setProdView({ screen: 'close' })} />;
     else if (screen === 'stock') inner = <Stock tick={tick} onForm={(type, docId) => setStockForm({ type, docId })} />;
     else if (screen === 'mypays') inner = <MyPayments />;
-    else if (screen === 'prodLog') inner = <ProdJournal tick={tick} onTask={(id) => setProdView({ screen: 'task', id })} />;
+    else if (screen === 'prodLog') inner = <ProdJournal tick={tick} onTask={(id) => setProdView({ screen: 'task', id })} onCard={(x) => setProdView({ screen: 'move', stage: { id: x.stage_id, name: x.stage }, item: { ...x, edit: true } })} />;
     else if (screen === 'received' || screen === 'docs') inner = <StockDocs key={screen} tick={tick} kind={screen} onDone={(m) => { say(m); refresh(); }} />;
     body = (
       <View style={{ flex: 1 }}>
