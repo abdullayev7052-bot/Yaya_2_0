@@ -334,7 +334,7 @@ test('visits: returns limited by the last sale, sale only from order + reserve, 
   // returns at A on a later visit: at most the 15 sold last time, at last sale's price, into the expired warehouse
   db.prepare("UPDATE sales_visits SET day = '2000-01-01' WHERE customer_id = ?").run(sA);
   db.prepare("UPDATE sales_orders SET delivery_date = '2000-01-01' WHERE customer_id = ? AND status = 'delivered'").run(sA);
-  await ok(call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: sA, deliveryDate: today, lines: [{ productId: p1, qty: 1 }] }), 'the order of the next visit');
+  await ok(call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: sA, deliveryDate: today, lines: [{ productId: p1, qty: 1 }], confirm: true }), 'the order of the next visit');
   r = await visit({ uuid: 'v-a3', customerId: sA, returns: [{ productId: p1, qty: 16 }] });
   assert.equal(r.status, 400);
   assert.match(r.body.error, /15/);
@@ -552,7 +552,7 @@ test('confirmation: the oldest orders first, a short one waits, its goods are ke
   await load(20, 2);
   const my = await ok(call(app, 'GET', '/api/erp/sales/my', TA), 'my');
   assert.deepEqual([my.vehicle.stock[p[0]], my.vehicle.band[p[0]]], [22, 20]);
-  assert.deepEqual(my.open_visits.map((o) => [o.shop, o.status]), [['A', 'loaded'], ['B', 'new'], ['C', 'loaded']]);
+  assert.deepEqual(my.open_visits.map((o) => [o.shop, o.status]), [['A', 'loaded'], ['C', 'loaded']], 'B is not confirmed: no visit');
   await bad(order(shops[0], 5), /yuklama berilgan/);
   // a later, second load for the order confirmed afterwards; nobody loads what the first one took
   await ok(order(shops[1], 3, TK, { confirm: true }), 'B less');
@@ -588,7 +588,7 @@ test('the order date: the standard day, later only with the permission, earlier 
   await perms({ order: false });
   const other = (lines) => call(app, 'PUT', '/api/erp/sales/orders', TA, { customerId: shops[1], deliveryDate: plusDays(today, 3), lines });
   await bad(other([{ productId: p[0], qty: 1 }]), /Oddiy buyurtma/);
-  await ok(call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: shops[1], deliveryDate: today, lines: [{ productId: p[0], qty: 1 }] }), 'a visit today');
+  await ok(call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: shops[1], deliveryDate: today, lines: [{ productId: p[0], qty: 1 }], confirm: true }), 'a visit today');
   await ok(other([{ productId: p[0], qty: 1 }]), 'the next order of an open visit, before Keldim');
   // and the visit then needs no order of its own
   await ok(call(app, 'POST', '/api/erp/sales/visits', TA, { customerId: shops[1], payment: { cash: 1000 } }), 'visit');
@@ -698,7 +698,7 @@ test('the return limit is the last visit; the suggestion; shops not visited for 
   assert.equal((await shop()).suggested[p[0]], 10);
   await ok(call(app, 'PUT', '/api/erp/sales/settings', b, { suggest_on: 0 }), 'off');
   assert.equal((await shop()).suggested, null);
-  await ok(order(shops[0], 1), 'today');
+  await ok(order(shops[0], 1, TK, { confirm: true }), 'today');
   await bad(visit({ customerId: shops[0], returns: [{ productId: p[0], qty: 13 }] }), /12 ta sotilgan/);
   const un = async (days) => (await ok(call(app, 'GET', `/api/erp/sales/reports/unvisited?days=${days}`, b), 'unvisited')).rows.map((r) => [r.shop, r.last_visit]);
   assert.deepEqual((await un(3)).filter((r) => r[1]), [['A', plusDays(today, -4)]]);
@@ -947,8 +947,8 @@ test("the agent's expenses: accepted by the cashier they lower the cash and the 
 });
 
 test('an old database: the visits table learns to be cancelled, nothing is lost', async () => {
-  const { db, ok, visit, shops, p, order } = await world();
-  await ok(order(shops[0], 1), 'order');
+  const { db, ok, visit, shops, p, order, TK } = await world();
+  await ok(order(shops[0], 1, TK, { confirm: true }), 'order');
   await ok(visit({ customerId: shops[0], payment: { cash: 1000 } }), 'visit');
   const sql = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'sales_visits'").get().sql;
   db.exec(sql.replace(/CREATE TABLE\s+(IF NOT EXISTS\s+)?"?sales_visits"?/, 'CREATE TABLE old_visits').replace(",'cancelled')", ')'));
@@ -1069,11 +1069,75 @@ test('the agent adds a shop and changes its phone, place and prices; each is swi
   await ok(price(), 'price');
   await perms({ shop_phone: false });
   await bad(edit(id, { phone: '901234567' }), /telefonini/);
-  await bad(edit(id, { name: 'Yana' }), /nomi, egasi/);
+  await bad(edit(id, { name: 'Yana' }), /nomi, rasmi, egasi/);
   await ok(edit(id, { address: 'Navoiy 2' }), 'the place stays open');
   await perms({ shop_place: false, shop_add: false, shop_price: false });
   await bad(edit(id, { address: 'x' }), /manzilini/);
   await bad(add({ uuid: 'n3', name: 'Z' }), /ruxsatingiz yo'q/);
   await bad(price(), /ruxsatingiz yo'q/);
   await bad(call(app, 'PUT', `${S}/my/prices`, TA, { items: [{ productId: p[0], price: 10000 }] }), /ruxsatingiz yo'q/);
+});
+
+test('the route holds only confirmed orders of that very day; notes of money; nobody accepts their own cash; the shop photo and its statement', async () => {
+  const { app, b, db, ok, a1, TA, TK, p, shops, today, bad, order, visit, act, load } = await world();
+  const S = '/api/erp/sales';
+  const JPG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+  const tomorrow = plusDays(today, 1);
+  const route = async (day) => ok(call(app, 'GET', `${S}/my/route?day=${day}`, TA), 'route');
+  const stops = async (day) => (await route(day)).stops.map((x) => [x.shop, x.state]);
+  await ok(order(shops[0], 5, TK, { confirm: true }), 'A today');
+  await ok(order(shops[1], 5), 'B today, not confirmed');
+  await ok(order(shops[2], 5, TK, { deliveryDate: tomorrow, confirm: true }), 'C tomorrow');
+  assert.deepEqual([await stops(today), await stops(tomorrow), await stops(plusDays(today, 2))], [[['A', 'open']], [['C', 'planned']], []]);
+  await bad(visit({ customerId: shops[1], payment: { cash: 1 } }), /rejalanmagan/);
+  // yesterday's open visit never moves to today: it is only named
+  db.prepare('UPDATE sales_orders SET delivery_date = ? WHERE customer_id = ?').run(plusDays(today, -1), shops[0]);
+  assert.deepEqual(await stops(today), []);
+  assert.deepEqual((await route(today)).late.map((x) => x.shop), ['A']);
+  db.prepare('UPDATE sales_orders SET delivery_date = ? WHERE customer_id = ?').run(today, shops[0]);
+  await load(5);
+  // a payment with a note, in the visit and outside it
+  await ok(visit({ customerId: shops[0], sale: [{ productId: p[0], qty: 5 }], payment: { cash: 30000, note: 'Yarmini berdi' } }), 'visit');
+  assert.deepEqual(await stops(today), [['A', 'done']]);
+  await ok(act({ uuid: 'pay1', kind: 'payment', customerId: shops[0], payment: { cash: 5000 }, note: 'Qarzdan' }), 'payment');
+  // an order nobody confirmed does not keep the agent from giving back; only a visit does
+  assert.deepEqual((await ok(call(app, 'GET', `${S}/my`, TA), 'my')).open_visits, []);
+  // the hand-over with a note: the sender never accepts it, not even with the cashier's permission
+  const h = await ok(call(app, 'POST', `${S}/my/cash`, TA, { uuid: 'h1', amount: 20000, note: 'Ertalabki pul' }), 'send');
+  assert.equal(h.note, 'Ertalabki pul');
+  assert.equal((await call(app, 'POST', `${S}/handovers/${h.id}/accept`, TA, {})).status, 403);
+  const { decideCash } = await import('../src/erp/evening.js');
+  assert.throws(() => decideCash(db, h.id, true, null, { actor: 'user:x', userId: a1 }), /O'zingiz/);
+  assert.equal(db.prepare('SELECT status FROM sales_handovers WHERE id = ?').get(h.id).status, 'sent');
+  const sheet = await ok(call(app, 'GET', `${S}/evening/${a1}?day=${today}`, b), 'panel');
+  assert.equal(sheet.handovers.find((x) => x.id === h.id).note, 'Ertalabki pul');
+  await ok(call(app, 'POST', `${S}/handovers/${h.id}/accept`, b, {}), 'accept');
+  // the shop's statement: its balance set from the panel, then the period's own start
+  const set = await ok(call(app, 'POST', '/api/erp/finance/balance-sets', b, { uuid: 'bs1', lines: [{ role: 'shop', id: shops[0], target: 100000 }] }), 'set');
+  const st = (q = '', id = shops[0]) => call(app, 'GET', `${S}/my/shops/${id}/statement${q}`, TA);
+  const r = await ok(st(`?from=${today}&to=${today}`), 'statement');
+  assert.deepEqual([r.before, r.after], [0, 100000]);
+  assert.deepEqual(r.rows.map((x) => [x.kind, x.note]).slice(0, 3), [['sale', null], ['payment', 'Yarmini berdi'], ['payment', 'Qarzdan']]);
+  assert.deepEqual([r.rows.at(-1).kind_label, r.rows.at(-1).debit, r.rows.at(-1).doc, r.rows.at(-1).note], ["Balans o'rnatildi", 85000, 'BO-1', null]);
+  const later = await ok(st(`?from=${tomorrow}`), 'tomorrow on');
+  assert.deepEqual([later.before, later.rows.length, later.after], [100000, 0, 100000]);
+  const agentBefore = db.prepare("SELECT COUNT(*) n FROM party_entries WHERE kind = 'balance_set' AND party_type <> 'customer'").get().n;
+  assert.equal(agentBefore, 0, 'only the shop changes');
+  await ok(call(app, 'POST', `/api/erp/finance/balance-sets/${set.id}/cancel`, b, { reason: 'xato' }), 'undo');
+  assert.equal((await ok(st(), 'all')).after, 15000);
+  const other = (await ok(call(app, 'POST', `${S}/shops`, b, { name: 'Begona' }), 'not theirs')).id;
+  await bad(st('', other), /biriktirilmagan/);
+  // the photo: from the agent's phone, seen on the board and the route, taken away in the panel
+  const edit = (x) => call(app, 'PATCH', `${S}/my/shops/${shops[0]}`, TA, x);
+  await ok(edit({ photo: JPG }), 'photo');
+  const key = db.prepare('SELECT photo FROM customers WHERE id = ?').get(shops[0]).photo;
+  assert.match(key, /^[0-9a-f]{32}$/);
+  assert.equal((await route(today)).stops[0].photo, key);
+  assert.equal((await ok(call(app, 'GET', `${S}/my`, TA), 'my')).shops.find((x) => x.id === shops[0]).photo, key);
+  await bad(edit({ photo: 'data:text/plain;base64,AAAA' }), /Rasm formati/);
+  const added = await ok(call(app, 'POST', `${S}/my/shops`, TA, { name: 'Rasmli', phone: '901112233', photo: JPG }), 'new with a photo');
+  assert.ok(db.prepare('SELECT photo FROM customers WHERE id = ?').get(added.id).photo);
+  assert.ok(!db.prepare("SELECT details FROM audit_log WHERE action LIKE 'shop.%'").all().some((x) => String(x.details).includes('base64')), 'no picture in the log');
+  await ok(call(app, 'PATCH', `${S}/shops/${shops[0]}`, b, { photo: null }), 'removed');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM files WHERE key = ?').get(`img:${key}`).n, 0);
 });

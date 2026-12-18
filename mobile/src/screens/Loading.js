@@ -229,6 +229,7 @@ function Evening({ agentId, onDone }) {
         {e.handovers.map((h) => (
           <View key={h.id} style={{ gap: 6, paddingTop: 6, borderTopWidth: 1, borderColor: C.line }}>
             <Text style={{ fontWeight: '700', color: EV[h.status]?.[1] ?? C.muted }}>{fmtMoney(h.amount)} so'm: {EV[h.status]?.[0] ?? h.status}{h.reject_reason ? ` — ${h.reject_reason}` : ''}</Text>
+            {!!h.note && <Text style={s.muted}>Izoh: {h.note}</Text>}
             {h.status === 'sent' && api.can('sales.cash') && (
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <Btn title="Rad etish" kind="ghost" style={{ flex: 1 }} disabled={busy} onPress={() => decide(`/sales/handovers/${h.id}/reject`, 'Rad etildi — pul agent kassasida qoldi', 'Kassir rad etdi')} />

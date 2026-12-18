@@ -166,8 +166,8 @@ export function sendCash(db, input, { actor, userId }) {
   const free = r2(cashBalance(db, box) - heldCash(db, userId));
   if (amount > free + 0.005) fail(`Kassangizda topshirish mumkin: ${free} so'm`);
   const number = (db.prepare('SELECT MAX(number) n FROM sales_handovers').get().n ?? 0) + 1;
-  const id = Number(db.prepare("INSERT INTO sales_handovers (uuid, number, day, agent_id, amount, status, created_by) VALUES (?, ?, ?, ?, ?, 'sent', ?)")
-    .run(uuid, number, localDay(), userId, amount, actor).lastInsertRowid);
+  const id = Number(db.prepare("INSERT INTO sales_handovers (uuid, number, day, agent_id, amount, status, note, created_by) VALUES (?, ?, ?, ?, ?, 'sent', ?, ?)")
+    .run(uuid, number, localDay(), userId, amount, String(b.note ?? '').trim().slice(0, 300) || null, actor).lastInsertRowid);
   return handRow(db, db.prepare('SELECT * FROM sales_handovers WHERE id = ?').get(id));
 }
 // The cashier accepts (money moves to the main cashbox) or rejects (it stays).
@@ -175,6 +175,7 @@ export function decideCash(db, id, accept, reason, { actor, userId }) {
   const h = db.prepare('SELECT * FROM sales_handovers WHERE id = ?').get(id);
   if (!h) fail('Topshirish topilmadi');
   if (h.status !== 'sent') fail('Bu topshirish yopilgan');
+  if (userId && userId === h.agent_id) fail("O'zingiz topshirgan pulni o'zingiz qabul qila olmaysiz");
   if (!accept) {
     db.prepare("UPDATE sales_handovers SET status = 'rejected', decided_by = ?, decided_at = datetime('now'), reject_reason = ? WHERE id = ?").run(actor, reason || 'Kassir rad etdi', id);
     return handRow(db, db.prepare('SELECT * FROM sales_handovers WHERE id = ?').get(id));
@@ -187,7 +188,7 @@ export function decideCash(db, id, accept, reason, { actor, userId }) {
   db.transaction(() => {
     const at = nowIso();
     const docId = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, source, note, meta, created_by, created_by_id, posted_by, posted_at)
-      VALUES (?, 'cash_move', ?, 'posted', ?, 'agent_cash', ?, ?, ?, ?, ?, ?)`).run(`${h.uuid}-c`, nextNumber(db, 'cash_move'), at, `Agent naqdi: ${userName(db, h.agent_id)}`,
+      VALUES (?, 'cash_move', ?, 'posted', ?, 'agent_cash', ?, ?, ?, ?, ?, ?)`).run(`${h.uuid}-c`, nextNumber(db, 'cash_move'), at, `Agent naqdi: ${userName(db, h.agent_id)}${h.note ? ` · ${h.note}` : ''}`,
       JSON.stringify({ amount: h.amount, fromId: box, toId: main }), actor, userId, actor, at).lastInsertRowid);
     const ins = db.prepare('INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at) VALUES (?, ?, ?, ?, ?, ?, ?)');
     ins.run(box, -h.amount, naqd, docId, 'move', 'Kassaga topshirildi', at);

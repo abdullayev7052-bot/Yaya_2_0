@@ -64,7 +64,7 @@ export const qtyLines = (db, lines, what) => {
 export function payOf(p) {
   const pay = Object.fromEntries(['cash', 'card', 'bank'].map((k) => [k, r2(Number(p?.[k] ?? 0))]));
   if (Object.values(pay).some((x) => !Number.isFinite(x) || x < 0)) fail("To'lov summasi noto'g'ri");
-  return { ...pay, sum: r2(pay.cash + pay.card + pay.bank) };
+  return { ...pay, sum: r2(pay.cash + pay.card + pay.bank), note: String(p?.note ?? '').trim().slice(0, 300) || null };
 }
 // The shop's price of every sold product (fails when one is not on sale there)
 export function salePrices(db, shopId, sale) {
@@ -128,7 +128,7 @@ export function postPayment(db, c, uuid, pay) {
   put(ensureAgentCashbox(db, c.agentId), pay.cash, 'Naqd');
   put(mainBox(db), pay.card, 'Karta');
   put(mainBox(db), pay.bank, "O'tkazma");
-  party(db, c, 'payment', -pay.sum, d.id, "To'lov");
+  party(db, c, 'payment', -pay.sum, d.id, pay.note ? `To'lov · ${pay.note}` : "To'lov");
   agentParty(db, c.agentId, -(pay.card + pay.bank), 'shop_payment', d.id, c.shop.name, c.at);
   return finish(db, c, d.id, pay);
 }

@@ -12,8 +12,14 @@ import { randomUUID } from 'node:crypto';
 import { StockError, getDoc, nextNumber, r2 } from './stock.js';
 import { CASH_ROLES, roleBalance, roleParties } from './cash.js';
 import { listCounterparties } from './counterparties.js';
+import { listShops, shopBalance } from './sales.js';
 import { balances as householdLedger } from '../ledger.js';
 
+// A shop's debt is to its agent, not to the company: it is no role of the cash documents or
+// of the company's balances, only its figure can be set here (+ = the shop owes).
+const SET_ROLES = { ...CASH_ROLES, shop: "Do'kon" };
+const setParties = (db, role, { q = '', limit = 100 } = {}) => (role === 'shop' ? listShops(db, { q: String(q).trim() }).slice(0, limit).map((s) => ({ id: s.id, name: s.name, phone: s.phone, balance: s.balance })) : roleParties(db, role, { q, limit }));
+const setBalance = (db, role, id) => (role === 'shop' ? shopBalance(db, id) : roleBalance(db, role, id));
 const fail = (m) => { throw new StockError(m); };
 const nowIso = () => new Date().toISOString();
 const J = (v) => { try { return v ? JSON.parse(v) : {}; } catch { return {}; } };
@@ -52,8 +58,8 @@ export function setCandidates(db, { q = '', limit = 30 } = {}) {
   const qq = String(q || '').trim();
   if (!qq) return [];
   const out = [];
-  for (const role of Object.keys(CASH_ROLES)) {
-    for (const r of roleParties(db, role, { q: qq, limit })) out.push({ role, role_label: CASH_ROLES[role], id: r.id, name: r.name, phone: r.phone, balance: r.balance });
+  for (const role of Object.keys(SET_ROLES)) {
+    for (const r of setParties(db, role, { q: qq, limit })) out.push({ role, role_label: SET_ROLES[role], id: r.id, name: r.name, phone: r.phone, balance: r.balance });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name)).slice(0, limit);
 }
@@ -62,6 +68,7 @@ function applyDiff(db, ctx, role, id, diff, note) {
   const party = (type, amount) => db.prepare("INSERT INTO party_entries (party_type, party_id, amount, kind, doc_id, note, at) VALUES (?, ?, ?, 'balance_set', ?, ?, ?)")
     .run(type, id, r2(amount), ctx.doc.id, note, ctx.at);
   if (role === 'person' || role === 'staff' || role === 'agent') party(role, diff);
+  else if (role === 'shop') party('customer', diff);
   else if (role === 'vendor') party('vendor', -diff);
   else if (role === 'household') {
     db.prepare('INSERT INTO adjustments (supplier_id, delta, note, batch_id, created_by) VALUES (?, ?, ?, ?, ?)')
@@ -76,14 +83,14 @@ export function createBalanceSet(db, b, { actor, userId }) {
   const note = b?.note ? String(b.note).trim().slice(0, 300) || null : null;
   const seen = new Set();
   const lines = (Array.isArray(b?.lines) ? b.lines : []).map((l, i) => {
-    if (!CASH_ROLES[l?.role]) fail(`${i + 1}-qator: bo'lim noto'g'ri`);
+    if (!SET_ROLES[l?.role]) fail(`${i + 1}-qator: bo'lim noto'g'ri`);
     const target = Number(l.target);
     if (l.target === '' || l.target == null || !Number.isFinite(target) || Math.abs(target) > 1e11) fail(`${i + 1}-qator: haqiqiy summani yozing`);
-    const row = roleParties(db, l.role, { limit: 100000 }).find((r) => r.id === Number(l.id))
+    const row = setParties(db, l.role, { limit: 100000 }).find((r) => r.id === Number(l.id))
       ?? (l.role === 'household' ? db.prepare('SELECT id, name, phone FROM suppliers WHERE id = ?').get(Number(l.id)) : null);
     if (!row) fail(`${i + 1}-qator: kontragent topilmadi`);
     const key = `${l.role}:${row.id}`;
-    if (seen.has(key)) fail(`${row.name} (${CASH_ROLES[l.role]}) ikki marta yozilgan`);
+    if (seen.has(key)) fail(`${row.name} (${SET_ROLES[l.role]}) ikki marta yozilgan`);
     seen.add(key);
     return { role: l.role, id: row.id, name: row.name, target: l.role === 'household' ? Math.round(target) : r2(target) };
   });
@@ -94,10 +101,10 @@ export function createBalanceSet(db, b, { actor, userId }) {
       VALUES (?, 'balance_set', ?, 'draft', ?, ?, ?, ?)`).run(uuid, nextNumber(db, 'balance_set'), at, note, actor, userId).lastInsertRowid);
     const ctx = { doc: getDoc(db, id), at, actor };
     const out = lines.map((l) => {
-      const before = roleBalance(db, l.role, l.id);
+      const before = setBalance(db, l.role, l.id);
       const diff = r2(l.target - before);
       applyDiff(db, ctx, l.role, l.id, diff, note ? `Balans o'rnatildi: ${note}` : "Balans o'rnatildi");
-      return { ...l, before, diff, after: roleBalance(db, l.role, l.id) };
+      return { ...l, before, diff, after: setBalance(db, l.role, l.id) };
     });
     const meta = { lines: out, count: out.length, changed: out.filter((l) => Math.abs(l.diff) >= 0.005).length, diff: r2(out.reduce((s, l) => s + l.diff, 0)) };
     db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ?, meta = ? WHERE id = ?").run(actor, at, JSON.stringify(meta), id);
@@ -107,7 +114,7 @@ export function createBalanceSet(db, b, { actor, userId }) {
 const docOut = (d) => {
   const m = J(d.meta);
   return { id: d.id, label: `BO-${d.number}`, number: d.number, at: d.doc_date, note: d.note, status: d.status, by: d.created_by, cancelled_at: d.cancelled_at, cancel_reason: d.cancel_reason,
-    lines: (m.lines ?? []).map((l) => ({ ...l, role_label: CASH_ROLES[l.role] })), count: m.count ?? 0, changed: m.changed ?? 0, diff: m.diff ?? 0 };
+    lines: (m.lines ?? []).map((l) => ({ ...l, role_label: SET_ROLES[l.role] })), count: m.count ?? 0, changed: m.changed ?? 0, diff: m.diff ?? 0 };
 };
 export const listBalanceSets = (db, { from = null, to = null } = {}) => db.prepare(`SELECT * FROM docs WHERE type = 'balance_set'
   AND (? IS NULL OR date(doc_date, '+5 hours') >= ?) AND (? IS NULL OR date(doc_date, '+5 hours') <= ?) ORDER BY doc_date DESC, id DESC LIMIT 500`).all(from, from, to, to).map(docOut);

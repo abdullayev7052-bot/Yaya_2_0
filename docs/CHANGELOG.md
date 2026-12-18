@@ -2,6 +2,14 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Marshrut sanasi, izohlar, do'kon rasmi va akt-sverkasi, 2026-12-18
+- Tasdiqlangan buyurtma = tashrif: agent marshrutiga faqat tasdiqlangan buyurtma, faqat o'z yetkazish sanasida tushadi. Tasdiqlanmagan buyurtma tashrif emas va omborga qaytarishni to'smaydi; u shu do'konning keyingi tashrifi bilan yopiladi.
+- Kassa topshirishda va do'kondan to'lovda izoh (majburiy emas). Izoh panelda (Agentdan qaytarish va to'lov, Amallar tarixi, do'kon akt-sverkasi) va kassir telefonida ko'rinadi.
+- Agent o'zi yuborgan pul va xarajatni o'zi qabul qila olmaydi, kassir ruxsati bo'lsa ham.
+- Do'kon rasmi: agent ilovadan, rahbar paneldan qo'yadi (kvadrat, 320×320).
+- Agent o'z do'konining akt-sverkasini davr bo'yicha oladi: davr boshida, harakatlar, davr oxirida.
+- Balanslar → Balanslarni o'rnatish do'konlar uchun ham ishlaydi (do'konning agentga qarzi); kompaniya balansiga kirmaydi.
+
 ## Agent do'kon qo'shadi va ma'lumotini o'zgartiradi, 2026-12-18
 - Agent yangi do'kon qo'sha oladi (nomi va telefoni shart), o'z do'konining nomi, egasi, telefoni, manzili, joylashuvi va narxlarini o'zgartira oladi. Kodi, qarz limiti va boshlang'ich qarz faqat panelda. Telefon doim +998 bilan saqlanadi.
 - Agent ruxsatlarida "Do'konlar" guruhi: to'rtta ruxsat, har agentga alohida; boshida hammasi yoqilgan.

@@ -53,7 +53,9 @@ export function saveVisit(db, input, { actor, userId, manager = false }) {
   const at = b.at && !Number.isNaN(Date.parse(b.at)) ? new Date(b.at).toISOString() : nowIso();
   const debtBefore = shopBalance(db, shop.id);
   const cancelOrderRow = db.prepare("UPDATE sales_orders SET status = 'cancelled', cancelled_by = ?, cancelled_at = datetime('now'), cancel_reason = ? WHERE id = ?");
-  const closeOlder = () => { for (const o of due) cancelOrderRow.run(actor, 'Keyingi tashrif bilan yopildi', o.id); };
+  // older orders of the shop the company never confirmed go with this visit, too
+  const stale = db.prepare("SELECT id FROM sales_orders WHERE customer_id = ? AND status = 'new' AND confirmed_at IS NULL AND delivery_date <= ?").all(shop.id, day);
+  const closeOlder = () => { for (const o of [...due, ...stale]) cancelOrderRow.run(actor, 'Keyingi tashrif bilan yopildi', o.id); };
   // the next order: written with the visit, or already there
   const nextOrder = () => {
     if (b.nextOrder) {

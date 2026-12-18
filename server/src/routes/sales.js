@@ -17,7 +17,7 @@ import { orderVsSale, returnsReport, salesReport, shopAnalytics, shopDebts, shop
 import { AGENT_KINDS, agentStatement, agentWriteoff, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
 import { agentExpenseTypes, agentProfit, agentToday, cancelExpense, decideExpense, expensesReport, heldCash, listExpenses, sendExpense } from '../erp/agentexp.js';
 import { agentTrade, changingPrice1 } from '../erp/agentacc.js';
-import { agentBoard, cancelOrder, confirmBoard, confirmOrders, listOrders, orderDetail, orderTotals, saveOrder, unconfirmOrder } from '../erp/orders.js';
+import { agentBoard, agentRoute, cancelOrder, confirmBoard, confirmOrders, listOrders, orderDetail, orderTotals, saveOrder, unconfirmOrder } from '../erp/orders.js';
 import {
   RECEIPT_ROWS, acceptLoad, agentLoads, cancelLoad, listLoads, loadDetail, loadingDay, loadingReceipt, loadingSheet, localDay, receiptSettings, rejectLoad, sampleReceipt,
   saveReceiptSettings, sendLoad,
@@ -100,7 +100,7 @@ export default async function salesRoutes(app, { db }) {
   }));
   app.patch('/shops/:id', need('sales.manage'), async (req, reply) => run(reply, () => {
     saveShop(db, Number(req.params.id), req.body ?? {});
-    log(req, 'shop.update', { id: Number(req.params.id), ...req.body });
+    log(req, 'shop.update', { id: Number(req.params.id), ...req.body, ...(req.body?.photo === undefined ? {} : { photo: !!req.body.photo }) });
     return { ok: true };
   }));
   app.delete('/shops/:id', need('sales.manage'), async (req, reply) => run(reply, () => {
@@ -178,6 +178,8 @@ export default async function salesRoutes(app, { db }) {
   }));
   // the agent's phone: my shops, their orders, what can be ordered
   app.get('/my', need('sales.agent'), async (req) => agentBoard(db, req.me.id));
+  // the route of one day: only the company's confirmed orders, by their own date
+  app.get('/my/route', need('sales.agent'), async (req) => agentRoute(db, req.me.id, dayOf(req)));
 
   // ---------------------------------------------------------------- loading (11.3)
   const LOADER = ['sales.load', 'sales.manage'];
@@ -315,6 +317,8 @@ export default async function salesRoutes(app, { db }) {
   app.get('/my/profit', need('sales.agent'), async (req, reply) => run(reply, () => agentProfit(db, req.me.id, { from: req.query.from, to: req.query.to })));
   // the agent's own account (akt-sverka), read-only
   app.get('/agents/:id/statement', need('sales.view', 'sales.manage', 'sales.cash'), async (req) => ({ ...agentStatement(db, Number(req.params.id), { from: req.query.from, to: req.query.to }), kinds: AGENT_KINDS }));
+  // a shop's account for its own agent: the balance at the start of the period, every change
+  app.get('/my/shops/:id/statement', need('sales.agent'), async (req, reply) => run(reply, () => shopStatement(db, myShop(req), { from: req.query.from, to: req.query.to })));
   app.get('/my/statement', need('sales.agent'), async (req) => agentStatement(db, req.me.id, { from: req.query.from, to: req.query.to }));
 
   // ---------------------------------------------------------------- reports (11.6)
@@ -489,7 +493,7 @@ export default async function salesRoutes(app, { db }) {
   }));
   app.patch('/my/shops/:id', need('sales.agent'), async (req, reply) => run(reply, () => {
     const f = agentEditShop(db, req.me.id, Number(req.params.id), req.body ?? {});
-    log(req, 'shop.update', { id: Number(req.params.id), ...f, agent: true });
+    log(req, 'shop.update', { id: Number(req.params.id), ...f, ...(f.photo === undefined ? {} : { photo: !!f.photo }), agent: true });
     return { ok: true };
   }));
   const mayPrice = (req) => { if (!agentMay(db, req.me.id, 'shop_price')) throw new StockError("Narxni o'zgartirishga ruxsatingiz yo'q"); };

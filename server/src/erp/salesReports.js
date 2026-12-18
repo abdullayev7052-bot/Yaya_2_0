@@ -123,7 +123,7 @@ export function shopDebts(db, f = {}) {
 }
 
 // ---------------------------------------------------------------- a shop's statement
-const KIND = { sale: 'Sotuv', return: "Qaytarish (muddati o'tgan)", payment: "To'lov", reversal: 'Bekor qilindi' };
+const KIND = { sale: 'Sotuv', return: "Qaytarish (muddati o'tgan)", payment: "To'lov", reversal: 'Bekor qilindi', balance_set: "Balans o'rnatildi" };
 export function shopStatement(db, customerId, f = {}) {
   const shop = db.prepare('SELECT id, name, owner, phone, opening_balance, agent_id FROM customers WHERE id = ?').get(customerId);
   if (!shop) return null;
@@ -139,7 +139,7 @@ export function shopStatement(db, customerId, f = {}) {
     run = r2(run + r.amount);
     const lines = r.kind === 'payment' ? [] : db.prepare(`SELECT pr.name AS product, l.qty, l.price FROM doc_lines l JOIN products pr ON pr.id = l.product_id JOIN party_entries e ON e.doc_id = l.doc_id WHERE e.id = ?`).all(r.id);
     let pay = null; try { pay = r.kind === 'payment' && r.meta ? JSON.parse(r.meta) : null; } catch { /* ignore */ }
-    return { id: r.id, at: r.at, kind: r.kind, kind_label: KIND[r.kind] ?? r.kind, doc: r.type && r.number ? `${r.type === 'sale' ? 'S' : r.type === 'return' ? 'Q' : 'TL'}-${r.number}` : null,
+    return { id: r.id, at: r.at, kind: r.kind, kind_label: KIND[r.kind] ?? r.kind, note: pay?.note ?? (r.kind === 'balance_set' ? (r.note ?? '').replace(/^Balans o'rnatildi:? ?/, '') || null : null), doc: r.type && r.number ? `${r.type === 'sale' ? 'S' : r.type === 'return' ? 'Q' : r.type === 'balance_set' ? 'BO' : 'TL'}-${r.number}` : null,
       debit: r.amount > 0 ? r.amount : 0, credit: r.amount < 0 ? -r.amount : 0, balance: run, lines, pay };
   });
   return { shop: { ...shop, agent: name(db, shop.agent_id) }, from, to, before, rows, after: run,

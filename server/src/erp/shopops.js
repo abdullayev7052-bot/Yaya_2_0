@@ -29,7 +29,7 @@ export function shopDocDetail(db, id) {
   if (!d || !['visit', 'direct'].includes(d.source) || !KINDS[d.type]) return null;
   const m = json(d.meta);
   return { id: d.id, kind: d.type, label: KINDS[d.type], number: d.number, source: d.source, status: d.status, at: d.doc_date, day: m.day, customer_id: d.customer_id, agent_id: m.agentId,
-    shop: db.prepare('SELECT name FROM customers WHERE id = ?').get(d.customer_id)?.name, sum: m.sum ?? 0, payment: d.type === 'payment' ? { cash: m.cash ?? 0, card: m.card ?? 0, bank: m.bank ?? 0 } : null,
+    shop: db.prepare('SELECT name FROM customers WHERE id = ?').get(d.customer_id)?.name, sum: m.sum ?? 0, payment: d.type === 'payment' ? { cash: m.cash ?? 0, card: m.card ?? 0, bank: m.bank ?? 0 } : null, note: m.note ?? null,
     lines: d.type === 'payment' ? [] : docLines(db, d.id), debt_before: m.debt_before ?? null, debt_after: m.debt_after ?? null,
     cancelled_by: d.cancelled_by ?? null, cancel_reason: d.cancel_reason ?? null };
 }
@@ -56,7 +56,7 @@ export function saveDirect(db, input, { actor, userId, manager = false }) {
   const before = shopBalance(db, shop.id);
   let post;
   if (kind === 'payment') {
-    const pay = payOf(b.payment);
+    const pay = payOf({ ...b.payment, note: b.payment?.note ?? b.note });
     if (!(pay.sum > 0)) fail('Summani kiriting');
     post = () => postPayment(db, c, uuid, pay);
   } else {

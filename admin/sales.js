@@ -58,7 +58,7 @@ views.shops = async (v) => {
     <div class="card table-wrap"><table><thead><tr>${manage ? '<th><input type="checkbox" id="chkAll"></th>' : ''}<th>Do'kon</th><th>Telefon</th><th>Manzil</th><th>Turi</th><th>Agent</th>
       <th>Keyingi tashrif</th><th class="num">Qarz limiti</th><th class="num">Qarzi</th><th>Xarita</th><th></th></tr></thead><tbody>
       ${shops.map((s) => `<tr ${s.active ? '' : 'class="muted"'}>${manage ? `<td><input type="checkbox" data-chk="${s.id}"></td>` : ''}
-        <td><b>${esc(s.name)}</b>${s.code ? ` <code>${esc(s.code)}</code>` : ''}${s.active ? '' : ' (nofaol)'}<div class="muted">${esc(s.owner ?? '')}</div></td>
+        <td>${s.photo ? `<img src="${photoUrl(s.photo)}" alt="" style="width:36px;height:36px;border-radius:9px;object-fit:cover;float:left;margin-right:8px">` : ''}<b>${esc(s.name)}</b>${s.code ? ` <code>${esc(s.code)}</code>` : ''}${s.active ? '' : ' (nofaol)'}<div class="muted">${esc(s.owner ?? '')}</div></td>
         <td>${esc(s.phone ?? '')}</td><td>${esc(s.address ?? '')}<div class="muted">${esc(s.region ?? '')}</div></td><td>${esc(s.type_name ?? '—')}</td>
         <td>${s.agent_name ? esc(s.agent_name) : '<span class="warn">yo\'q</span>'}</td><td>${esc(s.next_visit ?? '')}</td>
         <td class="num">${s.credit_limit != null ? fmtMoney(s.credit_limit) : '—'}</td><td class="num"><b>${fmtMoney(s.balance)}</b></td>
@@ -82,6 +82,7 @@ views.shops = async (v) => {
     describe: (s) => `yangi — ${s.created}, yangilanadi — ${s.updated}, yangi tur — ${s.typesCreated}`,
   });
   const form = (s = {}) => [
+    { name: 'photo', label: "Do'kon rasmi", type: 'photo', value: s.photo ?? null },
     { name: 'name', label: "Do'kon nomi", value: s.name, required: true },
     { name: 'code', label: 'Kod (ixtiyoriy, import uchun)', value: s.code },
     { name: 'owner', label: 'Egasi', value: s.owner },
@@ -929,7 +930,7 @@ views['agent-history'] = async (v) => {
   const go = (patch) => setHash('agent-history', { ...f, ...patch });
   const manage = can('sales.manage');
   const name = new Map(agents.map((a) => [a.id, a.name]));
-  const lines = (d) => (d.kind === 'payment' ? [['cash', 'naqd'], ['card', 'karta'], ['bank', "o'tkazma"]].filter(([k]) => d.payment[k]).map(([k, t]) => `${t} ${fmtMoney(d.payment[k])}`).join(', ')
+  const lines = (d) => (d.kind === 'payment' ? [['cash', 'naqd'], ['card', 'karta'], ['bank', "o'tkazma"]].filter(([k]) => d.payment[k]).map(([k, t]) => `${t} ${fmtMoney(d.payment[k])}`).join(', ') + (d.note ? `<div class="muted">Izoh: ${esc(d.note)}</div>` : '')
     : (d.lines ?? []).map((l) => `${esc(l.product)} <b>${fmtNum(l.qty, 3)}</b>`).join(', '));
   const btn = (path, label, block) => (manage ? (block ? `<span class="muted" title="${esc(block)}">—</span>` : `<button type="button" class="ghost small" data-cancel="${path}" data-label="${esc(label)}">Bekor qilish</button>`) : '');
   const row = (r) => {
@@ -1344,7 +1345,7 @@ views.closing = async (v) => {
       <table><tbody><tr><td>Bugun do'konlardan naqd</td><td class="num">${fmtMoney(sh.day_figures.cash)}</td></tr><tr><td>Bugun kassaga topshirgan</td><td class="num">${fmtMoney(sh.day_figures.handed)}</td></tr>
         <tr><td><b>Agent kassasida hozir</b></td><td class="num"><b>${fmtMoney(sh.cash)}</b></td></tr></tbody></table>
       ${sh.handovers.map((h) => `<div style="margin-top:10px;padding:8px;border:1px solid var(--line);border-radius:8px"><div class="row" style="justify-content:space-between"><b>№${h.number}: ${fmtMoney(h.amount)} so'm</b>${evBadge(h.status)}</div>
-        <div class="muted">${fmtDate(h.created_at)}${h.decided_by ? ` · ${esc(h.decided_by.replace(/^user:/, ''))}` : ''}</div>${h.reject_reason ? `<div class="err">${esc(h.reject_reason)}</div>` : ''}
+        ${h.note ? `<div>Izoh: <b>${esc(h.note)}</b></div>` : ''}<div class="muted">${fmtDate(h.created_at)}${h.decided_by ? ` · ${esc(h.decided_by.replace(/^user:/, ''))}` : ''}</div>${h.reject_reason ? `<div class="err">${esc(h.reject_reason)}</div>` : ''}
         ${canCash && h.status === 'sent' ? `<div class="row" style="margin-top:6px"><button class="small" data-cacc="${h.id}">Qabul qilish</button><button class="ghost small" data-crej="${h.id}">Rad etish</button></div>` : ''}</div>`).join('')
         || '<p class="muted">Agent hali naqd topshirmagan (ilovadan "Kassaga topshirish").</p>'}
       <h2 style="margin-top:18px">Agent xarajatlari</h2>
@@ -1463,7 +1464,7 @@ views['sales-reports'] = async (v) => {
       body = `<div class="card"><h2>${esc(r.shop.name)} — akt-sverka</h2><p class="muted">${esc([r.shop.owner, r.shop.phone].filter(Boolean).join(', '))} · Agent: ${esc(r.shop.agent ?? '—')} · ${dmy(f.from)} — ${dmy(f.to)}</p>
         <div class="table-wrap"><table><thead><tr><th>Sana</th><th>Hujjat</th><th>Nima</th><th class="num">Qarz oshdi</th><th class="num">Qarz kamaydi</th><th class="num">Qoldiq</th></tr></thead><tbody>
         <tr class="muted"><td colspan="5">Boshlang'ich qoldiq</td><td class="num">${fmtMoney(r.before)}</td></tr>
-        ${r.rows.map((x) => `<tr><td>${fmtDate(x.at)}</td><td>${esc(x.doc ?? '')}</td><td>${esc(x.kind_label)}<div class="muted">${x.lines.map((l) => `${esc(l.product)} ${fmtNum(l.qty, 3)} × ${fmtMoney(l.price)}`).join(', ')}${x.pay ? Object.entries({ cash: 'naqd', card: 'karta', bank: 'bank' }).filter(([k]) => x.pay[k]).map(([k, t]) => `${t} ${fmtMoney(x.pay[k])}`).join(', ') : ''}</div></td>
+        ${r.rows.map((x) => `<tr><td>${fmtDate(x.at)}</td><td>${esc(x.doc ?? '')}</td><td>${esc(x.kind_label)}<div class="muted">${x.lines.map((l) => `${esc(l.product)} ${fmtNum(l.qty, 3)} × ${fmtMoney(l.price)}`).join(', ')}${x.pay ? Object.entries({ cash: 'naqd', card: 'karta', bank: 'bank' }).filter(([k]) => x.pay[k]).map(([k, t]) => `${t} ${fmtMoney(x.pay[k])}`).join(', ') : ''}${x.note ? ` · ${esc(x.note)}` : ''}</div></td>
           <td class="num">${x.debit ? fmtMoney(x.debit) : ''}</td><td class="num">${x.credit ? fmtMoney(x.credit) : ''}</td><td class="num"><b>${fmtMoney(x.balance)}</b></td></tr>`).join('')}
         <tr><td colspan="3"><b>Jami</b></td><td class="num"><b>${fmtMoney(r.totals.debit)}</b></td><td class="num"><b>${fmtMoney(r.totals.credit)}</b></td><td class="num"><b>${fmtMoney(r.after)}</b></td></tr>
         </tbody></table></div></div>`;

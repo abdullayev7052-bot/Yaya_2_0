@@ -180,6 +180,13 @@ Mashinadagi mahsulot kompaniya qoldig'i qiymatiga, do'konlar qarzi kompaniya bal
 - Turlar: Kassa → Tranzaksiya turlari, "Agent ilovasida" belgisi. Ruxsat: "Xarajat yozish". Rahbar qabul qilinganini bekor qila oladi (Agent → Hisobotlar → Agent xarajatlari).
 - Agent foydasi = 2-narxdagi sof savdo − 1-narx; xarajat unga kirmaydi. Server: `GET /my/today` (Bugun kafellari), `GET /my/profit?from&to` (jami, do'kon, mahsulot, kun), `GET/POST /my/expenses`.
 
+### Marshrut, izoh, rasm, akt-sverka (2026-12-18)
+- **Marshrut** = o'sha sanaga tasdiqlangan buyurtmalar. `GET /my/route?day=` → `stops` (holati: open, done, skipped, planned; do'kon rasmi bilan) va `late` (o'tgan kunlarning ochiq tashriflari, faqat eslatma). Agent marshrut qo'sha olmaydi.
+- **Izoh**: `POST /my/cash` → `note`; tashrif va oddiy to'lovda `payment.note`.
+- **Qabul**: naqd va xarajatni faqat kassir / rahbar qabul qiladi, yuborgan odam hech qachon.
+- **Rasm**: do'kon `photo` (data:image…, 320×320) — `POST /my/shops`, `PATCH /my/shops/:id`, ruxsat `shop_phone`. Mahsulot rasmi paneldan keladi (`/my` → products.photo), agent o'zgartirmaydi. Manzil: `/api/public/img/<kalit>`.
+- **Akt-sverka**: `GET /my/statement?from&to` (agent), `GET /my/shops/:id/statement?from&to` (do'kon): `before` davr boshida, `rows`, `after` davr oxirida. Paneldan o'rnatilgan balans "Balans o'rnatildi" qatori bo'lib chiqadi.
+
 ## Qoidalar (kompaniya belgilaydi)
 
 - **Qaytarish limiti** — do'kondan limitdan oshiq qaytarish olinmaydi; har agentga "limitni ochish / yopish" ruxsati (Agent → Agent ruxsatlari).

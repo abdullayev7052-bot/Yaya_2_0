@@ -964,6 +964,7 @@ export function setupErp(db, addColumn) {
   // a Chiqim type the agent may write an expense with
   addColumn('cash_types', 'agent', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('customers', 'app_uuid', 'TEXT'); // a shop added in the agent app: a re-sent request is the same shop
+  addColumn('customers', 'photo', 'TEXT'); // the shop's photo (images.js)
   addColumn('sales_loads', 'crates', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('sales_evenings', 'crates', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('recipes', 'suggest', 'INTEGER NOT NULL DEFAULT 1');

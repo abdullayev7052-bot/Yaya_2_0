@@ -9,6 +9,7 @@ import { getSetting, setSetting } from '../settings.js';
 import { StockError } from './stock.js';
 import { dropPriceTarget } from './prices.js';
 import { vehicleHolds } from './agentacc.js';
+import { ImageError, checkPhoto, setPhoto } from '../images.js';
 
 const str = (v, max = 200) => (v == null ? null : String(v).trim().slice(0, max) || null);
 const numOrNull = (v) => (v === '' || v == null ? null : Number.isFinite(Number(v)) ? Number(v) : NaN);
@@ -102,7 +103,7 @@ export const AGENT_RULES = {
   return_cancel: { def: 0, label: 'Qaytarishni bekor qilish' },
   payment_cancel: { def: 0, label: "To'lovni bekor qilish" },
   shop_add: { def: 1, label: "Yangi do'kon qo'shish" },
-  shop_phone: { def: 1, label: "Do'kon nomi, telefoni va egasini o'zgartirish" },
+  shop_phone: { def: 1, label: "Do'kon nomi, rasmi, telefoni va egasini o'zgartirish" },
   shop_place: { def: 1, label: "Do'kon manzili va joylashuvini belgilash" },
   shop_price: { def: 1, label: "Do'kon narxlarini o'zgartirish (o'z standart narxi ham)" },
 };
@@ -266,7 +267,11 @@ function shopFields(db, b, cur) {
     active: b.active === undefined ? (cur?.active ?? 1) : Number(!!b.active),
   };
 }
-export function saveShop(db, id, b) {
+// The shop's photo: undefined = unchanged, null = removed, a data: URL = replaced.
+const photoOk = (b) => { try { checkPhoto(b?.photo); } catch (e) { if (e instanceof ImageError) fail(e.message); throw e; } };
+const putPhoto = (db, id, b) => { try { setPhoto(db, 'customers', id, b?.photo); } catch (e) { if (e instanceof ImageError) fail(e.message); throw e; } };
+export const saveShop = (db, id, b) => { photoOk(b); return db.transaction(() => { const sid = saveShopRow(db, id, b); putPhoto(db, sid, b); return sid; })(); };
+function saveShopRow(db, id, b) {
   const cur = id ? db.prepare('SELECT * FROM customers WHERE id = ?').get(id) : null;
   if (id && !cur) fail("Do'kon topilmadi");
   const f = shopFields(db, b ?? {}, cur);
@@ -281,7 +286,7 @@ export function saveShop(db, id, b) {
 }
 // The agent app: a new shop is always the agent's own, with no debt, limit or code (those
 // are the panel's); of their own shop they change the name, the owner and the phone, and the place, each by permission.
-const PHONE_KEYS = ['phone', 'owner']; const PLACE_KEYS = ['address', 'region', 'lat', 'lng'];
+const PHONE_KEYS = ['phone', 'owner', 'photo']; const PLACE_KEYS = ['address', 'region', 'lat', 'lng'];
 const only = (b, keys) => Object.fromEntries(keys.filter((k) => b?.[k] !== undefined).map((k) => [k, b[k]]));
 // always +998901234567, ready to dial; the app shows it as +998 90 123 45 67
 const phoneText = (v) => {
@@ -316,7 +321,7 @@ export function agentEditShop(db, agentId, id, b) {
   const cur = db.prepare('SELECT agent_id, active FROM customers WHERE id = ?').get(id);
   if (!cur || cur.agent_id !== agentId || !cur.active) fail("Bu do'kon sizga biriktirilmagan");
   const phone = only(b, ['name', ...PHONE_KEYS]); const place = only(b, PLACE_KEYS);
-  if (Object.keys(phone).length && !agentMay(db, agentId, 'shop_phone')) fail("Do'kon nomi, egasi va telefonini o'zgartirishga ruxsatingiz yo'q");
+  if (Object.keys(phone).length && !agentMay(db, agentId, 'shop_phone')) fail("Do'kon nomi, rasmi, egasi va telefonini o'zgartirishga ruxsatingiz yo'q");
   if (Object.keys(place).length && !agentMay(db, agentId, 'shop_place')) fail("Do'kon manzilini o'zgartirishga ruxsatingiz yo'q");
   const f = agentFields(db, { ...phone, ...place });
   if (!Object.keys(f).length) fail("O'zgarish yo'q");
@@ -327,6 +332,7 @@ export function deleteShop(db, id) {
   const used = db.prepare('SELECT 1 FROM docs WHERE customer_id = ? LIMIT 1').get(id) || db.prepare("SELECT 1 FROM party_entries WHERE party_type = 'customer' AND party_id = ? LIMIT 1").get(id);
   if (used) fail("Do'konning tarixi bor — o'chirib bo'lmaydi, faqat o'chirib qo'ying (nofaol)");
   db.transaction(() => {
+    setPhoto(db, 'customers', id, null);
     dropPriceTarget(db, `c:${id}`);
     db.prepare('DELETE FROM customers WHERE id = ?').run(id);
   })();

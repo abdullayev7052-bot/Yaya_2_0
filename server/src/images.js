@@ -23,7 +23,7 @@ function decode(dataUrl) {
 // Call inside the caller's transaction, before or after its own update.
 export function setPhoto(db, table, id, photo) {
   if (photo === undefined) return;
-  if (!['products', 'users'].includes(table)) throw new Error('photo table');
+  if (!['products', 'users', 'customers'].includes(table)) throw new Error('photo table');
   const old = db.prepare(`SELECT photo FROM ${table} WHERE id = ?`).get(id)?.photo ?? null;
   let key = null;
   if (photo) {

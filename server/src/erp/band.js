@@ -34,9 +34,11 @@ export function freeStock(db, opts = {}) {
   };
 }
 
-// Visits still to be made: orders up to `day` neither delivered nor cancelled.
+// Visits still to be made: the company's confirmed orders up to `day`, neither delivered nor
+// cancelled. An order that is not confirmed is no visit.
+export const IS_VISIT = "(o.status = 'loaded' OR (o.status = 'new' AND o.confirmed_at IS NOT NULL))";
 export function openVisits(db, { agentId = null, customerId = null, day }) {
-  const where = ["o.status IN ('new','loaded')", 'o.delivery_date <= ?']; const args = [day];
+  const where = [IS_VISIT, 'o.delivery_date <= ?']; const args = [day];
   if (agentId) { where.push('c.agent_id = ?'); args.push(agentId); }
   if (customerId) { where.push('o.customer_id = ?'); args.push(customerId); }
   return db.prepare(`SELECT o.*, c.name AS shop FROM sales_orders o JOIN customers c ON c.id = o.customer_id WHERE ${where.join(' AND ')} ORDER BY o.delivery_date, o.id`).all(...args);

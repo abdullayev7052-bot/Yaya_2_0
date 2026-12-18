@@ -71,6 +71,7 @@ export function decideExpense(db, id, accept, reason, { actor, userId }) {
   const e = one(db, id);
   if (!e) fail('Xarajat topilmadi');
   if (e.status !== 'sent') fail('Bu xarajat yopilgan');
+  if (userId && userId === e.agent_id) fail("O'zingiz yozgan xarajatni o'zingiz qabul qila olmaysiz");
   if (!accept) {
     db.prepare("UPDATE agent_expenses SET status = 'rejected', decided_by = ?, decided_at = datetime('now'), reject_reason = ? WHERE id = ?").run(actor, String(reason || 'Kassir rad etdi').slice(0, 300), id);
     return one(db, id);

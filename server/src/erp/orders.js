@@ -20,7 +20,7 @@ import { agentMay, agentSettings, priceFor, salesSettings, sellable } from './sa
 import { pricesFor } from './prices.js';
 import { agentDay } from './visits.js';
 import { lastVisitSale } from './shopdocs.js';
-import { IN_LOAD, freeStock, inLoad, openVisits } from './band.js';
+import { IS_VISIT, IN_LOAD, freeStock, inLoad, openVisits } from './band.js';
 import { suggestFor } from './shopops.js';
 
 const fail = (msg) => { throw new StockError(msg); };
@@ -256,14 +256,29 @@ export function orderTotals(db, { from, to, agentId, finishedOnly = false } = {}
 
 // The agent's phone: my shops (with their next visit and the order for it),
 // what can be ordered, and the rules.
+// The agent's route of one day (their app's "Marshrut"): the shops whose order for that very
+// date the company confirmed, with how the visit went. Nothing moves to another day; a visit
+// of an earlier day still open is only named in `late`, to be closed on its own date.
+export function agentRoute(db, userId, day) {
+  const today = localDay();
+  const rows = db.prepare(`SELECT o.id AS order_id, o.number, o.status, o.delivery_date AS day, c.id AS customer_id, c.name AS shop, c.owner, c.phone, c.address, c.region, c.lat, c.lng, c.photo,
+      v.id AS visit_id, v.status AS visit_status, v.skip_reason
+    FROM sales_orders o JOIN customers c ON c.id = o.customer_id LEFT JOIN sales_visits v ON v.order_id = o.id AND v.status <> 'cancelled'
+    WHERE c.agent_id = ? AND o.delivery_date = ? AND (${IS_VISIT} OR o.status IN ('delivered','partial') OR v.id IS NOT NULL) ORDER BY c.name, o.id`).all(userId, day);
+  return {
+    day, today,
+    stops: rows.map((r) => ({ ...r, state: r.visit_status === 'done' ? 'done' : r.visit_status === 'skipped' ? 'skipped' : day > today ? 'planned' : 'open', lines: linesOf(db, r.order_id) })),
+    late: openVisits(db, { agentId: userId, day: addDays(today, -1) }).map((o) => ({ order_id: o.id, customer_id: o.customer_id, shop: o.shop, day: o.delivery_date })),
+  };
+}
 export function agentBoard(db, userId) {
   const s = salesSettings(db);
   const today = localDay();
-  const shops = db.prepare(`SELECT c.id, c.name, c.code, c.owner, c.phone, c.address, c.region, c.lat, c.lng, c.next_visit, c.credit_limit, t.name AS type_name,
+  const shops = db.prepare(`SELECT c.id, c.name, c.code, c.owner, c.phone, c.address, c.region, c.lat, c.lng, c.photo, c.next_visit, c.credit_limit, t.name AS type_name,
       ROUND(c.opening_balance + COALESCE((SELECT SUM(amount) FROM party_entries p WHERE p.party_type = 'customer' AND p.party_id = c.id), 0), 2) AS balance
     FROM customers c LEFT JOIN customer_types t ON t.id = c.type_id WHERE c.agent_id = ? AND c.active = 1 ORDER BY c.next_visit IS NULL, c.next_visit, c.name`).all(userId);
   const open = db.prepare(`${ORDER_SELECT} WHERE o.agent_id = ? AND o.status <> 'cancelled' AND o.delivery_date >= ? ORDER BY o.delivery_date`).all(userId, today).map((o) => withLines(db, o));
-  const products = sellable(db).map((p) => ({ id: p.id, name: p.name, unit: p.unit, box: p.box }));
+  const products = sellable(db).map((p) => ({ id: p.id, name: p.name, unit: p.unit, box: p.box, photo: p.photo ?? null }));
   const ad = agentDay(db, userId);
   const rules = agentSettings(db, userId);
   return {
