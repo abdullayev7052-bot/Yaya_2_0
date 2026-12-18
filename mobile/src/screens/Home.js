@@ -98,7 +98,7 @@ function QuickCash({ dir, preset, onBack, onDone }) {
   );
   return <TxForm dir={dir} overview={o} preset={preset} onBack={onBack} onDone={onDone} />;
 }
-const TASK_SECTION = { shift: 'milk', stock: 'stock', prod: 'prod', kirim: 'cash', orders: 'agent' };
+const TASK_SECTION = { loading: 'agent', shift: 'milk', stock: 'stock', prod: 'prod', kirim: 'cash', orders: 'agent' };
 const DAYS = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
 const MONTHS = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
 const dateLine = () => { const d = new Date(); return `${DAYS[d.getDay()]}, ${d.getDate()}-${MONTHS[d.getMonth()]}`; };
@@ -361,7 +361,7 @@ export default function Home({ tick, refresh, onLogout }) {
     if (t.go === 'shift') setShiftId(t.id);
     else if (t.go === 'kirim') setKirimKey(t.id);
     else if (t.go === 'stock') openSection('stock', 'stock');
-    else if (t.go === 'orders') openSection('agent', 'orders');
+    else if (t.go === 'orders') openSection('agent', 'orders'); else if (t.go === 'loading') openSection('agent', 'loading');
     else if (t.go === 'prod') {
       openSection('prod', 'prod');
       if (t.focus) setProdFocus({ stageId: t.stageId, key: t.focus });

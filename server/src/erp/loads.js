@@ -11,6 +11,7 @@
 // A load is one transfer document per source warehouse (each product's own
 // warehouse — where it really is); its status follows its documents.
 import { randomUUID } from 'node:crypto';
+import { crateCount } from './crates.js';
 import { StockError, cancelDocTx, createDoc, getDoc, placeOf, postDoc, productBalance, r3, rejectDoc } from './stock.js';
 import { getSetting, setSetting } from '../settings.js';
 import { priceFor, shopBalance } from './sales.js';
@@ -122,7 +123,8 @@ export function listLoads(db, { day, agentId, status } = {}) {
 export const loadDetail = (db, id) => { const l = db.prepare(`SELECT l.*, COALESCE(u.name, u.login) AS agent, v.name AS vehicle FROM sales_loads l
   LEFT JOIN users u ON u.id = l.agent_id LEFT JOIN vehicles v ON v.id = l.vehicle_id WHERE l.id = ?`).get(id); return l ? loadRow(db, l) : null; };
 
-// Send a load: lines [{productId, orderQty, reserveQty}] → transfers to the vehicle.
+// Send a load: lines [{productId, orderQty, reserveQty}] → transfers to the vehicle; crates:
+// how many crates go with it (required, 0 allowed) — accepted or rejected with the goods.
 export function sendLoad(db, input, { actor, userId }) {
   const b = input ?? {};
   const uuid = String(b.uuid || randomUUID()).slice(0, 80);
@@ -130,6 +132,7 @@ export function sendLoad(db, input, { actor, userId }) {
   if (same) return loadDetail(db, same.id);
   const day = isDay(b.day) ? b.day : localDay();
   const agentId = Number(b.agentId);
+  const crates = crateCount(b.crates);
   const v = agentVehicle(db, agentId);
   if (!v) fail("Agentga mashina biriktirilmagan (Savdo → Mashinalar)");
   const lines = new Map();
@@ -172,13 +175,13 @@ export function sendLoad(db, input, { actor, userId }) {
   if (short.length) fail(`Omborda yetarli emas — ${short.join('; ')}`);
   return db.transaction(() => {
     const number = (db.prepare('SELECT MAX(number) n FROM sales_loads').get().n ?? 0) + 1;
-    const id = Number(db.prepare(`INSERT INTO sales_loads (uuid, number, day, agent_id, vehicle_id, status, note, created_by, created_by_id)
-      VALUES (?, ?, ?, ?, ?, 'sent', ?, ?, ?)`).run(uuid, number, day, agentId, v.id, b.note ? String(b.note).slice(0, 300) : null, actor, userId ?? null).lastInsertRowid);
+    const id = Number(db.prepare(`INSERT INTO sales_loads (uuid, number, day, agent_id, vehicle_id, status, note, crates, created_by, created_by_id)
+      VALUES (?, ?, ?, ?, ?, 'sent', ?, ?, ?, ?)`).run(uuid, number, day, agentId, v.id, b.note ? String(b.note).slice(0, 300) : null, crates, actor, userId ?? null).lastInsertRowid);
     const docIds = [];
     let i = 0;
     for (const [wh, ls] of groups) {
       const d = createDoc(db, { type: 'transfer', uuid: `${uuid}-${i++}`, from: { warehouseId: wh }, to: { warehouseId: v.warehouse_id }, lines: ls,
-        note: `Yuklama №${number}: ${db.prepare('SELECT COALESCE(name, login) n FROM users WHERE id = ?').get(agentId).n} (${v.name})` }, { actor, userId });
+        note: `Yuklama №${number}: ${db.prepare('SELECT COALESCE(name, login) n FROM users WHERE id = ?').get(agentId).n} (${v.name}) · savat ${crates} ta` }, { actor, userId });
       db.prepare("UPDATE docs SET source = 'load', meta = ? WHERE id = ?").run(JSON.stringify({ loadId: id }), d.id);
       docIds.push(d.id);
     }
@@ -334,7 +337,8 @@ function summaryData(sheet, load) {
   return { title: 'Yuklama — agent uchun jami', number: load ? `Y-${load.number}` : null, day: sheet.day, agent: sheet.agent.name, vehicle: sheet.vehicle?.name, summary: true, items,
     totalQty: r3(items.reduce((a, i) => a + i.qty, 0)),
     extra: `${reserve.length ? `<div class="sm"><b>Shundan zaxira:</b> ${reserve.map((l) => `${esc(l.product)} ${num(l.reserve_qty, 3)}`).join(', ')}</div>` : ''}
-      <div class="sm"><b>Do'konlar (${sheet.shops.length}):</b> ${sheet.shops.map((s) => esc(s.shop)).join(', ') || '—'}</div>` };
+      <div class="sm"><b>Do'konlar (${sheet.shops.length}):</b> ${sheet.shops.map((s) => esc(s.shop)).join(', ') || '—'}</div>
+      ${load ? `<div class="kv"><span>Savat (narxsiz)</span><b>${num(load.crates)} ta</b></div>` : ''}` };
 }
 // what: 'all' (summary + every shop) | 'summary' | 'shop' (orderId)
 export function loadingReceipt(db, { day, agentId, loadId, what = 'all', orderId }) {

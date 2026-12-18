@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Savat hisobi, 2026-12-18
+- Har bir yuklamada va kompaniyaga qaytarishda savat soni majburiy (0 bo'lishi mumkin). Faqat savatning o'zini ham qaytarsa bo'ladi.
+- Qabul bitta: agent yuklamani, omborchi qaytarishni mahsulot va savat bilan birga qabul qiladi yoki rad etadi. Omborchi qaytarishda son yozmaydi.
+- Panel: Agent → Savatlar (jami, omborda, yo'lda, agentlarda; kirim, hisobdan chiqarish, harakatlar). Savat soni agentlar ro'yxatida, yuklama, yopilish va chekda ham bor.
+- Savat narxsiz: summaga, qarzga, kassaga, kompaniya balansiga kirmaydi.
+- Tuzatildi: yuklama yoki qaytarish "Ombor → qabul qilish"dan olinganda agent qarzi yozilmas edi. Endi u yerdan ham butun yuklama / qaytarish qabul qilinadi.
+
 ## Agentning o'z standart narxi, 2026-12-18
 - Agent standart narxni o'zi uchun qo'ya oladi: u agentning hamma do'konlariga ishlaydi, o'z narxi qo'yilgan do'kon o'z narxida qoladi. Oraliqdan chiqib bo'lmaydi.
 - Minimal va maksimal narx agentga ko'rinmaydi: ilovaga yuborilmaydi, oraliqdan tashqari narx sonlarsiz rad etiladi.

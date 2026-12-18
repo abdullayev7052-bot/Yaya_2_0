@@ -55,15 +55,16 @@ export function LoadingDay({ tick, onAgent }) {
   );
 }
 
-function Num({ value, onChange }) {
+function Num({ value, onChange, placeholder = '0' }) {
   return <TextInput style={[s.input, { width: 84, paddingVertical: 8, fontSize: 18, textAlign: 'right' }]} keyboardType="decimal-pad"
-    value={value} {...kioskField(value, onChange)} placeholder="0" placeholderTextColor={C.placeholder} />;
+    value={value} {...kioskField(value, onChange)} placeholder={placeholder} placeholderTextColor={C.placeholder} />;
 }
 
 export function LoadingSheet({ agentId, onBack, onDone, onConfirm }) {
   const day = todayLocal();
   const { data: sh, err, load } = useLoad(() => api.erp('GET', `/sales/loading/${agentId}?day=${day}`), [agentId]);
   const [vals, setVals] = useState({});
+  const [crates, setCrates] = useState(''); // required with every load, 0 allowed
   const [busy, setBusy] = useState(false);
   const [autoPrint, setAutoPrint] = useState(Platform.OS === 'web');
   // products not in any order, added as reserve (found by name)
@@ -80,9 +81,10 @@ export function LoadingSheet({ agentId, onBack, onDone, onConfirm }) {
   const found = search.trim().length >= 2 ? (all ?? []).filter((p) => ['finished', 'semi'].includes(p.kind) && !p.has_variants && textMatch(p.name, search)
     && !sh.totals.some((t) => t.product_id === p.id) && !extra.some((x) => x.id === p.id)).slice(0, 8) : [];
   const send = async () => {
+    if (!/^\d+$/.test(crates.trim())) { notify('Savat', "Nechta savat yuborilganini yozing (savat bo'lmasa 0)"); return; }
     setBusy(true);
     try {
-      const l = await api.send('POST', '/api/erp/sales/loads', { uuid: randomUUID(), agentId, day, lines }, `Agentga yuklama (${day})`);
+      const l = await api.send('POST', '/api/erp/sales/loads', { uuid: randomUUID(), agentId, day, lines, crates: Number(crates) }, `Agentga yuklama (${day})`);
       if (l.queued) { onDone("Internet yo'q — yuklama navbatga qo'yildi, internet chiqqanda o'zi yuboriladi (⏳). Chop etishni keyin qiling."); return; }
       if (autoPrint) await printLoading({ day, agentId, loadId: l.id, what: 'all' });
       onDone(`Yuklama Y-${l.number} yuborildi — agent telefonida qabul qilishi kerak`);
@@ -152,6 +154,13 @@ export function LoadingSheet({ agentId, onBack, onDone, onConfirm }) {
               <Text style={{ fontSize: 20 }}>{autoPrint ? '☑' : '☐'}</Text><Text style={s.text}>Yuborgach cheklarni chop etish</Text>
             </Pressable>
           )}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={[s.text, { fontWeight: '700' }]}>Nechta savat yuborildi?</Text>
+              <Text style={s.muted}>Savat bo'lmasa 0 yozing. Narxsiz.</Text>
+            </View>
+            <Num value={crates} onChange={setCrates} placeholder="" />
+          </View>
           <Btn title={busy ? 'Yuborilmoqda…' : 'Agentga yuborish'} onPress={send} disabled={busy || !lines.length || !sh.vehicle} />
         </View>}
         {!!sh.loads.length && (
@@ -160,7 +169,7 @@ export function LoadingSheet({ agentId, onBack, onDone, onConfirm }) {
             {sh.loads.map((l) => (
               <View key={l.id} style={{ gap: 2, paddingVertical: 6, borderBottomWidth: 1, borderColor: C.line }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Text style={[s.text, { flex: 1, fontWeight: '700' }]}>Y-{l.number} · {fmtQty(l.total)}</Text>
+                  <Text style={[s.text, { flex: 1, fontWeight: '700' }]}>Y-{l.number} · {fmtQty(l.total)} · savat {l.crates ?? 0}</Text>
                   <Text style={{ color: LOAD_ST[l.status]?.[1] ?? C.muted, fontWeight: '700' }}>{LOAD_ST[l.status]?.[0] ?? l.status}</Text>
                 </View>
                 {!!l.reject_reason && <Text style={s.err}>{l.reject_reason}</Text>}
@@ -198,13 +207,16 @@ function Evening({ agentId, onDone }) {
         ))}
         {e.open_visits?.length > 0 && <Text style={{ color: C.warn, fontWeight: '700' }}>Yakunlanmagan tashriflar: {e.open_visits.map((o) => o.shop).join(', ')}. Ular yopilmaguncha qaytarib bo'lmaydi.</Text>}
         {!e.clean.length && !e.expired.length && <Text style={s.muted}>Mashina bo'sh.</Text>}
+        <Text style={s.text}>Savat agentda: <Text style={{ fontWeight: '700' }}>{e.crates ?? 0} ta</Text></Text>
         {e.returns.map((r) => (
           <View key={r.id} style={{ gap: 6, paddingTop: 6, borderTopWidth: 1, borderColor: C.line }}>
             <Text style={{ fontWeight: '700', color: EV[r.status]?.[1] ?? C.muted }}>Qaytarish №{r.number}: {EV[r.status]?.[0] ?? r.status}{r.reject_reason ? ` — ${r.reject_reason}` : ''}</Text>
+            {r.lines.map((l) => <Text key={`${l.kind}${l.product_id}`} style={s.text}>• {l.product}: {fmtQty(l.qty)} {l.unit}{l.kind === 'expired' ? " — Muddati o'tgan" : ''}</Text>)}
+            <Text style={s.text}>• Savat: <Text style={{ fontWeight: '700' }}>{r.crates ?? 0} ta</Text></Text>
             {r.status === 'sent' && api.can('sales.load') && (
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Btn title="Rad etish" kind="ghost" style={{ flex: 1 }} disabled={busy} onPress={() => decide(`/sales/returns/${r.id}/reject`, 'Rad etildi — mahsulot mashinada qoldi', 'Omborchi rad etdi')} />
-                <Btn title="Qabul qilish" style={{ flex: 2 }} disabled={busy} onPress={() => decide(`/sales/returns/${r.id}/accept`, 'Qabul qilindi — mahsulot omborga qaytdi')} />
+                <Btn title="Rad etish" kind="ghost" style={{ flex: 1 }} disabled={busy} onPress={() => decide(`/sales/returns/${r.id}/reject`, 'Rad etildi — mahsulot va savat agentda qoldi', 'Omborchi rad etdi')} />
+                <Btn title="Qabul qilish" style={{ flex: 2 }} disabled={busy} onPress={() => decide(`/sales/returns/${r.id}/accept`, 'Qabul qilindi — mahsulot va savat omborga qaytdi')} />
               </View>
             )}
           </View>

@@ -107,7 +107,11 @@ function MyLoads({ tick, onChanged }) {
               <Text style={[s.text, { fontWeight: '700' }]}>{fmtQty(x.qty)} {x.unit}</Text>
             </View>
           ))}
-          <Text style={[s.text, { textAlign: 'right' }]}>Jami: <Text style={{ fontWeight: '700' }}>{fmtQty(l.total)}</Text>
+          <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: C.line, paddingTop: 6 }}>
+            <Text style={[s.text, { flex: 1 }]}>Savat</Text>
+            <Text style={[s.text, { fontWeight: '700' }]}>{l.crates ?? 0} ta</Text>
+          </View>
+          <Text style={[s.text, { textAlign: 'right' }]}>Jami mahsulot: <Text style={{ fontWeight: '700' }}>{fmtQty(l.total)}</Text>
             {l.lines.some((x) => x.reserve_qty > 0) ? `  (zaxira ${fmtQty(l.lines.reduce((a, x) => a + x.reserve_qty, 0))})` : ''}</Text>
           {rejectFor === l.id ? (
             <View style={{ gap: 8 }}>
@@ -120,7 +124,7 @@ function MyLoads({ tick, onChanged }) {
           ) : (
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <Btn title="Rad etish" kind="ghost" style={{ flex: 1 }} onPress={() => setRejectFor(l.id)} />
-              <Btn title={busy ? '…' : 'Qabul qildim'} style={{ flex: 2 }} disabled={busy} onPress={() => act(`/api/erp/sales/loads/${l.id}/accept`, {}, `Yuklama Y-${l.number} qabul qilindi — mahsulot mashinada`)} />
+              <Btn title={busy ? '…' : 'Qabul qildim'} style={{ flex: 2 }} disabled={busy} onPress={() => act(`/api/erp/sales/loads/${l.id}/accept`, {}, `Yuklama Y-${l.number} qabul qilindi — mahsulot va savat mashinada`)} />
             </View>
           )}
         </View>
@@ -163,6 +167,7 @@ const EV_ST = { sent: ['Qabul kutilmoqda', C.warn], accepted: ['Qabul qilindi', 
 function MyVehicle({ b, onChanged, onWriteoff }) {
   const [open, setOpen] = useState(false);
   const [cashFor, setCashFor] = useState(null);
+  const [backCrates, setBackCrates] = useState(null); // the return form: how many crates go back
   const [busy, setBusy] = useState(false);
   if (!b.vehicle) return <Text style={s.err}>Sizga mashina biriktirilmagan.</Text>;
   const prod = Object.fromEntries(b.products.map((p) => [p.id, p]));
@@ -177,12 +182,14 @@ function MyVehicle({ b, onChanged, onWriteoff }) {
     setBusy(true);
     try {
       const r = await api.send(method, path, { uuid: randomUUID(), ...body }, label);
-      setCashFor(null);
+      setCashFor(null); setBackCrates(null);
       onChanged(r.queued ? `Internet yo'q — navbatga qo'yildi. ${msg}` : msg);
     } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
   };
-  const sendBack = () => ask('Omborga qaytarish', `Mashinadagi hamma mahsulot omborga qaytariladi:\ntoza ${fmtQty(sum(clean))}, muddati o'tgan ${fmtQty(sum(expired))}.\nOmborchi qabul qilmaguncha mashinada turadi.`, 'Yuborish',
-    () => go('POST', '/api/erp/sales/my/return', {}, 'Omborga qaytarish', 'Qaytarish yuborildi — omborchi qabul qilishi kerak'));
+  const crates = b.crates ?? 0;
+  const cratesOk = /^\d+$/.test((backCrates ?? '').trim()) && Number(backCrates) <= crates;
+  const sendBack = () => ask('Omborga qaytarish', `Mashinadagi hamma mahsulot omborga qaytariladi:\ntoza ${fmtQty(sum(clean))}, muddati o'tgan ${fmtQty(sum(expired))}, savat ${Number(backCrates)} ta.\nOmborchi qabul qilmaguncha mashinada turadi.`, 'Yuborish',
+    () => go('POST', '/api/erp/sales/my/return', { crates: Number(backCrates) }, 'Omborga qaytarish', 'Qaytarish yuborildi — omborchi qabul qilishi kerak'));
   return (
     <View style={[s.card, { gap: 6 }]}>
       <Pressable onPress={() => setOpen(!open)} style={{ gap: 4 }}>
@@ -198,6 +205,7 @@ function MyVehicle({ b, onChanged, onWriteoff }) {
           {clean.map((x) => <Text key={`c${x.name}`} style={s.text}>• {x.name}: {fmtQty(x.q)} {x.unit} — Yangi</Text>)}
           {expired.map((x) => <Text key={`e${x.name}`} style={[s.text, { color: C.warn }]}>• {x.name}: {fmtQty(x.q)} {x.unit} — Muddati o'tgan</Text>)}
           {!clean.length && !expired.length && <Text style={s.muted}>Mashina bo'sh.</Text>}
+          <Text style={[s.text, { fontWeight: '700', marginTop: 4 }]}>Savat: {crates} ta</Text>
         </View>
       )}
       {!!lastRet && (
@@ -207,7 +215,18 @@ function MyVehicle({ b, onChanged, onWriteoff }) {
       {(b.handovers ?? []).map((h) => (
         <Text key={h.id} style={{ color: EV_ST[h.status]?.[1] ?? C.muted }}>Kassaga {fmtMoney(h.amount)}: {EV_ST[h.status]?.[0] ?? h.status}{h.reject_reason ? ` — ${h.reject_reason}` : ''}</Text>
       ))}
-      {cashFor != null ? (
+      {backCrates != null ? (
+        <View style={{ gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={[s.text, { flex: 1 }]}>Nechta savat qaytariladi? (sizda {crates} ta, qaytmasa 0)</Text>
+            <TextInput style={[s.input, { width: 100, textAlign: 'right' }]} keyboardType="number-pad" value={backCrates} {...kioskField(backCrates, setBackCrates)} />
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Btn title="Orqaga" kind="ghost" style={{ flex: 1 }} onPress={() => setBackCrates(null)} />
+            <Btn title="Qaytarish" style={{ flex: 1 }} disabled={busy || !cratesOk || (!clean.length && !expired.length && !Number(backCrates))} onPress={sendBack} />
+          </View>
+        </View>
+      ) : cashFor != null ? (
         <View style={{ gap: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Text style={[s.text, { flex: 1 }]}>Kassaga topshiriladi (ko'pi bilan {fmtMoney(free)})</Text>
@@ -221,7 +240,7 @@ function MyVehicle({ b, onChanged, onWriteoff }) {
         </View>
       ) : (
         <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-          <Btn title="Omborga qaytarish" kind="ghost" style={{ flexGrow: 1 }} disabled={busy || waitingRet || (!clean.length && !expired.length)} onPress={sendBack} />
+          <Btn title="Omborga qaytarish" kind="ghost" style={{ flexGrow: 1 }} disabled={busy || waitingRet || (!clean.length && !expired.length && !crates)} onPress={() => setBackCrates('')} />
           <Btn title="Kassaga topshirish" kind="ghost" style={{ flexGrow: 1 }} disabled={busy || free <= 0} onPress={() => setCashFor(String(free))} />
           <Btn title="Hisobdan chiqarish" kind="ghost" style={{ flexGrow: 1 }} disabled={!clean.length && !expired.length} onPress={onWriteoff} />
         </View>

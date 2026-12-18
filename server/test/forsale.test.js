@@ -51,7 +51,7 @@ test('a pack product marked for sale goes on an agent load, is sold to a shop an
   await ok(putPrice(app, b, pail, 'a', 6000), '1-narx');
   const shop = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'A', agentId: a1 }), 'shop')).id;
   await ok(call(app, 'POST', '/api/erp/sales/vehicles', b, { name: 'Damas', agentId: a1 }), 'veh');
-  const l = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, lines: [{ productId: pail, reserveQty: 10 }] }), 'load');
+  const l = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, crates: 0, lines: [{ productId: pail, reserveQty: 10 }] }), 'load');
   await ok(call(app, 'POST', `/api/erp/sales/loads/${l.id}/accept`, TA, {}), 'accept');
   const q = (w) => db.prepare('SELECT COALESCE(SUM(qty), 0) q FROM stock_moves WHERE warehouse_id = ? AND product_id = ?').get(w, pail).q;
   assert.equal(q(packWh), 40, 'loaded from the pack warehouse');

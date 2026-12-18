@@ -22,6 +22,8 @@ import { overview } from '../erp/overview.js';
 import { dashBalance, dashPnl, dashProduction, dashSales, dashStock } from '../erp/dashboard.js';
 import { resyncProduct } from '../erp/tex.js';
 import { OXLIQ_PLACE, oxliqShown, cancelOxliq, createOxliq, finishedQty, listOxliq, oxliqDetail, oxliqProducts } from '../erp/oxliq.js';
+import { acceptLoad, rejectLoad } from '../erp/loads.js';
+import { decideReturn } from '../erp/evening.js';
 import { alertsFor, notifySettings } from '../erp/watch.js';
 import { EXPIRE_PLACE, freshQty, isFinishedPlace, toExpired } from '../erp/expire.js';
 
@@ -755,16 +757,37 @@ export default async function erpRoutes(app, { db }) {
   });
   // The receiver accepts a hand-over: only now does it move.
   const isReceiver = (req, d) => (d.to_user === req.me.id) || (d.to_wh && canActFor(req, { warehouseId: d.to_wh }, 'transfer_in')) || has(req, 'stock.manage');
+  // A document of an agent's load or return is never decided alone: the whole load / return
+  // is, with its crates and the agent's account, the same as on their own pages.
+  const decideWhole = (req, d, accept) => {
+    const reason = str(req.body?.reason, 300);
+    if (d.source === 'load') {
+      const l = db.prepare('SELECT id FROM sales_loads WHERE EXISTS (SELECT 1 FROM json_each(doc_ids) WHERE value = ?)').get(d.id);
+      if (!l) return false;
+      const by = { actor: req.actor, userId: req.me.id, manager: has(req, 'sales.manage') };
+      if (accept) acceptLoad(db, l.id, by); else rejectLoad(db, l.id, reason, by);
+      log(req, accept ? 'load.accept' : 'load.reject', { id: l.id });
+      return true;
+    }
+    if (d.source === 'evening') {
+      const e = db.prepare('SELECT id FROM sales_evenings WHERE EXISTS (SELECT 1 FROM json_each(doc_ids) WHERE value = ?)').get(d.id);
+      if (!e) return false;
+      decideReturn(db, e.id, accept, reason, { actor: req.actor });
+      log(req, accept ? 'evening.accept' : 'evening.reject', { id: e.id });
+      return true;
+    }
+    return false;
+  };
   app.post('/docs/:id/accept', need('stock.transfer'), async (req, reply) => {
     const d = loadDoc(req, reply); if (!d) return reply;
     if (d.type !== 'transfer' || d.status !== 'sent') return bad(reply, 'Qabul kutayotgan topshirish emas');
     if (!isReceiver(req, d)) return reply.code(403).send({ error: 'Bu topshirish sizga emas' });
-    try { postDoc(db, d.id, req.actor); log(req, 'doc.accept', { id: d.id }); return docDetail(db, d.id); } catch (e) { return stockErr(reply, e); }
+    try { if (!decideWhole(req, d, true)) { postDoc(db, d.id, req.actor); log(req, 'doc.accept', { id: d.id }); } return docDetail(db, d.id); } catch (e) { return stockErr(reply, e); }
   });
   app.post('/docs/:id/reject', need('stock.transfer'), async (req, reply) => {
     const d = loadDoc(req, reply); if (!d) return reply;
     if (!isReceiver(req, d)) return reply.code(403).send({ error: 'Bu topshirish sizga emas' });
-    try { rejectDoc(db, d.id, req.actor, str(req.body?.reason, 300)); log(req, 'doc.reject', { id: d.id }); return docDetail(db, d.id); } catch (e) { return stockErr(reply, e); }
+    try { if (!decideWhole(req, d, false)) { rejectDoc(db, d.id, req.actor, str(req.body?.reason, 300)); log(req, 'doc.reject', { id: d.id }); } return docDetail(db, d.id); } catch (e) { return stockErr(reply, e); }
   });
   // Cancel: the author may withdraw a draft or a not-yet-accepted hand-over;
   // reversing a posted document needs stock.cancel.

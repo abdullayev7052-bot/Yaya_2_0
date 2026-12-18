@@ -13,6 +13,7 @@
 // is not shown with today's work. It is what the agent owes for goods at the 1-narx, less
 // what they gave back and paid (agentacc.js).
 import { randomUUID } from 'node:crypto';
+import { agentCrates, crateCount } from './crates.js';
 import { StockError, createDoc, getDoc, placeOf, nextNumber, pnl, postDoc, reasonLine, lossPnl, r3, rejectDoc, takeOut } from './stock.js';
 import { stageByCode } from './stages.js';
 import { ensureAgentCashbox } from './sales.js';
@@ -41,7 +42,8 @@ const vehicleOf = (db, agentId) => db.prepare('SELECT * FROM vehicles WHERE agen
 
 // ---------------------------------------------------------------- returns to the warehouse
 const docsStatus = (db, ids, stored) => {
-  if (stored === 'cancelled') return 'cancelled';
+  // a return of crates alone has no documents: its own status stands
+  if (stored === 'cancelled' || !ids.length) return stored;
   const st = ids.map((id) => getDoc(db, id)?.status);
   if (st.length && st.every((s) => s === 'posted')) return 'accepted';
   if (st.some((s) => s === 'rejected')) return 'rejected';
@@ -72,6 +74,10 @@ export function sendReturn(db, input, { actor, userId }) {
   const v = vehicleOf(db, agentId);
   if (!v) fail('Sizga mashina biriktirilmagan');
   if (listReturns(db, { agentId }).some((r) => r.status === 'sent')) fail('Oldingi qaytarish hali qabul qilinmagan');
+  // the crates in the vehicle: required (0 allowed); lost ones are given back here too
+  const crates = crateCount(b.crates);
+  const held = agentCrates(db, agentId);
+  if (crates > held) fail(`Sizda ${held} ta savat bor`);
   const open = openVisits(db, { agentId, day: localDay() });
   if (open.length) fail(`Avval tashriflarni yakunlang yoki bekor qiling: ${open.slice(0, 5).map((o) => o.shop).join(', ')}${open.length > 5 ? ` va yana ${open.length - 5} ta` : ''}`);
   const part = Array.isArray(b.lines) ? new Map() : null;
@@ -80,7 +86,7 @@ export function sendReturn(db, input, { actor, userId }) {
     if (!Number.isFinite(q) || q < 0) fail("Miqdor noto'g'ri");
     if (q > 0) part.set(k, r3((part.get(k) ?? 0) + q));
   }
-  if (part && !part.size) fail('Qaytariladigan mahsulot va miqdorni kiriting');
+  if (part && !part.size && !crates) fail('Qaytariladigan mahsulot va miqdorni kiriting');
   const free = vehicleFree(db, v, agentId);
   const ret = returnsWarehouse(db);
   const groups = new Map();
@@ -103,19 +109,19 @@ export function sendReturn(db, input, { actor, userId }) {
     }
   }
   if (part?.size) fail("Tanlangan mahsulot mashinada yo'q");
-  if (!lines.length) fail("Mashina bo'sh — qaytariladigan narsa yo'q");
+  if (!lines.length && !crates) fail("Mashina bo'sh — qaytariladigan narsa yo'q");
   return db.transaction(() => {
     const ids = [];
     let i = 0;
     for (const g of groups.values()) {
       const d = createDoc(db, { type: 'transfer', uuid: `${uuid}-t${i++}`, from: { warehouseId: g.from }, to: { warehouseId: g.to }, lines: g.lines,
-        note: `Kechki qaytarish: ${userName(db, agentId)} (${v.name})` }, { actor, userId });
+        note: `Kechki qaytarish: ${userName(db, agentId)} (${v.name}) · savat ${crates} ta` }, { actor, userId });
       db.prepare("UPDATE docs SET source = 'evening' WHERE id = ?").run(d.id);
       ids.push(d.id);
     }
     const number = (db.prepare('SELECT MAX(number) n FROM sales_evenings').get().n ?? 0) + 1;
-    const id = Number(db.prepare(`INSERT INTO sales_evenings (uuid, number, day, agent_id, vehicle_id, doc_ids, lines, status, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'sent', ?)`)
-      .run(uuid, number, localDay(), agentId, v.id, JSON.stringify(ids), JSON.stringify(lines), actor).lastInsertRowid);
+    const id = Number(db.prepare(`INSERT INTO sales_evenings (uuid, number, day, agent_id, vehicle_id, doc_ids, lines, crates, status, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'sent', ?)`)
+      .run(uuid, number, localDay(), agentId, v.id, JSON.stringify(ids), JSON.stringify(lines), crates, actor).lastInsertRowid);
     return returnRow(db, db.prepare('SELECT * FROM sales_evenings WHERE id = ?').get(id));
   })();
 }
@@ -264,6 +270,8 @@ export function eveningSheet(db, { agentId, day }) {
     open_visits: openVisits(db, { agentId, day: d }).map((o) => ({ order_id: o.id, customer_id: o.customer_id, shop: o.shop, day: o.delivery_date })),
     cash: cashBalance(db, box), cash_pending: pendingCash(db, agentId), expense_pending: pendingExpense(db, agentId), expenses,
     returns: listReturns(db, { day: d, agentId }), handovers,
+    // crates in the vehicle (only a count, never money)
+    crates: agentCrates(db, agentId),
   };
 }
 export function eveningDay(db, day) {
@@ -277,7 +285,7 @@ export function eveningDay(db, day) {
     const s = eveningSheet(db, { agentId: id, day: d });
     return { id, name: s.agent.name, vehicle: s.vehicle?.name ?? null, ...s.day_figures, cash_now: s.cash, cash_pending: s.cash_pending, expense_pending: s.expense_pending,
       left_clean: r3(s.clean.reduce((a, r) => a + r.qty, 0)), left_expired: r3(s.expired.reduce((a, r) => a + r.qty, 0)),
-      return_status: s.returns[0]?.status ?? null };
+      return_status: s.returns[0]?.status ?? null, crates: s.crates };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 

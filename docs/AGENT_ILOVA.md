@@ -103,6 +103,9 @@ Oddiy yo'l boshlanish davri uchun; keyin har agentga alohida ruxsatdan o'chirila
 ### Omborga qaytarish
 - To'liq yoki qisman. Bugungi (va oldingi kundan qolgan) tashriflar yakunlanmagan yoki bekor qilinmagan bo'lsa, qaytarib bo'lmaydi.
 
+### Savat (2026-12-18)
+Savat faqat son: narxi yo'q, hech qanday summa va balansga kirmaydi. Yuklama va qaytarishda soni majburiy (0 bo'lishi mumkin), mahsulot bilan birga bitta tugmada qabul qilinadi. Agentdagi savat = qabul qilingan yuklamalar − qabul qilingan qaytarishlar; qo'lda tuzatilmaydi. Yo'qolgan savat ham qaytarishda yoziladi, keyin kompaniya Savatlar bo'limida hisobdan chiqaradi.
+
 ### Muddatlar
 - Buyurtma sanasi: standart 3 kun (umumiy sozlama). Ruxsati bor agent faqat **keyinroqqa** o'tkazadi, oldinroqqa hech qachon.
 - Yetkazish kuni D bo'lsa, yozilgan buyurtmani o'zgartirish va bekor qilish **D−2 kuni 22:00 gacha** (`order_lock_hours` = 2).

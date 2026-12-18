@@ -3,6 +3,7 @@
 // selling prices, and the sales settings. Orders, loading, visits and the evening
 // return come in 11.2-11.5 (docs/STAGE11.md).
 import ExcelJS from 'exceljs';
+import { agentCrates } from './crates.js';
 import { permsOf } from '../permissions.js';
 import { getSetting, setSetting } from '../settings.js';
 import { StockError } from './stock.js';
@@ -81,7 +82,7 @@ export function listAgents(db) {
     return { ...u, vehicle: v ?? null, cashbox_id: cb, cash: cashBalance(db, cb),
       // what they owe the company (goods at the 1-narx less returns and payments)
       balance: r2(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type IN ('agent', 'staff') AND party_id = ?").get(id).a),
-      shops: db.prepare('SELECT COUNT(*) n FROM customers WHERE agent_id = ? AND active = 1').get(id).n };
+      shops: db.prepare('SELECT COUNT(*) n FROM customers WHERE agent_id = ? AND active = 1').get(id).n, crates: agentCrates(db, id) };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 

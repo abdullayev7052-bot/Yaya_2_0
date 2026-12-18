@@ -95,6 +95,11 @@ export default async function mobileRoutes(app, { db }) {
         AND o.delivery_date BETWEEN date('now', '+5 hours', '-7 days') AND date('now', '+5 hours', '+1 day')`).get().n;
       if (n) tasks.push({ key: 'orders', title: `${n} ta buyurtma tasdiqlanishi kerak`, sub: 'Agent · buyurtmalarni tasdiqlash', action: 'Ochish', go: 'orders' });
     }
+    // crates given back alone have no document, so they are not in the inbox
+    if (p.has('sales.load')) {
+      const n = db.prepare("SELECT COUNT(*) n FROM sales_evenings WHERE status = 'sent' AND doc_ids = '[]' AND crates > 0").get().n;
+      if (n) tasks.push({ key: 'crates', title: `${n} ta savat qaytarishi kutilmoqda`, sub: 'Agent · savatni qabul qilish', action: 'Ochish', go: 'loading' });
+    }
     const box = inbox(db, req.me.id);
     if (box.length) {
       tasks.push({ key: 'inbox', title: box.length === 1 ? `${box[0].from_name} → ${box[0].to_name}` : `${box.length} ta topshirish`, sub: 'Ombor · qabul qilish', action: "Ko'rish", go: 'stock' });

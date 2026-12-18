@@ -238,7 +238,7 @@ test('loading: sheet, send with reserve, agent accepts or rejects, receipts', as
   assert.deepEqual((await ok(call(app, 'GET', `/api/erp/sales/loading/${a1}?day=${today}`, TK), 'sheet0')).totals, []);
   await confirmAll(app, TK, ok);
   // no vehicle yet
-  assert.equal((await call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, lines: [{ productId: p1, orderQty: 20 }] })).status, 400);
+  assert.equal((await call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, crates: 0, lines: [{ productId: p1, orderQty: 20 }] })).status, 400);
   const veh = (await ok(call(app, 'POST', '/api/erp/sales/vehicles', b, { name: 'Damas', agentId: a1 }), 'veh')).id;
   const vwh = db.prepare('SELECT warehouse_id FROM vehicles WHERE id = ?').get(veh).warehouse_id;
   const sheet = await ok(call(app, 'GET', `/api/erp/sales/loading/${a1}?day=${today}`, TK), 'sheet');
@@ -247,8 +247,8 @@ test('loading: sheet, send with reserve, agent accepts or rejects, receipts', as
   assert.equal(sheet.totals[0].order_qty, 20);
   assert.equal(sheet.totals[0].stock, 100);
   // too much
-  assert.equal((await call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, lines: [{ productId: p1, orderQty: 20, reserveQty: 200 }] })).status, 400);
-  const l1 = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { uuid: 'L1', agentId: a1, lines: [{ productId: p1, orderQty: 20, reserveQty: 5 }] }), 'send');
+  assert.equal((await call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, crates: 0, lines: [{ productId: p1, orderQty: 20, reserveQty: 200 }] })).status, 400);
+  const l1 = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { uuid: 'L1', agentId: a1, crates: 0, lines: [{ productId: p1, orderQty: 20, reserveQty: 5 }] }), 'send');
   assert.equal(l1.status, 'sent');
   assert.equal(l1.total, 25);
   const stockIn = (wh) => db.prepare('SELECT COALESCE(SUM(qty), 0) q FROM stock_moves WHERE warehouse_id = ? AND product_id = ?').get(wh, p1).q;
@@ -257,7 +257,7 @@ test('loading: sheet, send with reserve, agent accepts or rejects, receipts', as
   assert.equal((await ok(call(app, 'GET', '/api/erp/sales/my/loads', TA), 'my')).filter((x) => x.status === 'sent').length, 1);
   await ok(call(app, 'POST', `/api/erp/sales/loads/${l1.id}/reject`, TA, { reason: 'kam' }), 'reject');
   assert.equal(stockIn(fin), 100);
-  const l2 = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { uuid: 'L2', agentId: a1, lines: [{ productId: p1, orderQty: 20, reserveQty: 10 }] }), 'send2');
+  const l2 = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { uuid: 'L2', agentId: a1, crates: 0, lines: [{ productId: p1, orderQty: 20, reserveQty: 10 }] }), 'send2');
   await ok(call(app, 'POST', `/api/erp/sales/loads/${l2.id}/accept`, TA, {}), 'accept');
   assert.equal(stockIn(vwh), 30);
   assert.equal(stockIn(fin), 70);
@@ -297,7 +297,7 @@ test('visits: returns limited by the last sale, sale only from order + reserve, 
   const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
   for (const [s, q] of [[sA, 10], [sB, 20], [sC, 5]]) await ok(call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: s, deliveryDate: today, lines: [{ productId: p1, qty: q }] }), 'order');
   await confirmAll(app, TK, ok);
-  const l = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, lines: [{ productId: p1, orderQty: 35, reserveQty: 5 }] }), 'load');
+  const l = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, crates: 0, lines: [{ productId: p1, orderQty: 35, reserveQty: 5 }] }), 'load');
   await ok(call(app, 'POST', `/api/erp/sales/loads/${l.id}/accept`, TA, {}), 'accept');
   const visit = (body) => call(app, 'POST', '/api/erp/sales/visits', TA, { nextOrder: next(p1), ...body });
   // A wants 16: 10 ordered + 5 reserve is the most (B and C still need 25 of the 40)
@@ -370,7 +370,7 @@ test('evening: the agent sends the vehicle back and the cash; storekeeper / cash
   await ok(call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: sA, deliveryDate: today, lines: [{ productId: p1, qty: 10 }] }), 'order');
   await confirmAll(app, TK, ok);
   await ok(call(app, 'PUT', `/api/erp/sales/agent-settings/${a1}`, b, { returnLimitOff: true }), 'no return limit'); // the shop has no visit yet
-  const l = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, lines: [{ productId: p1, orderQty: 10, reserveQty: 10 }, { productId: p2, reserveQty: 5 }] }), 'load');
+  const l = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, crates: 0, lines: [{ productId: p1, orderQty: 10, reserveQty: 10 }, { productId: p2, reserveQty: 5 }] }), 'load');
   // once the load is sent, nobody (not even the panel) changes today's order
   const ch = await call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: sA, deliveryDate: today, lines: [{ productId: p1, qty: 12 }] });
   assert.equal(ch.status, 400);
@@ -395,14 +395,14 @@ test('evening: the agent sends the vehicle back and the cash; storekeeper / cash
   const sh = await ok(call(app, 'GET', `/api/erp/sales/evening/${a1}`, TK), 'sheet');
   assert.deepEqual(sh.clean.map((r) => [r.product, r.qty]), [['Qatiq', 10], ['Smetana', 4]]);
   assert.deepEqual(sh.expired.map((r) => [r.product, r.qty]), [['Qatiq', 3]]);
-  const r1 = await ok(call(app, 'POST', '/api/erp/sales/my/return', TA, {}), 'return');
+  const r1 = await ok(call(app, 'POST', '/api/erp/sales/my/return', TA, { crates: 0 }), 'return');
   assert.equal(r1.status, 'sent');
-  assert.equal((await call(app, 'POST', '/api/erp/sales/my/return', TA, {})).status, 400, 'one waiting return at a time');
+  assert.equal((await call(app, 'POST', '/api/erp/sales/my/return', TA, { crates: 0 })).status, 400, 'one waiting return at a time');
   const qty = (wh, p) => db.prepare('SELECT COALESCE(SUM(qty), 0) q FROM stock_moves WHERE warehouse_id = ? AND product_id = ?').get(wh, p).q;
   assert.equal(qty(fin, p1), 80);
   await ok(call(app, 'POST', `/api/erp/sales/returns/${r1.id}/reject`, TK, { reason: 'qayta sanang' }), 'reject');
   assert.equal(qty(v.warehouse_id, p1), 10, 'rejected: still in the vehicle');
-  const r2 = await ok(call(app, 'POST', '/api/erp/sales/my/return', TA, {}), 'return2');
+  const r2 = await ok(call(app, 'POST', '/api/erp/sales/my/return', TA, { crates: 0 }), 'return2');
   await ok(call(app, 'POST', `/api/erp/sales/returns/${r2.id}/accept`, TK, {}), 'accept return');
   assert.equal(qty(fin, p1), 90);
   assert.equal(db.prepare('SELECT COALESCE(SUM(qty), 0) q FROM stock_moves WHERE warehouse_id IN (?, ?)').get(v.warehouse_id, v.expired_warehouse_id).q, 0, 'the vehicle is empty');
@@ -453,7 +453,7 @@ test('reports: order vs sale, sales by agent / shop / product, debts per agent, 
   await ok(call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: sB, deliveryDate: today, lines: [{ productId: p1, qty: 5 }] }), 'oB');
   await confirmAll(app, TK, ok);
   await ok(call(app, 'PUT', `/api/erp/sales/agent-settings/${a1}`, b, { returnLimitOff: true }), 'no return limit');
-  const l = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, lines: [{ productId: p1, orderQty: 15, reserveQty: 5 }] }), 'load');
+  const l = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, crates: 0, lines: [{ productId: p1, orderQty: 15, reserveQty: 5 }] }), 'load');
   await ok(call(app, 'POST', `/api/erp/sales/loads/${l.id}/accept`, TA, {}), 'accept');
   // A takes 12 (2 more, from the reserve) and returns 2; B takes 3 (2 less) and pays 30 000
   await ok(call(app, 'POST', '/api/erp/sales/visits', TA, { customerId: sA, sale: [{ productId: p1, qty: 12 }], returns: [{ productId: p1, qty: 2 }], nextOrder: next(p1) }), 'vA');
@@ -512,7 +512,7 @@ async function world(stock = 100) {
     act: (body) => call(app, 'POST', '/api/erp/sales/actions', TA, body),
     perms: (x) => ok(call(app, 'PUT', `/api/erp/sales/agent-settings/${a1}`, b, { perms: x }), 'perms'),
     load: async (orderQty, reserveQty = 0) => {
-      const l = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, lines: [{ productId: p[0], orderQty, reserveQty }] }), 'load');
+      const l = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, crates: 0, lines: [{ productId: p[0], orderQty, reserveQty }] }), 'load');
       return ok(call(app, 'POST', `/api/erp/sales/loads/${l.id}/accept`, TA, {}), 'accept');
     },
     qty: (wh, pid) => w.db.prepare('SELECT COALESCE(SUM(qty), 0) q FROM stock_moves WHERE warehouse_id = ? AND product_id = ?').get(wh, pid).q,
@@ -546,7 +546,7 @@ test('confirmation: the oldest orders first, a short one waits, its goods are ke
   await bad(call(app, 'POST', '/api/erp/sales/pos/sale', b, { uuid: 'p1', lines: [{ productId: p[0], qty: 11 }], payments: [{ method: 'cash', amount: 110000 }] }), /band/);
   await ok(call(app, 'POST', '/api/erp/sales/pos/sale', b, { uuid: 'p2', lines: [{ productId: p[0], qty: 4 }], payments: [{ method: 'cash', amount: 40000 }] }), 'pos');
   // the load: exactly the confirmed orders; the reserve from what is free (6)
-  const send = (orderQty, reserveQty) => call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, lines: [{ productId: p[0], orderQty, reserveQty }] });
+  const send = (orderQty, reserveQty) => call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, crates: 0, lines: [{ productId: p[0], orderQty, reserveQty }] });
   await bad(send(19, 0), /tasdiqlangan buyurtmalar bo'yicha 20/);
   await bad(send(20, 7), /yetarli emas/);
   await load(20, 2);
@@ -564,7 +564,7 @@ test('a load waiting for the agent and other confirmed orders keep their goods f
   const { app, ok, TK, p, shops, today, bad, order, a1 } = await world(20);
   const tomorrow = plusDays(today, 1);
   await ok(order(shops[0], 12, TK, { deliveryDate: tomorrow, confirm: true }), 'tomorrow');
-  const send = (reserveQty) => call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, lines: [{ productId: p[0], reserveQty }] });
+  const send = (reserveQty) => call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, crates: 0, lines: [{ productId: p[0], reserveQty }] });
   await bad(send(9), /band/);
   const l = await ok(send(8), 'reserve 8');
   await bad(order(shops[1], 1, TK, { confirm: true }), /bo'sh 0/);
@@ -634,7 +634,7 @@ test('sending goods back: not with an open visit, whole or in part; cancelling b
   const main = () => db.prepare('SELECT COALESCE(SUM(e.amount), 0) a FROM cash_entries e JOIN cashboxes c ON c.id = e.cashbox_id WHERE c.is_main = 1').get().a;
   await ok(order(shops[0], 10, TK, { confirm: true }), 'A');
   await load(10, 10);
-  const back = (lines) => call(app, 'POST', '/api/erp/sales/my/return', TA, { lines });
+  const back = (lines) => call(app, 'POST', '/api/erp/sales/my/return', TA, { crates: 0, lines });
   await bad(back([{ productId: p[0], qty: 1 }]), /yakunlang yoki bekor qiling: A/);
   const v = await ok(visit({ customerId: shops[0], sale: [{ productId: p[0], qty: 10 }], payment: { cash: 60000 } }), 'visit');
   const ret = await ok(act({ kind: 'return', customerId: shops[1], lines: [{ productId: p[0], qty: 4 }] }), 'return');
@@ -746,7 +746,7 @@ test('1-narx: the company sells to the agent; it is fixed while goods are in the
   const F = '/api/erp/finance';
   const debtA = async () => (await ok(call(app, 'GET', '/api/erp/sales/agents', b), 'agents')).find((x) => x.id === a1).balance;
   const pl = (code) => db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM pnl_entries WHERE code = ?').get(code).a;
-  const send = (lines) => call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, lines });
+  const send = (lines) => call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, crates: 0, lines });
   // no 1-narx — no sale to the agent
   await ok(putPrice(app, b, p[1], 'a', null), 'off');
   await bad(send([{ productId: p[1], reserveQty: 1 }]), /1-narx belgilanmagan/);
@@ -790,7 +790,7 @@ test('1-narx: the company sells to the agent; it is fixed while goods are in the
   await ok(call(app, 'POST', '/api/erp/sales/my/writeoff', TA, { reasonId: reason.id, lines: [{ productId: p[0], qty: 2, place: 'clean' }] }), 'writeoff');
   assert.deepEqual([await debtA(), pl('sales_revenue'), pl('cogs')], [106000, 126000, 90000]);
   // the rest goes back: the vehicle is empty, the price may change; the next load is at the new one
-  const r = await ok(call(app, 'POST', '/api/erp/sales/my/return', TA, {}), 'return');
+  const r = await ok(call(app, 'POST', '/api/erp/sales/my/return', TA, { crates: 0 }), 'return');
   await ok(call(app, 'POST', `/api/erp/sales/returns/${r.id}/accept`, TK, {}), 'accepted');
   assert.deepEqual([await debtA(), pl('sales_revenue'), pl('cogs')], [50000, 70000, 50000]);
   await ok(putPrice(app, b, p[0], 'a', 7500), 'empty now');
@@ -960,4 +960,69 @@ test('an old database: the visits table learns to be cancelled, nothing is lost'
   assert.deepEqual(db.prepare('SELECT * FROM sales_visits').all(), before);
   db.exec("UPDATE sales_visits SET status = 'cancelled'");
   assert.ok(p.length);
+});
+
+test('crates: a required count on loads and returns, taken with the goods, in the crate section only, never money', async () => {
+  const { app, b, db, ok, a1, TA, TK, p, bad } = await world();
+  const S = '/api/erp/sales';
+  const send = (crates, reserveQty = 5) => call(app, 'POST', `${S}/loads`, TK, { agentId: a1, lines: [{ productId: p[0], reserveQty }], crates });
+  const back = (body) => call(app, 'POST', `${S}/my/return`, TA, body);
+  const sec = () => ok(call(app, 'GET', `${S}/crates`, b), 'section');
+  const nums = async () => { const c = await sec(); return [c.warehouse, c.to_agents, c.at_agents, c.total]; };
+  const move = (body) => call(app, 'POST', `${S}/crates/move`, TK, body);
+  const money = () => JSON.stringify([db.prepare('SELECT COUNT(*) n, SUM(amount) a FROM party_entries').get(), db.prepare('SELECT COUNT(*) n, SUM(amount) a FROM cash_entries').get(), dashBalance(db)]);
+  const before = money();
+  await ok(move({ kind: 'in', qty: 100 }), 'new crates');
+  await bad(move({ kind: 'out', qty: 1 }), /sababini/);
+  await bad(move({ kind: 'out', qty: 101, note: 'singan' }), /100 ta savat bor/);
+  await ok(move({ kind: 'out', qty: 10, note: 'singan' }), 'written off');
+  assert.equal(money(), before);
+  for (const x of [undefined, '', null, -1, 1.5, 'abc']) await bad(send(x), /avat son/);
+  // sent: out of the warehouse, not the agent's yet; rejected: back; accepted with the goods
+  const l1 = await ok(send(12), 'load');
+  assert.deepEqual(await nums(), [78, 12, 0, 90]);
+  await ok(call(app, 'POST', `${S}/loads/${l1.id}/reject`, TA, { reason: 'x' }), 'reject');
+  assert.deepEqual(await nums(), [90, 0, 0, 90]);
+  const l2 = await ok(send(12), 'load 2');
+  await ok(call(app, 'POST', `${S}/loads/${l2.id}/cancel`, TK, { reason: 'x' }), 'cancel');
+  assert.deepEqual(await nums(), [90, 0, 0, 90]);
+  const l3 = await ok(send(12), 'load 3');
+  await ok(call(app, 'POST', `${S}/loads/${l3.id}/accept`, TA, {}), 'accept');
+  const l4 = await ok(send(0), 'no crates');
+  await ok(call(app, 'POST', `${S}/loads/${l4.id}/accept`, TA, {}), 'accept 0');
+  assert.deepEqual(await nums(), [78, 0, 12, 90]);
+  assert.equal((await ok(call(app, 'GET', `${S}/my`, TA), 'my')).crates, 12);
+  assert.equal((await ok(call(app, 'GET', `${S}/agents`, b), 'agents')).find((x) => x.id === a1).crates, 12);
+  assert.match((await ok(call(app, 'GET', `${S}/print/loading?agentId=${a1}&loadId=${l3.id}&what=summary`, TK), 'print')).html, /Savat \(narxsiz\)<\/span><b>12 ta/);
+  // a return: required too, not more than held; the crates alone have no documents
+  await bad(back({ lines: [{ productId: p[0], qty: 1 }] }), /avat son/);
+  await bad(back({ lines: [], crates: 13 }), /Sizda 12 ta/);
+  await bad(back({ lines: [], crates: 0 }), /kiriting/);
+  const m0 = money();
+  const r1 = await ok(back({ lines: [], crates: 5 }), 'crates alone');
+  assert.deepEqual([r1.status, r1.doc_ids.length, r1.crates], ['sent', 0, 5]);
+  await ok(call(app, 'POST', `${S}/returns/${r1.id}/reject`, TK, { reason: 'x' }), 'rejected');
+  assert.deepEqual(await nums(), [78, 0, 12, 90]);
+  const r2 = await ok(back({ lines: [], crates: 5 }), 'again');
+  assert.equal((await ok(call(app, 'POST', `${S}/returns/${r2.id}/accept`, TK, {}), 'accepted')).status, 'accepted');
+  assert.equal(money(), m0);
+  assert.deepEqual(await nums(), [83, 0, 7, 90]);
+  const r3 = await ok(back({ lines: [{ productId: p[0], qty: 2 }], crates: 7 }), 'goods and crates');
+  await ok(call(app, 'POST', `${S}/returns/${r3.id}/accept`, TK, {}), 'one accept');
+  assert.deepEqual(await nums(), [90, 0, 0, 90]);
+  // from the warehouse's own list: the whole load / return with its crates and the debt
+  const l5 = await ok(send(4), 'load 5');
+  assert.equal((await call(app, 'POST', `/api/erp/docs/${l5.doc_ids[0]}/reject`, TK, { reason: 'x' })).status, 403);
+  await ok(call(app, 'POST', `${S}/loads/${l5.id}/accept`, TA, {}), 'accept 5');
+  const owed = () => db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'agent' AND party_id = ?").get(a1).a;
+  const o1 = owed();
+  const r4 = await ok(back({ lines: [{ productId: p[0], qty: 5 }], crates: 4 }), 'return 4');
+  await ok(call(app, 'POST', `/api/erp/docs/${r4.doc_ids[0]}/accept`, b, {}), 'accepted from the documents');
+  assert.ok(owed() < o1, 'the debt goes down');
+  assert.equal(db.prepare('SELECT status FROM sales_evenings WHERE id = ?').get(r4.id).status, 'accepted');
+  assert.deepEqual(await nums(), [90, 0, 0, 90]);
+  // the agent sees only their own moves; the section is not theirs
+  assert.ok((await ok(call(app, 'GET', `${S}/my/crates`, TA), 'mine')).history.every((x) => x.agent_id === a1));
+  assert.equal((await call(app, 'GET', `${S}/crates`, TA)).status, 403);
+  assert.equal((await call(app, 'POST', `${S}/crates/move`, TA, { kind: 'in', qty: 1 })).status, 403);
 });

@@ -269,7 +269,7 @@ export function agentBoard(db, userId) {
   return {
     today, settings: s, defaultDate: addDays(today, s.next_order_days), minDate: addDays(today, s.next_order_days), products,
     perms: rules.perms, return_limit_off: rules.return_limit_off, open_visits: ad.open_visits,
-    vehicle: ad.vehicle, skipReasons: ad.skipReasons, cash: ad.cash, returns: ad.returns, handovers: ad.handovers,
+    vehicle: ad.vehicle, skipReasons: ad.skipReasons, cash: ad.cash, returns: ad.returns, handovers: ad.handovers, crates: ad.crates,
     shops: shops.map((x) => ({ ...x, orders: open.filter((o) => o.customer_id === x.id),
       // only what is on sale for this shop (its price type) — the rest is not offered
       prices: Object.fromEntries(pricesFor(db, { customerId: x.id })),

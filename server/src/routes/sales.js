@@ -1,6 +1,7 @@
 // Sales API (Yaya 2.0, stage 11), under /api/erp/sales: shops and their types,
 // vehicles, agents, selling prices and the sales settings (part 11.1).
 import { counterpartyProfile } from '../erp/cpprofile.js';
+import { agentCrates, crateHistory, crateMove, crateSummary } from '../erp/crates.js';
 import { hideStock } from '../erp/keepers.js';
 import { audit } from '../db/index.js';
 import { makeGuard } from '../auth.js';
@@ -187,7 +188,7 @@ export default async function salesRoutes(app, { db }) {
   app.get('/loads', need(...LOADER, 'sales.view'), async (req) => listLoads(db, { day: req.query.day, agentId: req.query.agentId }));
   app.post('/loads', need(...LOADER), async (req, reply) => run(reply, () => {
     const l = sendLoad(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
-    log(req, 'load.send', { id: l.id, number: l.number, agent: l.agent, total: l.total });
+    log(req, 'load.send', { id: l.id, number: l.number, agent: l.agent, total: l.total, crates: l.crates });
     return l;
   }));
   app.post('/loads/:id/cancel', need(...LOADER), async (req, reply) => run(reply, () => {
@@ -208,6 +209,15 @@ export default async function salesRoutes(app, { db }) {
     log(req, 'load.reject', { id: l.id, number: l.number, reason: req.body?.reason });
     return l;
   }));
+  // ---------------------------------------------------------------- crates (savat): a count only
+  app.get('/crates', need(...LOADER, 'sales.view'), async () => ({ ...crateSummary(db), history: crateHistory(db) }));
+  app.get('/crates/agent/:id', need(...LOADER, 'sales.view'), async (req) => ({ crates: agentCrates(db, Number(req.params.id)), history: crateHistory(db, { agentId: req.params.id }) }));
+  app.post('/crates/move', need(...LOADER), async (req, reply) => run(reply, () => {
+    const s = crateMove(db, req.body ?? {}, req.actor);
+    log(req, 'crates.move', { kind: req.body?.kind, qty: req.body?.qty, note: req.body?.note });
+    return s;
+  }));
+  app.get('/my/crates', need('sales.agent'), async (req) => ({ crates: agentCrates(db, req.me.id), history: crateHistory(db, { agentId: req.me.id, limit: 50 }) }));
   // ---------------------------------------------------------------- visits (11.4)
   app.post('/visits', need('sales.agent', 'sales.manage'), async (req, reply) => run(reply, () => {
     const v = saveVisit(db, req.body ?? {}, agentBy(req));

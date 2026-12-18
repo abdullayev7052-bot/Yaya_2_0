@@ -791,6 +791,16 @@ CREATE TABLE IF NOT EXISTS shop_prices (
   updated_by TEXT,
   PRIMARY KEY (customer_id, product_id)
 );
+-- New crates into the warehouse ('in') and lost / broken ones written off ('out'); loads and
+-- returns carry their own crate numbers (sales_loads.crates, sales_evenings.crates).
+CREATE TABLE IF NOT EXISTS crate_moves (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('in','out')),
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  note TEXT,
+  at TEXT NOT NULL,
+  by TEXT
+);
 -- The agent's own standard 2-narx (for themself and their shops, inside the range); none = the company's.
 CREATE TABLE IF NOT EXISTS agent_std_prices (
   agent_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -953,6 +963,8 @@ export function setupErp(db, addColumn) {
   addColumn('cash_types', 'pnl', 'INTEGER NOT NULL DEFAULT 1');
   // a Chiqim type the agent may write an expense with
   addColumn('cash_types', 'agent', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('sales_loads', 'crates', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('sales_evenings', 'crates', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('recipes', 'suggest', 'INTEGER NOT NULL DEFAULT 1');
   addColumn('plans', 'suggest', 'INTEGER NOT NULL DEFAULT 1');
   addColumn('recipe_rates', 'wage_type_id', 'INTEGER REFERENCES wage_types(id)');

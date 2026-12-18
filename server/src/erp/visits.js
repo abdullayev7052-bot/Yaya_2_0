@@ -14,6 +14,7 @@
 // - no visit: a reason; its order is cancelled and its goods in the vehicle become Yangi;
 // - cancelling a finished visit: the agent (with the permission) until goods are sent back to
 //   the warehouse, afterwards only the leader.
+import { agentCrates } from './crates.js';
 import { randomUUID } from 'node:crypto';
 import { StockError, getDoc, r3 } from './stock.js';
 import { agentMay, agentSettings, ensureAgentCashbox, salesSettings, shopBalance } from './sales.js';
@@ -198,5 +199,6 @@ export function agentDay(db, agentId) {
     // today's returns to the warehouse and cash hand-overs (their status), newest first
     returns: listReturns(db, { agentId }).filter((r) => r.status === 'sent' || r.day === day).slice(0, 5),
     handovers: listHandovers(db, { agentId }).filter((h) => h.status === 'sent' || h.day === day).slice(0, 10),
+    crates: agentCrates(db, agentId),
   };
 }
