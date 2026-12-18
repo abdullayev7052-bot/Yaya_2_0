@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 // Server the app talks to. Can be overridden at build time (YAYA_API_URL) or on
 // the phone itself (tap the logo/name 5 times on the login screen).
@@ -9,7 +9,28 @@ const DEFAULT_API_URL = 'https://yaya2-production.up.railway.app';
 const BRAND_ICON = './assets/brand-icon.png';
 const BRAND_FG = './assets/brand-foreground.png';
 
-export default ({ config }) => {
+// Yaya Agent (EXPO_PUBLIC_VARIANT=agent): the same project, its own name, package, version
+// (agent.json) and native parts. Those parts (agent.json "dependencies") are installed only by
+// .github/workflows/android-agent.yml, so the Yaya 2.0 build does not change because of them.
+const agentApp = (config) => {
+  const a = JSON.parse(readFileSync('./agent.json', 'utf8'));
+  const here = "Marshrutdagi do'konlargacha masofani ko'rsatish va do'kon joyini belgilash uchun joylashuv kerak.";
+  const native = existsSync('./node_modules/expo-notifications');
+  return {
+    ...config, name: 'Yaya Agent', slug: 'yaya-agent', version: a.version,
+    ios: { ...config.ios, bundleIdentifier: 'uz.yaya2.agent', infoPlist: { NSLocationWhenInUseUsageDescription: here } },
+    android: { ...config.android, package: 'uz.yaya2.agent', versionCode: a.versionCode },
+    plugins: [
+      ...config.plugins.filter((p) => ![].concat(p)[0].match(/expo-location|local-authentication/)),
+      ['expo-location', { locationWhenInUsePermission: here, isAndroidBackgroundLocationEnabled: false }],
+      ...(native ? ['expo-notifications', 'expo-background-task', ['expo-image-picker', { photosPermission: "Do'kon rasmini tanlash uchun", cameraPermission: false, microphonePermission: false }]] : []),
+    ],
+    experiments: { ...config.experiments, baseUrl: '/agent' },
+  };
+};
+
+export default ({ config: yaya }) => {
+  const config = process.env.EXPO_PUBLIC_VARIANT === 'agent' ? agentApp(yaya) : yaya;
   const branded = existsSync(BRAND_ICON) && existsSync(BRAND_FG);
   return {
     ...config,

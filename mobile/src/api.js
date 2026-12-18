@@ -276,6 +276,7 @@ export function setThemePref(mode) {
 }
 export const applySavedTheme = () => setTheme(getThemePref());
 
+export const request = (method, path, body, opts) => call(method, path, body, opts); // the Yaya Agent app (src/agent)
 export const admin = (method, path, body) => call(method, '/api/admin' + path, body);
 export const mobile = (method, path, body) => call(method, '/api/mobile' + path, body);
 // Warehouse (Yaya 2.0). Pass { idempotent: true } for document posts that carry a uuid.

@@ -142,7 +142,7 @@ Sotilmagan mahsulot "Yangi", do'kondan qaytgan mahsulot (tashrifda ham, oddiy qa
 3. ✅ (2026-12-17) Server va panel: kompaniya–agent hisobi 1-narxda (`agentacc.js`), do'kon narxlari (`prices.js`, `shop_prices`).
 4. ✅ (2026-12-17) Panel: buyurtmalarni tasdiqlash, agent ruxsatlari, amallar tarixi, borilmagan do'konlar (`admin/sales.js`).
    ✅ Desktop ilova: Tasdiqlash va Yuklama (`mobile/src/screens/OrderConfirm.js`, `Loading.js`). Telefonga keyingi APK bilan, APK eng oxirida.
-5. Yaya Agent ilovasi (konstruktor bo'yicha), keyin APK.
+5. ✅ Yaya Agent ilovasi (2026-12-18, 1.0.0).
 
 Ekranlar: "Yaya Agent konstruktor" artifacti.
 
@@ -199,6 +199,15 @@ Mashinadagi mahsulot kompaniya qoldig'i qiymatiga, do'konlar qarzi kompaniya bal
 - **Narx**: sotuv va qaytarish qatorida `price` — agent ko'rgan narx. Panelda narx o'zgargan bo'lsa ham, oraliq ichida bo'lsa, shu narx qoladi; oraliqdan chiqqan bo'lsa, amal rad etiladi.
 - Ma'lum cheklov: buyurtmani oflayn bekor qilishda "qulf soati" so'rov yetib kelgan paytga qarab tekshiriladi.
 
+### Ilova qanday qurilgan (2026-12-18)
+
+- Kodi `mobile/src/agent/`, Yaya 2.0 bilan bitta loyihada. Qaysi ilova yig'ilishini `EXPO_PUBLIC_VARIANT=agent` belgilaydi (`mobile/index.js`, `mobile/app.config.js`).
+- Versiyasi va o'ziga xos native paketlari `mobile/agent.json` da. `versionCode` oshirilib push qilinsa, APK o'zi yig'iladi (GitHub Actions → Yaya Agent APK). Yaya 2.0 APK bunga bog'liq emas.
+- Brauzerda: `/agent/` (bildirishnomasiz). Bitta hisob bitta qurilmada ochiladi; ikkinchisi uchun admin qo'shimcha joy beradi.
+- Ma'lumot bitta so'rovda keladi (`GET /api/erp/sales/my/sync`), ustiga telefondagi yuborilmagan amallar qo'shib hisoblanadi.
+- **Bildirishnomalar Google'siz:** ilova ochiq bo'lsa har 30 soniyada, yopiq bo'lsa Android ruxsat bergan paytda (odatda 15 daqiqa atrofida, batareya tejalsa kechroq) serverdan so'raydi. Ilova majburan to'xtatilsa (Force stop), qayta ochilguncha kelmaydi.
+- **Amal tafsiloti:** tarixdagi yozuv bosilganda do'kon, vaqt, mahsulotlar (soni × narxi = summa), to'lov usuli, izoh, oldingi va keyingi qarz ko'rinadi; "Bekor qilish" ruxsat bo'lsa shu yerda.
+
 ## Qoidalar (kompaniya belgilaydi)
 
 - **Qaytarish limiti** — do'kondan limitdan oshiq qaytarish olinmaydi; har agentga "limitni ochish / yopish" ruxsati (Agent → Agent ruxsatlari).
@@ -226,7 +235,7 @@ Do'konlarning hozirgi qarzi do'kon–agent balansi bo'lib qoladi.
 4. ✅ (2026-12-17) Kompaniya ↔ agent hujjatlari: agentga sotuv, agentdan qaytarish, agent to'lovi; agent tasdig'i; agent xarajati. ⏳ Keyinroq: agent qarz limiti ogohlantirishi (limit saqlanadi, ogohlantirish yo'q).
 5. ✅ (2026-12-17) Agentning ichki hisobi: ombor, kassa, do'kon balanslari; naqdsiz to'lov kompaniya kassasiga. agentning o'z foydasi (ilovadagi "Foyda") — server qismi tayyor, ekrani ilova bilan.
 6. ✅ (2026-12-17) Agentning do'kon narxlari, qaytarish limitlari. ⏳ Buyurtma tavsiyalari (kutishda).
-7. ⏳ **Yaya Agent** ilovasi — alohida build.
+7. ✅ (2026-12-18) **Yaya Agent** ilovasi — alohida build.
 8. ⏳ Panel: agentlar nazorati, hisobotlar, rejalar bilan bog'lanish.
 9. ⏳ O'tish kuni migratsiyasi.
 

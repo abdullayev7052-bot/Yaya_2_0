@@ -20,6 +20,8 @@ import { addCompression } from './compress.js';
 const ADMIN_DIR = fileURLToPath(new URL('../../admin', import.meta.url));
 // Web build of the mobile app (same code as the APK), used to test from a laptop.
 const WEBAPP_DIR = process.env.WEBAPP_DIR ?? fileURLToPath(new URL('../../mobile/dist', import.meta.url));
+// Web build of the Yaya Agent app (the same project, another variant): tried in the browser.
+const AGENTAPP_DIR = process.env.AGENTAPP_DIR ?? fileURLToPath(new URL('../../mobile/dist-agent', import.meta.url));
 // Windows desktop app (desktop/build.ps1): Yaya.exe and version.json, which the installed
 // apps ask for to show "Yangilash".
 const DESKTOP_DIR = process.env.DESKTOP_DIR ?? fileURLToPath(new URL('../../desktop/release', import.meta.url));
@@ -68,10 +70,11 @@ export function buildApp({ db, jwtSecret, logger = false, rateLimit = true }) {
   app.register(kioskRoutes, { prefix: '/api/kiosk', db });
   app.register(reportsRoutes, { prefix: '/api/erp/reports', db });
   app.register(fastifyStatic, { root: ADMIN_DIR, prefix: '/admin/' });
-  if (existsSync(WEBAPP_DIR)) {
+  for (const [root, prefix] of [[WEBAPP_DIR, '/app/'], [AGENTAPP_DIR, '/agent/']]) {
+    if (!existsSync(root)) continue;
     // the app's bundles and assets carry a hash in their name: kept for a year; the page
     // itself and the service worker are always asked again
-    app.register(fastifyStatic, { root: WEBAPP_DIR, prefix: '/app/', decorateReply: false, cacheControl: false,
+    app.register(fastifyStatic, { root, prefix, decorateReply: false, cacheControl: false,
       setHeaders: (res, path) => {
         const p = path.split('\\').join('/');
         res.setHeader('Cache-Control', p.includes('/_expo/') || p.includes('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache');

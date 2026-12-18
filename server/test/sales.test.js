@@ -1197,3 +1197,29 @@ test('work sent late from the phone: one action once, removed actions never arri
   db.prepare('UPDATE agent_prices SET min_price = 9000, max_price = 12000').run();
   await bad(act({ kind: 'sale', customerId: shops[0], lines: [{ productId: p[0], qty: 1, price: 100 }] }), /ruxsat etilmagan/);
 });
+
+test('the Yaya Agent app: one answer with everything, never the price range; notices of what the company decided', async () => {
+  const { app, b, ok, TA, TK, p, shops, order, load, a1 } = await world();
+  const S = '/api/erp/sales';
+  const sync = () => ok(call(app, 'GET', `${S}/my/sync`, TA), 'sync');
+  const notes = async () => (await ok(call(app, 'GET', `${S}/my/notices`, TA), 'notices')).notices.map((n) => [n.title, n.go]);
+  assert.equal((await call(app, 'GET', `${S}/my/sync`, TK)).status, 403);
+  assert.deepEqual(await notes(), []);
+  await ok(order(shops[0], 5, TK, { confirm: true }), 'A');
+  const l = await ok(call(app, 'POST', `${S}/loads`, TK, { agentId: a1, crates: 3, lines: [{ productId: p[0], orderQty: 5, reserveQty: 10 }] }), 'load');
+  const s0 = await sync();
+  assert.deepEqual([s0.loads.map((x) => x.id), s0.notices.map((n) => n.title)], [[l.id], ['Yuklama keldi']]);
+  assert.ok(!/min_price|max_price|"min":|company_standard|"cogs"/.test(JSON.stringify(s0)), 'no range and no cost');
+  await ok(call(app, 'POST', `${S}/loads/${l.id}/accept`, TA, {}), 'accept');
+  assert.deepEqual(await notes(), [], 'a load the agent has answered is no news');
+  await ok(call(app, 'POST', `${S}/actions`, TA, { uuid: 'x1', kind: 'sale', customerId: shops[1], lines: [{ productId: p[0], qty: 2 }] }), 'sale');
+  await ok(call(app, 'POST', `${S}/actions`, TA, { uuid: 'x2', kind: 'payment', customerId: shops[1], payment: { cash: 15000 } }), 'pay');
+  const h = await ok(call(app, 'POST', `${S}/my/cash`, TA, { uuid: 'h1', amount: 9000 }), 'cash');
+  assert.deepEqual(await notes(), [], 'waiting: nothing to tell');
+  await ok(call(app, 'POST', `${S}/handovers/${h.id}/reject`, b, { reason: "Pul kam" }), 'reject');
+  const n = (await ok(call(app, 'GET', `${S}/my/notices`, TA), 'n')).notices[0];
+  assert.deepEqual([n.title, n.text, n.go], ['Pul qabul qilinmadi', "9 000 so'm: Pul kam", 'cash']);
+  const s1 = await sync();
+  assert.deepEqual(s1.history.filter((x) => x.kind === 'sale').map((x) => [x.sum, x.lines[0].qty, x.lines[0].price]), [[20000, 2, 10000]]);
+  assert.equal(s1.stock.clean[0].free, 8);
+});

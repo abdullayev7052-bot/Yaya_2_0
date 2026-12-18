@@ -2,6 +2,14 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent ilovasi 1.0.0 (1), 2026-12-18
+- Yangi alohida ilova: "Yaya Agent" (`uz.yaya2.agent`), logotipi kompaniyaniki. Yaya 2.0 bilan bitta telefonda yonma-yon turadi. Brauzerda sinash: `/agent/`.
+- Bo'limlar: Asosiy, Marshrut va tashrif, Do'konlar, Savdo, Kassa, Profil; yuklama, qaytarish, akt-sverka, narxlar, hisobot, sozlama (kirill / lotin, matn kattaligi, bo'limlar tartibi).
+- Internetsiz ishlaydi: amallar telefonda saqlanadi, internet kelganda navbati bilan o'zi yuboriladi ("Sinxronlash" ekrani).
+- Bildirishnomalar Google'siz: yuklama keldi, pul / xarajat / qaytarish qabul yoki rad qilindi.
+- Amallar tarixidagi har bir yozuv bosilsa, o'sha sotuv, qaytarish, to'lov, buyurtma yoki tashrifning tafsilotlari ochiladi.
+- Server: `/my/sync` (ilovaga kerakli hammasi bitta javobda) va `/my/notices`.
+
 ## Agent ilovasi oflayn ishlashi uchun server himoyasi, 2026-12-18
 - Har bir amalning o'z raqami bor: internet uzilib qayta yuborilsa ham ikki marta yozilmaydi. Telefonda bekor qilingan amalning kechikkan nusxasi qabul qilinmaydi.
 - Kech yetib kelgan amal o'z vaqti bilan yoziladi (3 kungacha), agent ko'rgan narx oraliq ichida bo'lsa saqlanadi.

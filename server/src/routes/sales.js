@@ -7,6 +7,7 @@ import { audit } from '../db/index.js';
 import { makeGuard } from '../auth.js';
 import { StockError } from '../erp/stock.js';
 import { addAgentOps } from '../erp/agentops.js';
+import { agentNotices, agentSync } from '../erp/agentsync.js';
 import {
   AGENT_RULES, SALES_SETTINGS, agentSettings, assignShops, deleteRegion, deleteShop, deleteShopType, importShops, listAgents, listRegions, listShopTypes, listShops, listVehicles, moveRegion,
   agentAddShop, agentEditShop, agentMay, salesOverview, salesSettings, saveAgentSettings, saveRegion, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
@@ -180,6 +181,9 @@ export default async function salesRoutes(app, { db }) {
   }));
   // the agent's phone: my shops, their orders, what can be ordered
   app.get('/my', need('sales.agent'), async (req) => agentBoard(db, req.me.id));
+  // the Yaya Agent app: all its screens in one answer; the notices for the phone's notifications
+  app.get('/my/sync', need('sales.agent'), async (req) => agentSync(db, req.me, req.actor));
+  app.get('/my/notices', need('sales.agent'), async (req) => ({ notices: agentNotices(db, req.me.id) }));
   // an action the agent removes on the phone before it was seen to arrive
   app.post('/my/ops/void', need('sales.agent'), async (req, reply) => run(reply, () => {
     const r = ops.voidOp(req.me.id, req.body?.id);

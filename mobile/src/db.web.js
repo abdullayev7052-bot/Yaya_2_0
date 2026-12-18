@@ -2,7 +2,7 @@
 // backed by localStorage, so the admin panel can run the real app UI for testing.
 // The phone build always uses the SQLite version in db.js.
 
-const PREFIX = 'yaya_test_';
+const PREFIX = process.env.EXPO_PUBLIC_VARIANT === 'agent' ? 'yaya_agent_' : 'yaya_test_';
 // Parsed values stay in memory: localStorage is read (and JSON parsed) once per key, not on
 // every call — the screens ask for the session / permissions many times per render, and on
 // the desktop app that re-parsing made everything slow.

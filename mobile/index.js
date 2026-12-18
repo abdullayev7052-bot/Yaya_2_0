@@ -1,8 +1,6 @@
 import { registerRootComponent } from 'expo';
 
-import App from './App';
-
-// registerRootComponent calls AppRegistry.registerComponent('main', () => App);
-// It also ensures that whether you load the app in Expo Go or in a native build,
-// the environment is set up appropriately
-registerRootComponent(App);
+// Two apps from one project: Yaya 2.0 and, built with EXPO_PUBLIC_VARIANT=agent, Yaya Agent
+// (src/agent). Only the chosen one gets into a build.
+if (process.env.EXPO_PUBLIC_VARIANT === 'agent') registerRootComponent(require('./src/agent/App').default);
+else registerRootComponent(require('./App').default);

@@ -1,0 +1,116 @@
+name: Yaya Agent APK
+
+# The agents' app (mobile/src/agent): the same project as Yaya 2.0, another variant. Runs by hand
+# and by itself when "versionCode" in mobile/agent.json is raised (or this file changes).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['mobile/agent.json', '.github/workflows/android-agent.yml']
+
+concurrency:
+  group: android-agent-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      EXPO_PUBLIC_VARIANT: agent
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - run: npm ci
+
+      # the native parts only this app has; written into package.json of this build only, because
+      # Expo links the native modules that package.json names
+      - name: Add the agent app's own packages
+        run: npm install --save-exact --no-audit --no-fund $(node -p "Object.entries(require('./agent.json').dependencies).map(([n, v]) => n + '@' + v).join(' ')")
+
+      # The logo uploaded in the admin panel is the app's face: the launcher icon and the
+      # adaptive-icon foreground (mobile/app.config.js uses assets/brand-icon.png and
+      # assets/brand-foreground.png when they exist). The copies kept in the repo are
+      # refreshed here from the panel, so a new logo needs no code change. Adaptive icons
+      # crop the edges, so the foreground keeps a safe-zone margin.
+      - name: Use company logo as app icon
+        env:
+          VAR_URL: ${{ vars.YAYA_API_URL }}
+          PROD_URL: https://yaya2-production.up.railway.app
+        run: |
+          command -v convert >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
+          # The same push redeploys the server on Railway, so it can be down for a minute or
+          # two: keep retrying for ~4 minutes, and fall back to the production address when a
+          # custom YAYA_API_URL does not answer. Each try is logged (URL, HTTP code, size).
+          got=
+          for base in "$VAR_URL" "$PROD_URL"; do
+            [ -n "$base" ] || continue
+            url="${base%/}/api/public/logo.png"
+            rm -f logo.png
+            code=$(curl -sSL --retry 16 --retry-delay 15 --retry-all-errors --max-time 30 -o logo.png -w '%{http_code}' "$url" || true)
+            size=$(stat -c %s logo.png 2>/dev/null || echo 0)
+            magic=$(head -c 8 logo.png 2>/dev/null | od -An -tx1 | tr -d ' \n')
+            echo "$url -> HTTP $code, $size bytes, header $magic"
+            if [ "$code" = 200 ] && [ "$magic" = 89504e470d0a1a0a ]; then got=1; break; fi
+          done
+          if [ -n "$got" ]; then
+            convert logo.png -resize 896x896 -gravity center -background white -extent 1024x1024 -flatten assets/brand-icon.png
+            convert logo.png -resize 620x620 -gravity center -background none -extent 1024x1024 assets/brand-foreground.png
+            echo "Company logo from the panel applied as the app icon"
+          elif [ -f assets/brand-icon.png ] && [ -f assets/brand-foreground.png ]; then
+            echo "::warning::Could not fetch the panel logo; using the copy kept in the repo"
+          else
+            echo "::error::No company logo (panel or repo)"; exit 1
+          fi
+          file assets/brand-icon.png assets/brand-foreground.png
+
+      - name: Generate native Android project
+        run: npx expo prebuild --platform android --no-install
+        env:
+          YAYA_API_URL: ${{ vars.YAYA_API_URL }}
+
+      - name: Build release APK
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease --no-daemon -Dorg.gradle.jvmargs=-Xmx4g
+
+      # The APK must always be signed with the SAME key, otherwise Android refuses
+      # to update the app and the only way out is uninstalling (which wipes unsent data).
+      - name: Sign with Yaya release key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is not set; APK is signed with the public debug key. Do not give this build to collectors."
+            cp "$APK" yaya-agent.apk
+            exit 0
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > release.jks
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$BT/apksigner" sign --ks release.jks --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD --out yaya-agent.apk "$APK"
+          "$BT/apksigner" verify --print-certs yaya-agent.apk
+          rm release.jks
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yaya-agent-apk-${{ github.run_number }}
+          path: mobile/yaya-agent.apk
+          retention-days: 30
