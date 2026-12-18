@@ -14,9 +14,9 @@ import { randomUUID } from 'node:crypto';
 import { crateCount } from './crates.js';
 import { StockError, cancelDocTx, createDoc, getDoc, placeOf, postDoc, productBalance, r3, rejectDoc } from './stock.js';
 import { getSetting, setSetting } from '../settings.js';
-import { priceFor, shopBalance } from './sales.js';
+import { priceFor, salesSettings, shopBalance } from './sales.js';
 import { boxOf, boxText } from './box.js';
-import { freeStock, inLoad, warehouseBand } from './band.js';
+import { IN_LOAD, freeStock, inLoad, warehouseBand } from './band.js';
 import { bookAgentDoc, needPrice1, price1 } from './agentacc.js';
 
 const fail = (msg) => { throw new StockError(msg); };
@@ -71,17 +71,19 @@ export function loadingSheet(db, { day, agentId }) {
     return { ...t, box: bx(db.prepare('SELECT box_qty FROM products WHERE id = ?').get(t.product_id)?.box_qty), loaded: loaded.get(t.product_id) ?? 0,
       warehouse_id: wh, stock: wh ? r3(productBalance(db, { warehouseId: wh }, t.product_id)) : null, free: Math.max(0, free(t.product_id)) };
   }).sort((a, b) => a.product.localeCompare(b.product));
-  return { day, agent, vehicle: vehicle && { id: vehicle.id, name: vehicle.name, plate: vehicle.plate }, shops, waiting: shops.filter((x) => x.status === 'new' && !x.confirmed).length, totals, loads };
+  return { day, agent, receipts: !!salesSettings(db).load_receipts, vehicle: vehicle && { id: vehicle.id, name: vehicle.name, plate: vehicle.plate }, shops, waiting: shops.filter((x) => x.status === 'new' && !x.confirmed).length, totals, loads };
 }
 
 // Every agent with orders (or loads) on a day: for the storekeeper's list.
 export function loadingDay(db, day) {
-  const rows = db.prepare(`SELECT c.agent_id AS id, COALESCE(u.name, u.login) AS name, COUNT(DISTINCT o.id) AS shops, ROUND(SUM(l.qty), 3) AS qty
+  const rows = db.prepare(`SELECT c.agent_id AS id, COALESCE(u.name, u.login) AS name, COUNT(DISTINCT o.id) AS shops, ROUND(SUM(l.qty), 3) AS qty,
+      COUNT(DISTINCT CASE WHEN o.status = 'new' AND o.confirmed_at IS NULL THEN o.id END) AS unconfirmed,
+      COUNT(DISTINCT CASE WHEN o.status = 'new' AND o.confirmed_at IS NOT NULL AND NOT ${IN_LOAD} THEN o.id END) AS to_load
     FROM sales_orders o JOIN customers c ON c.id = o.customer_id JOIN sales_order_lines l ON l.order_id = o.id LEFT JOIN users u ON u.id = c.agent_id
     WHERE o.delivery_date = ? AND o.status <> 'cancelled' AND c.agent_id IS NOT NULL GROUP BY c.agent_id`).all(day);
   const ids = new Set(rows.map((r) => r.id));
   for (const r of db.prepare('SELECT DISTINCT agent_id AS id FROM sales_loads WHERE day = ?').all(day)) {
-    if (!ids.has(r.id)) rows.push({ id: r.id, name: db.prepare('SELECT COALESCE(name, login) n FROM users WHERE id = ?').get(r.id)?.n, shops: 0, qty: 0 });
+    if (!ids.has(r.id)) rows.push({ id: r.id, name: db.prepare('SELECT COALESCE(name, login) n FROM users WHERE id = ?').get(r.id)?.n, shops: 0, qty: 0, unconfirmed: 0, to_load: 0 });
   }
   return rows.map((r) => {
     const loads = listLoads(db, { day, agentId: r.id });

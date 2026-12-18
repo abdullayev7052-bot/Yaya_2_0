@@ -148,6 +148,11 @@ export function decideReturn(db, id, accept, reason, { actor }) {
 
 // ---------------------------------------------------------------- cash hand-over
 const handRow = (db, h) => ({ ...h, agent: userName(db, h.agent_id) });
+// Of a day, and whatever was sent earlier and still waits: it must not vanish at midnight.
+const withWaiting = (list, db, { day, agentId }) => {
+  const now = list(db, { day, agentId });
+  return [...now, ...list(db, { agentId, status: 'sent' }).filter((x) => x.day < day && !now.some((y) => y.id === x.id))];
+};
 export const listHandovers = (db, { day, agentId, status } = {}) => {
   const where = []; const args = [];
   if (day) { where.push('day = ?'); args.push(day); }
@@ -259,7 +264,7 @@ export function eveningSheet(db, { agentId, day }) {
     else for (const k of ['cash', 'card', 'bank']) done[k] = (done[k] ?? 0) + (m[k] ?? 0);
   }
   const free = v ? vehicleFree(db, v, agentId) : null;
-  const handovers = listHandovers(db, { day: d, agentId });
+  const handovers = withWaiting(listHandovers, db, { day: d, agentId });
   const expenses = listExpenses(db, { agentId, from: d, to: d, waiting: true });
   const takes = listProfitTakes(db, { agentId, from: d, to: d });
   const ret = returnsWarehouse(db);
@@ -275,7 +280,7 @@ export function eveningSheet(db, { agentId, day }) {
     profit: profitState(db, agentId), takes,
     open_visits: openVisits(db, { agentId, day: d }).map((o) => ({ order_id: o.id, customer_id: o.customer_id, shop: o.shop, day: o.delivery_date })),
     cash: cashBalance(db, box), cash_pending: pendingCash(db, agentId), expense_pending: pendingExpense(db, agentId), expenses,
-    returns: listReturns(db, { day: d, agentId }), handovers,
+    returns: withWaiting(listReturns, db, { day: d, agentId }), handovers,
     // crates in the vehicle (only a count, never money)
     crates: agentCrates(db, agentId),
   };
@@ -291,7 +296,8 @@ export function eveningDay(db, day) {
     const s = eveningSheet(db, { agentId: id, day: d });
     return { id, name: s.agent.name, vehicle: s.vehicle?.name ?? null, ...s.day_figures, cash_now: s.cash, cash_pending: s.cash_pending, expense_pending: s.expense_pending,
       left_clean: r3(s.clean.reduce((a, r) => a + r.qty, 0)), left_expired: r3(s.expired.reduce((a, r) => a + r.qty, 0)),
-      return_status: s.returns[0]?.status ?? null, crates: s.crates };
+      return_status: s.returns[0]?.status ?? null, crates: s.crates, open_visits: s.open_visits.length,
+      return_waiting: s.returns.filter((x) => x.status === 'sent').map((x) => ({ id: x.id, number: x.number, day: x.day, qty: r3(x.lines.reduce((a, l) => a + l.qty, 0)), crates: x.crates ?? 0 })) };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 

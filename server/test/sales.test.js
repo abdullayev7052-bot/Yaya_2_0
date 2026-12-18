@@ -542,6 +542,8 @@ test('confirmation: the oldest orders first, a short one waits, its goods are ke
   const seen = (await ok(call(app, 'GET', '/api/erp/stock', b), 'stock')).rows.filter((r) => r.band);
   assert.deepEqual(seen.map((r) => [r.product, r.qty, r.band]), [['Qatiq', 30, 20]]);
   assert.match((await ok(call(app, 'GET', '/api/mobile/today', TK), 'today')).tasks.find((t) => t.go === 'orders').title, /^1 ta buyurtma/);
+  const row = async () => (await ok(call(app, 'GET', `/api/erp/sales/loading?day=${today}`, TK), 'day')).agents.find((x) => x.id === a1);
+  assert.deepEqual([(await row()).to_load, (await row()).unconfirmed], [2, 1]);
   // the till sells only the free 10
   await bad(call(app, 'POST', '/api/erp/sales/pos/sale', b, { uuid: 'p1', lines: [{ productId: p[0], qty: 11 }], payments: [{ method: 'cash', amount: 110000 }] }), /band/);
   await ok(call(app, 'POST', '/api/erp/sales/pos/sale', b, { uuid: 'p2', lines: [{ productId: p[0], qty: 4 }], payments: [{ method: 'cash', amount: 40000 }] }), 'pos');
@@ -1080,6 +1082,31 @@ test('crates: a required count on loads and returns, taken with the goods, in th
   assert.ok((await ok(call(app, 'GET', `${S}/my/crates`, TA), 'mine')).history.every((x) => x.agent_id === a1));
   assert.equal((await call(app, 'GET', `${S}/crates`, TA)).status, 403);
   assert.equal((await call(app, 'POST', `${S}/crates/move`, TA, { kind: 'in', qty: 1 })).status, 403);
+});
+
+test('a return sent yesterday still waits today and is on the first screen once; load receipts are switched off in the settings', async () => {
+  const { app, b, db, ok, a1, TA, TK, p, today } = await world();
+  const S = '/api/erp/sales';
+  const l = await ok(call(app, 'POST', `${S}/loads`, TK, { agentId: a1, lines: [{ productId: p[0], reserveQty: 5 }], crates: 3 }), 'load');
+  await ok(call(app, 'POST', `${S}/loads/${l.id}/accept`, TA, {}), 'accept');
+  const r = await ok(call(app, 'POST', `${S}/my/return`, TA, { crates: 3 }), 'return');
+  const id = db.prepare('SELECT MAX(id) id FROM sales_evenings').get().id;
+  const before = new Date(Date.parse(today) - 864e5).toISOString().slice(0, 10);
+  db.prepare('UPDATE sales_evenings SET day = ? WHERE id = ?').run(before, id);
+  const sheet = () => ok(call(app, 'GET', `${S}/evening/${a1}?day=${today}`, TK), 'sheet');
+  assert.deepEqual((await sheet()).returns.map((x) => [x.id, x.status, x.day, x.crates]), [[id, 'sent', before, 3]]);
+  const row = (await ok(call(app, 'GET', `${S}/evening?day=${today}`, TK), 'day')).agents.find((x) => x.id === a1);
+  assert.deepEqual(row.return_waiting.map((x) => [x.qty, x.crates]), [[5, 3]]);
+  const tasks = async () => (await ok(call(app, 'GET', '/api/mobile/today', TK), 'today')).tasks;
+  assert.deepEqual((await tasks()).filter((t) => t.to === 'returns' || t.key === 'inbox').map((t) => [t.go, t.to, t.id]), [['loading', 'returns', a1]]);
+  await ok(call(app, 'POST', `${S}/returns/${id}/accept`, TK, {}), 'accept return');
+  assert.equal((await sheet()).returns.length, 0);
+  assert.ok(!(await tasks()).some((t) => t.to === 'returns'));
+  assert.ok(r);
+  const rec = async () => (await ok(call(app, 'GET', `${S}/loading/${a1}?day=${today}`, TK), 'loading')).receipts;
+  assert.equal(await rec(), true);
+  await ok(call(app, 'PUT', `${S}/settings`, b, { load_receipts: 0 }), 'off');
+  assert.equal(await rec(), false);
 });
 
 test('statuses: what the agent did not sell comes back Yangi, whatever a shop gave back comes back Muddati o\'tgan', async () => {

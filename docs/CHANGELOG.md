@@ -2,6 +2,16 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Omborchining agent bo'limi qulaylashtirildi (desktop), 2026-12-18
+- Agent bo'limida omborchi ishi uch qadam: **Tasdiqlash → Yuklama → Qaytgan yuk**.
+- Bugun: nechta buyurtmaga mahsulot yetadi, nechtasiga yetmaydi; agent yuk qaytarsa, "Ali: yuk qaytardi" qatori (mahsulot va savat soni) to'g'ridan-to'g'ri qabul qilish oynasini ochadi.
+- Tasdiqlash: Hammasi / Yetadi / Yetmaydi / Tasdiqlangan filtri; mahsulot bosilsa, uni buyurtma qilgan do'konlar chiqadi; tasdiqlangan buyurtma yig'ilgan holda turadi.
+- Yuklama: chapda mahsulotlar, o'ngda jami, savat soni va yuborish; nega yuborib bo'lmasligi yozib turiladi.
+- Qaytgan yuk: mahsulot holati va savat soni bilan; rad etishda sabab yoziladi, agent uni ko'radi.
+- Tuzatildi: kecha yuborilib qabul qilinmagan qaytarish va pul ertasi kuni ro'yxatdan yo'qolib qolardi.
+- Panel → Agent → Sozlamalar: "Agentga yuklamada chek chiqarish"; o'chirilsa, panelda ham, desktopda ham chek tugmalari chiqmaydi.
+- Tuzatildi: Panel → Agent → Sozlamalar sahifasidagi "Saqlash" hech narsani saqlamay qo'ygan edi.
+
 ## Bosqichlarda oxirgi ishlar yana ko'rinadi, 2026-12-18
 - Ishlab chiqarish → Smena: quyuvchi, qadoqlovchi, issiqxona va qopqoq yopuvchi o'z bosqichi ostida yozgan sonlarini ochiq holda ko'radi; omborchi qabul qilganlari ham 7 kun turadi ("Oxirgi ishlarim"). Omborchi sonni o'zgartirgan bo'lsa, eskisi chizilgan holda chiqadi.
 

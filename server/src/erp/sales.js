@@ -34,6 +34,8 @@ export const SALES_SETTINGS = {
   // again — off and not shown in the settings (hidden)
   suggest_on: { def: 0, min: 0, max: 1, hidden: true, label: 'Aqlli buyurtma tavsiyasi' },
   suggest_visits: { def: 2, min: 1, max: 4, hidden: true, label: 'Tavsiya oxirgi nechta tashrif sotuvidan hisoblanadi (1–4)' },
+  // 80 mm receipts of a load (shops' and the agent's); off: no print buttons, nothing prints itself
+  load_receipts: { def: 1, min: 0, max: 1, label: "Agentga yuklamada chek chiqarish" },
   // Quti turi bilan ishlash: quantities as "yashik + dona" where the card has a box size (erp/box.js)
   box_mode: { def: 0, min: 0, max: 1, label: 'Quti (yashik) turi bilan ishlash' },
 };

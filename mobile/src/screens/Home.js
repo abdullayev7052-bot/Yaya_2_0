@@ -11,7 +11,7 @@ import { InventoryForm, Stock, StockForm, canStock } from './Stock';
 import { CloseShift, MoveScreen, NewTask, Production, TaskScreen, ToSaleForm, KeepForm, canProduce } from './Production';
 import { BatchAccept, BatchStep } from './Batch';
 import { AgentOrder, AgentShop, AgentShops, AgentWriteoff, canAgent } from './Agent';
-import { LoadingDay, LoadingSheet, canLoad } from './Loading';
+import { LoadingDay, LoadingSheet, ReturnSheet, ReturnsDay, canLoad, canReturns } from './Loading';
 import { OrderConfirm, canConfirm } from './OrderConfirm';
 import { Pos, canPos, canPosHistory } from './Pos';
 import { ProdJournal, StockDocs, canDocs, canProdJournal, canReceived } from './Journal';
@@ -60,7 +60,7 @@ const SECTIONS = [
   // the storekeeper's part (confirming orders, loading, the evening) is here.
   { key: 'agent', no: 6, name: 'Agent', sub: 'buyurtmalar, yuklama', screens: [
     ['agent', "Do'konlar", () => AGENT_APP && canAgent(), "do'konlar"], ['orders', 'Tasdiqlash', () => !AGENT_APP && canConfirm(), 'buyurtmalarni tasdiqlash'],
-    ['loading', 'Yuklama', canLoad, 'yuklama va kechki qaytarish'],
+    ['loading', 'Yuklama', canLoad, 'agentga yuklama'], ['returns', 'Qaytgan yuk', canReturns, 'qaytgan mahsulot va savat'],
     ['agentMoney', 'Agent kassasi', () => !AGENT_APP && canAgentMoney(), 'agentlar kassasi va foydasi'],
   ] },
   // Moliya: the Kassa (cashbox rights), the open balances (7.8–7.11) and, for a balances
@@ -324,6 +324,7 @@ export default function Home({ tick, refresh, onLogout }) {
   const [agentWo, setAgentWo] = useState(false);
   const [posPreset, setPosPreset] = useState(null);
   const [loadAgent, setLoadAgent] = useState(null);
+  const [backAgent, setBackAgent] = useState(null); // "Qaytgan yuk" of one agent
   const [toast, setToast] = useState('');
   // Long-pressing the "Bugun" tab (2s) opens a collector's own shift history.
   const [histReq, setHistReq] = useState(0);
@@ -342,7 +343,7 @@ export default function Home({ tick, refresh, onLogout }) {
   const say = (m) => { setToast(m); setTimeout(() => setToast(''), 4000); };
   // leaving an open form / detail (the sidebar is always there on a wide screen)
   const clearDetail = () => {
-    setLoadAgent(null); setAgentWo(false); setVisitShop(null); setOrderShop(null); setProdView(null);
+    setLoadAgent(null); setBackAgent(null); setAgentWo(false); setVisitShop(null); setOrderShop(null); setProdView(null);
     setStockForm(null); setPayFor(null); setCardId(null); setShiftId(null); setKirimKey(null); setQuickCash(null);
   };
   const stockDone = (m) => { setStockForm(null); say(m); refresh(); };
@@ -363,7 +364,7 @@ export default function Home({ tick, refresh, onLogout }) {
     if (t.go === 'shift') setShiftId(t.id);
     else if (t.go === 'kirim') setKirimKey(t.id);
     else if (t.go === 'stock') openSection('stock', 'stock');
-    else if (t.go === 'orders') openSection('agent', 'orders'); else if (t.go === 'loading') openSection('agent', 'loading');
+    else if (t.go === 'orders') openSection('agent', 'orders'); else if (t.to === 'returns') { openSection('agent', 'returns'); setBackAgent(t.id); } else if (t.go === 'loading') openSection('agent', 'loading');
     else if (t.go === 'prod') {
       openSection('prod', 'prod');
       if (t.focus) setProdFocus({ stageId: t.stageId, key: t.focus });
@@ -395,6 +396,7 @@ export default function Home({ tick, refresh, onLogout }) {
 
   let body;
   if (quickCash) body = <QuickCash {...quickCash} onBack={() => setQuickCash(null)} onDone={(m) => { setQuickCash(null); say(m); refresh(); }} />;
+  else if (backAgent) body = <ReturnSheet agentId={backAgent} onBack={() => { setBackAgent(null); refresh(); }} onDone={(m) => { setBackAgent(null); say(m); refresh(); }} />;
   else if (loadAgent) body = <LoadingSheet agentId={loadAgent} onBack={() => setLoadAgent(null)} onConfirm={canConfirm() ? () => { setLoadAgent(null); openSection('agent', 'orders'); } : null} onDone={(m) => { setLoadAgent(null); say(m); refresh(); }} />;
   else if (agentWo) body = <AgentWriteoff onBack={() => setAgentWo(false)} onDone={(m) => { setAgentWo(false); say(m); refresh(); }} />;
   else if (visitShop) {
@@ -427,6 +429,7 @@ export default function Home({ tick, refresh, onLogout }) {
     let inner;
     if (screen === 'agent') inner = <AgentShops tick={tick} onOrder={setVisitShop} onWriteoff={() => setAgentWo(true)} onChanged={(m) => { say(m); refresh(); }} />;
     else if (screen === 'orders') inner = <OrderConfirm tick={tick} onDone={(m) => { say(m); refresh(); }} />;
+    else if (screen === 'returns') inner = <ReturnsDay tick={tick} onAgent={setBackAgent} />;
     else if (screen === 'loading') inner = <LoadingDay tick={tick} onAgent={setLoadAgent} />;
     else if (screen === 'pos') inner = <Pos preset={posPreset} onPresetUsed={() => setPosPreset(null)} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'customers') inner = <Customers tick={tick} onDone={(m) => { say(m); refresh(); }} />;
@@ -478,7 +481,7 @@ export default function Home({ tick, refresh, onLogout }) {
     );
   }
 
-  const detail = !!(agentWo || loadAgent || visitShop || orderShop || prodView || stockForm || payFor || cardId || shiftId || kirimKey || quickCash);
+  const detail = !!(agentWo || loadAgent || backAgent || visitShop || orderShop || prodView || stockForm || payFor || cardId || shiftId || kirimKey || quickCash);
   const chrome = !full && !detail;
   const me = api.me();
   const NAV = [['today', 'Bugun'], ['sections', "Bo'limlar"], ['me', 'Profil']];

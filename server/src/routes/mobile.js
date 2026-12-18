@@ -6,6 +6,8 @@ import { getSetting } from '../settings.js';
 import { supplierBalance } from '../ledger.js';
 import { ShiftError, blockingShift, closeShift, copyShift, displayStatus, ensureShift, reopenShift, shiftDetail, shiftCopyText, shiftLabel, shiftTotals, listShifts } from '../shifts.js';
 import { inbox } from '../erp/stock.js';
+import { confirmBoard } from '../erp/orders.js';
+import { listReturns } from '../erp/evening.js';
 import { approvals } from '../erp/production.js';
 import { limitRejected, limitWaiting } from '../erp/batches.js';
 import { getStage, keptWarehouses, stageWaiting } from '../erp/stages.js';
@@ -91,16 +93,19 @@ export default async function mobileRoutes(app, { db }) {
     }
     // agents' orders up to tomorrow waiting for the storekeeper's confirmation
     if (p.has('sales.load')) {
-      const n = db.prepare(`SELECT COUNT(*) n FROM sales_orders o WHERE o.status = 'new' AND o.confirmed_at IS NULL AND NOT ${IN_LOAD}
-        AND o.delivery_date BETWEEN date('now', '+5 hours', '-7 days') AND date('now', '+5 hours', '+1 day')`).get().n;
-      if (n) tasks.push({ key: 'orders', title: `${n} ta buyurtma tasdiqlanishi kerak`, sub: 'Agent · buyurtmalarni tasdiqlash', action: 'Ochish', go: 'orders' });
+      const day = (n) => new Date(Date.now() + 5 * 3600e3 + n * 86400e3).toISOString().slice(0, 10);
+      const any = db.prepare(`SELECT 1 FROM sales_orders o WHERE o.status = 'new' AND o.confirmed_at IS NULL AND NOT ${IN_LOAD} AND o.delivery_date BETWEEN ? AND ?`).get(day(-7), day(1));
+      const c = any && confirmBoard(db, { from: day(-7), to: day(1) });
+      // how many of them the goods on hand are enough for
+      if (c) tasks.push({ key: 'orders', title: `${c.waiting} ta buyurtma tasdiqlanishi kerak`, sub: `Agent · ${c.waiting - c.short} tasiga mahsulot yetadi${c.short ? `, ${c.short} tasiga yetmaydi` : ''}`, action: 'Ochish', go: 'orders' });
     }
-    // crates given back alone have no document, so they are not in the inbox
-    if (p.has('sales.load')) {
-      const n = db.prepare("SELECT COUNT(*) n FROM sales_evenings WHERE status = 'sent' AND doc_ids = '[]' AND crates > 0").get().n;
-      if (n) tasks.push({ key: 'crates', title: `${n} ta savat qaytarishi kutilmoqda`, sub: 'Agent · savatni qabul qilish', action: 'Ochish', go: 'loading' });
+    // an agent's return (goods and crates together) is accepted on its own screen, not in the inbox
+    const back = p.has('sales.load') ? listReturns(db, { status: 'sent' }) : [];
+    for (const r of back) {
+      tasks.push({ key: `return-${r.id}`, title: `${r.agent}: yuk qaytardi`, sub: `Agent · ${Math.round(r.lines.reduce((a, l) => a + l.qty, 0) * 1000) / 1000} ta mahsulot, ${r.crates ?? 0} ta savat`, action: 'Qabul qilish', go: 'loading', to: 'returns', id: r.agent_id });
     }
-    const box = inbox(db, req.me.id);
+    const backDocs = new Set(back.flatMap((r) => r.doc_ids));
+    const box = inbox(db, req.me.id).filter((d) => !backDocs.has(d.id));
     if (box.length) {
       tasks.push({ key: 'inbox', title: box.length === 1 ? `${box[0].from_name} → ${box[0].to_name}` : `${box.length} ta topshirish`, sub: 'Ombor · qabul qilish', action: "Ko'rish", go: 'stock' });
     }

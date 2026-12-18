@@ -48,13 +48,21 @@ export function OrderConfirm({ tick, onDone }) {
   const [agentId, setAgentId] = useState(null);
   const [vals, setVals] = useState({}); // order → product → typed text
   const [busy, setBusy] = useState(false);
+  const [only, setOnly] = useState('all'); // all | fit | short | done
+  const [pid, setPid] = useState(null); // only the orders with this product
+  const [openId, setOpenId] = useState({}); // a confirmed order is folded until pressed
   const { data, err, busy: loading, load } = useLoad(() => api.erp('GET', `/sales/orders/confirm?from=${addDays(today, -7)}&to=${addDays(today, days)}`), [tick, days]);
   const agents = [...new Map((data?.orders ?? []).filter((o) => o.agent_id).map((o) => [o.agent_id, o.agent])).entries()];
   // all agents share the same goods: everything is counted, the agent only narrows the list
   const c = useMemo(() => (data ? count(data, vals) : null), [data, vals]);
-  const shown = (c?.orders ?? []).filter((o) => !agentId || o.agent_id === agentId);
-  const fit = shown.filter((o) => !o.confirmed && !o.short && !o.empty);
-  const waiting = shown.filter((o) => !o.confirmed).length;
+  const mine = (c?.orders ?? []).filter((o) => !agentId || o.agent_id === agentId);
+  // an order being changed stays in the list until it is saved, whatever its state becomes
+  const IS = { all: () => true, fit: (o) => !o.confirmed && (!o.short || o.dirty), short: (o) => !o.confirmed && (o.short || o.dirty), done: (o) => o.confirmed };
+  const shown = mine.filter((o) => IS[only](o) && (!pid || o.lines.some((l) => l.product_id === pid)));
+  const picked = c?.products.find((p) => p.product_id === pid);
+  const fit = mine.filter((o) => !o.confirmed && !o.short && !o.empty);
+  const waiting = mine.filter((o) => !o.confirmed).length;
+  const n = { all: mine.length, fit: waiting - mine.filter((o) => !o.confirmed && o.short).length, short: mine.filter((o) => !o.confirmed && o.short).length, done: mine.length - waiting };
 
   const setQty = (o, l, v) => setVals((x) => ({ ...x, [o.id]: { ...(x[o.id] ?? {}), [l.product_id]: v } }));
   const forget = (ids) => setVals((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !ids.includes(Number(k)))));
@@ -89,37 +97,53 @@ export function OrderConfirm({ tick, onDone }) {
         {[[0, 'Bugun'], [1, 'Ertagacha'], [3, '3 kun']].map(([n, t]) => <Chip key={n} label={t} on={days === n} onPress={() => setDays(n)} />)}
         {agents.length > 1 && [[null, 'Hamma agent'], ...agents].map(([id, n]) => <Chip key={id ?? 'all'} label={n} on={agentId === id} onPress={() => setAgentId(id)} />)}
         <View style={{ flex: 1 }} />
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        {[['all', 'Hammasi'], ['fit', 'Yetadi'], ['short', 'Yetmaydi'], ['done', 'Tasdiqlangan']].map(([k, t]) => <Chip key={k} label={`${t} (${n[k]})`} on={only === k} onPress={() => setOnly(k)} />)}
         <Btn title={`Yetadiganlarini tasdiqlash${fit.length ? ` (${fit.length})` : ''}`} disabled={busy || !fit.length} onPress={confirmAll} />
       </View>
 
       {!!c?.products.length && (
         <View style={[s.card, { gap: 2 }]}>
+          <Text style={[s.muted, { paddingBottom: 6 }]}>Mahsulotni bossangiz, uni buyurtma qilgan do'konlar chiqadi.</Text>
           <View style={{ flexDirection: 'row', gap: 8, paddingBottom: 6 }}>
             <Text style={[s.muted, { flex: 2 }]}>Mahsulot</Text><Text style={[s.muted, cell]}>Band</Text><Text style={[s.muted, cell]}>Kutmoqda</Text><Text style={[s.muted, cell]}>Bo'sh</Text><Text style={[s.muted, cell]}>Yetmaydi</Text>
           </View>
           {c.products.map((p) => (
-            <View key={p.product_id} style={{ flexDirection: 'row', gap: 8, paddingVertical: 6, borderTopWidth: 1, borderColor: C.line }}>
+            <Pressable key={p.product_id} onPress={() => setPid(pid === p.product_id ? null : p.product_id)}
+              style={({ pressed }) => [{ flexDirection: 'row', gap: 8, paddingVertical: 10, paddingHorizontal: 6, borderTopWidth: 1, borderColor: C.line }, pid === p.product_id && { backgroundColor: C.accentSoft ?? C.bg }, pressed && { opacity: 0.6 }]}>
               <Text style={[s.text, { flex: 2 }]}>{p.product}</Text>
               <Text style={[s.text, cell]}>{fmtQty(p.confirmed)}</Text><Text style={[s.text, cell]}>{fmtQty(p.waiting)}</Text><Text style={[s.text, cell]}>{fmtQty(p.free)}</Text>
               <Text style={[s.text, cell, { fontWeight: '700', color: p.missing > 0 ? C.err : C.muted }]}>{p.missing > 0 ? fmtQty(p.missing) : '—'}</Text>
-            </View>
+            </Pressable>
           ))}
         </View>
       )}
-      {data && !shown.length && <View style={s.card}><Text style={s.muted}>Tasdiqlanadigan buyurtma yo'q.</Text></View>}
+      {!!picked && (
+        <View style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
+          <Text style={[s.text, { flex: 1 }]}><Text style={{ fontWeight: '700' }}>{picked.product}</Text>: {shown.length} ta buyurtmada, {picked.missing > 0 ? <Text style={{ color: C.err, fontWeight: '700' }}>{fmtQty(picked.missing)} yetmaydi</Text> : 'yetadi'}</Text>
+          <Btn title="Hamma mahsulot" kind="ghost" onPress={() => setPid(null)} />
+        </View>
+      )}
+      {data && !shown.length && <View style={s.card}><Text style={s.muted}>{mine.length ? "Bu ro'yxatda buyurtma yo'q." : "Tasdiqlanadigan buyurtma yo'q."}</Text></View>}
 
       {dates.map((d) => (
         <View key={d} style={{ gap: 8 }}>
           <Text style={s.h2}>{fmtDay(d)}{d < today ? <Text style={{ color: C.err }}>  o'tib ketgan</Text> : null}</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'flex-start' }}>
-            {shown.filter((o) => o.delivery_date === d).map((o) => (
+            {shown.filter((o) => o.delivery_date === d).map((o) => (o.confirmed && !o.dirty && !openId[o.id] ? (
+              <Pressable key={o.id} onPress={() => setOpenId((x) => ({ ...x, [o.id]: true }))} style={({ pressed }) => [s.card, { gap: 4, flexBasis: wide ? '47%' : '100%', flexGrow: 1 }, pressed && { opacity: 0.6 }]}>
+                <View style={{ flexDirection: 'row', gap: 8 }}><Text style={[s.text, { flex: 1, fontWeight: '700' }]}>{o.shop}</Text><Text style={{ fontWeight: '700', color: C.ok }}>✓ Tasdiqlangan</Text></View>
+                <Text style={s.muted}>{o.agent ?? '—'} · {o.lines.map((l) => `${l.product} ${fmtQty(l.qty)}`).join(', ')}</Text>
+              </Pressable>
+            ) : (
               <View key={o.id} style={[s.card, { gap: 8, flexBasis: wide ? '47%' : '100%', flexGrow: 1 }, o.short && !o.confirmed && { borderColor: C.err }]}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <View style={{ flex: 1 }}>
                     <Text style={[s.text, { fontWeight: '700' }]}>{o.shop}</Text>
                     <Text style={s.muted}>№{o.number} · {o.agent ?? '—'}</Text>
                   </View>
-                  <Text style={{ fontWeight: '700', color: o.confirmed ? C.ok : o.short ? C.err : C.warn }}>{o.confirmed ? 'Tasdiqlangan' : o.short ? 'Yetmaydi' : 'Kutishda'}</Text>
+                  <Text style={{ fontWeight: '700', color: o.confirmed ? C.ok : o.short ? C.err : C.accent }}>{o.confirmed ? 'Tasdiqlangan' : o.short ? 'Yetmaydi' : 'Yetadi'}</Text>
                 </View>
                 {o.lines.map((l) => (
                   <View key={l.product_id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -148,7 +172,7 @@ export function OrderConfirm({ tick, onDone }) {
                   )}
                 </View>
               </View>
-            ))}
+            )))}
           </View>
         </View>
       ))}

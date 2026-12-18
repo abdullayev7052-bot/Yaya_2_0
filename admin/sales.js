@@ -1077,7 +1077,7 @@ views['sales-settings'] = async (v) => {
   $('#st', v).onsubmit = act(async (e) => {
     e.preventDefault();
     const fm = e.target;
-    const body = Object.fromEntries(Object.keys(s.fields).filter((k) => k !== 'box_mode').map((k) => [k, s.fields[k].max === 1 ? Number(fm[k].checked) : Number(fm[k].value)]));
+    const body = Object.fromEntries(Object.keys(s.fields).filter((k) => fm[k]).map((k) => [k, s.fields[k].max === 1 ? Number(fm[k].checked) : Number(fm[k].value)]));
     await salesApi('PUT', '/settings', body);
     flash('Saqlandi');
     route();
@@ -1215,13 +1215,13 @@ views.loading = async (v) => {
   const draw = () => {
     const rows = [...sheet.totals, ...extra.map((pid) => { const p = products.find((x) => x.id === pid); return { product_id: pid, product: p.name, unit: p.unit, box: p.box, order_qty: 0, loaded: 0, left: 0, stock: null }; })];
     box.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2>${esc(sheet.agent.name)} — ${dmy(sheet.day)}</h2>
-        <div class="row"><button class="ghost" id="prAll">🖨 Hammasini chop etish</button><button class="ghost" id="prSum">🖨 Agent uchun jami</button></div></div>
+        ${sheet.receipts ? '<div class="row"><button class="ghost" id="prAll">🖨 Hammasini chop etish</button><button class="ghost" id="prSum">🖨 Agent uchun jami</button></div>' : ''}</div>
       <p class="muted">Mashina: <b>${esc(sheet.vehicle ? `${sheet.vehicle.name} ${sheet.vehicle.plate ?? ''}` : "biriktirilmagan — Savdo → Mashinalar")}</b></p>
       ${sheet.waiting ? `<p class="warn"><b>${sheet.waiting} ta buyurtma tasdiqlanmagan</b> — yuklamaga tushmaydi. ${loader ? `<a href="#order-confirm?from=${sheet.day}&to=${sheet.day}&agentId=${agentId}">Tasdiqlashga o'tish</a>` : ''}</p>` : ''}
       <h3>Do'konlar (${sheet.shops.length})</h3><div class="table-wrap"><table><thead><tr><th>Do'kon</th><th>Buyurtma</th><th class="num">Summa</th><th class="num">Qarzi</th><th></th></tr></thead><tbody>
       ${sheet.shops.map((s) => `<tr><td><b>${esc(s.shop)}</b>${s.status === 'new' && !s.confirmed ? ' <span class="badge pending">tasdiqlanmagan</span>' : ''}<div class="muted">${esc([s.owner, s.phone].filter(Boolean).join(', '))}</div></td>
         <td>${s.lines.map((l) => `${esc(l.product)}: <b>${fmtNum(l.qty, 3)}</b>`).join('<br>')}${s.no_price.length ? `<div class="warn">Narx yo'q: ${esc(s.no_price.join(', '))}</div>` : ''}</td>
-        <td class="num">${fmtMoney(s.total_sum)}</td><td class="num">${fmtMoney(s.debt)}</td><td><button class="ghost small" data-pr="${s.id}">🖨</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Buyurtma yo\'q</td></tr>'}
+        <td class="num">${fmtMoney(s.total_sum)}</td><td class="num">${fmtMoney(s.debt)}</td><td>${sheet.receipts ? `<button class="ghost small" data-pr="${s.id}">🖨</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Buyurtma yo\'q</td></tr>'}
       </tbody></table></div></div>
     ${loader ? `<div class="card"><h2>Yuklash (Ombor → Mashina)</h2>
       <p class="muted">Agent telefonida qabul qilgach mahsulot unga <b>1-narxda sotilgan</b> bo'ladi: ombordan chiqadi va agent qarziga yoziladi. Agent rad etsa, xatoni to'g'irlab qayta yuboring.
@@ -1236,16 +1236,16 @@ views.loading = async (v) => {
       <div class="row" style="margin-top:8px"><label>Nechta savat yuborildi? *<input id="crates" inputmode="numeric" style="width:120px" value="${esc(crates)}"></label>
         <span class="muted">Savat bo'lmasa 0 yozing. Narxsiz — summaga kirmaydi. Agent mahsulot va savatni birga qabul qiladi.</span></div>
       <div class="row" style="margin-top:8px"><label>Zaxiraga mahsulot qo'shish<select id="addP"><option value="">— tanlang —</option>${products.filter((p) => !rows.some((r) => r.product_id === p.id)).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
-        <button id="send" ${sheet.vehicle ? '' : 'disabled'}>Agentga yuborish</button><label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="autoPr" checked> yuborgach cheklarni chop etish</label></div></div>` : ''}
+        <button id="send" ${sheet.vehicle ? '' : 'disabled'}>Agentga yuborish</button>${sheet.receipts ? '<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="autoPr" checked> yuborgach cheklarni chop etish</label>' : ''}</div></div>` : ''}
     <div class="card"><h2>Yuklamalar</h2><div class="table-wrap"><table><thead><tr><th>№</th><th>Mahsulotlar</th><th class="num">1-narxda</th><th>Holati</th><th>Kim</th><th></th></tr></thead><tbody>
       ${sheet.loads.map((l) => `<tr><td>Y-${l.number}</td><td>${l.lines.map((x) => `${esc(x.product)}: <b>${fmtNum(x.qty, 3)}</b>${x.reserve_qty ? ` <span class="muted">(zaxira ${fmtNum(x.reserve_qty, 3)})</span>` : ''}`).join('<br>')}<div class="muted">Savat: ${fmtNum(l.crates)} ta</div></td><td class="num">${fmtMoney(l.sum1)}</td>
         <td><span class="badge ${LOAD_ST[l.status]?.[1] ?? ''}">${LOAD_ST[l.status]?.[0] ?? esc(l.status)}</span>${l.reject_reason ? `<div class="err">${esc(l.reject_reason)}</div>` : ''}</td>
         <td class="muted">${esc((l.created_by ?? '').replace(/^user:/, ''))} ${fmtDate(l.created_at)}</td>
-        <td class="row"><button class="ghost small" data-prl="${l.id}">🖨</button>${loader && l.status === 'sent' ? `<button class="ghost small" data-cl="${l.id}">Bekor</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Hali yuklanmagan</td></tr>'}
+        <td class="row">${sheet.receipts ? `<button class="ghost small" data-prl="${l.id}">🖨</button>` : ''}${loader && l.status === 'sent' ? `<button class="ghost small" data-cl="${l.id}">Bekor</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Hali yuklanmagan</td></tr>'}
     </tbody></table></div></div>`;
     const pr = (params) => act(async () => printHtml((await salesApi('GET', `/print/loading?${new URLSearchParams({ day, agentId, ...params })}`)).html));
-    $('#prAll', box).onclick = pr({ what: 'all' });
-    $('#prSum', box).onclick = pr({ what: 'summary' });
+    if (sheet.receipts) $('#prAll', box).onclick = pr({ what: 'all' });
+    if (sheet.receipts) $('#prSum', box).onclick = pr({ what: 'summary' });
     $$('[data-pr]', box).forEach((b) => { b.onclick = pr({ what: 'shop', orderId: b.dataset.pr }); });
     $$('[data-prl]', box).forEach((b) => { b.onclick = pr({ what: 'all', loadId: b.dataset.prl }); });
     $$('[data-cl]', box).forEach((b) => { b.onclick = act(async () => {
@@ -1268,7 +1268,7 @@ views.loading = async (v) => {
       if (!/^\d+$/.test(crates)) { flash("Savat sonini yozing (savat bo'lmasa 0)", 'err'); $('#crates', box).focus(); return; }
       const l = await salesApi('POST', '/loads', { agentId: Number(agentId), day, lines, crates: Number(crates) });
       flash(`Yuklama Y-${l.number} yuborildi — agent telefonida qabul qilishi kerak`);
-      if ($('#autoPr', box).checked) printHtml((await salesApi('GET', `/print/loading?${new URLSearchParams({ day, agentId, loadId: l.id, what: 'all' })}`)).html);
+      if ($('#autoPr', box)?.checked) printHtml((await salesApi('GET', `/print/loading?${new URLSearchParams({ day, agentId, loadId: l.id, what: 'all' })}`)).html);
       route();
     });
   };
