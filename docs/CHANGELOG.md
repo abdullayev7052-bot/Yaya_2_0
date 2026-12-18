@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Agent do'kon qo'shadi va ma'lumotini o'zgartiradi, 2026-12-18
+- Agent yangi do'kon qo'sha oladi (nomi va telefoni shart), o'z do'konining telefoni, egasi, manzili, joylashuvi va narxlarini o'zgartira oladi. Nomi, kodi, qarz limiti va boshlang'ich qarz faqat panelda.
+- Agent ruxsatlarida "Do'konlar" guruhi: to'rtta ruxsat, har agentga alohida; boshida hammasi yoqilgan.
+- Statuslar testda mustahkamlandi: sotilmagan mahsulot omborga "Yangi", do'kondan qaytgan mahsulot har doim "Muddati o'tgan" bo'lib tushadi.
+
 ## Savat hisobi, 2026-12-18
 - Har bir yuklamada va kompaniyaga qaytarishda savat soni majburiy (0 bo'lishi mumkin). Faqat savatning o'zini ham qaytarsa bo'ladi.
 - Qabul bitta: agent yuklamani, omborchi qaytarishni mahsulot va savat bilan birga qabul qiladi yoki rad etadi. Omborchi qaytarishda son yozmaydi.

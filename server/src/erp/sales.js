@@ -101,6 +101,10 @@ export const AGENT_RULES = {
   sale_cancel: { def: 0, label: 'Sotuvni bekor qilish' },
   return_cancel: { def: 0, label: 'Qaytarishni bekor qilish' },
   payment_cancel: { def: 0, label: "To'lovni bekor qilish" },
+  shop_add: { def: 1, label: "Yangi do'kon qo'shish" },
+  shop_phone: { def: 1, label: "Do'kon telefoni va egasini o'zgartirish" },
+  shop_place: { def: 1, label: "Do'kon manzili va joylashuvini belgilash" },
+  shop_price: { def: 1, label: "Do'kon narxlarini o'zgartirish (o'z standart narxi ham)" },
 };
 const permsFrom = (s) => {
   let v = {}; try { v = JSON.parse(s || '{}') ?? {}; } catch { v = {}; }
@@ -274,6 +278,44 @@ export function saveShop(db, id, b) {
   }
   return Number(db.prepare(`INSERT INTO customers (name, code, owner, phone, address, region, lat, lng, type_id, agent_id, next_visit, credit_limit, opening_balance, note, active)
     VALUES (${vals.map(() => '?').join(', ')})`).run(...vals).lastInsertRowid);
+}
+// The agent app: a new shop is always the agent's own, with no debt, limit or code (those
+// are the panel's); of their own shop they change the phone and the place, each by permission.
+const PHONE_KEYS = ['phone', 'owner']; const PLACE_KEYS = ['address', 'region', 'lat', 'lng'];
+const only = (b, keys) => Object.fromEntries(keys.filter((k) => b?.[k] !== undefined).map((k) => [k, b[k]]));
+function agentFields(db, f) {
+  if (f.phone !== undefined && String(f.phone ?? '').replace(/\D/g, '').length < 9) fail("Telefon raqamini to'liq yozing");
+  if ((f.lat == null) !== (f.lng == null)) fail("Joylashuv noto'g'ri");
+  if (f.region && !shopRegions(db).some((r) => r.toLowerCase() === String(f.region).trim().toLowerCase())) fail("Hududni ro'yxatdan tanlang");
+  return f;
+}
+export function agentAddShop(db, agentId, b) {
+  if (!agentMay(db, agentId, 'shop_add')) fail("Yangi do'kon qo'shishga ruxsatingiz yo'q");
+  const uuid = str(b?.uuid, 80);
+  const same = uuid ? db.prepare('SELECT id, agent_id FROM customers WHERE app_uuid = ?').get(uuid) : null;
+  if (same) { if (same.agent_id !== agentId) fail("Bu do'kon sizga biriktirilmagan"); return { id: same.id, again: true }; }
+  const f = agentFields(db, only(b, ['name', 'typeId', 'note', ...PHONE_KEYS, ...PLACE_KEYS]));
+  const name = str(f.name, 120); const digits = String(f.phone ?? '').replace(/\D/g, '').slice(-9);
+  if (!digits) fail('Telefon raqamini yozing');
+  const dup = db.prepare('SELECT name, phone FROM customers WHERE active = 1 AND phone IS NOT NULL').all()
+    .some((c) => c.phone.replace(/\D/g, '').slice(-9) === digits && c.name.trim().toLowerCase() === String(name ?? '').toLowerCase());
+  if (dup) fail(`"${name}" shu telefon bilan ro'yxatda bor. Ko'rinmasa, rahbarga ayting`);
+  return db.transaction(() => {
+    const id = saveShop(db, null, { ...f, agentId });
+    db.prepare('UPDATE customers SET app_uuid = ? WHERE id = ?').run(uuid, id);
+    return { id };
+  })();
+}
+export function agentEditShop(db, agentId, id, b) {
+  const cur = db.prepare('SELECT agent_id, active FROM customers WHERE id = ?').get(id);
+  if (!cur || cur.agent_id !== agentId || !cur.active) fail("Bu do'kon sizga biriktirilmagan");
+  const phone = only(b, PHONE_KEYS); const place = only(b, PLACE_KEYS);
+  if (Object.keys(phone).length && !agentMay(db, agentId, 'shop_phone')) fail("Do'kon telefonini o'zgartirishga ruxsatingiz yo'q");
+  if (Object.keys(place).length && !agentMay(db, agentId, 'shop_place')) fail("Do'kon manzilini o'zgartirishga ruxsatingiz yo'q");
+  const f = agentFields(db, { ...phone, ...place });
+  if (!Object.keys(f).length) fail("O'zgarish yo'q");
+  saveShop(db, id, f);
+  return f;
 }
 export function deleteShop(db, id) {
   const used = db.prepare('SELECT 1 FROM docs WHERE customer_id = ? LIMIT 1').get(id) || db.prepare("SELECT 1 FROM party_entries WHERE party_type = 'customer' AND party_id = ? LIMIT 1").get(id);

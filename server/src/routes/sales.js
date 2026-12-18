@@ -8,7 +8,7 @@ import { makeGuard } from '../auth.js';
 import { StockError } from '../erp/stock.js';
 import {
   AGENT_RULES, SALES_SETTINGS, agentSettings, assignShops, deleteRegion, deleteShop, deleteShopType, importShops, listAgents, listRegions, listShopTypes, listShops, listVehicles, moveRegion,
-  salesOverview, salesSettings, saveAgentSettings, saveRegion, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
+  agentAddShop, agentEditShop, agentMay, salesOverview, salesSettings, saveAgentSettings, saveRegion, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
 } from '../erp/sales.js';
 import { cancelVisit, listVisits, saveVisit } from '../erp/visits.js';
 import { actionHistory, cancelAction, saveDirect, unvisitedShops } from '../erp/shopops.js';
@@ -480,9 +480,22 @@ export default async function salesRoutes(app, { db }) {
     log(req, 'shop.prices', { id, items: req.body?.items?.length ?? 0, standard: !!req.body?.standard });
     return r;
   };
+  // the agent's own shops: a new one, its phone and place (each by the agent's permission)
+  app.get('/my/shop-options', need('sales.agent'), async () => ({ regions: shopRegions(db), types: listShopTypes(db).filter((t) => t.active).map((t) => ({ id: t.id, name: t.name })) }));
+  app.post('/my/shops', need('sales.agent'), async (req, reply) => run(reply, () => {
+    const r = agentAddShop(db, req.me.id, req.body ?? {});
+    if (!r.again) log(req, 'shop.create', { id: r.id, name: req.body?.name, agent: true });
+    return { id: r.id };
+  }));
+  app.patch('/my/shops/:id', need('sales.agent'), async (req, reply) => run(reply, () => {
+    const f = agentEditShop(db, req.me.id, Number(req.params.id), req.body ?? {});
+    log(req, 'shop.update', { id: Number(req.params.id), ...f, agent: true });
+    return { ok: true };
+  }));
+  const mayPrice = (req) => { if (!agentMay(db, req.me.id, 'shop_price')) throw new StockError("Narxni o'zgartirishga ruxsatingiz yo'q"); };
   // the agent app never gets the range
   app.get('/my/shops/:id/prices', need('sales.agent'), async (req, reply) => run(reply, () => hideRange(shopPriceList(db, myShop(req)))));
-  app.put('/my/shops/:id/prices', need('sales.agent'), async (req, reply) => run(reply, () => hideRange(savePrices(req, myShop(req), { hide: true }))));
+  app.put('/my/shops/:id/prices', need('sales.agent'), async (req, reply) => run(reply, () => { mayPrice(req); return hideRange(savePrices(req, myShop(req), { hide: true })); }));
   // the agent's own standard price: for themself and their shops with no price of their own
   const saveStd = (req, id, opts) => {
     const r = saveAgentStd(db, id, req.body ?? {}, req.actor, opts);
@@ -490,7 +503,7 @@ export default async function salesRoutes(app, { db }) {
     return r;
   };
   app.get('/my/prices', need('sales.agent'), async (req, reply) => run(reply, () => hideRange(agentStdList(db, req.me.id))));
-  app.put('/my/prices', need('sales.agent'), async (req, reply) => run(reply, () => hideRange(saveStd(req, req.me.id, { hide: true }))));
+  app.put('/my/prices', need('sales.agent'), async (req, reply) => run(reply, () => { mayPrice(req); return hideRange(saveStd(req, req.me.id, { hide: true })); }));
   app.get('/agents/:id/prices', need(...VIEW), async (req, reply) => run(reply, () => agentStdList(db, Number(req.params.id))));
   app.put('/agents/:id/prices', need('sales.prices'), async (req, reply) => run(reply, () => saveStd(req, Number(req.params.id))));
   app.get('/shops/:id/prices', need(...VIEW), async (req, reply) => run(reply, () => shopPriceList(db, Number(req.params.id))));

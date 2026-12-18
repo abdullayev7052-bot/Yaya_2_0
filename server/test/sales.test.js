@@ -1026,3 +1026,52 @@ test('crates: a required count on loads and returns, taken with the goods, in th
   assert.equal((await call(app, 'GET', `${S}/crates`, TA)).status, 403);
   assert.equal((await call(app, 'POST', `${S}/crates/move`, TA, { kind: 'in', qty: 1 })).status, 403);
 });
+
+test('statuses: what the agent did not sell comes back Yangi, whatever a shop gave back comes back Muddati o\'tgan', async () => {
+  const { app, b, db, ok, TA, TK, p, shops, load, order, visit, act } = await world();
+  const spots = () => Object.fromEntries(db.prepare(`SELECT COALESCE(w.stage_code, w.kind) k, l.status st, SUM(m.qty) q FROM stock_moves m JOIN warehouses w ON w.id = m.warehouse_id LEFT JOIN lots l ON l.id = m.lot_id
+    WHERE m.product_id = ? GROUP BY 1, 2 HAVING ABS(SUM(m.qty)) > 0.001`).all(p[0]).map((r) => [`${r.k}:${r.st}`, r.q]));
+  await ok(order(shops[0], 10, TK, { confirm: true }), 'order');
+  await load(10, 20);
+  await ok(visit({ customerId: shops[0], sale: [{ productId: p[0], qty: 10 }] }), 'visit');
+  // an ordinary return on the very day of the sale is expired too
+  await ok(act({ kind: 'return', customerId: shops[0], lines: [{ productId: p[0], qty: 4 }] }), 'return');
+  const r = await ok(call(app, 'POST', '/api/erp/sales/my/return', TA, { crates: 0 }), 'all back');
+  assert.deepEqual(r.lines.map((l) => [l.kind, l.qty]).sort(), [['clean', 20], ['expired', 4]]);
+  await ok(call(app, 'POST', `/api/erp/sales/returns/${r.id}/accept`, TK, {}), 'accept');
+  assert.deepEqual(spots(), { 'finished:new': 90, 'returns:expired': 4 });
+});
+
+test('the agent adds a shop and changes its phone, place and prices; each is switched off by permission', async () => {
+  const { app, b, db, ok, a1, TA, p, shops, bad, perms } = await world();
+  const S = '/api/erp/sales';
+  const add = (x) => call(app, 'POST', `${S}/my/shops`, TA, { name: 'Yangi', phone: '+998 90 111-22-33', ...x });
+  const edit = (id, x) => call(app, 'PATCH', `${S}/my/shops/${id}`, TA, x);
+  await bad(add({ name: '' }), /nomi shart/);
+  await bad(add({ phone: '' }), /Telefon/);
+  await bad(add({ phone: '123' }), /Telefon/);
+  await bad(add({ region: 'Marsda' }), /ro'yxatdan/);
+  const { id } = await ok(add({ uuid: 'n1', lat: 40.78, lng: 72.34, address: 'Bobur 5', agentId: 1, openingBalance: 500000, creditLimit: 9, code: 'X', active: 0 }), 'add');
+  assert.equal((await ok(add({ uuid: 'n1' }), 're-sent')).id, id);
+  await bad(add({ uuid: 'n2' }), /ro'yxatda bor/);
+  const row = () => db.prepare('SELECT * FROM customers WHERE id = ?').get(id);
+  const s = row();
+  assert.deepEqual([s.agent_id, s.active, s.opening_balance, s.credit_limit, s.code, s.phone, s.lat], [a1, 1, 0, null, null, '+998901112233', 40.78]);
+  assert.ok((await ok(call(app, 'GET', `${S}/my`, TA), 'my')).shops.some((x) => x.id === id));
+  await ok(edit(id, { phone: '93 444 55 66', address: 'Navoiy 1', lat: 40.7, lng: 72.3, name: 'Boshqa', creditLimit: 5 }), 'edit');
+  assert.deepEqual([row().phone, row().address, row().lat, row().name, row().credit_limit], ['934445566', 'Navoiy 1', 40.7, 'Yangi', null]);
+  await bad(edit(id, { lat: 41 }), /Joylashuv/);
+  await bad(edit(id, { name: 'Boshqa' }), /O'zgarish yo'q/);
+  const other = (await ok(call(app, 'POST', `${S}/shops`, b, { name: 'Begona' }), 'not theirs')).id;
+  await bad(edit(other, { phone: '901234567' }), /biriktirilmagan/);
+  const price = () => call(app, 'PUT', `${S}/my/shops/${shops[0]}/prices`, TA, { items: [{ productId: p[0], price: 10000 }] });
+  await ok(price(), 'price');
+  await perms({ shop_phone: false });
+  await bad(edit(id, { phone: '901234567' }), /telefonini/);
+  await ok(edit(id, { address: 'Navoiy 2' }), 'the place stays open');
+  await perms({ shop_place: false, shop_add: false, shop_price: false });
+  await bad(edit(id, { address: 'x' }), /manzilini/);
+  await bad(add({ uuid: 'n3', name: 'Z' }), /ruxsatingiz yo'q/);
+  await bad(price(), /ruxsatingiz yo'q/);
+  await bad(call(app, 'PUT', `${S}/my/prices`, TA, { items: [{ productId: p[0], price: 10000 }] }), /ruxsatingiz yo'q/);
+});
