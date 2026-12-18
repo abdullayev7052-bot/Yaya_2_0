@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { crateCount } from './crates.js';
 import { StockError, cancelDocTx, createDoc, getDoc, placeOf, postDoc, productBalance, r3, rejectDoc } from './stock.js';
 import { getSetting, setSetting } from '../settings.js';
-import { priceFor, salesSettings, shopBalance } from './sales.js';
+import { agentIds, priceFor, salesSettings, shopBalance } from './sales.js';
 import { boxOf, boxText } from './box.js';
 import { IN_LOAD, freeStock, inLoad, warehouseBand } from './band.js';
 import { bookAgentDoc, needPrice1, price1 } from './agentacc.js';
@@ -82,7 +82,9 @@ export function loadingDay(db, day) {
     FROM sales_orders o JOIN customers c ON c.id = o.customer_id JOIN sales_order_lines l ON l.order_id = o.id LEFT JOIN users u ON u.id = c.agent_id
     WHERE o.delivery_date = ? AND o.status <> 'cancelled' AND c.agent_id IS NOT NULL GROUP BY c.agent_id`).all(day);
   const ids = new Set(rows.map((r) => r.id));
-  for (const r of db.prepare('SELECT DISTINCT agent_id AS id FROM sales_loads WHERE day = ?').all(day)) {
+  // every agent, also with no order or vehicle: a load may be only a reserve
+  for (const id of new Set([...db.prepare('SELECT DISTINCT agent_id AS id FROM sales_loads WHERE day = ?').all(day).map((r) => r.id), ...agentIds(db)])) {
+    const r = { id };
     if (!ids.has(r.id)) rows.push({ id: r.id, name: db.prepare('SELECT COALESCE(name, login) n FROM users WHERE id = ?').get(r.id)?.n, shops: 0, qty: 0, unconfirmed: 0, to_load: 0 });
   }
   return rows.map((r) => {

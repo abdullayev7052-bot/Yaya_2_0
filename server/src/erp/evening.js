@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { agentCrates, crateCount } from './crates.js';
 import { StockError, createDoc, getDoc, placeOf, nextNumber, pnl, postDoc, reasonLine, lossPnl, r3, rejectDoc, takeOut } from './stock.js';
 import { stageByCode } from './stages.js';
-import { ensureAgentCashbox } from './sales.js';
+import { agentIds, ensureAgentCashbox } from './sales.js';
 import { openVisits, vehicleFree } from './band.js';
 import { madeAt } from './agentops.js';
 import { agentParty, bookAgentDoc, price1Log } from './agentacc.js';
@@ -290,6 +290,7 @@ export function eveningDay(db, day) {
   const ids = new Set([
     ...db.prepare('SELECT DISTINCT agent_id id FROM sales_loads WHERE day = ?').all(d).map((r) => r.id),
     ...db.prepare('SELECT DISTINCT agent_id id FROM sales_visits WHERE day = ?').all(d).map((r) => r.id),
+    ...agentIds(db), // also one with no vehicle yet: the list says so instead of hiding them
     ...db.prepare('SELECT agent_id id FROM vehicles WHERE agent_id IS NOT NULL AND active = 1').all().map((r) => r.id),
   ]);
   return [...ids].map((id) => {

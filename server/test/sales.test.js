@@ -49,6 +49,9 @@ test('vehicles: one agent per vehicle, history kept, agent keeps its warehouse',
   const a1 = add('ag1', 'agent', 'Ali'); const a2 = add('ag2', 'agent', 'Vali'); const col = add('col', 'collector', 'Sobir');
   const v1 = (await ok(call(app, 'POST', '/api/erp/sales/vehicles', b, { name: 'Damas 1', plate: '01a123bc', agentId: a1 }), 'v1')).id;
   const v2 = (await ok(call(app, 'POST', '/api/erp/sales/vehicles', b, { name: 'Labo', agentId: a2 }), 'v2')).id;
+  // the storekeeper's lists hold every agent, also one with no vehicle (and nobody else)
+  add('ag3', 'agent', 'Zafar');
+  for (const u of ['loading', 'evening']) assert.deepEqual((await ok(call(app, 'GET', `/api/erp/sales/${u}`, b), u)).agents.map((x) => [x.name, x.vehicle]), [['Ali', 'Damas 1'], ['Vali', 'Labo'], ['Zafar', null]], u);
   const bad = await call(app, 'POST', `/api/erp/sales/vehicles/${v1}/agent`, b, { agentId: col });
   assert.equal(bad.status, 400, 'a collector is not an agent');
   // Vali takes Damas 1 for a day: Ali is off it, Labo has no agent

@@ -9,6 +9,7 @@ Eng yangisi tepada. Qavs ichida Android `versionCode`.
 - Yuklama: chapda mahsulotlar, o'ngda jami, savat soni va yuborish; nega yuborib bo'lmasligi yozib turiladi.
 - Qaytgan yuk: mahsulot holati va savat soni bilan; rad etishda sabab yoziladi, agent uni ko'radi.
 - Tuzatildi: kecha yuborilib qabul qilinmagan qaytarish va pul ertasi kuni ro'yxatdan yo'qolib qolardi.
+- Yuklama va Qaytgan yuk ro'yxatida hamma agent ko'rinadi; mashinasi yo'q agent yashirinmaydi, "Mashina biriktirilmagan" deb turadi.
 - Panel → Agent → Sozlamalar: "Agentga yuklamada chek chiqarish"; o'chirilsa, panelda ham, desktopda ham chek tugmalari chiqmaydi.
 - Tuzatildi: Panel → Agent → Sozlamalar sahifasidagi "Saqlash" hech narsani saqlamay qo'ygan edi.
 

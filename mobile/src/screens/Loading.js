@@ -41,14 +41,14 @@ function AgentCard({ name, sub, pill, tone, strong, onPress }) {
   );
 }
 // goods still to load come first, even while an earlier load of the day waits for the agent
-const loadState = (a) => (a.to_load ? (a.rejected && !a.waiting && !a.accepted ? ['Agent rad etdi, qayta yuklang', 'err'] : ['Yuklash kerak', 'accent']) : a.waiting ? ['Agent qabul qilishini kutmoqda', 'warn']
+const loadState = (a) => (!a.vehicle && !a.waiting && !a.accepted ? ['Mashina biriktirilmagan', 'err'] : a.to_load ? (a.rejected && !a.waiting && !a.accepted ? ['Agent rad etdi, qayta yuklang', 'err'] : ['Yuklash kerak', 'accent']) : a.waiting ? ['Agent qabul qilishini kutmoqda', 'warn']
   : a.unconfirmed ? ['Buyurtma tasdiqlanmagan', 'warn'] : a.accepted ? ['Yuklandi', 'ok'] : a.rejected ? ['Agent rad etdi', 'err'] : ["Buyurtma yo'q", 'muted']);
 
 // "Yuklama": today's agents and what each still needs.
 export function LoadingDay({ tick, onAgent }) {
   const day = todayLocal();
   const { data, err, busy, load } = useLoad(async () => {
-    // agents with a vehicle are here too: a load may be only a reserve
+    // every agent is here: a load may be only a reserve
     const [m, e] = await Promise.all([api.cachedGet(`/api/erp/sales/loading?day=${day}`), api.cachedGet(`/api/erp/sales/evening?day=${day}`)]);
     const all = new Map(e.agents.map((a) => [a.id, { id: a.id, name: a.name, vehicle: a.vehicle, shops: 0, qty: 0 }]));
     for (const a of m.agents) all.set(a.id, a);
@@ -58,11 +58,11 @@ export function LoadingDay({ tick, onAgent }) {
     <ScrollView contentContainerStyle={{ padding: 12, gap: 10, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
       <Err err={err} />
       <Text style={s.h2}>Bugungi yuklama, {fmtDay(day)}</Text>
-      {data && !data.length && <View style={s.card}><Text style={s.muted}>Mashinasi bor agent yo'q. Panel → Agent → Mashinalar bo'limida agentga mashina biriktiring.</Text></View>}
+      {data && !data.length && <View style={s.card}><Text style={s.muted}>Hali agent qo'shilmagan. Panel → Agent → Agentlar bo'limida agent qo'shing.</Text></View>}
       {(data ?? []).map((a) => {
         const [pill, tone] = loadState(a);
         return <AgentCard key={a.id} name={a.name} onPress={() => onAgent(a.id)} pill={pill} tone={tone} strong={!!a.to_load}
-          sub={`${a.vehicle ?? "mashina yo'q"} · ${a.shops} do'kon · ${fmtQty(a.qty)} ta mahsulot${a.unconfirmed ? ` · ${a.unconfirmed} ta buyurtma tasdiqlanmagan` : ''}`} />;
+          sub={`${a.vehicle ?? 'Panel → Agent → Mashinalar'} · ${a.shops} do'kon · ${fmtQty(a.qty)} ta mahsulot${a.unconfirmed ? ` · ${a.unconfirmed} ta buyurtma tasdiqlanmagan` : ''}`} />;
       })}
     </ScrollView>
   );
@@ -81,7 +81,7 @@ export function ReturnsDay({ tick, onAgent }) {
     const sub = [a.vehicle ?? "mashina yo'q",
       w.length ? `qaytardi: ${fmtQty(w.reduce((n, x) => n + x.qty, 0))} ta mahsulot, ${w.reduce((n, x) => n + x.crates, 0)} ta savat` : `mashinada ${fmtQty(left)} ta mahsulot, ${a.crates ?? 0} ta savat`,
       cashier && a.cash_pending > 0 ? `pul topshirdi: ${fmtMoney(a.cash_pending)}` : null, a.open_visits ? `${a.open_visits} ta tashrif yakunlanmagan` : null].filter(Boolean).join(' · ');
-    const [pill, tone] = waits(a) ? ['Qabul qilish kerak', 'warn'] : a.return_status === 'accepted' && !left ? ['Qabul qilingan', 'ok'] : left || a.crates ? ['Hali qaytarmagan', 'muted'] : ["Mashina bo'sh", 'muted'];
+    const [pill, tone] = waits(a) ? ['Qabul qilish kerak', 'warn'] : a.return_status === 'accepted' && !left ? ['Qabul qilingan', 'ok'] : left || a.crates ? ['Hali qaytarmagan', 'muted'] : !a.vehicle ? ['Mashina biriktirilmagan', 'err'] : ["Mashina bo'sh", 'muted'];
     return <AgentCard key={a.id} name={a.name} sub={sub} pill={pill} tone={tone} strong={waits(a)} onPress={() => onAgent(a.id)} />;
   };
   const now = agents.filter(waits); const rest = agents.filter((a) => !waits(a));
@@ -93,6 +93,7 @@ export function ReturnsDay({ tick, onAgent }) {
       {now.map(card)}
       {rest.length > 0 && <Text style={[s.h2, { marginTop: 8 }]}>Boshqa agentlar</Text>}
       {rest.map(card)}
+      {data && !agents.length && <View style={s.card}><Text style={s.muted}>Hali agent qo'shilmagan. Panel → Agent → Agentlar bo'limida agent qo'shing.</Text></View>}
     </ScrollView>
   );
 }
