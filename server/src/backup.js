@@ -154,7 +154,7 @@ export function loadSafety(db, id) {
 // later has to be put in one of them on purpose.
 export const HISTORY_TABLES = [
   'prod_shift_milk', 'prod_batch_log', 'prod_batch_steps', 'prod_batches', 'neg_links', 'alert_seen', 'alerts', 'cash_entries', 'lot_sources', 'stock_moves', 'pnl_entries', 'party_entries',
-  'price_log', 'prod_tasks', 'prod_shifts', 'doc_lines', 'lots', 'docs', 'plan_lines', 'plans', 'sales_order_lines', 'sales_orders', 'sales_load_lines', 'sales_loads', 'sales_visits', 'sales_evenings', 'sales_handovers', 'agent_expenses',
+  'price_log', 'agent_std_log', 'prod_tasks', 'prod_shifts', 'doc_lines', 'lots', 'docs', 'plan_lines', 'plans', 'sales_order_lines', 'sales_orders', 'sales_load_lines', 'sales_loads', 'sales_visits', 'sales_evenings', 'sales_handovers', 'agent_expenses',
   'shift_accepts', 'collections', 'shifts', 'deleted_shifts', 'payments', 'adjustments', 'applied_ops', 'events',
 ];
 export const KEEP_TABLES = [
@@ -163,7 +163,7 @@ export const KEEP_TABLES = [
   'products', 'units', 'warehouses', 'warehouse_keepers', 'warehouse_types', 'product_stages', 'stock_reasons', 'wage_types',
   'recipes', 'recipe_lines', 'recipe_alts', 'recipe_outputs', 'recipe_rates', 'recipe_limits',
   'customer_types', 'customers', 'product_prices', 'return_types', 'payment_methods', 'cashboxes', 'cashbox_keepers', 'vendors',
-  'kiosks', 'kiosk_users', 'kiosk_tokens', 'vehicles', 'vehicle_agents', 'persons', 'person_merges', 'price_types', 'price_type_items', 'regions', 'counterparties', 'agent_prices', 'shop_prices', 'agent_settings', 'cash_types',
+  'kiosks', 'kiosk_users', 'kiosk_tokens', 'vehicles', 'vehicle_agents', 'persons', 'person_merges', 'price_types', 'price_type_items', 'regions', 'counterparties', 'agent_prices', 'shop_prices', 'agent_std_prices', 'agent_settings', 'cash_types',
 ];
 // people: also the households, suppliers and till customers (and counterparties left with
 // nobody); staff, agents and their counterparties stay.

@@ -264,7 +264,7 @@ views.agents = async (v) => {
       <td>${a.vehicle ? `${esc(a.vehicle.name)} <code>${esc(a.vehicle.plate ?? '')}</code>` : '<span class="warn">mashina yo\'q</span>'}</td>
       <td class="num"><a href="#shops?agentId=${a.id}">${a.shops}</a></td><td class="num"><a href="#agent-statement?id=${a.id}"><b>${fmtMoney(a.balance)}</b></a></td><td class="num">${fmtMoney(a.cash)}</td>
       <td class="num">${credit[a.id] != null ? fmtMoney(credit[a.id]) : '<span class="muted">—</span>'}</td>
-      <td class="row"><a class="muted" href="#agent-statement?id=${a.id}">Akt-sverka</a>${staffM ? ` <button class="ghost small" data-edit="${a.id}">Tahrirlash</button>` : ''}</td></tr>`).join('')
+      <td class="row"><a class="muted" href="#agent-statement?id=${a.id}">Akt-sverka</a> <a class="muted" href="#agent-prices?id=${a.id}">Narxlari</a>${staffM ? ` <button class="ghost small" data-edit="${a.id}">Tahrirlash</button>` : ''}</td></tr>`).join('')
       || '<tr><td colspan="8" class="muted">Agent yo\'q — "+ Agent"</td></tr>'}
     </tbody></table></div>`;
   if (!staffM || !agentRole) return;
@@ -728,10 +728,11 @@ views['shop-prices'] = async (v) => {
   const edit = can('sales.prices');
   const lim = (p) => (p.min == null && p.max == null ? 'cheklovsiz' : `${p.min == null ? '…' : fmtMoney(p.min)} – ${p.max == null ? '…' : fmtMoney(p.max)}`);
   v.innerHTML = `<div class="card"><p><a href="#shops">← Do'konlar</a></p><h2>${esc(r.shop.name)} — narxlari (2-narx)</h2>
-    <p class="muted">Odatda agent o'zi belgilaydi. Bo'sh qoldirilsa standart narx ishlaydi. Saqlangan narx shu zahoti amal qiladi: keyingi sotuv va qaytarishga, yozilgan buyurtmalar summasiga ham.</p></div>
+    <p class="muted">Odatda agent o'zi belgilaydi. Bo'sh qoldirilsa standart narx ishlaydi: agentning o'z standarti, u qo'ymagan bo'lsa — kompaniyaniki. Saqlangan narx shu zahoti amal qiladi: keyingi sotuv va qaytarishga, yozilgan buyurtmalar summasiga ham.
+      Oraliq agentga ko'rinmaydi.${r.shop.agent_id ? ` <a href="#agent-prices?id=${r.shop.agent_id}">Agentning standart narxlari</a>` : ''}</p></div>
     <div class="card table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">1-narx</th><th class="num">Oraliq</th><th class="num">Standart</th><th class="num">Shu do'kon narxi</th><th class="num">Agent foydasi</th></tr></thead><tbody id="rows">
     ${r.products.map((p) => `<tr data-pid="${p.id}"><td><b>${esc(p.name)}</b> <span class="muted">/${esc(p.unit)}</span></td><td class="num muted">${p.price1 == null ? '—' : fmtMoney(p.price1)}</td>
-      <td class="num muted">${lim(p)}</td><td class="num">${fmtMoney(p.standard)}</td>
+      <td class="num muted">${lim(p)}</td><td class="num">${fmtMoney(p.standard)}${p.agent_standard != null ? ' <span class="muted" title="Agentning o\'z standarti">(agent)</span>' : ''}</td>
       <td class="num"><input class="num" type="number" min="0" step="any" data-own value="${p.own ?? ''}" placeholder="${p.standard}" style="width:120px" ${edit ? '' : 'disabled'}></td><td class="num" data-gain></td></tr>`).join('')
       || '<tr><td colspan="6" class="muted">Do\'konlarga sotiladigan mahsulot yo\'q (2-narx sahifasi)</td></tr>'}
     </tbody></table><p class="err" id="err"></p>
@@ -755,6 +756,43 @@ views['shop-prices'] = async (v) => {
     $('#err', v).textContent = '';
     const items = $$('#rows [data-pid]', v).map((tr) => ({ productId: Number(tr.dataset.pid), price: $('[data-own]', tr).value === '' ? null : Number($('[data-own]', tr).value) }));
     try { await salesApi('PUT', `/shops/${id}/prices`, { items }); } catch (e) { $('#err', v).textContent = e.message; return; }
+    flash('Narxlar saqlandi');
+    route();
+  });
+};
+
+// The agent's own standard 2-narx: the agent sets it in the app (with the pencil on "Narxlar"),
+// inside the range they do not see; it goes for every shop of theirs with no price of its own.
+views['agent-prices'] = async (v) => {
+  const id = Number(hashParams().get('id'));
+  const r = await salesApi('GET', `/agents/${id}/prices`);
+  const edit = can('sales.prices');
+  const lim = (p) => (p.min == null && p.max == null ? 'cheklovsiz' : `${p.min == null ? '…' : fmtMoney(p.min)} – ${p.max == null ? '…' : fmtMoney(p.max)}`);
+  v.innerHTML = `<div class="card"><p><a href="#agents">← Agentlar</a></p><h2>${esc(r.agent.name)} — standart narxlari (2-narx)</h2>
+    <p class="muted">Agent ilovada o'zi qo'yadi: o'zi va do'konlari uchun. O'z narxi qo'yilgan do'kon o'z narxida qoladi. Bo'sh — kompaniyaning standart narxi.
+      Oraliq agentga ko'rinmaydi; oraliqdan tashqari narx saqlanmaydi.</p></div>
+    <div class="card table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">1-narx</th><th class="num">Oraliq</th><th class="num">Kompaniya standarti</th><th class="num">Agent standarti</th><th class="num">Amaldagi</th></tr></thead><tbody id="rows">
+    ${r.products.map((p) => `<tr data-pid="${p.id}"><td><b>${esc(p.name)}</b> <span class="muted">/${esc(p.unit)}</span></td><td class="num muted">${p.price1 == null ? '—' : fmtMoney(p.price1)}</td>
+      <td class="num muted">${lim(p)}</td><td class="num">${fmtMoney(p.company_standard)}</td>
+      <td class="num"><input class="num" type="number" min="0" step="any" data-own value="${p.own ?? ''}" placeholder="${p.company_standard}" style="width:120px" ${edit ? '' : 'disabled'}></td>
+      <td class="num"><b>${fmtMoney(p.standard)}</b></td></tr>`).join('')
+      || '<tr><td colspan="6" class="muted">Do\'konlarga sotiladigan mahsulot yo\'q (2-narx sahifasi)</td></tr>'}
+    </tbody></table><p class="err" id="err"></p>${edit && r.products.length ? '<div class="row"><button id="save">Saqlash</button></div>' : ''}</div>
+    <div class="card table-wrap"><h2>O'zgarishlar</h2><table><thead><tr><th>Vaqt</th><th>Mahsulot</th><th class="num">Eski</th><th class="num">Yangi</th><th>Kim</th></tr></thead><tbody>
+    ${r.log.map((x) => `<tr><td>${fmtDate(x.at)}</td><td>${esc(x.product)}</td><td class="num">${x.old_price == null ? '—' : fmtMoney(x.old_price)}</td><td class="num"><b>${x.new_price == null ? '—' : fmtMoney(x.new_price)}</b></td><td class="muted">${esc((x.by ?? '').replace(/^user:/, ''))}</td></tr>`).join('')
+      || '<tr><td colspan="5" class="muted">Hali o\'zgarmagan</td></tr>'}</tbody></table></div>`;
+  const byId = new Map(r.products.map((p) => [p.id, p]));
+  const draw = () => $$('#rows [data-pid]', v).forEach((tr) => {
+    const p = byId.get(Number(tr.dataset.pid)); const i = $('[data-own]', tr); const x = Number(i.value);
+    i.style.outline = i.value !== '' && ((p.min != null && x < p.min) || (p.max != null && x > p.max)) ? '2px solid var(--err)' : '';
+  });
+  draw();
+  $('#rows', v).oninput = draw;
+  if (!$('#save', v)) return;
+  $('#save', v).onclick = act(async () => {
+    $('#err', v).textContent = '';
+    const items = $$('#rows [data-pid]', v).map((tr) => ({ productId: Number(tr.dataset.pid), price: $('[data-own]', tr).value === '' ? null : Number($('[data-own]', tr).value) }));
+    try { await salesApi('PUT', `/agents/${id}/prices`, { items }); } catch (e) { $('#err', v).textContent = e.message; return; }
     flash('Narxlar saqlandi');
     route();
   });
@@ -1442,7 +1480,7 @@ views['sales-reports'] = async (v) => {
   }); });
 };
 
-Object.assign(PAGE_PARENT, { 'agent-statement': 'agents', 'shop-prices': 'shops', 'price-type': 'prices', customer: 'customers', counterparty: 'counterparties' });
+Object.assign(PAGE_PARENT, { 'agent-statement': 'agents', 'agent-prices': 'agents', 'shop-prices': 'shops', 'price-type': 'prices', customer: 'customers', counterparty: 'counterparties' });
 GROUPS.splice(GROUPS.findIndex((g) => g[0] === 'stock') + 1, 0, ['cp', 'Kontragentlar'], ['sales', 'Savdo'], ['agent', 'Agent']);
 const CP_VIEW = [...SALES_VIEW, 'staff.manage', 'stock.costs', 'sales.pos'];
 PAGES.push(

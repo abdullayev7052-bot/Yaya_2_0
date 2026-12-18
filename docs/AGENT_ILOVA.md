@@ -140,6 +140,11 @@ Ekranlar: "Yaya Agent konstruktor" artifacti.
 - **2-narx** — agent do'konga sotadigan narx. Panel → **Agent → 2-narx**: kompaniya har mahsulotga **minimal / maksimal**
   chegara va **standart narx** qo'yadi. Agent har do'kon uchun shu chegara ichida narx belgilaydi (bir tugma bilan standart narxlar tushadi).
   Do'konning o'z narxi yo'q bo'lsa — standart narx. Chegara keyin o'zgarsa, tashqarida qolgan narx chegaraga suriladi.
+- **Agentning o'z standart narxi** (2026-12-18): ilovadagi "Narxlar" ekranida qalamcha bilan agent standart narxni o'zi uchun
+  qo'yadi; u agentning hamma do'konlariga ishlaydi, o'z narxi qo'yilgan do'kon o'z narxida qoladi. Tartib: do'kon narxi →
+  agent standarti → kompaniya standarti. Panel: Agentlar → "Narxlari" (`agent_std_prices`, `/my/prices`, `/agents/:id/prices`).
+- **Oraliq agentga ko'rinmaydi**: minimal / maksimal narx agent ilovasiga yuborilmaydi; oraliqdan tashqari narx
+  "bu narxni qo'yib bo'lmaydi" deb, sonlarsiz rad etiladi. Ilovada faqat 1-narx va standart narx.
 - **Narx hujjatda emas, shu ondagi narx**: buyurtmada narx saqlanmaydi; sotuv, qaytarish va ochiq buyurtmalar summasi hozirgi narxda.
 - **1-narx agent mashinasida yoki yo'lda mahsulot turganda o'zgarmaydi** (mashina boshqa agentga ham o'tmaydi). O'zgarishlar akt-sverkaga kirmaydi (qarz o'zgarmaydi); panelda akt-sverka ostida alohida jadval.
 

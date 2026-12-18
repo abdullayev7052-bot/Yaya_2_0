@@ -505,7 +505,7 @@ async function world(stock = 100) {
   for (const name of ['A', 'B', 'C']) shops.push((await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name, agentId: a1 }), name)).id);
   await ok(call(app, 'POST', '/api/erp/sales/vehicles', b, { name: 'Damas', agentId: a1 }), 'veh');
   const today = localToday();
-  const bad = async (pr, re) => { const r = await pr; assert.equal(r.status, 400, JSON.stringify(r.body)); assert.match(r.body.error, re); };
+  const bad = async (pr, re) => { const r = await pr; assert.equal(r.status, 400, JSON.stringify(r.body)); assert.match(r.body.error, re); return r.body.error; };
   return { ...w, a1, TA, TK, fin, p, shops, today, bad,
     order: (shop, qty, t = b, more = {}) => call(app, 'PUT', '/api/erp/sales/orders', t, { customerId: shop, deliveryDate: today, lines: [{ productId: p[0], qty }], ...more }),
     visit: (body) => call(app, 'POST', '/api/erp/sales/visits', TA, { nextOrder: next(p[0]), ...body }),
@@ -812,10 +812,12 @@ test('shop prices: the agent sets them inside the range, the standard price by o
   await bad(call(app, 'PUT', '/api/erp/sales/price2', b, { items: [{ productId: p[0], min: 11000, price: 10000, max: 12000, onSale: true }] }), /standart narx/);
   await ok(call(app, 'PUT', '/api/erp/sales/price2', b, { items: [{ productId: p[0], min: 8000, price: 10000, max: 12000, onSale: true }] }), 'range');
   const l0 = await ok(call(app, 'GET', url(shops[0]), TA), 'list');
-  assert.deepEqual(l0.products.filter((x) => x.id === p[0]).map((x) => [x.price1, x.min, x.max, x.standard, x.own, x.price]), [[7000, 8000, 12000, 10000, null, 10000]]);
+  // the agent never gets the range: not in the list, not in the refusal
+  assert.deepEqual(l0.products.filter((x) => x.id === p[0]).map((x) => [x.price1, x.standard, x.own, x.price]), [[7000, 10000, null, 10000]]);
+  assert.ok(l0.products.every((x) => !('min' in x) && !('max' in x) && !('company_standard' in x)));
   const set = (id, price, t = TA) => call(app, 'PUT', url(id), t, { items: [{ productId: p[0], price }] });
-  await bad(set(shops[0], 7900), /8000 – 12000/);
-  await bad(set(shops[0], 12001), /oralig'ida/);
+  for (const v of [7900, 12001]) assert.doesNotMatch(await bad(set(shops[0], v), /qo'yib bo'lmaydi/), /\d{4}/);
+  await bad(call(app, 'PUT', `/api/erp/sales/shops/${shops[0]}/prices`, b, { items: [{ productId: p[0], price: 7900 }] }), /8000 – 12000/);
   // an order keeps no price: 5 × 10 000, after the change 5 × 12 000
   await ok(order(shops[0], 5, TK, { confirm: true }), 'order');
   const sum = async () => (await ok(call(app, 'GET', '/api/erp/sales/my', TA), 'my')).shops.find((s) => s.id === shops[0]).orders.find((o) => o.delivery_date === today).total_sum;
@@ -840,6 +842,38 @@ test('shop prices: the agent sets them inside the range, the standard price by o
   await bad(set(shops[0], 9000, await login(app, 'ag2', 'pass1234')), /biriktirilmagan/);
   const log = (await ok(call(app, 'GET', `/api/erp/sales/shops/${shops[0]}/prices`, b), 'panel')).log;
   assert.deepEqual(log.map((x) => [x.old_price, x.new_price]), [[11000, 10000], [10000, 12000]]);
+});
+
+test("the agent's own standard price: for the agent and their shops with no price of their own, inside the hidden range; the panel sees and sets it", async () => {
+  const { app, b, db, ok, bad, add, TA, p, shops, a1 } = await world();
+  const S = '/api/erp/sales';
+  await ok(call(app, 'PUT', `${S}/price2`, b, { items: [{ productId: p[0], min: 8000, price: 10000, max: 12000, onSale: true }] }), 'range');
+  await ok(call(app, 'PUT', `${S}/my/shops/${shops[1]}/prices`, TA, { items: [{ productId: p[0], price: 9000 }] }), 'shop B own');
+  const mine = await ok(call(app, 'GET', `${S}/my/prices`, TA), 'my');
+  const row = (l) => l.products.find((x) => x.id === p[0]);
+  assert.deepEqual([row(mine).price1, row(mine).standard, row(mine).own], [7000, 10000, null]);
+  assert.ok(mine.products.every((x) => !('min' in x) && !('max' in x) && !('company_standard' in x)));
+  const set = (price, t = TA) => call(app, 'PUT', `${S}/my/prices`, t, { items: [{ productId: p[0], price }] });
+  assert.doesNotMatch(await bad(set(12500), /qo'yib bo'lmaydi/), /\d{4}/);
+  assert.equal(row(await ok(set(11000), 'mine')).standard, 11000);
+  // the shops of the agent with no price of their own follow it; a shop's own price stays
+  assert.deepEqual([priceFor(db, p[0], { customerId: shops[0] }).price, priceFor(db, p[0], { customerId: shops[1] }).price], [11000, 9000]);
+  assert.equal(row(await ok(call(app, 'GET', `${S}/my/shops/${shops[0]}/prices`, TA), 'shop A')).standard, 11000);
+  // the "standard" button gives the shop the agent's standard
+  assert.equal(row(await ok(call(app, 'PUT', `${S}/my/shops/${shops[2]}/prices`, TA, { standard: true }), 'std')).own, 11000);
+  // another agent's shops keep the company's standard
+  const a2 = add('ag2', 'agent', 'Vali');
+  const d = (await ok(call(app, 'POST', `${S}/shops`, b, { name: 'D', agentId: a2 }), 'D')).id;
+  assert.equal(priceFor(db, p[0], { customerId: d }).price, 10000);
+  // a lower maximum moves it to the edge; the panel sees the range, the log and sets it
+  await ok(call(app, 'PUT', `${S}/price2`, b, { items: [{ productId: p[0], min: 8000, price: 10000, max: 10500, onSale: true }] }), 'lower max');
+  assert.equal(priceFor(db, p[0], { customerId: shops[0] }).price, 10500);
+  const panel = await ok(call(app, 'GET', `${S}/agents/${a1}/prices`, b), 'panel');
+  assert.deepEqual([row(panel).min, row(panel).max, row(panel).company_standard, row(panel).own, row(panel).standard], [8000, 10500, 10000, 11000, 10500]);
+  await bad(call(app, 'PUT', `${S}/agents/${a1}/prices`, b, { items: [{ productId: p[0], price: 11000 }] }), /8000 – 10500/);
+  assert.equal(row(await ok(call(app, 'PUT', `${S}/agents/${a1}/prices`, b, { items: [{ productId: p[0], price: null }] }), 'back')).standard, 10000);
+  assert.deepEqual(panel.log.map((x) => [x.old_price, x.new_price]), [[10000, 11000]]);
+  assert.equal((await call(app, 'PUT', `${S}/agents/${a1}/prices`, TA, { items: [] })).status, 403);
 });
 
 test("the agent's expenses: accepted by the cashier they lower the cash and the debt and are the company's expense; the agent sees their own profit", async () => {

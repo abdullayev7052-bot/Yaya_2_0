@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Agentning o'z standart narxi, 2026-12-18
+- Agent standart narxni o'zi uchun qo'ya oladi: u agentning hamma do'konlariga ishlaydi, o'z narxi qo'yilgan do'kon o'z narxida qoladi. Oraliqdan chiqib bo'lmaydi.
+- Minimal va maksimal narx agentga ko'rinmaydi: ilovaga yuborilmaydi, oraliqdan tashqari narx sonlarsiz rad etiladi.
+- Panel: Agentlar → "Narxlari" (agent standarti, amaldagi narx, o'zgarishlar tarixi). Do'kon narxlarida agent standarti "(agent)" bilan ko'rinadi.
+
 ## Agent xarajati va agentning o'z foydasi, 2026-12-17
 - Agent xarajati (yoqilg'i va boshqa): agent yozadi, kassir qabul qiladi yoki rad etadi. Qabul qilingach agent kassasi va qarzi kamayadi, kompaniya xarajatiga yoziladi. Panel: "Agentdan qaytarish va to'lov" va Hisobotlar → "Agent xarajatlari".
 - Tranzaksiya turlarida "Agent ilovasida" belgisi; agent ruxsatlarida "Xarajat yozish".

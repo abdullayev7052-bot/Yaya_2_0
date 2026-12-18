@@ -15,8 +15,11 @@
 // 2) 2-narx ("Agent → 2-narx") — what an agent sells to shops at: the company sets a
 //    minimum, a maximum and a standard price per product (and whether it is sold to shops at
 //    all). The agent sets every shop's own price inside the range (shop_prices); a product
-//    with no price of the shop's own goes at the standard one. Orders hold no price: sales,
-//    returns and order sums always use the shop's price of that moment.
+//    with no price of the shop's own goes at the standard one: the agent's own standard
+//    (agent_std_prices, also inside the range) if they set one, else the company's. Orders
+//    hold no price: sales, returns and order sums always use the shop's price of that moment.
+//    The agent never sees the range (the min and max are not sent to the agent app, and a
+//    price outside it is refused with no numbers).
 import { StockError } from './stock.js';
 import { boxOf } from './box.js';
 import { CP_ROLES, listCounterparties, priceKeysOf } from './counterparties.js';
@@ -195,14 +198,21 @@ export function pricesFor(db, buyer = {}) {
 // ---------------------------------------------------------------- 2-narx (agent → shop)
 // The range always holds: a shop's price left outside a range changed later is moved to its edge.
 const inRange = (r, v) => Math.max(r.min_price ?? 0, Math.min(r.max_price ?? Infinity, v));
-const shopPriceRows = (db, customerId, productId = null) => db.prepare(`SELECT a.product_id, a.min_price, a.max_price, a.price, s.price AS own, s.updated_at, s.updated_by
+const shopPriceRows = (db, customerId, productId = null) => db.prepare(`SELECT a.product_id, a.min_price, a.max_price, a.price, g.price AS agent_std, s.price AS own, s.updated_at, s.updated_by
   FROM agent_prices a LEFT JOIN shop_prices s ON s.product_id = a.product_id AND s.customer_id = ?
-  WHERE a.on_sale = 1 AND a.price IS NOT NULL ${productId ? 'AND a.product_id = ?' : ''}`).all(...(productId ? [customerId, productId] : [customerId]));
+  LEFT JOIN agent_std_prices g ON g.product_id = a.product_id AND g.agent_id = (SELECT agent_id FROM customers WHERE id = ?)
+  WHERE a.on_sale = 1 AND a.price IS NOT NULL ${productId ? 'AND a.product_id = ?' : ''}`).all(...(productId ? [customerId, customerId, productId] : [customerId, customerId]));
+// the standard price a shop of this agent gets: the agent's own, else the company's
+const stdOf = (r) => inRange(r, r.agent_std ?? r.price);
 // The price for a shop now: the agent's own price for it, else the standard one.
 export function shopPrice(db, productId, customerId) {
   const r = shopPriceRows(db, customerId, productId)[0];
-  return r ? { price: inRange(r, r.own ?? r.price), scope: r.own != null ? 'shop' : 'p2' } : null;
+  return r ? { price: inRange(r, r.own ?? stdOf(r)), scope: r.own != null ? 'shop' : r.agent_std != null ? 'agent' : 'p2' } : null;
 }
+// What the agent app gets: no range.
+export const hideRange = (list) => ({ ...list, products: list.products.map(({ min, max, company_standard, ...p }) => p) });
+const rangeFail = (p, hide) => fail(hide ? `"${p.name}": bu narxni qo'yib bo'lmaydi` : `"${p.name}": narx ${p.min ?? 0} – ${p.max ?? '∞'} oralig'ida bo'lishi kerak`);
+const outOfRange = (p, v) => (p.min != null && v < p.min) || (p.max != null && v > p.max);
 // A shop's price list for its agent or the panel: the range, the standard price, the shop's
 // own price (null = the standard is used), the price in force and the agent's 1-narx.
 export function shopPriceList(db, customerId) {
@@ -212,16 +222,18 @@ export function shopPriceList(db, customerId) {
   const rows = new Map(shopPriceRows(db, customerId).map((r) => [r.product_id, r]));
   const products = priceableProducts(db).filter((p) => rows.has(p.id)).map((p) => {
     const r = rows.get(p.id);
-    return { id: p.id, name: p.name, unit: p.unit, photo: p.photo, price1: p1.get(p.id) ?? null, min: r.min_price, max: r.max_price, standard: r.price, own: r.own ?? null,
-      price: inRange(r, r.own ?? r.price), updated_at: r.updated_at ?? null, updated_by: r.updated_by ?? null };
+    return { id: p.id, name: p.name, unit: p.unit, photo: p.photo, price1: p1.get(p.id) ?? null, min: r.min_price, max: r.max_price, standard: stdOf(r),
+      company_standard: r.price, agent_standard: r.agent_std ?? null, own: r.own ?? null,
+      price: inRange(r, r.own ?? stdOf(r)), updated_at: r.updated_at ?? null, updated_by: r.updated_by ?? null };
   });
   const log = db.prepare(`SELECT g.id, g.product_id, p.name AS product, g.old_price, g.new_price, g.at, g.by FROM price_log g JOIN products p ON p.id = g.product_id
     WHERE g.scope = 'shop' AND g.ref_id = ? ORDER BY g.id DESC LIMIT 100`).all(customerId);
   return { shop, products, log };
 }
 // items: [{ productId, price }] (price null = back to the standard one); standard: true = every
-// product gets the standard price first, then the items are laid over it.
-export function saveShopPrices(db, customerId, b, actor) {
+// product gets the standard price first, then the items are laid over it. hide: the agent's
+// app — a price outside the range is refused without telling the range.
+export function saveShopPrices(db, customerId, b, actor, { hide = false } = {}) {
   const cur = new Map(shopPriceList(db, customerId).products.map((p) => [p.id, p]));
   const want = new Map(b?.standard ? [...cur.values()].map((p) => [p.id, p.standard]) : []);
   for (const it of Array.isArray(b?.items) ? b.items : []) {
@@ -229,7 +241,7 @@ export function saveShopPrices(db, customerId, b, actor) {
     if (!p) fail("Mahsulot do'konlarga sotuvda emas");
     const v = it.price === '' || it.price == null ? null : Number(it.price);
     if (v != null && !(Number.isFinite(v) && v > 0)) fail(`"${p.name}": narx noto'g'ri`);
-    if (v != null && ((p.min != null && v < p.min) || (p.max != null && v > p.max))) fail(`"${p.name}": narx ${p.min ?? 0} – ${p.max ?? '∞'} oralig'ida bo'lishi kerak`);
+    if (v != null && outOfRange(p, v)) rangeFail(p, hide);
     want.set(p.id, v == null ? null : r2(v));
   }
   const at = new Date().toISOString();
@@ -245,6 +257,49 @@ export function saveShopPrices(db, customerId, b, actor) {
     }
   })();
   return shopPriceList(db, customerId);
+}
+
+// The agent's own standard prices: for the agent and every shop of theirs with no price of its own.
+export function agentStdList(db, agentId) {
+  const a = db.prepare("SELECT u.id, u.name FROM users u WHERE u.id = ?").get(agentId);
+  if (!a) fail('Agent topilmadi');
+  const p1 = pricesFor(db, { agentId });
+  const rows = new Map(db.prepare(`SELECT a.product_id, a.min_price, a.max_price, a.price, g.price AS agent_std, g.updated_at, g.updated_by FROM agent_prices a
+    LEFT JOIN agent_std_prices g ON g.product_id = a.product_id AND g.agent_id = ? WHERE a.on_sale = 1 AND a.price IS NOT NULL`).all(agentId).map((r) => [r.product_id, r]));
+  const products = priceableProducts(db).filter((p) => rows.has(p.id)).map((p) => {
+    const r = rows.get(p.id);
+    return { id: p.id, name: p.name, unit: p.unit, photo: p.photo, price1: p1.get(p.id) ?? null, min: r.min_price, max: r.max_price,
+      company_standard: r.price, own: r.agent_std ?? null, standard: stdOf(r), updated_at: r.updated_at ?? null, updated_by: r.updated_by ?? null };
+  });
+  const log = db.prepare(`SELECT g.id, g.product_id, p.name AS product, g.old_price, g.new_price, g.at, g.by FROM agent_std_log g JOIN products p ON p.id = g.product_id
+    WHERE g.agent_id = ? ORDER BY g.id DESC LIMIT 100`).all(agentId);
+  return { agent: a, products, log };
+}
+// items: [{ productId, price }] (price null = back to the company's standard).
+export function saveAgentStd(db, agentId, b, actor, { hide = false } = {}) {
+  const cur = new Map(agentStdList(db, agentId).products.map((p) => [p.id, p]));
+  const want = new Map();
+  for (const it of Array.isArray(b?.items) ? b.items : []) {
+    const p = cur.get(Number(it?.productId));
+    if (!p) fail("Mahsulot do'konlarga sotuvda emas");
+    const v = it.price === '' || it.price == null ? null : Number(it.price);
+    if (v != null && !(Number.isFinite(v) && v > 0)) fail(`"${p.name}": narx noto'g'ri`);
+    if (v != null && outOfRange(p, v)) rangeFail(p, hide);
+    want.set(p.id, v == null ? null : r2(v));
+  }
+  const at = new Date().toISOString();
+  db.transaction(() => {
+    for (const [pid, v] of want) {
+      const p = cur.get(pid);
+      if (v === p.own) continue;
+      if (v == null) db.prepare('DELETE FROM agent_std_prices WHERE agent_id = ? AND product_id = ?').run(agentId, pid);
+      else db.prepare(`INSERT INTO agent_std_prices (agent_id, product_id, price, updated_by) VALUES (?, ?, ?, ?)
+        ON CONFLICT (agent_id, product_id) DO UPDATE SET price = excluded.price, updated_at = datetime('now'), updated_by = excluded.updated_by`).run(agentId, pid, v, actor ?? null);
+      const now = v ?? inRange({ min_price: p.min, max_price: p.max }, p.company_standard);
+      if (now !== p.standard) db.prepare('INSERT INTO agent_std_log (agent_id, product_id, old_price, new_price, at, by) VALUES (?, ?, ?, ?, ?, ?)').run(agentId, pid, p.standard, now, at, actor ?? null);
+    }
+  })();
+  return agentStdList(db, agentId);
 }
 export function listPrice2(db) {
   const rows = new Map(db.prepare('SELECT * FROM agent_prices').all().map((r) => [r.product_id, r]));

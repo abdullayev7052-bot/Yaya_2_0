@@ -21,7 +21,7 @@ import {
   RECEIPT_ROWS, acceptLoad, agentLoads, cancelLoad, listLoads, loadDetail, loadingDay, loadingReceipt, loadingSheet, localDay, receiptSettings, rejectLoad, sampleReceipt,
   saveReceiptSettings, sendLoad,
 } from '../erp/loads.js';
-import { PRICE_TARGETS, deletePriceType, listPrice2, listPriceTypes, priceTargetOptions, priceTypeDetail, savePrice2, saveShopPrices, shopPriceList, savePriceType } from '../erp/prices.js';
+import { PRICE_TARGETS, agentStdList, deletePriceType, hideRange, listPrice2, listPriceTypes, priceTargetOptions, priceTypeDetail, saveAgentStd, savePrice2, saveShopPrices, shopPriceList, savePriceType } from '../erp/prices.js';
 import { saveSafety } from '../backup.js';
 import { addRole, counterpartyCard, counterpartyStatement, createCounterparty, listCounterparties, mergeCounterparties, mergePreview, updateCounterparty } from '../erp/counterparties.js';
 
@@ -465,13 +465,24 @@ export default async function salesRoutes(app, { db }) {
     if (db.prepare('SELECT agent_id FROM customers WHERE id = ?').get(id)?.agent_id !== req.me.id) throw new StockError("Bu do'kon sizga biriktirilmagan");
     return id;
   };
-  const savePrices = (req, id) => {
-    const r = saveShopPrices(db, id, req.body ?? {}, req.actor);
+  const savePrices = (req, id, opts) => {
+    const r = saveShopPrices(db, id, req.body ?? {}, req.actor, opts);
     log(req, 'shop.prices', { id, items: req.body?.items?.length ?? 0, standard: !!req.body?.standard });
     return r;
   };
-  app.get('/my/shops/:id/prices', need('sales.agent'), async (req, reply) => run(reply, () => shopPriceList(db, myShop(req))));
-  app.put('/my/shops/:id/prices', need('sales.agent'), async (req, reply) => run(reply, () => savePrices(req, myShop(req))));
+  // the agent app never gets the range
+  app.get('/my/shops/:id/prices', need('sales.agent'), async (req, reply) => run(reply, () => hideRange(shopPriceList(db, myShop(req)))));
+  app.put('/my/shops/:id/prices', need('sales.agent'), async (req, reply) => run(reply, () => hideRange(savePrices(req, myShop(req), { hide: true }))));
+  // the agent's own standard price: for themself and their shops with no price of their own
+  const saveStd = (req, id, opts) => {
+    const r = saveAgentStd(db, id, req.body ?? {}, req.actor, opts);
+    log(req, 'agent.std_prices', { id, items: req.body?.items?.length ?? 0 });
+    return r;
+  };
+  app.get('/my/prices', need('sales.agent'), async (req, reply) => run(reply, () => hideRange(agentStdList(db, req.me.id))));
+  app.put('/my/prices', need('sales.agent'), async (req, reply) => run(reply, () => hideRange(saveStd(req, req.me.id, { hide: true }))));
+  app.get('/agents/:id/prices', need(...VIEW), async (req, reply) => run(reply, () => agentStdList(db, Number(req.params.id))));
+  app.put('/agents/:id/prices', need('sales.prices'), async (req, reply) => run(reply, () => saveStd(req, Number(req.params.id))));
   app.get('/shops/:id/prices', need(...VIEW), async (req, reply) => run(reply, () => shopPriceList(db, Number(req.params.id))));
   app.put('/shops/:id/prices', need('sales.prices'), async (req, reply) => run(reply, () => savePrices(req, Number(req.params.id))));
   // ---------------------------------------------------------------- per-agent rules

@@ -791,6 +791,25 @@ CREATE TABLE IF NOT EXISTS shop_prices (
   updated_by TEXT,
   PRIMARY KEY (customer_id, product_id)
 );
+-- The agent's own standard 2-narx (for themself and their shops, inside the range); none = the company's.
+CREATE TABLE IF NOT EXISTS agent_std_prices (
+  agent_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  price REAL NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_by TEXT,
+  PRIMARY KEY (agent_id, product_id)
+);
+CREATE TABLE IF NOT EXISTS agent_std_log (
+  id INTEGER PRIMARY KEY,
+  agent_id INTEGER NOT NULL,
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  old_price REAL,
+  new_price REAL,
+  at TEXT NOT NULL,
+  by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_agent_std_log ON agent_std_log(agent_id, at);
 -- Every change of a price: 'agent' (the 1-narx of an agent), 'shop' (a shop's 2-narx).
 CREATE TABLE IF NOT EXISTS price_log (
   id INTEGER PRIMARY KEY,
