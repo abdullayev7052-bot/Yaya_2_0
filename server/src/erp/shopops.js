@@ -10,9 +10,10 @@ import { randomUUID } from 'node:crypto';
 import { StockError, getDoc, r3 } from './stock.js';
 import { agentMay, salesSettings, shopBalance } from './sales.js';
 import { openVisits, vehicleFree } from './band.js';
-import { cancelShopDoc, payOf, pname, postPayment, postReturn, postSale, qtyLines, salePrices } from './shopdocs.js';
+import { cancelShopDoc, payOf, pname, postPayment, postReturn, postSale, qtyLines, salePrices, seenPrices } from './shopdocs.js';
 import { cancelBlock, visitBlock, visitDetail } from './visits.js';
 import { isLocked } from './orders.js';
+import { madeAt } from './agentops.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -49,10 +50,8 @@ export function saveDirect(db, input, { actor, userId, manager = false }) {
   if (!manager && !agentMay(db, agentId, kind)) fail(`${KINDS[kind]}: marshrutdan tashqari ruxsatingiz yo'q`);
   const vehicle = db.prepare('SELECT * FROM vehicles WHERE agent_id = ? AND active = 1').get(agentId) ?? null;
   if (!vehicle && kind !== 'payment') fail('Sizga mashina biriktirilmagan');
-  const today = localDay();
-  const sent = b.at && !Number.isNaN(Date.parse(b.at)) ? Date.parse(b.at) : Date.now();
-  const at = new Date(Math.max(Math.min(sent, Date.now()), Date.now() - 3 * 864e5)).toISOString();
-  const c = { source: 'direct', shop, vehicle, agentId, actor, userId, at, day: localDay(Date.parse(at)) };
+  const at = new Date(madeAt(b.at)).toISOString();
+  const c = { source: 'direct', shop, vehicle, agentId, actor, userId, at, day: localDay(Date.parse(at)), seen: seenPrices(b.lines) };
   const before = shopBalance(db, shop.id);
   let post;
   if (kind === 'payment') {
@@ -63,7 +62,7 @@ export function saveDirect(db, input, { actor, userId, manager = false }) {
     const lines = qtyLines(db, b.lines, KINDS[kind]);
     if (!lines.size) fail('Mahsulot va miqdor kiriting');
     if (kind === 'return') {
-      const open = openVisits(db, { customerId: shop.id, day: today });
+      const open = openVisits(db, { customerId: shop.id, day: c.day });
       if (open.length) fail(`Bu do'konda ochiq tashrif bor (${open[0].delivery_date.split('-').reverse().join('.')}) — qaytarishni shu tashrifda qiling`);
       post = () => postReturn(db, c, uuid, lines);
     } else {
@@ -72,7 +71,7 @@ export function saveDirect(db, input, { actor, userId, manager = false }) {
         const f = free(pid);
         if (q > f.free + 0.0005) fail(`Sotuv: "${pname(db, pid)}" — mashinada ${f.have}, buyurtmalarga band ${f.band}; sotish mumkin: ${f.free}`);
       }
-      const prices = salePrices(db, shop.id, lines);
+      const prices = salePrices(db, shop.id, lines, c.seen);
       post = () => postSale(db, c, uuid, lines, prices);
     }
   }

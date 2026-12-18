@@ -187,6 +187,18 @@ Mashinadagi mahsulot kompaniya qoldig'i qiymatiga, do'konlar qarzi kompaniya bal
 - **Rasm**: do'kon `photo` (data:image…, 320×320) — `POST /my/shops`, `PATCH /my/shops/:id`, ruxsat `shop_phone`. Mahsulot rasmi paneldan keladi (`/my` → products.photo), agent o'zgartirmaydi. Manzil: `/api/public/img/<kalit>`.
 - **Akt-sverka**: `GET /my/statement?from&to` (agent), `GET /my/shops/:id/statement?from&to` (do'kon): `before` davr boshida, `rows`, `after` davr oxirida. Paneldan o'rnatilgan balans "Balans o'rnatildi" qatori bo'lib chiqadi.
 
+### Internetsiz ishlash va sinxronlash (2026-12-18)
+- Ilova onlayn ham, oflayn ham bir xil ishlaydi. Yakunlangan amal telefonda **"Sinxronlanmagan"** bo'lib turadi, internet kelganda navbati bilan (birinchi yozilgani birinchi) o'zi yuboriladi. Ko'rish uchun ma'lumot — oxirgi olingan javob.
+- **Tashrif** boshlangandan "Yakunlash" yoki "Bekor qilish"gacha to'liq telefonda: u qoralama, serverga hech narsa ketmaydi. Yakunlangach yoki bekor qilingach bitta so'rov bo'lib navbatga tushadi (`uuid` bilan).
+- **Sinxronlash ekrani** (konstruktorda 32): qoralama tashriflar, sinxronlanmaganlar, sinxronlanganlar; hozir sinxronlash, bittasini qayta yuborish, bittasini bekor qilish, tozalash. Sinxronlanmagan son har ekran tepasida.
+- **Dublikat yo'q**: har bir o'zgartiruvchi so'rovda `X-Op-Id` (8–80 belgi, amal yaratilganda bir marta beriladi, qayta yuborishda o'zgarmaydi). Server bajargan raqamni ikkinchi marta bajarmaydi, birinchi javobni qaytaradi (`X-Op-Again: 1`). 503 — birinchi nusxa hali bajarilmoqda, keyinroq qayta urinish. Raqamlar 90 kun saqlanadi.
+- **Navbatdagini bekor qilish**: bir marta bo'lsa ham yuborib ko'rilgan amal uchun avval `POST /my/ops/void {id}`. `done: true` — amal serverga yetgan ekan, u sinxronlangan deb belgilanadi va oddiy yo'l bilan bekor qilinadi; `done: false` — raqam yopildi, kechikkan nusxa ham qabul qilinmaydi (409); `busy` — biroz kutish. Internet bo'lmasa, bekor qilish ham internetni kutadi. Hech qachon yuborilmagan amal shu zahoti o'chadi. Tashrif bekor qilinsa, qoralamaga qaytadi.
+- **Server rad etsa**: sababi ko'rinadi; o'sha do'konning keyingi amallari, kassa topshirish va omborga qaytarish u hal bo'lguncha kutadi, boshqalari ketaveradi. Pul topshirish yoki omborga qaytarishda ishlatilgan to'lov / qaytarishni bekor qilib bo'lmaydi — avval keyingisi bekor qilinadi.
+- **Yangi do'kon** oflayn qo'shilsa, vaqtinchalik raqam oladi; sinxronlangach navbatdagi amallarda haqiqiy `id` ga almashadi.
+- **Amal vaqti**: `at` — amal qilingan payt. Kelajak bo'lmaydi, tashrifdan boshqa amallarda ko'pi bilan 3 kun orqaga.
+- **Narx**: sotuv va qaytarish qatorida `price` — agent ko'rgan narx. Panelda narx o'zgargan bo'lsa ham, oraliq ichida bo'lsa, shu narx qoladi; oraliqdan chiqqan bo'lsa, amal rad etiladi.
+- Ma'lum cheklov: buyurtmani oflayn bekor qilishda "qulf soati" so'rov yetib kelgan paytga qarab tekshiriladi.
+
 ## Qoidalar (kompaniya belgilaydi)
 
 - **Qaytarish limiti** — do'kondan limitdan oshiq qaytarish olinmaydi; har agentga "limitni ochish / yopish" ruxsati (Agent → Agent ruxsatlari).

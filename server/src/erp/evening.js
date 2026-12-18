@@ -18,6 +18,7 @@ import { StockError, createDoc, getDoc, placeOf, nextNumber, pnl, postDoc, reaso
 import { stageByCode } from './stages.js';
 import { ensureAgentCashbox } from './sales.js';
 import { openVisits, vehicleFree } from './band.js';
+import { madeAt } from './agentops.js';
 import { agentParty, bookAgentDoc, price1Log } from './agentacc.js';
 import { heldCash, listExpenses, pendingExpense } from './agentexp.js';
 
@@ -78,7 +79,8 @@ export function sendReturn(db, input, { actor, userId }) {
   const crates = crateCount(b.crates);
   const held = agentCrates(db, agentId);
   if (crates > held) fail(`Sizda ${held} ta savat bor`);
-  const open = openVisits(db, { agentId, day: localDay() });
+  const day = localDay(madeAt(b.at));
+  const open = openVisits(db, { agentId, day });
   if (open.length) fail(`Avval tashriflarni yakunlang yoki bekor qiling: ${open.slice(0, 5).map((o) => o.shop).join(', ')}${open.length > 5 ? ` va yana ${open.length - 5} ta` : ''}`);
   const part = Array.isArray(b.lines) ? new Map() : null;
   for (const l of part ? b.lines : []) {
@@ -121,7 +123,7 @@ export function sendReturn(db, input, { actor, userId }) {
     }
     const number = (db.prepare('SELECT MAX(number) n FROM sales_evenings').get().n ?? 0) + 1;
     const id = Number(db.prepare(`INSERT INTO sales_evenings (uuid, number, day, agent_id, vehicle_id, doc_ids, lines, crates, status, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'sent', ?)`)
-      .run(uuid, number, localDay(), agentId, v.id, JSON.stringify(ids), JSON.stringify(lines), crates, actor).lastInsertRowid);
+      .run(uuid, number, day, agentId, v.id, JSON.stringify(ids), JSON.stringify(lines), crates, actor).lastInsertRowid);
     return returnRow(db, db.prepare('SELECT * FROM sales_evenings WHERE id = ?').get(id));
   })();
 }
@@ -167,7 +169,7 @@ export function sendCash(db, input, { actor, userId }) {
   if (amount > free + 0.005) fail(`Kassangizda topshirish mumkin: ${free} so'm`);
   const number = (db.prepare('SELECT MAX(number) n FROM sales_handovers').get().n ?? 0) + 1;
   const id = Number(db.prepare("INSERT INTO sales_handovers (uuid, number, day, agent_id, amount, status, note, created_by) VALUES (?, ?, ?, ?, ?, 'sent', ?, ?)")
-    .run(uuid, number, localDay(), userId, amount, String(b.note ?? '').trim().slice(0, 300) || null, actor).lastInsertRowid);
+    .run(uuid, number, localDay(madeAt(b.at)), userId, amount, String(b.note ?? '').trim().slice(0, 300) || null, actor).lastInsertRowid);
   return handRow(db, db.prepare('SELECT * FROM sales_handovers WHERE id = ?').get(id));
 }
 // The cashier accepts (money moves to the main cashbox) or rejects (it stays).
@@ -218,7 +220,7 @@ export function agentWriteoff(db, input, { actor, userId }) {
   if (!lines.length) fail('Mahsulot va miqdor kiriting');
   if (lines.some((l) => !l.wh)) fail("Mashinada muddati o'tgan mahsulot yo'q");
   return db.transaction(() => {
-    const at = nowIso();
+    const at = new Date(madeAt(b.at)).toISOString();
     const docId = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, from_wh, reason_id, charge_user, source, note, created_by, created_by_id)
       VALUES (?, 'writeoff', ?, 'draft', ?, ?, ?, ?, 'agent', ?, ?, ?)`).run(`${uuid}-w`, nextNumber(db, 'writeoff'), at, v.warehouse_id, reason.id,
       reason.charge === 'staff' ? userId : null, b.note ? String(b.note).slice(0, 300) : `Agent hisobdan chiqardi: ${reason.name}`, actor, userId).lastInsertRowid);

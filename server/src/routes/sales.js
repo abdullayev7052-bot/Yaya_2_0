@@ -6,6 +6,7 @@ import { hideStock } from '../erp/keepers.js';
 import { audit } from '../db/index.js';
 import { makeGuard } from '../auth.js';
 import { StockError } from '../erp/stock.js';
+import { addAgentOps } from '../erp/agentops.js';
 import {
   AGENT_RULES, SALES_SETTINGS, agentSettings, assignShops, deleteRegion, deleteShop, deleteShopType, importShops, listAgents, listRegions, listShopTypes, listShops, listVehicles, moveRegion,
   agentAddShop, agentEditShop, agentMay, salesOverview, salesSettings, saveAgentSettings, saveRegion, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
@@ -29,10 +30,11 @@ import { addRole, counterpartyCard, counterpartyStatement, createCounterparty, l
 export default async function salesRoutes(app, { db }) {
   // need(a, b, ...): signed in and holding ANY of the listed permissions.
   const signedIn = makeGuard(app, db);
+  const ops = addAgentOps(app, db);
   const need = (...perms) => ({
     preHandler: [signedIn().preHandler, async (req, reply) => {
       if (perms.length && !perms.some((p) => req.me.perms.has(p))) return reply.code(403).send({ error: "Bu amal uchun ruxsatingiz yo'q" });
-    }],
+    }, ops.before],
   });
   const bad = (reply, msg, details) => { const [m, dt] = hideStock(db, reply.request?.me, msg, details); return reply.code(400).send({ error: m, details: dt }); };
   const log = (req, action, details) => audit(db, req.actor, action, details);
@@ -178,6 +180,11 @@ export default async function salesRoutes(app, { db }) {
   }));
   // the agent's phone: my shops, their orders, what can be ordered
   app.get('/my', need('sales.agent'), async (req) => agentBoard(db, req.me.id));
+  // an action the agent removes on the phone before it was seen to arrive
+  app.post('/my/ops/void', need('sales.agent'), async (req, reply) => run(reply, () => {
+    const r = ops.voidOp(req.me.id, req.body?.id);
+    return r.busy ? reply.code(503).send({ error: 'Amal bajarilmoqda' }) : r;
+  }));
   // the route of one day: only the company's confirmed orders, by their own date
   app.get('/my/route', need('sales.agent'), async (req) => agentRoute(db, req.me.id, dayOf(req)));
 

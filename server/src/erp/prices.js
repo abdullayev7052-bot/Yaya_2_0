@@ -209,6 +209,11 @@ export function shopPrice(db, productId, customerId) {
   const r = shopPriceRows(db, customerId, productId)[0];
   return r ? { price: inRange(r, r.own ?? stdOf(r)), scope: r.own != null ? 'shop' : r.agent_std != null ? 'agent' : 'p2' } : null;
 }
+// a price the agent told a shop earlier: still inside the product's range?
+export const priceAllowed = (db, productId, v) => {
+  const r = db.prepare('SELECT min_price, max_price FROM agent_prices WHERE product_id = ?').get(productId);
+  return !!r && Math.abs(inRange(r, v) - v) < 0.005;
+};
 // What the agent app gets: no range.
 export const hideRange = (list) => ({ ...list, products: list.products.map(({ min, max, company_standard, ...p }) => p) });
 const rangeFail = (p, hide) => fail(hide ? `"${p.name}": bu narxni qo'yib bo'lmaydi` : `"${p.name}": narx ${p.min ?? 0} – ${p.max ?? '∞'} oralig'ida bo'lishi kerak`);

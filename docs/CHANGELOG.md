@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Agent ilovasi oflayn ishlashi uchun server himoyasi, 2026-12-18
+- Har bir amalning o'z raqami bor: internet uzilib qayta yuborilsa ham ikki marta yozilmaydi. Telefonda bekor qilingan amalning kechikkan nusxasi qabul qilinmaydi.
+- Kech yetib kelgan amal o'z vaqti bilan yoziladi (3 kungacha), agent ko'rgan narx oraliq ichida bo'lsa saqlanadi.
+- Qoidalar: docs/AGENT_ILOVA.md, "Internetsiz ishlash va sinxronlash".
+
 ## Marshrut sanasi, izohlar, do'kon rasmi va akt-sverkasi, 2026-12-18
 - Tasdiqlangan buyurtma = tashrif: agent marshrutiga faqat tasdiqlangan buyurtma, faqat o'z yetkazish sanasida tushadi. Tasdiqlanmagan buyurtma tashrif emas va omborga qaytarishni to'smaydi; u shu do'konning keyingi tashrifi bilan yopiladi.
 - Kassa topshirishda va do'kondan to'lovda izoh (majburiy emas). Izoh panelda (Agentdan qaytarish va to'lov, Amallar tarixi, do'kon akt-sverkasi) va kassir telefonida ko'rinadi.

@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { StockError, cancelDocTx, getDoc, nextNumber, pnl } from './stock.js';
 import { agentMay, ensureAgentCashbox } from './sales.js';
 import { agentParty } from './agentacc.js';
+import { madeAt } from './agentops.js';
 import { salesReport, shopDebts } from './salesReports.js';
 
 const fail = (msg) => { throw new StockError(msg); };
@@ -63,7 +64,7 @@ export function sendExpense(db, input, { actor, userId }) {
   if (amount > free + 0.005) fail(`Kassangizda bor: ${free} so'm`);
   const number = (db.prepare('SELECT MAX(number) n FROM agent_expenses').get().n ?? 0) + 1;
   const id = Number(db.prepare("INSERT INTO agent_expenses (uuid, number, day, agent_id, type_id, amount, note, status, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'sent', ?)")
-    .run(uuid, number, localDay(), userId, t.id, amount, b.note ? String(b.note).trim().slice(0, 300) || null : null, actor).lastInsertRowid);
+    .run(uuid, number, localDay(madeAt(b.at)), userId, t.id, amount, b.note ? String(b.note).trim().slice(0, 300) || null : null, actor).lastInsertRowid);
   return one(db, id);
 }
 

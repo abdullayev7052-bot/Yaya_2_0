@@ -22,6 +22,7 @@ import { agentDay } from './visits.js';
 import { lastVisitSale } from './shopdocs.js';
 import { IS_VISIT, IN_LOAD, freeStock, inLoad, openVisits } from './band.js';
 import { suggestFor } from './shopops.js';
+import { madeAt } from './agentops.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
@@ -103,11 +104,11 @@ export function saveOrder(db, input, by) {
     if (cur) {
       if (!rules.order_edit) fail("Buyurtmani o'zgartirishga ruxsatingiz yo'q");
       if (cur.confirmed_at) fail("Buyurtma tasdiqlangan — uni endi faqat ombor yoki rahbar o'zgartiradi");
-      const now = by.visit ? Math.min(Date.now(), Date.parse(by.visit.at)) : Date.now();
+      const now = by.visit ? Math.min(Date.now(), Date.parse(by.visit.at)) : madeAt(b.at); // sent late: the moment it was written counts
       if (isLocked(db, cur.delivery_date, now)) fail(`Buyurtmani o'zgartirish muddati o'tgan (${lockLocal(db, cur.delivery_date)} gacha edi)`);
     }
     if (!cur || cur.delivery_date !== day) {
-      const std = addDays(by.visit?.day ?? today, s.next_order_days);
+      const std = addDays(by.visit?.day ?? localDay(madeAt(b.at)), s.next_order_days);
       if (day < std) fail(`Buyurtma sanasi ${std} dan oldin bo'lmaydi (standart ${s.next_order_days} kun)`);
       if (day > std && !rules.order_date) fail(`Buyurtma sanasini o'zgartirishga ruxsatingiz yo'q — standart sana ${std}`);
     }

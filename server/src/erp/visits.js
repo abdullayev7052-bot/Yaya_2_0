@@ -20,7 +20,7 @@ import { StockError, getDoc, r3 } from './stock.js';
 import { agentMay, agentSettings, ensureAgentCashbox, salesSettings, shopBalance } from './sales.js';
 import { listHandovers, listReturns } from './evening.js';
 import { openVisits, vehicleBand, vehicleFree, vehicleOutgoing } from './band.js';
-import { cancelShopDoc, dayClosedAfter, lastVisitSale, payOf, pname, postPayment, postReturn, postSale, qtyLines, salePrices } from './shopdocs.js';
+import { cancelShopDoc, dayClosedAfter, lastVisitSale, payOf, pname, postPayment, postReturn, postSale, qtyLines, salePrices, seenPrices } from './shopdocs.js';
 import { saveOrder } from './orders.js';
 
 const fail = (msg) => { throw new StockError(msg); };
@@ -50,7 +50,7 @@ export function saveVisit(db, input, { actor, userId, manager = false }) {
   const due = openVisits(db, { customerId: shop.id, day });
   const order = due.pop() ?? null;
   if (!order && !manager) fail("Bu do'konga bugun tashrif rejalanmagan — Savdo bo'limidan foydalaning");
-  const at = b.at && !Number.isNaN(Date.parse(b.at)) ? new Date(b.at).toISOString() : nowIso();
+  const at = b.at && !Number.isNaN(Date.parse(b.at)) ? new Date(Math.min(Date.parse(b.at), Date.now())).toISOString() : nowIso();
   const debtBefore = shopBalance(db, shop.id);
   const cancelOrderRow = db.prepare("UPDATE sales_orders SET status = 'cancelled', cancelled_by = ?, cancelled_at = datetime('now'), cancel_reason = ? WHERE id = ?");
   // older orders of the shop the company never confirmed go with this visit, too
@@ -96,7 +96,7 @@ export function saveVisit(db, input, { actor, userId, manager = false }) {
     const f = free(pid);
     if (q > f.free + 0.0005) fail(`Sotuv: "${pname(db, pid)}" — mashinada ${r3(f.have)}, boshqa do'konlarga band ${f.band}; bu do'konga ko'pi bilan ${f.free}`);
   }
-  const prices = salePrices(db, shop.id, sale);
+  const prices = salePrices(db, shop.id, sale, seenPrices(b.sale));
   // finished with nothing in it: only when the agent has said yes to the warning (it makes the
   // next visit's return limit 0). The app warns about a missing sale or return the same way.
   if (!returns.size && !sale.size && !(pay.sum > 0) && !b.confirmed) fail("Tashrifda qaytarish ham, sotuv ham, to'lov ham yo'q. Shundayligicha yakunlash uchun ogohlantirishni tasdiqlang yoki tashrifni bekor qiling");
@@ -104,7 +104,7 @@ export function saveVisit(db, input, { actor, userId, manager = false }) {
   return db.transaction(() => {
     const next = nextOrder();
     closeOlder();
-    const c = { source: 'visit', shop, vehicle: v, agentId, actor, userId, at, day };
+    const c = { source: 'visit', shop, vehicle: v, agentId, actor, userId, at, day, seen: seenPrices(b.returns) };
     const ret = returns.size ? postReturn(db, c, `${uuid}-r`, returns) : null;
     const sold = sale.size ? postSale(db, c, `${uuid}-s`, sale, prices) : null;
     const paid = pay.sum > 0 ? postPayment(db, c, `${uuid}-p`, pay) : null;

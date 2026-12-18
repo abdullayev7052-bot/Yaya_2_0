@@ -1141,3 +1141,59 @@ test('the route holds only confirmed orders of that very day; notes of money; no
   await ok(call(app, 'PATCH', `${S}/shops/${shops[0]}`, b, { photo: null }), 'removed');
   assert.equal(db.prepare('SELECT COUNT(*) n FROM files WHERE key = ?').get(`img:${key}`).n, 0);
 });
+
+test('work sent late from the phone: one action once, removed actions never arrive, the moment and the price of the action stay', async () => {
+  const { app, db, ok, a1, TA, TK, p, shops, today, bad, order, load, act, perms } = await world();
+  const S = '/api/erp/sales';
+  const yesterday = plusDays(today, -1);
+  const at = `${yesterday}T09:00:00.000Z`;
+  const op = async (id, method, url, payload) => {
+    const r = await app.inject({ method, url: S + url, payload, headers: { ...TA, 'x-op-id': id } });
+    return { status: r.statusCode, body: r.json(), again: r.headers['x-op-again'] };
+  };
+  const n = (sql, ...a) => db.prepare(`SELECT COUNT(*) n FROM ${sql}`).get(...a).n;
+  // the same number twice: one action, the same answer, also where the request has no uuid
+  const price = (v) => ({ items: [{ productId: p[0], price: v }] });
+  await ok(op('op-price-1', 'PUT', '/my/prices', price(11000)), 'price');
+  await ok(op('op-price-2', 'PUT', '/my/prices', price(12000)), 'newer');
+  const late = await op('op-price-1', 'PUT', '/my/prices', price(11000));
+  assert.deepEqual([late.status, late.again], [200, '1']);
+  assert.equal(db.prepare('SELECT price FROM agent_std_prices WHERE agent_id = ? AND product_id = ?').get(a1, p[0]).price, 12000, 'an old copy does not undo the newer price');
+  await ok(op('op-price-3', 'PUT', '/my/prices', price(10000)), 'back');
+  await ok(order(shops[1], 5, TK, { confirm: true }), 'B');
+  await load(5, 20);
+  const sale = { uuid: 's-1', kind: 'sale', customerId: shops[0], lines: [{ productId: p[0], qty: 2 }] };
+  const s1 = await ok(op('op-sale-1', 'POST', '/actions', sale), 'sale');
+  assert.equal((await ok(op('op-sale-1', 'POST', '/actions', sale), 'copy')).id, s1.id);
+  assert.equal((await ok(op('op-sale-x', 'POST', '/actions', sale), 'same uuid, another number')).id, s1.id);
+  const two = await Promise.all(['a', 'b', 'c'].map(() => op('op-both-1', 'POST', '/my/shops', { name: 'Parallel', phone: '901234567' })));
+  assert.equal(n("customers WHERE name = 'Parallel'"), 1);
+  assert.ok(two.every((r) => [200, 503].includes(r.status)), JSON.stringify(two));
+  await bad(op('op-sale-1', 'POST', '/my/cash', { amount: 1 }), /boshqa amalda/);
+  await bad(op('x', 'POST', '/my/cash', { amount: 1 }), /raqami/);
+  // a refused action is not remembered: corrected, it goes with the same number
+  await bad(op('op-cash-1', 'POST', '/my/cash', { amount: 5e6 }), /mumkin/);
+  await ok(op('op-pay-1', 'POST', '/actions', { uuid: 'p-1', kind: 'payment', customerId: shops[0], payment: { cash: 9000 }, at }), 'payment');
+  assert.equal((await ok(op('op-cash-1', 'POST', '/my/cash', { uuid: 'c-1', amount: 5000, at }), 'cash')).day, yesterday);
+  // removed on the phone: not arrived → closed for good; arrived → the app is told
+  const gone = { uuid: 's-2', kind: 'sale', customerId: shops[0], lines: [{ productId: p[0], qty: 1 }] };
+  assert.deepEqual(await ok(call(app, 'POST', `${S}/my/ops/void`, TA, { id: 'op-sale-2' }), 'void'), { done: false });
+  assert.equal((await op('op-sale-2', 'POST', '/actions', gone)).status, 409);
+  assert.equal(n("docs WHERE uuid = 's-2-d'"), 0);
+  const done = await ok(call(app, 'POST', `${S}/my/ops/void`, TA, { id: 'op-sale-1' }), 'void');
+  assert.deepEqual([done.done, done.answer.id], [true, s1.id]);
+  assert.equal(db.prepare('SELECT status FROM docs WHERE id = ?').get(s1.id).status, 'posted');
+  // an order written yesterday: the day is counted from yesterday
+  await perms({ order: true, order_date: false });
+  const o = await ok(op('op-order-1', 'PUT', '/orders', { uuid: 'o-1', customerId: shops[2], deliveryDate: plusDays(yesterday, 3), lines: [{ productId: p[0], qty: 3 }], at }), 'order');
+  assert.equal(o.delivery_date, plusDays(yesterday, 3));
+  await bad(op('op-order-2', 'PUT', '/orders', { uuid: 'o-2', customerId: shops[0], deliveryDate: plusDays(yesterday, 3), lines: [{ productId: p[0], qty: 3 }] }), /oldin bo'lmaydi/);
+  // a visit finished with no internet, sent after the price has changed
+  await ok(op('op-price-4', 'PUT', '/my/prices', price(11500)), 'changed');
+  const v = await ok(op('op-visit-1', 'POST', '/visits', { uuid: 'v-1', customerId: shops[1], sale: [{ productId: p[0], qty: 5, price: 10000 }], payment: { cash: 50000 }, nextOrder: next(p[0]) }), 'visit');
+  assert.deepEqual([v.sale_sum, v.debt_after], [50000, 0]);
+  const unseen = await ok(act({ kind: 'sale', customerId: shops[0], lines: [{ productId: p[0], qty: 1 }] }), 'no price given');
+  assert.equal(unseen.sum, 11500);
+  db.prepare('UPDATE agent_prices SET min_price = 9000, max_price = 12000').run();
+  await bad(act({ kind: 'sale', customerId: shops[0], lines: [{ productId: p[0], qty: 1, price: 100 }] }), /ruxsat etilmagan/);
+});
