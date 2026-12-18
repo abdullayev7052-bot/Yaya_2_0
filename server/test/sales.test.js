@@ -946,6 +946,61 @@ test("the agent's expenses: accepted by the cashier they lower the cash and the 
   assert.equal((await ok(call(app, 'GET', `${S}/my/profit?from=${today}&to=${today}`, T3), 'other profit')).total.profit, 0);
 });
 
+test("Foydani olish: the agent takes their own profit from their own cashbox; no balance changes; the leader sees it", async () => {
+  const { app, b, db, ok, bad, TA, TK, p, shops, a1, today, load, act, visit, order, perms } = await world();
+  const S = '/api/erp/sales';
+  const box = () => db.prepare("SELECT COALESCE(SUM(e.amount), 0) a FROM cash_entries e JOIN cashboxes c ON c.id = e.cashbox_id WHERE c.kind = 'agent' AND c.user_id = ?").get(a1).a;
+  const owes = () => db.prepare("SELECT SUM(amount) a FROM party_entries WHERE party_type = 'agent' AND party_id = ?").get(a1).a;
+  const sync = () => ok(call(app, 'GET', `${S}/my/sync`, TA), 'sync');
+  const take = (amount, more = {}) => call(app, 'POST', `${S}/my/profit-takes`, TA, { amount, ...more });
+  await ok(order(shops[2], 4, TK, { confirm: true }), 'order C');
+  await load(4, 20);
+  await ok(act({ kind: 'sale', customerId: shops[0], lines: [{ productId: p[0], qty: 10 }] }), 'sale A');
+  await ok(visit({ customerId: shops[2], day: today, sale: [{ productId: p[0], qty: 4 }], payment: { cash: 10000 }, confirmed: true }), 'visit C');
+  // profit 14 x 3000 = 42 000, the same as in the report; only 10 000 is in the cashbox
+  let s = (await sync()).profit;
+  assert.deepEqual([s.earned, s.taken, s.left, s.rows], [42000, 0, 42000, []]);
+  assert.equal((await ok(call(app, 'GET', `${S}/my/profit?from=${today}&to=${today}`, TA), 'profit')).total.profit, 42000);
+  await bad(take(0), /Summani/);
+  await bad(take(10001), /Kassangizda bor: 10000/);
+  await ok(act({ kind: 'payment', customerId: shops[0], payment: { cash: 70000 } }), 'payment A');
+  await bad(take(42001), /Olinmagan foyda: 42000/);
+  const before = [owes(), db.prepare('SELECT COUNT(*) n FROM party_entries').get().n, db.prepare('SELECT COUNT(*) n FROM pnl_entries').get().n, db.prepare('SELECT COUNT(*) n FROM docs').get().n];
+  const t = await ok(take(30000, { uuid: 't1', note: 'uyga' }), 'take');
+  assert.equal((await ok(take(30000, { uuid: 't1' }), 'the same again')).id, t.id);
+  assert.deepEqual([t.amount, t.note, t.day, box()], [30000, 'uyga', today, 50000]);
+  assert.deepEqual([owes(), db.prepare('SELECT COUNT(*) n FROM party_entries').get().n, db.prepare('SELECT COUNT(*) n FROM pnl_entries').get().n, db.prepare('SELECT COUNT(*) n FROM docs').get().n], before, 'only the cashbox moved');
+  s = (await sync()).profit;
+  assert.deepEqual([s.taken, s.left, s.rows.map((x) => [x.amount, x.note])], [30000, 12000, [[30000, 'uyga']]]);
+  await bad(take(12001), /Olinmagan foyda: 12000/);
+  // money promised to the cashier is not free
+  await ok(call(app, 'POST', `${S}/my/cash`, TA, { amount: 45000 }), 'cash');
+  await bad(take(6000), /Kassangizda bor: 5000/);
+  // the leader: the report, the day's sheet; the agent and the storekeeper cannot undo
+  const rep = await ok(call(app, 'GET', `${S}/reports/agent-profit?from=${today}&to=${today}`, b), 'report');
+  assert.deepEqual([rep.total.earned, rep.total.taken, rep.total.left, rep.rows.length, rep.agents[0].name], [42000, 30000, 12000, 1, 'Ali']);
+  assert.equal((await ok(call(app, 'GET', `${S}/reports/agent-profit?from=2026-01-01&to=2026-01-02`, b), 'other days')).total.left, 12000, 'what is left is of all time');
+  const sheet = await ok(call(app, 'GET', `${S}/evening/${a1}`, b), 'sheet');
+  assert.deepEqual([sheet.day_figures.profit_taken, sheet.takes.length, sheet.profit.left], [30000, 1, 12000]);
+  for (const x of [TA, TK]) assert.equal((await call(app, 'POST', `${S}/profit-takes/${t.id}/cancel`, x, { reason: 'x' })).status, 403);
+  assert.equal((await call(app, 'GET', `${S}/reports/agent-profit`, TA)).status, 403);
+  // the movements of the agent's cashbox: the profit stands there as a minus
+  const mv = await ok(call(app, 'GET', `${S}/reports/agent-cash?agentId=${a1}`, b), 'moves');
+  assert.deepEqual(mv.rows.map((x) => [x.label, x.amount]).sort((x, y) => x[1] - y[1]), [['Foyda olish', -30000], ["Do'kondan to'lov", 10000], ["Do'kondan to'lov", 70000]]);
+  assert.deepEqual([mv.before, mv.after, mv.totals.payments, mv.totals.profit, mv.totals.handed], [0, 50000, 80000, 30000, 0]);
+  assert.equal((await call(app, 'GET', `${S}/reports/agent-cash`, TA)).status, 403);
+  // goods come back after the profit was taken: less is left, even below zero
+  await ok(act({ kind: 'return', customerId: shops[0], lines: [{ productId: p[0], qty: 5 }] }), 'return');
+  assert.equal((await sync()).profit.left, -3000);
+  await bad(take(100), /Olinmagan foyda: 0/);
+  await bad(call(app, 'POST', `${S}/profit-takes/${t.id}/cancel`, b, {}), /sababini/);
+  await ok(call(app, 'POST', `${S}/profit-takes/${t.id}/cancel`, b, { reason: 'xato' }), 'cancel');
+  await bad(call(app, 'POST', `${S}/profit-takes/${t.id}/cancel`, b, { reason: 'xato' }), /bekor qilingan/);
+  assert.deepEqual([box(), (await sync()).profit.left], [80000, 27000]);
+  await perms({ profit_take: false });
+  await bad(take(100), /ruxsatingiz yo'q/);
+});
+
 test('an old database: the visits table learns to be cancelled, nothing is lost', async () => {
   const { db, ok, visit, shops, p, order, TK } = await world();
   await ok(order(shops[0], 1, TK, { confirm: true }), 'order');

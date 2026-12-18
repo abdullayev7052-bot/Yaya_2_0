@@ -980,6 +980,7 @@ views.unvisited = async (v) => {
 
 // ------------------------------------------------------------------ Agent: per-agent rules
 const RULE_GROUPS = [['Marshrutdan tashqari amallar', ['sale', 'return', 'order', 'payment']], ['Buyurtma', ['order_date', 'order_edit', 'order_cancel']],
+  ['Pul', ['expense', 'profit_take']],
   ['Bekor qilish (mahsulot omborga qaytarilguncha)', ['visit_cancel', 'sale_cancel', 'return_cancel', 'payment_cancel']],
   ["Do'konlar", ['shop_add', 'shop_phone', 'shop_place', 'shop_price']]];
 views['agent-perms'] = async (v) => {
@@ -1319,7 +1320,7 @@ views.closing = async (v) => {
       ${agents.map((a) => `<tr ${String(a.id) === agentId ? 'style="background:var(--accent-soft)"' : ''}><td><a href="#closing?day=${day}&agentId=${a.id}"><b>${esc(a.name)}</b></a><div class="muted">${esc(a.vehicle ?? '—')}</div></td>
         <td class="num">${fmtNum(a.loaded, 3)}</td><td class="num">${a.visits}${a.skipped ? ` <span class="muted">(+${a.skipped} bo'lmadi)</span>` : ''}</td><td class="num">${fmtMoney(a.sale)}</td><td class="num">${fmtMoney(a.returns)}</td>
         <td class="num">${fmtMoney(a.cash)} / ${fmtMoney(a.card)} / ${fmtMoney(a.bank)}</td><td class="num">${fmtMoney(a.handed)}${a.cash_pending ? `<div class="muted">kutilmoqda ${fmtMoney(a.cash_pending)}</div>` : ''}</td>
-        <td class="num"><b>${fmtMoney(a.cash_now)}</b>${a.expense || a.expense_pending ? `<div class="muted">xarajat ${fmtMoney(a.expense)}${a.expense_pending ? ` · <span class="warn">kutilmoqda ${fmtMoney(a.expense_pending)}</span>` : ''}</div>` : ''}</td>
+        <td class="num"><b>${fmtMoney(a.cash_now)}</b>${a.expense || a.expense_pending ? `<div class="muted">xarajat ${fmtMoney(a.expense)}${a.expense_pending ? ` · <span class="warn">kutilmoqda ${fmtMoney(a.expense_pending)}</span>` : ''}</div>` : ''}${a.profit_taken ? `<div class="muted">foydasini oldi ${fmtMoney(a.profit_taken)}</div>` : ''}</td>
         <td class="num">${a.left_clean || a.left_expired ? `${fmtNum(a.left_clean, 3)} + <span class="warn">${fmtNum(a.left_expired, 3)}</span>` : '<span class="muted">bo\'sh</span>'}</td>
         <td class="num">${fmtNum(a.crates)}</td><td>${a.return_status ? evBadge(a.return_status) : ''}</td></tr>`).join('') || '<tr><td colspan="11" class="muted">Agent yo\'q</td></tr>'}
       </tbody></table></div></div><div id="ev"></div>`;
@@ -1353,7 +1354,11 @@ views.closing = async (v) => {
       ${sh.expenses.map((e) => `<div style="margin-top:10px;padding:8px;border:1px solid var(--line);border-radius:8px"><div class="row" style="justify-content:space-between"><b>№${e.number}: ${esc(e.type)} — ${fmtMoney(e.amount)} so'm</b>${evBadge(e.status)}</div>
         <div class="muted">${e.day !== sh.day ? `${dmy(e.day)} · ` : ''}${fmtDate(e.created_at)}${e.note ? ` · ${esc(e.note)}` : ''}${e.decided_by ? ` · ${esc(e.decided_by.replace(/^user:/, ''))}` : ''}</div>${e.reject_reason ? `<div class="err">${esc(e.reject_reason)}</div>` : ''}
         ${canCash && e.status === 'sent' ? `<div class="row" style="margin-top:6px"><button class="small" data-xacc="${e.id}">Qabul qilish</button><button class="ghost small" data-xrej="${e.id}">Rad etish</button></div>` : ''}</div>`).join('')
-        || '<p class="muted">Xarajat yo\'q.</p>'}</div></div>`;
+        || '<p class="muted">Xarajat yo\'q.</p>'}
+      <h2 style="margin-top:18px">Agent foydasi</h2>
+      <table><tbody><tr><td>Shu kuni olgani</td><td class="num">${fmtMoney(sh.day_figures.profit_taken)}</td></tr><tr><td>Hali olinmagan</td><td class="num"><b>${fmtMoney(sh.profit.left)}</b></td></tr></tbody></table>
+      ${sh.takes.map((t) => `<div class="${t.status === 'cancelled' ? 'voided' : ''}" style="margin-top:8px"><b>№${t.number}: −${fmtMoney(t.amount)} so'm</b> <span class="muted">${fmtDate(t.at)}${t.note ? ` · ${esc(t.note)}` : ''}${t.cancel_reason ? ` · bekor: ${esc(t.cancel_reason)}` : ''}</span></div>`).join('')}
+      <p class="muted">O'z kassasidan oladi, tasdiq kerak emas; kompaniyaga qarzi o'zgarmaydi. Hammasi: <a href="#sales-reports?tab=profit&agentId=${sh.agent.id}">Agent foydasi</a>.</p></div></div>`;
   const decide = (path, msg, ask) => act(async () => {
     let reason = null;
     if (ask) { reason = prompt('Rad etish sababi:'); if (reason === null) return; }
@@ -1392,7 +1397,7 @@ views['agent-statement'] = async (v) => {
 };
 
 // ------------------------------------------------------------------ Savdo hisobotlari (11.6)
-const REP_TABS = [['trade', 'Kompaniya → agent (1-narx)'], ['ovs', 'Buyurtma ↔ sotuv'], ['sales', "Agent → do'kon"], ['expenses', 'Agent xarajatlari'], ['debts', "Do'konlar qarzi"], ['shop', "Do'kon akt-sverkasi"], ['returns', 'Qaytarishlar'], ['shops', "Do'kon analitikasi"]];
+const REP_TABS = [['trade', 'Kompaniya → agent (1-narx)'], ['ovs', 'Buyurtma ↔ sotuv'], ['sales', "Agent → do'kon"], ['cash', 'Agent kassasi'], ['profit', 'Agent foydasi'], ['expenses', 'Agent xarajatlari'], ['debts', "Do'konlar qarzi"], ['shop', "Do'kon akt-sverkasi"], ['returns', 'Qaytarishlar'], ['shops', "Do'kon analitikasi"]];
 const diffCell = (d) => (Math.abs(d) < 0.0005 ? '<span class="muted">0</span>'
   : `<b style="color:${d > 0 ? 'var(--ok)' : 'var(--err)'}">${d > 0 ? '+' : ''}${fmtNum(d, 3)}</b>`);
 views['sales-reports'] = async (v) => {
@@ -1479,6 +1484,25 @@ views['sales-reports'] = async (v) => {
       ${r.rows.map((x) => `<tr class="${x.status === 'cancelled' || x.status === 'rejected' ? 'voided' : ''}"><td>${x.number}</td><td>${dmy(x.day)}</td><td>${esc(x.agent)}</td><td>${esc(x.type)}</td><td class="muted">${esc(x.note ?? '')}${x.reject_reason ? `<div class="err">${esc(x.reject_reason)}</div>` : ''}</td>
         <td class="num"><b>${fmtMoney(x.amount)}</b></td><td>${evBadge(x.status)}</td><td>${x.status === 'sent' ? `<a href="#closing?day=${x.day}&agentId=${x.agent_id}">Ko'rish</a>` : x.status === 'accepted' && can('sales.manage') ? `<button class="ghost small" data-xcancel="${x.id}">Bekor qilish</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">Bu davrda xarajat yo\'q</td></tr>'}
       </tbody></table></div>`;
+  } else if (f.tab === 'cash') {
+    const r = await salesApi('GET', `/reports/agent-cash?${qs}`);
+    body = `<div class="card tiles">${[["Davr boshida", r.before], ["Do'konlardan tushdi", r.totals.payments], ['Kassaga topshirildi', 0 - r.totals.handed], ['Xarajat', 0 - r.totals.expense], ['Foyda olindi', 0 - r.totals.profit], ['Davr oxirida', r.after]]
+        .map(([k, n]) => `<div class="tile"><div class="k">${k}</div><div class="v">${fmtMoney(n)}</div></div>`).join('')}</div>
+      <div class="card table-wrap"><p class="muted">Agentlarning o'z kassasidagi hamma harakat. Kompaniya kassasi: <a href="#cash">Kassa</a>.</p><table><thead><tr><th>Vaqt</th><th>Agent</th><th>Nima</th><th>Izoh</th><th class="num">Summa</th></tr></thead><tbody>
+      ${r.rows.map((x) => `<tr><td>${fmtDate(x.at)}</td><td>${esc(x.agent)}</td><td>${esc(x.label)}</td><td class="muted">${esc(x.note ?? '')}</td><td class="num"><b style="color:${x.amount > 0 ? 'var(--ok)' : 'var(--err)'}">${x.amount > 0 ? '+' : '−'}${fmtMoney(Math.abs(x.amount))}</b></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Bu davrda harakat yo\'q</td></tr>'}
+      </tbody></table></div>`;
+  } else if (f.tab === 'profit') {
+    const r = await salesApi('GET', `/reports/agent-profit?${qs}`);
+    const left = (n) => `<b${n < 0 ? ' class="err"' : ''}>${fmtMoney(n)}</b>`;
+    body = `<div class="card tiles"><div class="tile"><div class="k">Davrda topilgan foyda</div><div class="v">${fmtMoney(r.total.earned)}</div></div><div class="tile"><div class="k">Davrda olingan foyda</div><div class="v">${fmtMoney(r.total.taken)}</div></div>
+        <div class="tile"><div class="k">Shu paytgacha olingan</div><div class="v">${fmtMoney(r.total.taken_all)}</div><div class="s">jami topilgan ${fmtMoney(r.total.earned_all)}</div></div>
+        <div class="tile"><div class="k">Hali olinmagan foyda</div><div class="v">${fmtMoney(r.total.left)}</div><div class="s">hozirgi holat</div></div></div>
+      <div class="card table-wrap"><h2>Agentlar bo'yicha</h2><p class="muted">Agent o'z foydasini (do'konga sotgani − 1-narx) o'z kassasidan oladi. Bu faqat agent kassasini kamaytiradi: kompaniyaga qarzi, do'konlar qarzi va kompaniya foyda-zarari o'zgarmaydi.</p>
+        <table><thead><tr><th>Agent</th><th class="num">Davrda topdi</th><th class="num">Davrda oldi</th><th class="num">Jami topgan</th><th class="num">Jami olgan</th><th class="num">Olinmagan</th><th class="num">Kassasida</th></tr></thead><tbody>
+        ${r.agents.map((a) => `<tr><td><b>${esc(a.name)}</b></td><td class="num">${fmtMoney(a.earned)}</td><td class="num">${fmtMoney(a.taken)}</td><td class="num">${fmtMoney(a.earned_all)}</td><td class="num">${fmtMoney(a.taken_all)}</td><td class="num">${left(a.left)}</td><td class="num">${fmtMoney(a.cash)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Agent yo\'q</td></tr>'}</tbody></table></div>
+      <div class="card table-wrap"><h2>Foyda olish tarixi</h2><table><thead><tr><th>№</th><th>Vaqt</th><th>Agent</th><th>Izoh</th><th class="num">Summa</th><th>Holati</th><th></th></tr></thead><tbody>
+        ${r.rows.map((x) => `<tr class="${x.status === 'cancelled' ? 'voided' : ''}"><td>${x.number}</td><td>${fmtDate(x.at)}</td><td>${esc(x.agent)}</td><td class="muted">${esc(x.note ?? '')}${x.cancel_reason ? `<div class="err">${esc(x.cancel_reason)}</div>` : ''}</td><td class="num"><b>−${fmtMoney(x.amount)}</b></td>
+          <td>${x.status === 'cancelled' ? '<span class="badge error">Bekor</span>' : '<span class="badge sent">Olindi</span>'}</td><td>${x.status === 'done' && can('sales.manage') ? `<button class="ghost small" data-pcancel="${x.id}">Bekor qilish</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Bu davrda foyda olinmagan</td></tr>'}</tbody></table></div>`;
   } else if (f.tab === 'returns') {
     const r = await salesApi('GET', `/reports/returns?${qs}`);
     const tbl = (rows, first) => `<div class="table-wrap"><table><thead><tr><th>${first}</th><th class="num">Sotildi</th><th class="num">Qaytdi</th><th class="num">Qaytish %</th><th class="num">Summa</th></tr></thead><tbody>
@@ -1509,6 +1533,13 @@ views['sales-reports'] = async (v) => {
     if (!reason) return;
     await salesApi('POST', `/expenses/${b.dataset.xcancel}/cancel`, { reason });
     flash('Xarajat bekor qilindi');
+    route();
+  }); });
+  $$('[data-pcancel]', v).forEach((b) => { b.onclick = act(async () => {
+    const reason = prompt('Bekor qilish sababi (pul agent kassasiga qaytadi):');
+    if (!reason) return;
+    await salesApi('POST', `/profit-takes/${b.dataset.pcancel}/cancel`, { reason });
+    flash('Foyda olish bekor qilindi');
     route();
   }); });
 };

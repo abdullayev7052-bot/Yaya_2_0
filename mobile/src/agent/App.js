@@ -11,13 +11,13 @@ import { start, useAgent } from './core';
 import { Order, Pay, Return, Sale, VisitOrder, VisitPay, VisitReturn, VisitSale } from './forms';
 import { Hidden, Host, Icon, Nav, Tx } from './kit';
 import { Car, Home, Kassa, Load, Me, Route, Shop, Shops, Trade, Visit, ordered } from './main';
-import { Back, Cash, Detail, Expense, History, MapPick, MyPrices, MyStatement, Report, Settings, ShopInfo, ShopNew, ShopPrices, ShopStatement, Sync } from './more';
+import { Back, Cash, Profit, Detail, Expense, History, MapPick, MyPrices, MyStatement, Report, Settings, ShopInfo, ShopNew, ShopPrices, ShopStatement, Sync } from './more';
 import { startNotify } from './notify';
 import { onSettings, settings } from './t';
 
 const TABS = [['home', 'Asosiy', 'home'], ['route', 'Marshrut', 'route'], ['shops', "Do'konlar", 'building-store'], ['trade', 'Savdo', 'shopping-cart'], ['kassa', 'Kassa', 'wallet'], ['me', 'Profil', 'user-circle']];
 const SCREENS = { home: Home, route: Route, shops: Shops, trade: Trade, kassa: Kassa, me: Me, visit: Visit, visitSale: VisitSale, visitReturn: VisitReturn, visitOrder: VisitOrder, visitPay: VisitPay, sale: Sale, return: Return, order: Order, pay: Pay,
-  shop: Shop, car: Car, load: Load, report: Report, history: History, detail: Detail, shopPrices: ShopPrices, prices: MyPrices, statement: MyStatement, shopStatement: ShopStatement, cash: Cash, expense: Expense, back: Back,
+  shop: Shop, car: Car, load: Load, report: Report, history: History, detail: Detail, shopPrices: ShopPrices, prices: MyPrices, statement: MyStatement, shopStatement: ShopStatement, cash: Cash, profit: Profit, expense: Expense, back: Back,
   shopNew: ShopNew, shopInfo: ShopInfo, map: MapPick, settings: Settings, sync: Sync };
 const isTab = (n) => TABS.some((x) => x[0] === n);
 

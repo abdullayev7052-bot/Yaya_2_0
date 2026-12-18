@@ -38,6 +38,7 @@ export function Report() {
         <Figure label="Savdo" value={som(here ? st.sale : d?.total.sale ?? 0)} /><Figure label="Sof foyda" value={som(here ? st.profit : d?.total.profit ?? 0)} color={C.ok} />
         <Figure label="Qaytarish" value={som(here ? st.returnsSum : d?.total.returns ?? 0)} /><Figure label="Tashriflar" value={num(here ? routeOf(st, st.today).filter((x) => x.state === 'done').length : d?.total.visits ?? 0)} />
       </Grid>
+      <Grid><Figure label="Olingan foyda" value={som(here ? st.takenToday : d?.taken ?? 0)} onPress={() => nav.go('profit')} /><Figure label="Hali olinmagan foyda" value={som(st.left)} color={st.left < 0 ? C.err : undefined} onPress={() => nav.go('profit')} /></Grid>
       <Muted>Foyda: do'konga sotilgani, qaytarish va mahsulotning 1-narxi ayrilgan.</Muted>
       <Table title="Do'konlar bo'yicha" head={["Do'kon", 'Savdo', 'Foyda']} empty={r.busy ? 'Yuklanmoqda…' : "Savdo yo'q"} rows={(d?.shops ?? []).map((x) => [raw(x.name), som(x.net), som(x.profit)])} onRow={(i) => nav.go('shop', { shopId: d.shops[i].id })} />
       <Table title="Mahsulotlar bo'yicha" head={['Mahsulot', 'Soni', 'Foyda']} empty={r.busy ? 'Yuklanmoqda…' : "Savdo yo'q"} rows={(d?.products ?? []).map((x) => [raw(x.name), num(x.sale_qty - x.ret_qty), som(x.profit)])} />
@@ -259,6 +260,39 @@ export function Expense() {
       <Field label="Izoh (majburiy emas)" icon="message" value={note} onChange={setNote} />
       <Muted>Rahbar qabul qilgach, pul kassangizdan chiqadi va kompaniyaga qarzingiz shunchaga kamayadi.</Muted>
       <Table title="Xarajatlarim" head={['Nima', 'Summa', 'Holati']} rows={handRows(st.expenses, (x) => raw(x.type))} />
+    </Screen>
+  );
+}
+
+// "Foydani olish": the agent's own profit out of their own cashbox, at once. What they owe the
+// company and what the shops owe stay as they are.
+export function Profit() {
+  const st = useAgent(); const [sum, setSum] = useState(0); const [note, setNote] = useState('');
+  const take = (n) => {
+    if (!(n > 0)) { toast('Summani kiriting'); return; }
+    if (n > st.left) { alertBox("Buncha foyda yo'q", `Hali olinmagan foyda: ${som(Math.max(0, st.left))} so'm`); return; }
+    if (n > st.cashFree) { alertBox("Kassada buncha pul yo'q", `Kassada bor: ${som(st.cashFree)} so'm`); return; }
+    ask({ title: 'Foyda olinsinmi?', text: `${som(n)} so'm kassangizdan chiqadi. Kompaniyaga qarzingiz va do'konlar qarzi o'zgarmaydi.`, opts: [{ t: 'Olish', kind: 'main', fn: () => {
+      enqueue({ kind: 'profitTake', title: 'Foyda olish', sum: n, method: 'POST', path: '/my/profit-takes', body: { amount: n, note: note.trim() || undefined } }); setSum(0); setNote(''); toast('Foyda olindi');
+    } }, { t: 'Yopish' }] });
+  };
+  const today = Math.floor(Math.max(0, Math.min(st.profit, st.left))); // nothing that is taken already
+  const short = st.left > st.cashFree; // the profit is there, the money is not in the cashbox yet
+  return (
+    <Screen title="Foydani olish" foot={<Btn icon="check" label="Foydani olish" onPress={() => take(sum)} />}>
+      <Figure wide label="Hali olinmagan foyda" value={som(st.left)} unit="so'm" color={st.left < 0 ? C.err : undefined} />
+      <Grid><Figure label="Kassada bor" value={som(st.cashFree)} /><Figure label="Bugungi foyda" value={som(st.profit)} color={C.ok} /></Grid>
+      {st.left < 0 ? <Warn text="Foyda olingandan keyin do'kondan mahsulot qaytgan. Keyingi savdo foydasi avval shu farqni yopadi." /> : null}
+      {st.canTake > 0 ? <Btn kind="ghost" icon="coin" label={short ? `Kassada borini olish: ${som(st.canTake)}` : `Barcha olinmagan foydani olish: ${som(st.canTake)}`} onPress={() => take(st.canTake)} /> : null}
+      {short && st.left > 0 ? <Muted>Kassada hozir shuncha bor. Foydaning qolganini kassaga pul tushgach olasiz.</Muted> : null}
+      <Field label="Summani yozing" icon="cash" fmt="sum" value={sum} onChange={setSum} />
+      {today > 0 ? <Btn kind="ghost" label={`Bugungi foyda: ${som(today)}`} onPress={() => setSum(today)} /> : null}
+      <Field label="Izoh (majburiy emas)" icon="message" value={note} onChange={setNote} />
+      <Table title="Olingan foyda tarixi" head={['Vaqt', 'Summa', 'Holati']} empty="Hali foyda olinmagan" rows={st.takes.map((x) => {
+        const q = x.item && st.queue.find((i) => i.id === x.item && i.st !== 'ok');
+        return [{ t: `${dm(x.day)}, ${hm(atOf(x))}`, sub: [x.note && raw(x.note), x.cancel_reason && `sababi: ${raw(x.cancel_reason)}`].filter(Boolean).join(' · ') || undefined }, som(x.amount),
+          x.status === 'cancelled' ? { t: 'Bekor qilindi', color: C.muted } : q ? { t: q.st === 'err' ? 'Rad etildi' : 'Sinxronlanmagan', color: q.st === 'err' ? C.err : C.warn } : { t: 'Olindi', color: C.ok }];
+      })} />
     </Screen>
   );
 }

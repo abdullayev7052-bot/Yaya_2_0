@@ -727,6 +727,24 @@ CREATE TABLE IF NOT EXISTS agent_expenses (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_agent_expenses ON agent_expenses(agent_id, day);
+-- "Foydani olish" (agentexp.js): the agent's own profit taken out of their own cashbox.
+CREATE TABLE IF NOT EXISTS agent_profit_takes (
+  id INTEGER PRIMARY KEY,
+  uuid TEXT NOT NULL UNIQUE,
+  number INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  at TEXT NOT NULL,
+  agent_id INTEGER NOT NULL REFERENCES users(id),
+  amount REAL NOT NULL,
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'done',
+  cancel_reason TEXT,
+  cancelled_by TEXT,
+  cancelled_at TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_agent_profit_takes ON agent_profit_takes(agent_id, day);
 CREATE TABLE IF NOT EXISTS sales_load_lines (
   id INTEGER PRIMARY KEY,
   load_id INTEGER NOT NULL REFERENCES sales_loads(id) ON DELETE CASCADE,

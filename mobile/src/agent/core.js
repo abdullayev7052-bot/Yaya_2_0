@@ -65,6 +65,7 @@ function base(snap) {
     crates: b?.crates ?? 0, cratesOut: sent.reduce((a, r) => a + (r.crates ?? 0), 0),
     cash: snap?.today?.cash ?? 0, held: snap?.today?.cash_held ?? 0, owe: snap?.today?.debt ?? 0,
     sale: fresh ? snap.today.sale : 0, returnsSum: fresh ? snap.today.returns : 0, profit: fresh ? snap.today.profit : 0,
+    left: snap?.profit?.left ?? 0, takes: [...(snap?.profit?.rows ?? [])],
     products, product: Object.fromEntries(products.map((p) => [p.id, p])),
     std: (snap?.prices?.products ?? []).map((p) => ({ ...p })), price1: Object.fromEntries((snap?.prices?.products ?? []).map((p) => [p.id, p.price1])),
     price1log: snap?.price1log ?? [],
@@ -103,6 +104,7 @@ function book(st, shop, kind, d, k = 1) {
   const sum = sumOf(d.lines); const cost = d.lines.reduce((a, l) => a + l.qty * (st.price1[l.product_id] ?? 0), 0);
   const w = kind === 'sale' ? 1 : -1;
   if (shop) shop.balance = r2(shop.balance + k * w * sum);
+  st.left = r2(st.left + k * w * (sum - cost));
   if (d.day === st.today) {
     if (kind === 'sale') st.sale = r2(st.sale + k * sum); else st.returnsSum = r2(st.returnsSum + k * sum);
     st.profit = r2(st.profit + k * w * (sum - cost));
@@ -185,6 +187,11 @@ const APPLY = {
     st.held = r2(st.held + b.amount);
     st.expenses.unshift({ id: `q${item.id}`, status: 'sent', amount: b.amount, type: st.expenseTypes.find((x) => x.id === b.typeId)?.name, note: b.note || null, at: item.at, item: item.id });
   },
+  // the agent's own profit out of their own cashbox: no debt changes, nobody accepts it
+  profitTake(st, b, item) {
+    st.cash = r2(st.cash - b.amount); st.left = r2(st.left - b.amount);
+    st.takes.unshift({ id: `q${item.id}`, status: 'done', amount: b.amount, note: b.note || null, at: item.at, day: dayOf(Date.parse(item.at)), item: item.id });
+  },
   std(st, b) {
     for (const i of b.items) {
       const p = st.std.find((x) => x.id === i.productId); if (!p) continue;
@@ -220,6 +227,9 @@ function build(queue) {
   st.expFree = Object.fromEntries(Object.keys(st.expired).map((id) => [id, Math.max(0, r3(st.expired[id] - (st.outExp[id] ?? 0)))]));
   st.cratesFree = Math.max(0, st.crates - st.cratesOut);
   st.cashFree = Math.max(0, r2(st.cash - st.held));
+  // what can be taken now: the profit not taken yet, as far as the cashbox has it
+  st.canTake = Math.max(0, Math.floor(Math.min(st.left, st.cashFree)));
+  st.takenToday = r2(st.takes.reduce((a, t) => a + (t.status === 'done' && t.day === st.today ? t.amount : 0), 0));
   st.shopsDebt = r2(st.shops.reduce((a, s) => a + Math.max(0, s.balance), 0));
   return st;
 }
@@ -271,8 +281,8 @@ export function saveDraft(key, patch) {
 }
 
 // ---------------------------------------------------------------- the queue
-const TO_COMPANY = ['cash', 'expense', 'back'];
-const WITH_UUID = ['visit', 'action', 'order', 'cash', 'expense', 'back', 'shopAdd'];
+const TO_COMPANY = ['cash', 'expense', 'back', 'profitTake'];
+const WITH_UUID = ['visit', 'action', 'order', 'cash', 'expense', 'back', 'profitTake', 'shopAdd'];
 // op: { kind, title, shopId, sum, method, path, body, ref, undo }
 export function enqueue(op) {
   const id = newId(); const at = new Date().toISOString();
@@ -358,6 +368,7 @@ export async function poll() {
 const broken = (st) => {
   const out = new Set();
   if (st.cash - st.held < -0.5) out.add('cash');
+  if (st.left < -0.5 && st.takes.some((t) => t.item)) out.add('profit');
   for (const id of Object.keys(st.stock)) if (st.stock[id] - (st.out[id] ?? 0) < -0.0005) out.add(`s${id}`);
   for (const id of Object.keys(st.outExp)) if ((st.expired[id] ?? 0) - st.outExp[id] < -0.0005) out.add(`e${id}`);
   if (st.crates < st.cratesOut) out.add('crates');
@@ -372,7 +383,7 @@ export async function removeOp(id) {
   const rest = q.filter((x) => x.id !== id);
   if (o.kind === 'shopAdd' && rest.some((x) => x.shopId === o.shopId)) throw new Error("Bu do'konda boshqa amallar ham bor. Avval o'shalarni bekor qiling.");
   const was = broken(build(q)); const now = [...broken(build(rest))].filter((x) => !was.has(x));
-  if (now.length) throw new Error(now[0] === 'cash' ? "Bu pul kassa topshirish yoki xarajatga qo'shilgan. Avval o'shani bekor qiling." : "Bu mahsulot keyingi amallarda ishlatilgan. Avval o'shalarni bekor qiling.");
+  if (now.length) throw new Error(now[0] === 'cash' ? "Bu pul kassa topshirish, xarajat yoki foyda olishga ishlatilgan. Avval o'shani bekor qiling." : now[0] === 'profit' ? "Bu savdoning foydasi olingan. Avval foyda olishni bekor qiling." : "Bu mahsulot keyingi amallarda ishlatilgan. Avval o'shalarni bekor qiling.");
   // tried before and the answer was lost: only the server knows whether it arrived
   if (o.tries > 0 && o.st === 'wait') {
     patchItem(id, { st: 'hold' });

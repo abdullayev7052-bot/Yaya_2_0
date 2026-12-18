@@ -17,7 +17,7 @@ import { actionHistory, cancelAction, saveDirect, unvisitedShops } from '../erp/
 import { cancelPosDoc, editPosDoc, listPersons, listPosDocs, personDetail, posDoc, posPreviewReceipt, posProducts, posReceipt, posReturn, posSale, posView, posViewProducts, savePerson, savePosView } from '../erp/pos.js';
 import { orderVsSale, returnsReport, salesReport, shopAnalytics, shopDebts, shopStatement } from '../erp/salesReports.js';
 import { AGENT_KINDS, agentStatement, agentWriteoff, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
-import { agentExpenseTypes, agentProfit, agentToday, cancelExpense, decideExpense, expensesReport, heldCash, listExpenses, sendExpense } from '../erp/agentexp.js';
+import { agentCashMoves, agentExpenseTypes, agentProfit, agentToday, cancelExpense, cancelProfitTake, decideExpense, expensesReport, heldCash, listExpenses, profitReport, sendExpense, takeProfit } from '../erp/agentexp.js';
 import { agentTrade, changingPrice1 } from '../erp/agentacc.js';
 import { agentBoard, agentRoute, cancelOrder, confirmBoard, confirmOrders, listOrders, orderDetail, orderTotals, saveOrder, unconfirmOrder } from '../erp/orders.js';
 import {
@@ -322,6 +322,19 @@ export default async function salesRoutes(app, { db }) {
     const e = cancelExpense(db, Number(req.params.id), req.body?.reason, { actor: req.actor });
     log(req, 'expense.cancel', { id: e.id, amount: e.amount, reason: req.body?.reason });
     return e;
+  }));
+  // the agent's own profit taken out of their own cashbox; the leader sees it all and may undo it
+  app.post('/my/profit-takes', need('sales.agent'), async (req, reply) => run(reply, () => {
+    const t = takeProfit(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+    log(req, 'profit.take', { id: t.id, amount: t.amount });
+    return t;
+  }));
+  app.get('/reports/agent-profit', need(...EVENING, 'reports.view'), async (req) => profitReport(db, { agentId: req.query.agentId, from: req.query.from, to: req.query.to }));
+  app.get('/reports/agent-cash', need(...EVENING, 'reports.view'), async (req) => agentCashMoves(db, { agentId: req.query.agentId, from: req.query.from, to: req.query.to }));
+  app.post('/profit-takes/:id/cancel', need('sales.manage'), async (req, reply) => run(reply, () => {
+    const t = cancelProfitTake(db, Number(req.params.id), req.body?.reason, { actor: req.actor });
+    log(req, 'profit.take_cancel', { id: t.id, amount: t.amount, reason: req.body?.reason });
+    return t;
   }));
   // the agent's own figures: today's tiles; sales and profit of a period by shop, product, day
   app.get('/my/today', need('sales.agent'), async (req) => agentToday(db, req.me.id));

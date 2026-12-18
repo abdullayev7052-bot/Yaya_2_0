@@ -20,7 +20,7 @@ import { ensureAgentCashbox } from './sales.js';
 import { openVisits, vehicleFree } from './band.js';
 import { madeAt } from './agentops.js';
 import { agentParty, bookAgentDoc, price1Log } from './agentacc.js';
-import { heldCash, listExpenses, pendingExpense } from './agentexp.js';
+import { heldCash, listExpenses, listProfitTakes, pendingExpense, profitState } from './agentexp.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -261,6 +261,7 @@ export function eveningSheet(db, { agentId, day }) {
   const free = v ? vehicleFree(db, v, agentId) : null;
   const handovers = listHandovers(db, { day: d, agentId });
   const expenses = listExpenses(db, { agentId, from: d, to: d, waiting: true });
+  const takes = listProfitTakes(db, { agentId, from: d, to: d });
   const ret = returnsWarehouse(db);
   return {
     day: d, agent, vehicle: v ? { id: v.id, name: v.name, plate: v.plate } : null,
@@ -269,7 +270,9 @@ export function eveningSheet(db, { agentId, day }) {
     day_figures: { loaded: r3(loaded), visits: done.n ?? 0, skipped: visits.find((x) => x.status === 'skipped')?.n ?? 0, sale: r2(done.sale ?? 0), returns: r2(done.ret ?? 0),
       cash: r2(done.cash ?? 0), card: r2(done.card ?? 0), bank: r2(done.bank ?? 0),
       handed: r2(handovers.filter((h) => h.status === 'accepted').reduce((a, h) => a + h.amount, 0)),
-      expense: r2(expenses.filter((e) => e.status === 'accepted').reduce((a, e) => a + e.amount, 0)) },
+      expense: r2(expenses.filter((e) => e.status === 'accepted').reduce((a, e) => a + e.amount, 0)),
+      profit_taken: r2(takes.filter((t) => t.status === 'done').reduce((a, t) => a + t.amount, 0)) },
+    profit: profitState(db, agentId), takes,
     open_visits: openVisits(db, { agentId, day: d }).map((o) => ({ order_id: o.id, customer_id: o.customer_id, shop: o.shop, day: o.delivery_date })),
     cash: cashBalance(db, box), cash_pending: pendingCash(db, agentId), expense_pending: pendingExpense(db, agentId), expenses,
     returns: listReturns(db, { day: d, agentId }), handovers,

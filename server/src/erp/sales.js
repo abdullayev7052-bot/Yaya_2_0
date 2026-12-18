@@ -95,6 +95,7 @@ export const AGENT_RULES = {
   order: { def: 1, label: 'Oddiy buyurtma' },
   payment: { def: 1, label: "Oddiy to'lov" },
   expense: { def: 1, label: "Xarajat yozish (yoqilg'i va boshqa)" },
+  profit_take: { def: 1, label: "Foydani olish (o'z kassasidan)" },
   order_date: { def: 0, label: "Buyurtma sanasini keyinroqqa o'tkazish" },
   order_edit: { def: 1, label: "Buyurtmani o'zgartirish (muddatigacha)" },
   order_cancel: { def: 1, label: 'Buyurtmani bekor qilish (muddatigacha)' },

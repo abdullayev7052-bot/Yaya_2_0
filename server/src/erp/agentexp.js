@@ -7,7 +7,7 @@
 // The agent's profit is from the trade alone (2-narx − 1-narx), without expenses.
 import { randomUUID } from 'node:crypto';
 import { StockError, cancelDocTx, getDoc, nextNumber, pnl } from './stock.js';
-import { agentMay, ensureAgentCashbox } from './sales.js';
+import { agentMay, ensureAgentCashbox, listAgents } from './sales.js';
 import { agentParty } from './agentacc.js';
 import { madeAt } from './agentops.js';
 import { salesReport, shopDebts } from './salesReports.js';
@@ -118,8 +118,103 @@ export function agentProfit(db, agentId, f = {}) {
   const by = (group) => salesReport(db, { agentId, from, to, group });
   const list = (r) => r.rows.map((x) => ({ id: x.key, name: x.label, ...own(x) })).sort((a, b) => b.profit - a.profit);
   const days = by('day');
-  return { from, to, total: { ...own(days.total), paid: days.total.paid ?? 0, visits: days.total.visits ?? 0 },
+  const taken = r2(listProfitTakes(db, { agentId, from, to }).filter((t) => t.status === 'done').reduce((a, t) => a + t.amount, 0));
+  return { from, to, taken, left: profitState(db, agentId).left, total: { ...own(days.total), paid: days.total.paid ?? 0, visits: days.total.visits ?? 0 },
     shops: list(by('shop')), products: list(by('product')), days: days.rows.map((x) => ({ day: x.key, ...own(x) })) };
+}
+// ---------------------------------------------------------------- "Foydani olish" (2026-12-18)
+// The agent takes their own profit out of their own cashbox. Nobody accepts it: the money is the
+// agent's. Only that cashbox changes; what they owe the company and what the shops owe stay, and
+// it is no expense of the company. Never more than the profit not taken yet or the free cash.
+// The profit of all time (or of a period), as in salesReport, counted in one question.
+export function earnedProfit(db, agentId, { from = '0000-00-00', to = '9999-12-31' } = {}) {
+  return r2(db.prepare(`WITH d(id, k) AS (
+      SELECT sale_doc, 1 FROM sales_visits WHERE agent_id = @a AND status = 'done' AND day BETWEEN @f AND @t AND sale_doc IS NOT NULL
+      UNION ALL SELECT return_doc, -1 FROM sales_visits WHERE agent_id = @a AND status = 'done' AND day BETWEEN @f AND @t AND return_doc IS NOT NULL
+      UNION ALL SELECT id, CASE type WHEN 'sale' THEN 1 ELSE -1 END FROM docs WHERE source = 'direct' AND status = 'posted' AND type IN ('sale', 'return')
+        AND json_extract(meta, '$.agentId') = @a AND json_extract(meta, '$.day') BETWEEN @f AND @t)
+    SELECT COALESCE(SUM(d.k * (ROUND(l.qty * COALESCE(l.price, 0), 2) - ROUND(l.qty * COALESCE(l.price1, 0), 2))), 0) p FROM d JOIN doc_lines l ON l.doc_id = d.id`)
+    .get({ a: Number(agentId), f: from, t: to }).p);
+}
+const takenProfit = (db, agentId) => r2(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM agent_profit_takes WHERE agent_id = ? AND status = 'done'").get(agentId).a);
+const TAKE = 'SELECT t.*, COALESCE(u.name, u.login) AS agent FROM agent_profit_takes t JOIN users u ON u.id = t.agent_id';
+export function listProfitTakes(db, f = {}) {
+  const where = []; const args = [];
+  if (f.agentId) { where.push('t.agent_id = ?'); args.push(Number(f.agentId)); }
+  if (isDay(f.from)) { where.push('t.day >= ?'); args.push(f.from); }
+  if (isDay(f.to)) { where.push('t.day <= ?'); args.push(f.to); }
+  return db.prepare(`${TAKE} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY t.at DESC, t.id DESC LIMIT ${Number(f.limit) || 1000}`).all(...args);
+}
+// all time: earned, taken, still to take (below zero: goods came back after the profit was taken)
+export function profitState(db, agentId) {
+  const earned = earnedProfit(db, agentId); const taken = takenProfit(db, agentId);
+  return { earned, taken, left: r2(earned - taken) };
+}
+export function takeProfit(db, input, { actor, userId }) {
+  const b = input ?? {};
+  const uuid = String(b.uuid || randomUUID()).slice(0, 80);
+  const same = db.prepare(`${TAKE} WHERE t.uuid = ?`).get(uuid);
+  if (same) return same;
+  if (!agentMay(db, userId, 'profit_take')) fail("Foydani olishga ruxsatingiz yo'q");
+  const amount = r2(Number(b.amount) || 0);
+  if (!(amount > 0)) fail('Summani kiriting');
+  const { left } = profitState(db, userId);
+  if (amount > left + 0.005) fail(`Olinmagan foyda: ${Math.max(0, left)} so'm`);
+  const free = r2(boxCash(db, userId) - heldCash(db, userId));
+  if (amount > free + 0.005) fail(`Kassangizda bor: ${free} so'm`);
+  const ms = madeAt(b.at); const at = new Date(ms).toISOString();
+  const note = String(b.note ?? '').trim().slice(0, 300) || null;
+  return db.transaction(() => {
+    const number = (db.prepare('SELECT MAX(number) n FROM agent_profit_takes').get().n ?? 0) + 1;
+    const id = Number(db.prepare('INSERT INTO agent_profit_takes (uuid, number, day, at, agent_id, amount, note, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(uuid, number, localDay(ms), at, userId, amount, note, actor).lastInsertRowid);
+    db.prepare("INSERT INTO cash_entries (cashbox_id, amount, method_id, kind, note, at) VALUES (?, ?, ?, 'profit', ?, ?)")
+      .run(ensureAgentCashbox(db, userId), -amount, naqdId(db), `Foyda olindi №${number}${note ? `: ${note}` : ''}`, at);
+    return db.prepare(`${TAKE} WHERE t.id = ?`).get(id);
+  })();
+}
+const naqdId = (db) => db.prepare("SELECT id FROM payment_methods WHERE name = 'Naqd'").get()?.id ?? null;
+// taken back by the leader: the money is in the agent's cashbox again
+export function cancelProfitTake(db, id, reason, { actor }) {
+  const t = db.prepare(`${TAKE} WHERE t.id = ?`).get(id);
+  if (!t) fail('Yozuv topilmadi');
+  if (t.status !== 'done') fail('Bu yozuv bekor qilingan');
+  const why = String(reason ?? '').trim().slice(0, 300);
+  if (!why) fail('Bekor qilish sababini yozing');
+  db.transaction(() => {
+    const at = new Date().toISOString();
+    db.prepare("INSERT INTO cash_entries (cashbox_id, amount, method_id, kind, note, at) VALUES (?, ?, ?, 'profit', ?, ?)")
+      .run(ensureAgentCashbox(db, t.agent_id), t.amount, naqdId(db), `Foyda olish №${t.number} bekor qilindi`, at);
+    db.prepare("UPDATE agent_profit_takes SET status = 'cancelled', cancel_reason = ?, cancelled_by = ?, cancelled_at = ? WHERE id = ?").run(why, actor, at, id);
+  })();
+  return db.prepare(`${TAKE} WHERE t.id = ?`).get(id);
+}
+// For the leader: every agent's profit earned and taken in the period, and what is not taken
+// up to now, with the list of what was taken.
+export function profitReport(db, f = {}) {
+  const from = isDay(f.from) ? f.from : localDay(); const to = isDay(f.to) ? f.to : localDay();
+  const rows = listProfitTakes(db, { agentId: f.agentId, from, to });
+  const agents = listAgents(db).filter((a) => !f.agentId || a.id === Number(f.agentId)).map((a) => {
+    const s = profitState(db, a.id);
+    return { id: a.id, name: a.name, cash: a.cash, earned: earnedProfit(db, a.id, { from, to }), taken: r2(rows.filter((r) => r.agent_id === a.id && r.status === 'done').reduce((x, r) => x + r.amount, 0)),
+      earned_all: s.earned, taken_all: s.taken, left: s.left };
+  });
+  const total = Object.fromEntries(['earned', 'taken', 'earned_all', 'taken_all', 'left'].map((k) => [k, r2(agents.reduce((x, a) => x + a[k], 0))]));
+  return { from, to, agents, total, rows };
+}
+// Every movement of the agents' own cashboxes (the company's Kassa does not show them): shops'
+// cash in; cash handed over, expenses and the agent's own profit out. before / after: the cashboxes.
+const MOVE = { shop_payment: "Do'kondan to'lov", move: 'Kassaga topshirish', expense: 'Xarajat', profit: 'Foyda olish', reversal: 'Bekor qilindi', cash_tx: 'Kirim / Chiqim' };
+export function agentCashMoves(db, f = {}) {
+  const from = isDay(f.from) ? f.from : localDay(); const to = isDay(f.to) ? f.to : localDay();
+  const all = db.prepare(`SELECT e.id, e.amount, e.kind, e.note, e.at, date(e.at, '+5 hours') AS day, c.user_id AS agent_id, COALESCE(u.name, u.login) AS agent
+    FROM cash_entries e JOIN cashboxes c ON c.id = e.cashbox_id JOIN users u ON u.id = c.user_id
+    WHERE c.kind = 'agent' ${f.agentId ? 'AND c.user_id = ?' : ''} AND date(e.at, '+5 hours') <= ? ORDER BY e.at DESC, e.id DESC`).all(...(f.agentId ? [Number(f.agentId)] : []), to);
+  const sum = (rows) => r2(rows.reduce((a, r) => a + r.amount, 0));
+  const rows = all.filter((r) => r.day >= from).map((r) => ({ ...r, label: r.kind === 'profit' && r.amount > 0 ? 'Foyda olish bekor qilindi' : MOVE[r.kind] ?? 'Boshqa' }));
+  const of = (k) => sum(rows.filter((r) => r.kind === k));
+  return { from, to, before: r2(sum(all) - sum(rows)), after: sum(all), rows: rows.slice(0, 1000),
+    totals: { in: sum(rows.filter((r) => r.amount > 0)), out: r2(-sum(rows.filter((r) => r.amount < 0))), payments: of('shop_payment'), handed: r2(0 - of('move')), expense: r2(0 - of('expense')), profit: r2(0 - of('profit')) } };
 }
 // The tiles of "Bugun".
 export function agentToday(db, agentId) {

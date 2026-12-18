@@ -271,6 +271,7 @@ export function Kassa() {
     ...st.history.filter((h) => h.kind === 'payment' && h.status !== 'cancelled' && h.payment?.cash > 0 && h.day === st.today).map((h) => ({ at: h.at, t: raw(h.shop), sub: "to'lov", sum: h.payment.cash, key: h.key })),
     ...st.handovers.filter((h) => h.status !== 'rejected' && h.status !== 'cancelled' && isToday(st, atOf(h))).map((h) => ({ at: atOf(h), t: 'Kassa topshirish', sub: h.status === 'sent' ? 'kutilmoqda' : 'qabul qilindi', sum: -h.amount })),
     ...st.expenses.filter((h) => h.status !== 'rejected' && h.status !== 'cancelled' && isToday(st, atOf(h))).map((h) => ({ at: atOf(h), t: raw(h.type), sub: h.status === 'sent' ? 'xarajat, kutilmoqda' : 'xarajat', sum: -h.amount })),
+    ...st.takes.filter((h) => h.status === 'done' && h.day === st.today).map((h) => ({ at: atOf(h), t: 'Foyda olish', sub: h.note ? raw(h.note) : "o'z foydam", sum: -h.amount, go: 'profit' })),
   ].sort((a, b) => b.at.localeCompare(a.at));
   return (
     <Screen title="Kassa" back={false}>
@@ -279,7 +280,8 @@ export function Kassa() {
       {st.perms.payment ? <Btn icon="cash" label="Do'kondan to'lov olish" onPress={() => nav.go('pay')} /> : null}
       <Btn kind="ghost" icon="send" label="Kassa topshirish" onPress={() => nav.go('cash')} />
       {st.perms.expense ? <Btn kind="ghost" icon="gas-station" label="Xarajat yozish" onPress={() => nav.go('expense')} /> : null}
-      <Table title="Bugungi harakatlar" head={['Nima', 'Summa', 'Vaqt']} empty="Bugun harakat yo'q" onRow={(i) => moves[i].key && nav.go('detail', { key: moves[i].key })}
+      {st.perms.profit_take ? <Btn kind="ghost" icon="coin" label="Foydani olish" onPress={() => nav.go('profit')} /> : null}
+      <Table title="Bugungi harakatlar" head={['Nima', 'Summa', 'Vaqt']} empty="Bugun harakat yo'q" onRow={(i) => (moves[i].go ? nav.go(moves[i].go) : moves[i].key && nav.go('detail', { key: moves[i].key }))}
         rows={moves.map((m) => [{ t: m.t, sub: m.sub }, { t: `${m.sum > 0 ? '+' : ''}${som(m.sum)}`, color: m.sum > 0 ? C.ok : C.text }, hm(m.at)])} />
     </Screen>
   );

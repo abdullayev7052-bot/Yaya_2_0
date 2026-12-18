@@ -2,6 +2,14 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent ilovasi 1.0.1 (2): "Foydani olish", 2026-12-18
+- Kassa bo'limida "Xarajat yozish" ostida "Foydani olish": agent o'z foydasini o'z kassasidan oladi. Bir tugma bilan barcha olinmagan foydani, "Bugungi foyda" bilan bugungisini yoki qo'lda yozilgan summani oladi; izoh va tarix bor. Internetsiz ham ishlaydi.
+- Faqat agent kassasi kamayadi. Agentning kompaniyaga qarzi, do'konlar qarzi va kompaniya foyda-zarari o'zgarmaydi, tasdiq kerak emas.
+- Chegara: olinmagan foydadan va kassadagi bo'sh puldan ko'p olib bo'lmaydi.
+- Ilova hisobotida "Olingan foyda" va "Hali olinmagan foyda"; Kassa harakatlarida "Foyda olish" minus bilan.
+- Panel: Agent → Hisobotlar → "Agent foydasi" (olingan, olinmagan, tarix, bekor qilish) va "Agent kassasi" (hamma harakat); Agentdan qaytarish va to'lov sahifasida ham ko'rinadi. Yangi ruxsat: "Foydani olish" (boshida yoqilgan).
+- Yaya 2.0 ilovasida rahbar uchun Agent → "Agent kassasi" ekrani (telefonda keyingi APK bilan).
+
 ## Yaya Agent ilovasi 1.0.0 (1), 2026-12-18
 - Yangi alohida ilova: "Yaya Agent" (`uz.yaya2.agent`), logotipi kompaniyaniki. Yaya 2.0 bilan bitta telefonda yonma-yon turadi. Brauzerda sinash: `/agent/`.
 - Bo'limlar: Asosiy, Marshrut va tashrif, Do'konlar, Savdo, Kassa, Profil; yuklama, qaytarish, akt-sverka, narxlar, hisobot, sozlama (kirill / lotin, matn kattaligi, bo'limlar tartibi).

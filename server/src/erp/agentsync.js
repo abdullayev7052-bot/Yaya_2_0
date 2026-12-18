@@ -4,7 +4,7 @@
 // in the background too.
 import { actionHistory } from './shopops.js';
 import { agentBoard, agentRoute } from './orders.js';
-import { agentExpenseTypes, agentToday, heldCash, listExpenses } from './agentexp.js';
+import { agentExpenseTypes, agentToday, heldCash, listExpenses, listProfitTakes, profitState } from './agentexp.js';
 import { agentLoads, listLoads, localDay } from './loads.js';
 import { price1Log } from './agentacc.js';
 import { agentStdList, hideRange } from './prices.js';
@@ -26,6 +26,7 @@ export function agentSync(db, me, actor) {
     late: days.flatMap((d) => agentRoute(db, id, d).stops.filter((s) => board.open_visits.some((o) => o.order_id === s.order_id))),
     stock: { clean: evening.clean, expired: evening.expired },
     expenses: { types: agentExpenseTypes(db), held: heldCash(db, id), rows: listExpenses(db, { agentId: id, from: addDays(today, -30), waiting: true }) },
+    profit: { ...profitState(db, id), rows: listProfitTakes(db, { agentId: id, limit: 100 }) },
     handovers: listHandovers(db, { agentId: id }).slice(0, 60), returns: listReturns(db, { agentId: id }).slice(0, 30),
     prices: hideRange(agentStdList(db, id)),
     price1log: price1Log(db, id).slice(-30).reverse().map((g) => ({ id: g.id, at: g.at, product: g.product, old: g.old_price, price: g.new_price })),

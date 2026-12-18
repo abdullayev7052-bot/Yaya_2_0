@@ -21,6 +21,7 @@ import { Oxliq, canOxliq, loadOxliqPlaces } from './Oxliq';
 import { Reprocess, canReprocess, loadReprocessStages } from './Reprocess';
 import { Cash, TxDetail, TxForm, canCash, loadCash } from './Cash';
 import { Balances, CashDay, canBalances, canCashDay } from './Balances';
+import { AgentMoney, canAgentMoney } from './AgentMoney';
 import { WriteoffForm } from './Writeoff';
 import { ExpireForm } from './Expire';
 import { Icon, QuickPanel } from '../QuickPanel';
@@ -60,6 +61,7 @@ const SECTIONS = [
   { key: 'agent', no: 6, name: 'Agent', sub: 'buyurtmalar, yuklama', screens: [
     ['agent', "Do'konlar", () => AGENT_APP && canAgent(), "do'konlar"], ['orders', 'Tasdiqlash', () => !AGENT_APP && canConfirm(), 'buyurtmalarni tasdiqlash'],
     ['loading', 'Yuklama', canLoad, 'yuklama va kechki qaytarish'],
+    ['agentMoney', 'Agent kassasi', () => !AGENT_APP && canAgentMoney(), 'agentlar kassasi va foydasi'],
   ] },
   // Moliya: the Kassa (cashbox rights), the open balances (7.8–7.11) and, for a balances
   // right without 7.4, every cashbox's movements of the day (amounts, no balances)
@@ -432,6 +434,7 @@ export default function Home({ tick, refresh, onLogout }) {
     else if (screen === 'reprocess') inner = <Reprocess tick={tick} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'cash') inner = <Cash tick={tick} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'balances') inner = <Balances tick={tick} />;
+    else if (screen === 'agentMoney') inner = <AgentMoney tick={tick} />;
     else if (screen === 'cashDay') inner = <CashDay tick={tick} />;
     else if (screen === 'oxliq') inner = <Oxliq tick={tick} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'today') inner = <Today onShift={setShiftId} />;

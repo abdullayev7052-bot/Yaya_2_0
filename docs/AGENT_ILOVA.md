@@ -178,6 +178,7 @@ Mashinadagi mahsulot kompaniya qoldig'i qiymatiga, do'konlar qarzi kompaniya bal
 ### Agent xarajati va foydasi
 - Agent xarajatni tur, summa va izoh bilan yozadi; kassir qabul qiladi yoki rad etadi (Agent → Agentdan qaytarish va to'lov). Qabul qilingach: agent kassasi −, agent qarzi −, kompaniya xarajati + (foyda-zararda turning nomi bilan). Kutayotgan summa agent kassasida band turadi.
 - Turlar: Kassa → Tranzaksiya turlari, "Agent ilovasida" belgisi. Ruxsat: "Xarajat yozish". Rahbar qabul qilinganini bekor qila oladi (Agent → Hisobotlar → Agent xarajatlari).
+- **Foydani olish** (2026-12-18): agent o'z foydasini o'z kassasidan oladi, darhol, tasdiqsiz. Faqat agent kassasi kamayadi; qarzlar va kompaniya foyda-zarari o'zgarmaydi. Olinmagan foyda = boshidan beri topilgan foyda − olingani; foyda olingach mahsulot qaytsa, minusga tushishi mumkin. Ko'pi bilan: olinmagan foyda va kassadagi bo'sh pul. Rahbar sabab bilan bekor qiladi. Jadval `agent_profit_takes`; server: `POST /my/profit-takes`, `GET /reports/agent-profit`, `GET /reports/agent-cash`, `POST /profit-takes/:id/cancel`.
 - Agent foydasi = 2-narxdagi sof savdo − 1-narx; xarajat unga kirmaydi. Server: `GET /my/today` (Bugun kafellari), `GET /my/profit?from&to` (jami, do'kon, mahsulot, kun), `GET/POST /my/expenses`.
 
 ### Marshrut, izoh, rasm, akt-sverka (2026-12-18)
