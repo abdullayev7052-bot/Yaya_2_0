@@ -30,6 +30,7 @@
 //   provisional; a later cost change is passed on to whatever was made from them;
 // - every limit is proportional: set for a base amount, scaled to the real one.
 //   Out of range → the task / shift waits for a manager's approval.
+import { isAgent } from './sales.js';
 import { randomUUID } from 'node:crypto';
 import {
   StockError, addAlert, addIn, allowNegative, commonStore, cancelDocTx, createDoc, chargeStaff, getDoc, holderName, placeOf, STORE_PLACE, insertMove, linkNegative, milkWarehouse, nextNumber, pnl,
@@ -560,15 +561,14 @@ export function shiftToSale(db, body, { actor, userId }) {
       else linkNegative(db, ctx, x, lot);
     }
     db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ? WHERE id = ?").run(actor, nowIso(), id);
-    // on sale from now on (its price is set in the price types)
-    db.prepare('UPDATE products SET for_sale = 1 WHERE id = ?').run(p.id);
+    // it is sold once "Sotuvda mavjud" is on in its product card and it has a price
     return { doc: getDoc(db, id), shift: shiftDetail(db, s.id) };
   })();
 }
 
 // "Omborda qoldirish" (Qadoqlash / Quyish, 3.15): part of a quyma (KG semi-finished product)
 // waiting at the stage before is not poured — it goes to Tayyor mahsulot ombori by weight,
-// at its cost, and is on sale from then on (2026-12-09). Never more than the stage holds.
+// at its cost; it is sold once "Sotuvda mavjud" is on in its product card (2026-12-19). Never more than the stage holds.
 export function keepToStore(db, body, { actor, userId }) {
   return db.transaction(() => {
     const uuid = String(body?.uuid || randomUUID()).slice(0, 80);
@@ -604,7 +604,6 @@ export function keepToStore(db, body, { actor, userId }) {
       else linkNegative(db, ctx, x, lot);
     }
     db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ? WHERE id = ?").run(actor, nowIso(), id);
-    db.prepare('UPDATE products SET for_sale = 1 WHERE id = ?').run(p.id);
     return { doc: getDoc(db, id), left: r3(productBalance(db, { warehouseId: from }, p.id)) };
   })();
 }
@@ -941,7 +940,7 @@ export function cleanWorkers(db, list, fallback) {
   for (const w of workers) {
     const u = db.prepare('SELECT COALESCE(is_staff, 1) s FROM users WHERE id = ? AND active = 1').get(w);
     if (!u) throw new StockError('Xodim topilmadi');
-    if (!u.s) throw new StockError("Faqat xodim belgilangan odamlarni tanlang");
+    if (!u.s || isAgent(db, w)) throw new StockError("Faqat xodim belgilangan odamlarni tanlang");
   }
   return workers;
 }

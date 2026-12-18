@@ -582,7 +582,8 @@ test("Sotuvga o'tkazish: the technologist sends whole / skim milk straight to th
   sh = (await ok(call(app, 'PUT', `/api/erp/prod/shifts/${sh.id}/cream`, T.tech, { outputs: [{ productId: p.sepCream, qty: 2 }] }), 'cream')).shift;
   assert.equal(sh.summary.total, 320 + 50 + 20 + 2, 'whole + sent whole + sent skim + cream');
   assert.equal(sh.summary.separation_recipe.outputs.find((o) => o.product_id === p.skim).qty, 20, 'the separation makes the skim milk that was sent');
-  // Oddiy savdo sells it from the finished-goods warehouse (it is on sale now; the price from the price types)
+  // Oddiy savdo sells it from the finished-goods warehouse (switched on in its card; the price from the price types)
+  await ok(call(app, 'PATCH', `/api/erp/products/${p.milk}`, b, { forSale: true }), 'on sale');
   await post(b, '/api/erp/sales/price-types', { name: 'Chakana', target: 'default', items: [{ productId: p.milk, price: 9000, onSale: true }] });
   const pos = await ok(call(app, 'GET', '/api/erp/sales/pos/products', b), 'pos');
   assert.equal(pos.find((x) => x.id === p.milk).stock, 50);

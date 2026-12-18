@@ -34,7 +34,7 @@ export function Home() {
         <Figure label="Foyda, bugun" value={som(st.profit)} onPress={() => nav.go('report')} />
         <Figure label="Kassa" value={som(st.cash)} onPress={() => nav.tab('kassa')} />
         <Figure label="Do'konlar qarzi" value={som(st.shopsDebt)} onPress={() => nav.tab('shops')} />
-        <Figure label="Balans (qarzim)" value={som(st.owe)} onPress={() => nav.tab('me')} />
+        <Figure label={st.owe < 0 ? 'Balans (haqim)' : 'Balans (qarzim)'} value={som(Math.abs(st.owe))} onPress={() => nav.tab('me')} />
       </Grid>
       <Grid>{ordered(TILES, settings().tiles).map(([k, l, i]) => <Tile key={k} label={l} icon={i} badge={k === 'load' ? waiting || null : null} onPress={() => go(k)} />)}</Grid>
       <Row icon="route" label="Bugungi marshrut" sub={route.length ? `${route.length} ta do'kon · ${route.filter((x) => x.state !== 'open').length} tasi yopildi` : "Bugunga tashrif yo'q"} onPress={() => nav.tab('route')} />
@@ -178,6 +178,7 @@ export function Shops() {
         {[[false, `Hammasi (${st.shops.length})`], [true, `Qarzdor (${st.shops.filter((s) => s.balance > 0).length})`]].map(([k, l]) => <Pressable key={l} onPress={() => setDebt(k)} style={{ flex: 1, minHeight: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: debt === k ? C.accent : C.accentSoft }}><Tx bold="700" color={debt === k ? '#fff' : C.accent} grow={0.4}>{l}</Tx></Pressable>)}
       </View>
       {debt ? <Figure wide label="Jami qarz" value={som(st.shopsDebt)} color={C.err} /> : null}
+      {!debt ? st.pending.filter((s) => found(s.name, q)).map((s) => <Row key={`p${s.id}`} icon={s.approval === 'rejected' ? 'x' : 'clock'} label={raw(s.name)} sub={s.approval === 'rejected' ? `Tasdiqlanmadi: ${raw(s.approval_note ?? '')}` : `Rahbar tasdig'ini kutmoqda${s.item ? ' · sinxronlanmagan' : ''}`} />) : null}
       {list.slice(0, n).map((s) => <Row key={s.id} left={<ShopPhoto shop={s} />} label={raw(s.name)} sub={raw(s.address ?? s.region ?? '')} right={som(s.balance)} rightColor={s.balance > 0 ? C.err : s.balance < 0 ? C.ok : C.muted} onPress={() => nav.go('shop', { shopId: s.id })} />)}
       {list.length > n ? <Btn kind="ghost" label={`Yana ${list.length - n} ta`} onPress={() => setN(n + 60)} /> : null}
       {!list.length ? <Empty icon="building-store" text={q || debt ? 'Topilmadi' : "Sizga hali do'kon biriktirilmagan"} /> : null}

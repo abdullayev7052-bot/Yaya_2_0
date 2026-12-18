@@ -18,13 +18,21 @@ const json = (s) => { try { return JSON.parse(s || '{}') ?? {}; } catch { return
 const nowIso = () => new Date().toISOString();
 const pname = (db, id) => db.prepare('SELECT name FROM products WHERE id = ?').get(id)?.name ?? `#${id}`;
 
+export const AGENT_KINDS = {
+  load: 'Yuklama (1-narxda)', load_return: 'Omborga qaytarish (1-narxda)', return_undo: 'Qaytarish bekor qilindi', cash: 'Naqd topshirildi',
+  expense: "Xarajat (kompaniya hisobiga)",
+  shop_payment: "Do'kon kompaniyaga to'ladi (karta / bank)", cash_back: "Bekor qilingan to'lov: pul agentga qaytdi", cash_in: "Kassaga to'lov", cash_out: 'Kassadan berildi',
+  writeoff: 'Hisobdan chiqarish (kompaniya hisobiga)', balance_set: "Balans o'rnatildi", reversal: 'Bekor qilindi',
+};
+// rows of the account that carry goods
+export const AGENT_GOODS = ['load', 'load_return', 'return_undo', 'writeoff'];
 export const price1 = (db, agentId, productId) => priceFor(db, productId, { agentId })?.price ?? null;
 // The price the agent last bought the product at (goods whose 1-narx is gone since).
 const lastBought = (db, agentId, productId) => db.prepare(`SELECT l.price FROM docs d JOIN doc_lines l ON l.doc_id = d.id
   WHERE d.source = 'load' AND d.status = 'posted' AND json_extract(d.meta, '$.agentId') = ? AND l.product_id = ? AND l.price IS NOT NULL ORDER BY d.id DESC LIMIT 1`).get(agentId, productId)?.price ?? null;
 export function needPrice1(db, agentId, productId, { held = false } = {}) {
   const p = price1(db, agentId, productId) ?? (held ? lastBought(db, agentId, productId) : null);
-  if (p == null) fail(`"${pname(db, productId)}": agent uchun 1-narx belgilanmagan (Savdo → Narxlar)`);
+  if (p == null) fail(`"${pname(db, productId)}": agent uchun 1-narx belgilanmagan (Agent → Narxlar)`);
   return p;
 }
 export function agentParty(db, agentId, amount, kind, docId, note, at) {
@@ -85,7 +93,7 @@ export function vehicleHolds(db, v) {
   return !!db.prepare('SELECT 1 FROM stock_moves WHERE warehouse_id IN (?, ?) GROUP BY warehouse_id, product_id HAVING ABS(SUM(qty)) > 0.0005 LIMIT 1').get(v.warehouse_id, v.expired_warehouse_id)
     || !!db.prepare("SELECT 1 FROM docs WHERE source = 'load' AND status = 'sent' AND to_wh = ? LIMIT 1").get(v.warehouse_id);
 }
-// Runs a change of price types: refused when it changes an existing 1-narx of an agent who
+// Runs a change of the agents' prices: refused when it changes an existing 1-narx of an agent who
 // holds goods; every change an agent gets is written down (their statement shows it).
 export function changingPrice1(db, agentIds, actor, fn) {
   return db.transaction(() => {

@@ -37,7 +37,7 @@ function salesImport(box, { title, path, help, describe }) {
 views.shops = async (v) => {
   const q = hashParams();
   const f = { q: q.get('q') || '', agentId: q.get('agentId') || '', typeId: q.get('typeId') || '', region: q.get('region') || '', all: q.get('all') || '' };
-  const [{ shops, regions }, types, agents] = await Promise.all([
+  const [{ shops, regions, waiting }, types, agents] = await Promise.all([
     salesApi('GET', `/shops?${new URLSearchParams(Object.entries(f).filter(([, x]) => x))}`), salesApi('GET', '/shop-types'), salesApi('GET', '/agents')]);
   const manage = can('sales.manage');
   const agentOpts = [['', '— biriktirilmagan —'], ...agents.map((a) => [a.id, a.name])];
@@ -46,7 +46,7 @@ views.shops = async (v) => {
   v.innerHTML = `
     <div class="card"><div class="row" style="justify-content:space-between"><h2>Do'konlar <span class="muted">(${shops.length})</span></h2>
       <div class="row">${manage ? '<button id="add">+ Do\'kon</button>' : ''}<button class="ghost" id="exp">⬇ Excel'ga eksport</button>
-        ${manage ? '<button class="ghost" id="tpl">⬇ Bo\'sh shablon</button><button class="ghost" id="imp">⬆ Excel\'dan import</button>' : ''}</div></div>
+        ${manage ? '<button class="ghost" id="tpl">⬇ Bo\'sh shablon</button><button class="ghost" id="imp">⬆ Excel\'dan import</button><button class="ghost" id="setBal">Balansni o\'rnatish</button>' : ''}</div></div>
       <div class="row" style="margin-top:8px">
         <label>Qidirish <input id="q" value="${esc(f.q)}" placeholder="nomi, egasi, telefon, kod"></label>
         <label>Agent <select id="fAgent"><option value="">Hammasi</option><option value="none" ${f.agentId === 'none' ? 'selected' : ''}>— biriktirilmagan —</option>${opt(agents.map((a) => [a.id, a.name]), f.agentId)}</select></label>
@@ -54,9 +54,17 @@ views.shops = async (v) => {
         <label>Hudud <select id="fRegion"><option value="">Hammasi</option>${opt(regions.map((r) => [r, r]), f.region)}</select></label>
         <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="fAll" ${f.all ? 'checked' : ''}> nofaollar ham</label>
       </div></div>
+    ${waiting.length ? `<div class="card table-wrap"><h2>Tasdiq kutayotgan do'konlar <span class="badge pending">${waiting.length}</span></h2>
+      <p class="muted">Agentlar ilovada qo'shgan. Tasdiqlangach do'konlar ro'yxatiga va agentning do'konlariga qo'shiladi; ungacha u bilan savdo qilib bo'lmaydi.</p>
+      <table><thead><tr><th>Do'kon</th><th>Telefon</th><th>Manzil</th><th>Agent</th><th>Xarita</th><th></th></tr></thead><tbody>
+      ${waiting.map((s) => `<tr><td>${s.photo ? `<img src="${photoUrl(s.photo)}" alt="" style="width:36px;height:36px;border-radius:9px;object-fit:cover;float:left;margin-right:8px">` : ''}<b>${esc(s.name)}</b><div class="muted">${esc(s.owner ?? '')}</div></td>
+        <td>${esc(s.phone ?? '—')}</td><td>${esc(s.address ?? '')}<div class="muted">${esc(s.region ?? '')}</div></td><td>${esc(s.agent_name ?? '')}</td>
+        <td>${s.lat != null ? `<a href="https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lng}" target="_blank" rel="noopener">📍</a>` : '<span class="muted">—</span>'}</td>
+        <td class="row">${manage ? `<button class="small" data-yes="${s.id}">Tasdiqlash</button><button class="ghost small" data-edit="${s.id}">Tahrirlash</button><button class="ghost small danger" data-no="${s.id}">Rad etish</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>` : ''}
     ${manage ? `<div class="card row" id="bulk" hidden><span id="bulkN"></span><label>Agentga biriktirish <select id="bulkAgent" data-plain>${opt(agentOpts, '')}</select></label><button id="bulkGo">Biriktirish</button></div>` : ''}
     <div class="card table-wrap"><table><thead><tr>${manage ? '<th><input type="checkbox" id="chkAll"></th>' : ''}<th>Do'kon</th><th>Telefon</th><th>Manzil</th><th>Turi</th><th>Agent</th>
-      <th>Keyingi tashrif</th><th class="num">Qarz limiti</th><th class="num">Qarzi</th><th>Xarita</th><th></th></tr></thead><tbody>
+      <th>Keyingi tashrif</th><th class="num">Qarz limiti</th><th class="num" title="Musbat — do'kon agentga qarz, minus — agent do'konga qarz">Balansi</th><th>Xarita</th><th></th></tr></thead><tbody>
       ${shops.map((s) => `<tr ${s.active ? '' : 'class="muted"'}>${manage ? `<td><input type="checkbox" data-chk="${s.id}"></td>` : ''}
         <td>${s.photo ? `<img src="${photoUrl(s.photo)}" alt="" style="width:36px;height:36px;border-radius:9px;object-fit:cover;float:left;margin-right:8px">` : ''}<b>${esc(s.name)}</b>${s.code ? ` <code>${esc(s.code)}</code>` : ''}${s.active ? '' : ' (nofaol)'}<div class="muted">${esc(s.owner ?? '')}</div></td>
         <td>${esc(s.phone ?? '')}</td><td>${esc(s.address ?? '')}<div class="muted">${esc(s.region ?? '')}</div></td><td>${esc(s.type_name ?? '—')}</td>
@@ -75,12 +83,15 @@ views.shops = async (v) => {
   $('#fAll', v).onchange = (e) => go({ all: e.target.checked ? '1' : '' });
   $('#exp', v).onclick = act(() => download('GET', '/api/erp/sales/shops-export.xlsx', `yaya_dokonlar_${todayLocal()}.xlsx`));
   if (!manage) return;
+  $('#setBal', v).onclick = () => setHash('shop-balances', { agentId: Number(f.agentId) ? f.agentId : '' });
   $('#tpl', v).onclick = act(() => download('GET', '/api/erp/sales/shops-template.xlsx', 'yaya_dokonlar_shablon.xlsx'));
   $('#imp', v).onclick = () => salesImport($('#impBox', v), {
     title: "Do'konlarni Excel'dan import", path: '/shops-import',
     help: ["\"⬇ Excel'ga eksport\" (hozirgi ro'yxat) yoki \"⬇ Bo'sh shablon\" ni yuklab oling va to'ldiring. Yo'riqnoma faylning 2-varag'ida."],
     describe: (s) => `yangi — ${s.created}, yangilanadi — ${s.updated}, yangi tur — ${s.typesCreated}`,
   });
+  // the balance is between the shop and this very agent
+  const fixedAgent = (s) => !!s.agent_id && Math.abs(s.balance ?? 0) >= 0.01;
   const form = (s = {}) => [
     { name: 'photo', label: "Do'kon rasmi", type: 'photo', value: s.photo ?? null },
     { name: 'name', label: "Do'kon nomi", value: s.name, required: true },
@@ -91,18 +102,28 @@ views.shops = async (v) => {
     { name: 'region', label: 'Hudud', type: 'select', options: [['', '— tanlanmagan —'], ...[...new Set([...regions, ...(s.region ? [s.region] : [])])].map((x) => [x, x])], value: s.region ?? '',
       hint: "Ro'yxat: Savdo sozlamalari → Hududlar" },
     { name: 'typeId', label: "Do'kon turi", type: 'select', options: typeOpts, value: s.type_id ?? '' },
-    { name: 'agentId', label: 'Agent', type: 'select', options: agentOpts, value: s.agent_id ?? '' },
+    { name: 'agentId', label: 'Agent', type: 'select', options: agentOpts, value: s.agent_id ?? '',
+      hint: fixedAgent(s) ? `Do'kon balansi ${fmtMoney(s.balance)} — balans 0 bo'lmaguncha agentini almashtirib bo'lmaydi` : "Do'kon narxi — shu agentning 2-narxi (standart), agent o'zgartirguncha" },
     { name: 'nextVisit', label: 'Keyingi tashrif sanasi', type: 'date', value: s.next_visit },
     { name: 'creditLimit', label: "Qarz limiti (so'm, bo'sh = cheklanmagan)", type: 'number', step: 'any', min: 0, value: s.credit_limit },
     { name: 'note', label: 'Izoh', value: s.note },
-    ...(s.id ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: s.active }] : []),
+    ...(s.id && !s.approval ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: s.active }] : []),
   ];
   const body = (d) => ({ ...d, typeId: d.typeId || null, agentId: d.agentId || null, nextVisit: d.nextVisit || null, creditLimit: d.creditLimit === '' ? null : d.creditLimit });
   $('#add', v).onclick = () => openForm({ title: "Yangi do'kon", fields: form(), onSubmit: async (d) => { await salesApi('POST', '/shops', body(d)); flash("Do'kon qo'shildi"); } });
   $$('[data-edit]', v).forEach((b) => { b.onclick = () => {
-    const s = shops.find((x) => x.id === Number(b.dataset.edit));
-    openForm({ title: `${s.name} — tahrirlash`, fields: form(s), onSubmit: async (d) => { await salesApi('PATCH', `/shops/${s.id}`, body(d)); flash('Saqlandi'); } });
+    const s = [...shops, ...waiting].find((x) => x.id === Number(b.dataset.edit));
+    openForm({ title: `${s.name} — tahrirlash`, fields: form(s), onSubmit: async (d) => { await salesApi('PATCH', `/shops/${s.id}`, body(fixedAgent(s) ? { ...d, agentId: s.agent_id } : d)); flash('Saqlandi'); } });
+    if (fixedAgent(s)) $('#dlg select[name=agentId]').disabled = true;
   }; });
+  $$('[data-yes]', v).forEach((b) => { b.onclick = act(async () => { await salesApi('POST', `/shops/${b.dataset.yes}/decide`, { ok: true }); flash("Do'kon tasdiqlandi"); route(); }); });
+  $$('[data-no]', v).forEach((b) => { b.onclick = act(async () => {
+    const reason = prompt("Nega rad etilyapti? (agent ilovada ko'radi)");
+    if (!reason) return;
+    await salesApi('POST', `/shops/${b.dataset.no}/decide`, { ok: false, reason });
+    flash('Rad etildi');
+    route();
+  }); });
   $$('[data-del]', v).forEach((b) => { b.onclick = act(async () => {
     const s = shops.find((x) => x.id === Number(b.dataset.del));
     if (!confirm(`"${s.name}" o'chirilsinmi? (Tarixi bor do'kon o'chmaydi — uni nofaol qiling.)`)) return;
@@ -258,9 +279,10 @@ views.agents = async (v) => {
   const credit = Object.fromEntries(sets.map((x) => [x.id, x.credit_limit]));
   v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Agentlar</h2>
       ${staffM && agentRole ? '<button id="addA">+ Agent</button>' : ''}</div>
-    <p class="muted">Agent — kompaniyaning asosiy mijozi (diller): kompaniyadan 1-narxda oladi, do'konlarga 2-narxda sotadi. Qarzi: olgan mahsuloti − omborga qaytargani − to'lagani (hammasi 1-narxda).
+    <p class="muted">Agent — kompaniyaning asosiy mijozi (diller): kompaniyadan 1-narxda oladi, do'konlarga 2-narxda sotadi. Narxlari har bir agentga alohida qo'yiladi (<a href="#agent-prices">Narxlar</a>).
+      <b>Umumiy balansi</b> — kontragent sifatidagi butun hisobi: yuklama va qaytarishlar (1-narxda), oddiy savdodan olgani va qaytargani, to'lovlar, o'rnatilgan balans. Musbat — agent bizga qarz.
       Agentlar kompaniya xodimlari ro'yxatida emas — shu yerda qo'shiladi. Har bir agentga o'z kassasi o'zi ochiladi.</p></div>
-    <div class="card table-wrap"><table><thead><tr><th>Agent</th><th>Telefon</th><th>Mashina</th><th class="num">Do'konlari</th><th class="num">Bizga qarzi (1-narxda)</th><th class="num">Kassasida (naqd)</th><th class="num">Savat</th><th class="num">Qarz limiti</th><th></th></tr></thead><tbody>
+    <div class="card table-wrap"><table><thead><tr><th>Agent</th><th>Telefon</th><th>Mashina</th><th class="num">Do'konlari</th><th class="num">Umumiy balansi</th><th class="num">Kassasida (naqd)</th><th class="num">Savat</th><th class="num">Qarz limiti</th><th></th></tr></thead><tbody>
     ${agents.map((a) => `<tr><td><b>${esc(a.name)}</b> <span class="muted">${a.no_login ? 'ilovaga kirmaydi' : esc(a.login)}</span></td><td>${esc(a.phone ?? '')}</td>
       <td>${a.vehicle ? `${esc(a.vehicle.name)} <code>${esc(a.vehicle.plate ?? '')}</code>` : '<span class="warn">mashina yo\'q</span>'}</td>
       <td class="num"><a href="#shops?agentId=${a.id}">${a.shops}</a></td><td class="num"><a href="#agent-statement?id=${a.id}"><b>${fmtMoney(a.balance)}</b></a></td><td class="num">${fmtMoney(a.cash)}</td><td class="num"><a href="#crates?agentId=${a.id}">${fmtNum(a.crates)}</a></td>
@@ -301,9 +323,10 @@ views.prices = async (v) => {
   const edit = can('sales.prices');
   v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Narx turlari</h2>
       ${edit ? '<button id="newPT">+ Yaratish</button>' : ''}</div>
-    <p class="muted">Kompaniya kimga qanday narxda sotadi — shaxslar bo'yicha: <b>tanlangan kontragent</b> (karta) → uning turkumi (agent — <b>1-narx</b>, xodim, ta'minotchi, xonadon) →
+    <p class="muted">Kompaniya kimga qanday narxda sotadi — shaxslar bo'yicha: <b>tanlangan kontragent</b> (karta) → uning turkumi (agent oddiy savdoda olganda, xodim, ta'minotchi, xonadon) →
       oddiy sotuvda mijoz tanlanmasa yoki hech bir ro'yxatda bo'lmasa — <b>Tanlanmagan mijozlar</b> narxi. "Sotuvda mavjud" belgilanmagan mahsulot o'sha kishiga chiqmaydi.
-      Narx sotuv paytida hujjatga yozib qo'yiladi. <b>1-narx</b> agent mashinasida (yoki yo'lda) mahsulot turganda o'zgarmaydi — odatda kechqurun, mashina bo'shaganda o'zgartiriladi. Agent do'konga sotadigan narx (2-narx) — <a href="#price2">Agent → 2-narx</a>.</p>
+      Narx sotuv paytida hujjatga yozib qo'yiladi. Agentga yuklama narxi (1-narx) va agent do'konga sotadigan narx (2-narx) bu yerda emas, har bir agentga alohida: <a href="#agent-prices">Agent → Narxlar</a>.
+      Ro'yxatda tayyor mahsulotlar va kartasida "Sotuvda mavjud" yoqilgan boshqa mahsulotlar chiqadi.</p>
     <div class="table-wrap"><table><thead><tr><th>№</th><th>Nomi</th><th>Kimlarga</th><th class="num">Sotuvda</th><th>O'zgartirgan</th><th>O'zgartirilgan vaqt</th><th></th></tr></thead><tbody>
     ${r.list.map((t, i) => `<tr class="${t.active ? '' : 'voided'}"><td>${i + 1}</td><td><b>${esc(t.name)}</b></td>
       <td>${esc(t.target_label)}${t.targets_label.length ? `<div class="muted">${t.targets_label.map(esc).join(', ')}</div>` : ''}</td>
@@ -324,7 +347,7 @@ views['price-type'] = async (v) => {
   const opts = () => (target === 'layer' ? r.options.layers : target === 'customers' ? r.options.customers : []);
   v.innerHTML = `<div class="card"><p><a href="#prices">← Narx turlari</a></p>
     <div class="row" style="align-items:flex-start">
-      <label style="flex:2">Nomi<input id="ptName" value="${esc(t?.name ?? '')}" placeholder="Masalan: Agent narx (1-narx)" ${edit ? '' : 'disabled'}></label>
+      <label style="flex:2">Nomi<input id="ptName" value="${esc(t?.name ?? '')}" placeholder="Masalan: Ulgurji narx" ${edit ? '' : 'disabled'}></label>
       <label>Kimlarga<select id="ptTarget" data-plain ${edit ? '' : 'disabled'}>${optionsHtml(Object.entries(r.targets), target)}</select></label>
       <div id="ptWho" style="flex:3;min-width:240px"></div></div>
     ${t ? `<label style="display:flex;gap:8px;color:var(--text);margin-top:8px"><input type="checkbox" id="ptActive" ${t.active ? 'checked' : ''} ${edit ? '' : 'disabled'}> Faol</label>` : ''}
@@ -341,7 +364,7 @@ views['price-type'] = async (v) => {
         <td class="num pt-lim"><input class="num" type="number" min="0" step="any" data-min value="${p.min_price ?? ''}" placeholder="—" style="width:110px" ${edit ? '' : 'disabled'}></td>
         <td class="num pt-lim"><input class="num" type="number" min="0" step="any" data-max value="${p.max_price ?? ''}" placeholder="—" style="width:110px" ${edit ? '' : 'disabled'}></td>
         <td style="text-align:center"><input type="checkbox" data-sale ${p.on_sale ? 'checked' : ''} ${edit ? '' : 'disabled'} style="width:20px;height:20px"></td></tr>`).join('')
-        || '<tr><td colspan="5" class="muted">Mahsulot yo\'q (Ombor → Mahsulotlar: tayyor / yarim tayyor)</td></tr>'}
+        || '<tr><td colspan="5" class="muted">Mahsulot yo\'q (Ombor → Mahsulotlar: tayyor yoki "Sotuvda mavjud")</td></tr>'}
       </tbody></table></div>
       <p class="err" id="ptErr"></p>
       ${edit ? `<div class="row"><button id="ptSave">Saqlash</button>${t ? '<button class="ghost danger" id="ptDel">O\'chirish</button>' : ''}</div>` : ''}</div>`;
@@ -695,108 +718,175 @@ views['agent-stock'] = async (v) => {
       </tbody></table></div></div>`).join('') || '<div class="card"><p class="muted">Agent yo\'q</p></div>'}`;
 };
 
-// ------------------------------------------------------------------ Agent: 2-narx
-// What an agent sells to shops at: the company's minimum / maximum and standard price. The
-// agent sets each shop's price inside the range; a shop without one pays the standard price. "Do'konlarga sotuvda" off — the product is not offered.
-views.price2 = async (v) => {
-  const rows = await salesApi('GET', '/price2');
+// ------------------------------------------------------------------ Agent: Narxlar
+// Each agent's own prices: the 1-narx (the company → the agent: loads, returns to the warehouse)
+// and the 2-narx (the agent → shops: standard, min, max), each with its own tick. Filled from
+// another agent by one click; nothing is saved until "Saqlash".
+views['agent-prices'] = async (v) => {
+  const agents = await salesApi('GET', '/agents');
+  if (!agents.length) { v.innerHTML = '<div class="card"><h2>Agent narxlari</h2><p class="muted">Agent yo\'q — avval <a href="#agents">Agentlar</a> sahifasida qo\'shing.</p></div>'; return; }
+  const id = agents.find((a) => a.id === Number(hashParams().get('id')))?.id ?? agents[0].id;
+  const r = await salesApi('GET', `/agents/${id}/prices`);
   const edit = can('sales.prices');
-  const inp = (k, val) => `<input class="num" type="number" min="0" step="any" data-f="${k}" value="${val ?? ''}" placeholder="—" style="width:110px" ${edit ? '' : 'disabled'}>`;
-  v.innerHTML = `<div class="card"><h2>2-narx — agent do'konga sotadigan narx</h2>
-    <p class="muted">Kompaniya har mahsulotga <b>minimal</b> va <b>maksimal</b> chegara hamda <b>standart narx</b> qo'yadi. Agent har bir do'konga shu oraliqda o'zi narx belgilaydi
-      (<a href="#shops">Do'konlar</a> → Narxlari); ilovadagi bitta tugma standart narxlarni qo'yib beradi. Narxi belgilanmagan do'konga standart narx ishlaydi.
-      1-narx (kompaniya agentga sotadigan) — <a href="#prices">Savdo → Narxlar</a>, "Barcha agentlar". Agent foydasi = 2-narx − 1-narx; kompaniya foydasi = 1-narx − tannarx.</p></div>
-    <div class="card table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">1-narx</th><th class="num">Minimal</th><th class="num">Standart narx</th><th class="num">Maksimal</th><th style="text-align:center">Do'konlarga sotuvda</th></tr></thead><tbody id="rows">
-    ${rows.map((p) => `<tr data-pid="${p.id}"><td><b>${esc(p.name)}</b> <span class="muted">/${esc(p.unit)}</span></td><td class="num muted">${p.price1 != null ? fmtMoney(p.price1) : '—'}</td>
-      <td class="num">${inp('min', p.min_price)}</td><td class="num">${inp('price', p.price)}</td><td class="num">${inp('max', p.max_price)}</td>
-      <td style="text-align:center"><input type="checkbox" data-f="onSale" ${p.on_sale ? 'checked' : ''} ${edit ? '' : 'disabled'} style="width:20px;height:20px"></td></tr>`).join('')
-      || '<tr><td colspan="6" class="muted">Mahsulot yo\'q</td></tr>'}
-    </tbody></table><p class="err" id="err"></p>${edit ? '<button id="save">Saqlash</button>' : ''}</div>`;
+  const dis = edit ? '' : 'disabled';
+  const inp = (k, val) => `<input class="num" type="number" min="0" step="any" data-f="${k}" value="${val ?? ''}" placeholder="—" style="width:104px" ${dis}>`;
+  const tick = (k, on, label) => `<input type="checkbox" data-f="${k}" ${on ? 'checked' : ''} ${dis} aria-label="${label}" style="width:20px;height:20px">`;
+  const others = agents.filter((a) => a.id !== id);
+  v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:flex-end"><h2 style="margin:0">Agent narxlari</h2>
+      <label style="flex:0 0 240px">Agent<select id="agent">${agents.map((a) => `<option value="${a.id}" ${a.id === id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label></div>
+    <p class="muted">Har bir agentning narxi alohida. <b>1-narx</b> — kompaniya agentga sotadi (yuklama va omborga qaytarish). <b>2-narx</b> — agent do'konga sotadi: standart narx va min / max oralig'i.
+      Belgi qo'yilgan mahsulotgina sotuvda mavjud: 1-narxsiz yuklanmaydi, 2-narxsiz do'konga sotilmaydi, qaytarilmaydi va buyurtma qilinmaydi.
+      Do'kon narxi — shu standart narx, agent ilovada o'sha do'konga boshqa narx qo'yguncha. Min / max agentga ko'rinmaydi.
+      1-narx agent mashinasida (yoki yo'lda) mahsulot turganda o'zgarmaydi.</p></div>
+    <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(r.agent.name)}</h2><input id="q" placeholder="🔍 Mahsulot" style="max-width:240px"></div>
+      ${edit && others.length ? `<div class="row" style="align-items:center;gap:12px;margin:10px 0">
+        <span class="muted">Boshqa agent narxlari bilan to'ldirish:</span>
+        <select id="copyFrom" data-plain style="max-width:240px"><option value="">— agent —</option>${others.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select>
+        <label style="display:flex;flex:none;align-items:center;gap:6px;color:var(--text)"><input type="checkbox" id="copy1" checked style="width:auto"> 1-narx</label>
+        <label style="display:flex;flex:none;align-items:center;gap:6px;color:var(--text)"><input type="checkbox" id="copy2" checked style="width:auto"> 2-narx</label>
+        <button class="ghost" id="copyGo">To'ldirish</button></div>` : ''}
+      <div class="table-wrap"><table><thead>
+        <tr><th rowspan="2">Mahsulot</th><th colspan="2" style="text-align:center">1-narx (kompaniya → agent)</th><th colspan="4" style="text-align:center">2-narx (agent → do'kon)</th><th rowspan="2" class="num">Agent foydasi</th></tr>
+        <tr><th style="text-align:center">Sotuvda</th><th class="num">Narx</th><th style="text-align:center">Sotuvda</th><th class="num">Min</th><th class="num">Standart</th><th class="num">Max</th></tr></thead><tbody id="rows">
+      ${r.products.map((p) => `<tr data-pid="${p.id}" data-name="${esc(p.name.toLowerCase())}"><td><b>${esc(p.name)}</b> <span class="muted">/${esc(p.unit)}</span></td>
+        <td style="text-align:center">${tick('onSale1', p.on_sale1, '1-narxda sotuvda mavjud')}</td><td class="num">${inp('price1', p.price1)}</td>
+        <td style="text-align:center">${tick('onSale2', p.on_sale2, "Do'konlarga sotuvda mavjud")}</td><td class="num">${inp('min', p.min)}</td><td class="num">${inp('price2', p.price2)}</td><td class="num">${inp('max', p.max)}</td>
+        <td class="num" data-gain></td></tr>`).join('') || '<tr><td colspan="8" class="muted">Mahsulot yo\'q (Ombor → Mahsulotlar)</td></tr>'}
+      </tbody></table></div>
+      <p class="err" id="err"></p>${edit && r.products.length ? '<button id="save">Saqlash</button>' : ''}</div>
+    <div class="card table-wrap"><h2>2-narx (standart) o'zgarishlari</h2><table><thead><tr><th>Vaqt</th><th>Mahsulot</th><th class="num">Eski</th><th class="num">Yangi</th><th>Kim</th></tr></thead><tbody>
+    ${r.log.map((x) => `<tr><td>${fmtDate(x.at)}</td><td>${esc(x.product)}</td><td class="num">${x.old_price == null ? '—' : fmtMoney(x.old_price)}</td><td class="num"><b>${x.new_price == null ? '—' : fmtMoney(x.new_price)}</b></td><td class="muted">${esc((x.by ?? '').replace(/^user:/, ''))}</td></tr>`).join('')
+      || '<tr><td colspan="5" class="muted">Hali o\'zgarmagan</td></tr>'}</tbody></table></div>`;
+  $('#agent', v).onchange = (e) => setHash('agent-prices', { id: e.target.value });
+  $('#q', v).oninput = (e) => { const q = e.target.value.trim().toLowerCase(); $$('#rows [data-pid]', v).forEach((tr) => { tr.hidden = !!q && !tr.dataset.name.includes(q); }); };
+  const F = (tr, k) => $(`[data-f=${k}]`, tr);
+  const num = (el) => (el.value === '' ? null : Number(el.value));
+  const trs = () => $$('#rows [data-pid]', v);
+  const red = (el, bad) => { el.style.outline = bad ? '2px solid var(--err)' : ''; };
+  // a ticked product needs a price, the standard stays inside min – max
+  const draw = (tr) => {
+    const [p1, min, p2, max] = ['price1', 'min', 'price2', 'max'].map((k) => num(F(tr, k)));
+    red(F(tr, 'price1'), F(tr, 'onSale1').checked && p1 == null);
+    red(F(tr, 'price2'), (F(tr, 'onSale2').checked && p2 == null) || (p2 != null && ((min != null && p2 < min) || (max != null && p2 > max))));
+    red(F(tr, 'max'), min != null && max != null && min > max);
+    $('[data-gain]', tr).innerHTML = p1 == null || p2 == null ? '—' : `<span class="${p2 < p1 ? 'err' : ''}">${fmtMoney(p2 - p1)}</span>`;
+  };
+  trs().forEach(draw);
+  $('#rows', v).oninput = (e) => { const tr = e.target.closest('tr[data-pid]'); if (tr) draw(tr); };
   if (!edit) return;
-  $('#save', v).onclick = act(async () => {
+  $('#copyGo', v)?.addEventListener('click', act(async () => {
+    const from = $('#copyFrom', v).value;
+    const [one, two] = [$('#copy1', v).checked, $('#copy2', v).checked];
+    if (!from) { flash('Agentni tanlang', true); return; }
+    if (!one && !two) { flash('1-narx yoki 2-narxni belgilang', true); return; }
+    const src = await salesApi('GET', `/agents/${from}/prices`);
+    const byId = new Map(src.products.map((p) => [String(p.id), p]));
+    trs().forEach((tr) => {
+      const p = byId.get(tr.dataset.pid);
+      if (!p) return;
+      if (one) { F(tr, 'price1').value = p.price1 ?? ''; F(tr, 'onSale1').checked = p.on_sale1; }
+      if (two) { F(tr, 'min').value = p.min ?? ''; F(tr, 'price2').value = p.price2 ?? ''; F(tr, 'max').value = p.max ?? ''; F(tr, 'onSale2').checked = p.on_sale2; }
+      draw(tr);
+    });
+    flash(`"${src.agent.name}" narxlari qo'yildi. Keraklisini o'zgartirib, "Saqlash"ni bosing.`);
+  }));
+  $('#save', v)?.addEventListener('click', act(async () => {
     $('#err', v).textContent = '';
-    const items = $$('#rows [data-pid]', v).map((tr) => ({ productId: Number(tr.dataset.pid), min: $('[data-f=min]', tr).value, max: $('[data-f=max]', tr).value,
-      price: $('[data-f=price]', tr).value, onSale: $('[data-f=onSale]', tr).checked }));
-    try { await salesApi('PUT', '/price2', { items }); flash('2-narx saqlandi'); } catch (e) { $('#err', v).textContent = e.message; }
-  });
+    const old = new Map(r.products.map((p) => [p.id, p]));
+    const items = trs().map((tr) => ({ productId: Number(tr.dataset.pid), price1: num(F(tr, 'price1')), onSale1: F(tr, 'onSale1').checked,
+      min: num(F(tr, 'min')), price2: num(F(tr, 'price2')), max: num(F(tr, 'max')), onSale2: F(tr, 'onSale2').checked }))
+      .filter((x) => { const p = old.get(x.productId); return x.price1 !== p.price1 || x.onSale1 !== p.on_sale1 || x.min !== p.min || x.price2 !== p.price2 || x.max !== p.max || x.onSale2 !== p.on_sale2; });
+    if (!items.length) { flash("O'zgarish yo'q"); return; }
+    try { await salesApi('PUT', `/agents/${id}/prices`, { items }); } catch (e) { $('#err', v).textContent = e.message; return; }
+    flash(`${r.agent.name}: ${items.length} ta mahsulot narxi saqlandi`);
+    route();
+  }));
 };
 
-// One shop's own prices (2-narx), as its agent sets them in the app: inside the range; empty —
-// the standard price. Saved prices count from that moment for sales, returns and open orders.
+// One shop's prices, read-only: its agent sets them in the app (the panel's editing is off
+// since 2026-12-19, may come back). Empty — the agent's standard price.
 views['shop-prices'] = async (v) => {
   const id = Number(hashParams().get('id'));
   const r = await salesApi('GET', `/shops/${id}/prices`);
-  const edit = can('sales.prices');
   const lim = (p) => (p.min == null && p.max == null ? 'cheklovsiz' : `${p.min == null ? '…' : fmtMoney(p.min)} – ${p.max == null ? '…' : fmtMoney(p.max)}`);
   v.innerHTML = `<div class="card"><p><a href="#shops">← Do'konlar</a></p><h2>${esc(r.shop.name)} — narxlari (2-narx)</h2>
-    <p class="muted">Odatda agent o'zi belgilaydi. Bo'sh qoldirilsa standart narx ishlaydi: agentning o'z standarti, u qo'ymagan bo'lsa — kompaniyaniki. Saqlangan narx shu zahoti amal qiladi: keyingi sotuv va qaytarishga, yozilgan buyurtmalar summasiga ham.
-      Oraliq agentga ko'rinmaydi.${r.shop.agent_id ? ` <a href="#agent-prices?id=${r.shop.agent_id}">Agentning standart narxlari</a>` : ''}</p></div>
-    <div class="card table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">1-narx</th><th class="num">Oraliq</th><th class="num">Standart</th><th class="num">Shu do'kon narxi</th><th class="num">Agent foydasi</th></tr></thead><tbody id="rows">
-    ${r.products.map((p) => `<tr data-pid="${p.id}"><td><b>${esc(p.name)}</b> <span class="muted">/${esc(p.unit)}</span></td><td class="num muted">${p.price1 == null ? '—' : fmtMoney(p.price1)}</td>
-      <td class="num muted">${lim(p)}</td><td class="num">${fmtMoney(p.standard)}${p.agent_standard != null ? ' <span class="muted" title="Agentning o\'z standarti">(agent)</span>' : ''}</td>
-      <td class="num"><input class="num" type="number" min="0" step="any" data-own value="${p.own ?? ''}" placeholder="${p.standard}" style="width:120px" ${edit ? '' : 'disabled'}></td><td class="num" data-gain></td></tr>`).join('')
-      || '<tr><td colspan="6" class="muted">Do\'konlarga sotiladigan mahsulot yo\'q (2-narx sahifasi)</td></tr>'}
-    </tbody></table><p class="err" id="err"></p>
-    ${edit && r.products.length ? '<div class="row"><button id="save">Saqlash</button><button class="ghost" id="std">Standart narxlarni qo\'yish</button></div>' : ''}</div>
+    <p class="muted">Do'kon narxi — biriktirilgan agentning standart narxi. Agent o'z ilovasida shu do'konga boshqa narx qo'ysa, o'shanisi ishlaydi. Panelda faqat ko'rinadi.${r.shop.agent_id ? ` <a href="#agent-prices?id=${r.shop.agent_id}">Agent narxlari</a>` : " <b>Do'konga agent biriktirilmagan — narxi yo'q.</b>"}</p></div>
+    <div class="card table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">1-narx</th><th class="num">Oraliq</th><th class="num">Agent standarti</th><th class="num">Shu do'kon narxi</th><th class="num">Agent foydasi</th></tr></thead><tbody>
+    ${r.products.map((p) => `<tr><td><b>${esc(p.name)}</b> <span class="muted">/${esc(p.unit)}</span></td><td class="num muted">${p.price1 == null ? '—' : fmtMoney(p.price1)}</td>
+      <td class="num muted">${lim(p)}</td><td class="num">${fmtMoney(p.standard)}</td><td class="num"><b>${fmtMoney(p.price)}</b>${p.own != null ? '<div class="muted">agent qo\'ygan</div>' : ''}</td>
+      <td class="num">${p.price1 == null ? '—' : `<span class="${p.price < p.price1 ? 'err' : ''}">${fmtMoney(p.price - p.price1)}</span>`}</td></tr>`).join('')
+      || '<tr><td colspan="6" class="muted">Sotiladigan mahsulot yo\'q (Agent → Narxlar)</td></tr>'}
+    </tbody></table></div>
     <div class="card table-wrap"><h2>O'zgarishlar</h2><table><thead><tr><th>Vaqt</th><th>Mahsulot</th><th class="num">Eski</th><th class="num">Yangi</th><th>Kim</th></tr></thead><tbody>
     ${r.log.map((x) => `<tr><td>${fmtDate(x.at)}</td><td>${esc(x.product)}</td><td class="num">${x.old_price == null ? '—' : fmtMoney(x.old_price)}</td><td class="num"><b>${x.new_price == null ? '—' : fmtMoney(x.new_price)}</b></td><td class="muted">${esc((x.by ?? '').replace(/^user:/, ''))}</td></tr>`).join('')
       || '<tr><td colspan="5" class="muted">Hali o\'zgarmagan</td></tr>'}</tbody></table></div>`;
-  const byId = new Map(r.products.map((p) => [p.id, p]));
-  // the profit per unit, and an out-of-range price marked while typing
-  const draw = () => $$('#rows [data-pid]', v).forEach((tr) => {
-    const p = byId.get(Number(tr.dataset.pid)); const i = $('[data-own]', tr);
-    const x = i.value === '' ? p.standard : Number(i.value);
-    i.style.outline = (p.min != null && x < p.min) || (p.max != null && x > p.max) ? '2px solid var(--err)' : '';
-    $('[data-gain]', tr).innerHTML = p.price1 == null ? '—' : `<span class="${x < p.price1 ? 'err' : ''}">${fmtMoney(x - p.price1)}</span>`;
-  });
-  draw();
-  $('#rows', v).oninput = draw;
-  if (!$('#save', v)) return;
-  $('#std', v).onclick = () => { $$('#rows [data-pid]', v).forEach((tr) => { $('[data-own]', tr).value = byId.get(Number(tr.dataset.pid)).standard; }); draw(); flash('Standart narxlar qo\'yildi — keraklisini o\'zgartirib, "Saqlash"ni bosing'); };
-  $('#save', v).onclick = act(async () => {
-    $('#err', v).textContent = '';
-    const items = $$('#rows [data-pid]', v).map((tr) => ({ productId: Number(tr.dataset.pid), price: $('[data-own]', tr).value === '' ? null : Number($('[data-own]', tr).value) }));
-    try { await salesApi('PUT', `/shops/${id}/prices`, { items }); } catch (e) { $('#err', v).textContent = e.message; return; }
-    flash('Narxlar saqlandi');
-    route();
-  });
 };
 
-// The agent's own standard 2-narx: the agent sets it in the app (with the pencil on "Narxlar"),
-// inside the range they do not see; it goes for every shop of theirs with no price of its own.
-views['agent-prices'] = async (v) => {
-  const id = Number(hashParams().get('id'));
-  const r = await salesApi('GET', `/agents/${id}/prices`);
-  const edit = can('sales.prices');
-  const lim = (p) => (p.min == null && p.max == null ? 'cheklovsiz' : `${p.min == null ? '…' : fmtMoney(p.min)} – ${p.max == null ? '…' : fmtMoney(p.max)}`);
-  v.innerHTML = `<div class="card"><p><a href="#agents">← Agentlar</a></p><h2>${esc(r.agent.name)} — standart narxlari (2-narx)</h2>
-    <p class="muted">Agent ilovada o'zi qo'yadi: o'zi va do'konlari uchun. O'z narxi qo'yilgan do'kon o'z narxida qoladi. Bo'sh — kompaniyaning standart narxi.
-      Oraliq agentga ko'rinmaydi; oraliqdan tashqari narx saqlanmaydi.</p></div>
-    <div class="card table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">1-narx</th><th class="num">Oraliq</th><th class="num">Kompaniya standarti</th><th class="num">Agent standarti</th><th class="num">Amaldagi</th></tr></thead><tbody id="rows">
-    ${r.products.map((p) => `<tr data-pid="${p.id}"><td><b>${esc(p.name)}</b> <span class="muted">/${esc(p.unit)}</span></td><td class="num muted">${p.price1 == null ? '—' : fmtMoney(p.price1)}</td>
-      <td class="num muted">${lim(p)}</td><td class="num">${fmtMoney(p.company_standard)}</td>
-      <td class="num"><input class="num" type="number" min="0" step="any" data-own value="${p.own ?? ''}" placeholder="${p.company_standard}" style="width:120px" ${edit ? '' : 'disabled'}></td>
-      <td class="num"><b>${fmtMoney(p.standard)}</b></td></tr>`).join('')
-      || '<tr><td colspan="6" class="muted">Do\'konlarga sotiladigan mahsulot yo\'q (2-narx sahifasi)</td></tr>'}
-    </tbody></table><p class="err" id="err"></p>${edit && r.products.length ? '<div class="row"><button id="save">Saqlash</button></div>' : ''}</div>
-    <div class="card table-wrap"><h2>O'zgarishlar</h2><table><thead><tr><th>Vaqt</th><th>Mahsulot</th><th class="num">Eski</th><th class="num">Yangi</th><th>Kim</th></tr></thead><tbody>
-    ${r.log.map((x) => `<tr><td>${fmtDate(x.at)}</td><td>${esc(x.product)}</td><td class="num">${x.old_price == null ? '—' : fmtMoney(x.old_price)}</td><td class="num"><b>${x.new_price == null ? '—' : fmtMoney(x.new_price)}</b></td><td class="muted">${esc((x.by ?? '').replace(/^user:/, ''))}</td></tr>`).join('')
-      || '<tr><td colspan="5" class="muted">Hali o\'zgarmagan</td></tr>'}</tbody></table></div>`;
-  const byId = new Map(r.products.map((p) => [p.id, p]));
-  const draw = () => $$('#rows [data-pid]', v).forEach((tr) => {
-    const p = byId.get(Number(tr.dataset.pid)); const i = $('[data-own]', tr); const x = Number(i.value);
-    i.style.outline = i.value !== '' && ((p.min != null && x < p.min) || (p.max != null && x > p.max)) ? '2px solid var(--err)' : '';
-  });
-  draw();
-  $('#rows', v).oninput = draw;
-  if (!$('#save', v)) return;
-  $('#save', v).onclick = act(async () => {
+// "Do'konlar balansini o'rnatish": what each shop owes its agent (or is owed). Only the rows
+// with a new sum are saved — one document, seen and cancelled also on "Balanslarni o'rnatish".
+views['shop-balances'] = async (v) => {
+  const agentId = hashParams().get('agentId') || '';
+  const [{ shops }, agents, sets] = await Promise.all([salesApi('GET', `/shops${agentId ? `?agentId=${agentId}` : ''}`), salesApi('GET', '/agents'), salesApi('GET', '/shops/balance-sets')]);
+  const manage = can('sales.manage');
+  const side = (x) => (Math.abs(x) < 0.005 ? '0' : `${fmtMoney(Math.abs(x))} <span class="muted">${x > 0 ? 'qarzi' : 'haqi'}</span>`);
+  const mine = shops.filter((s) => s.agent_id);
+  v.innerHTML = `<div class="card"><p><a href="#shops">← Do'konlar</a></p><div class="row" style="justify-content:space-between;align-items:flex-end"><h2 style="margin:0">Do'konlar balansini o'rnatish</h2>
+      <label style="flex:0 0 240px">Agent<select id="agent"><option value="">Hammasi</option>${agents.map((a) => `<option value="${a.id}" ${String(a.id) === agentId ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label></div>
+    <p class="muted">Balans — do'kon bilan biriktirilgan agent orasidagi hisob (kompaniyaga aloqasi yo'q). <b>Qarzi</b> — do'kon agentga qarz, <b>haqi</b> — agent do'konga qarz.
+      Haqiqiy summani yozing: agent ilovasida shu ko'rinadi va keyingi sotuv, qaytarish, to'lovlar shundan davom etadi. Bo'sh qatorlar o'zgarmaydi. Ko'p do'kon uchun — Excel import ("Do'kon balansi" ustuni).</p></div>
+    <div class="card"><input id="q" placeholder="🔍 Do'kon" style="max-width:260px;margin-bottom:8px"><div class="table-wrap"><table><thead><tr><th>Do'kon</th><th>Agent</th><th class="num">Hozirgi balans</th><th>Yangi balans</th></tr></thead><tbody id="rows">
+      ${mine.map((s) => `<tr data-id="${s.id}" data-name="${esc(s.name.toLowerCase())}"><td><b>${esc(s.name)}</b><div class="muted">${esc(s.phone ?? '')}</div></td><td>${esc(s.agent_name ?? '')}</td><td class="num">${side(s.balance)}</td>
+        <td><div class="row" style="gap:8px;flex-wrap:nowrap"><select data-side data-plain style="width:100px" ${manage ? '' : 'disabled'}><option value="1">Qarzi</option><option value="-1" ${s.balance < 0 ? 'selected' : ''}>Haqi</option></select>
+          <input class="num" type="number" min="0" step="any" data-sum placeholder="o'zgarmaydi" style="width:140px" ${manage ? '' : 'disabled'}></div></td></tr>`).join('')
+        || '<tr><td colspan="4" class="muted">Agentga biriktirilgan do\'kon yo\'q</td></tr>'}
+    </tbody></table></div>
+    ${shops.length > mine.length ? `<p class="muted">Agenti yo'q ${shops.length - mine.length} ta do'kon ko'rsatilmadi: avval <a href="#shops?agentId=none">agent biriktiring</a>.</p>` : ''}
+    ${manage && mine.length ? '<label style="max-width:420px">Izoh<input id="note"></label><p class="err" id="err"></p><button id="save">Saqlash</button>' : ''}</div>
+    <div class="card table-wrap"><h2>O'rnatilganlar</h2><table><thead><tr><th>Vaqt</th><th>Hujjat</th><th>Do'konlar</th><th>Kim</th></tr></thead><tbody>
+      ${sets.map((d) => `<tr class="${d.status === 'cancelled' ? 'voided' : ''}"><td>${fmtDate(d.at)}</td><td>${esc(d.label)}${d.status === 'cancelled' ? ' <span class="muted">(bekor)</span>' : ''}<div class="muted">${esc(d.note ?? '')}</div></td>
+        <td>${d.lines.filter((l) => l.role === 'shop').map((l) => `<div>${esc(l.name)}: ${side(l.before)} → <b>${side(l.after)}</b></div>`).join('')}</td><td class="muted">${esc((d.by ?? '').replace(/^user:/, ''))}</td></tr>`).join('')
+        || '<tr><td colspan="4" class="muted">Hali yo\'q</td></tr>'}</tbody></table>
+      ${can('finance.cash') ? `<p class="muted">Bekor qilish: <a href="#bal-set">Balanslarni o'rnatish</a>.</p>` : ''}</div>`;
+  $('#agent', v).onchange = (e) => setHash('shop-balances', { agentId: e.target.value });
+  $('#q', v).oninput = (e) => { const q = e.target.value.trim().toLowerCase(); $$('#rows [data-id]', v).forEach((tr) => { tr.hidden = !!q && !tr.dataset.name.includes(q); }); };
+  const uuid = crypto.randomUUID();
+  $('#save', v)?.addEventListener('click', act(async () => {
     $('#err', v).textContent = '';
-    const items = $$('#rows [data-pid]', v).map((tr) => ({ productId: Number(tr.dataset.pid), price: $('[data-own]', tr).value === '' ? null : Number($('[data-own]', tr).value) }));
-    try { await salesApi('PUT', `/agents/${id}/prices`, { items }); } catch (e) { $('#err', v).textContent = e.message; return; }
-    flash('Narxlar saqlandi');
+    const lines = $$('#rows [data-id]', v).filter((tr) => $('[data-sum]', tr).value !== '')
+      .map((tr) => ({ id: Number(tr.dataset.id), target: Number($('[data-side]', tr).value) * Number($('[data-sum]', tr).value) }));
+    if (!lines.length) { $('#err', v).textContent = "Kamida bitta do'konga yangi balans yozing (0 ham mumkin)"; return; }
+    if (!confirm(`${lines.length} ta do'kon balansi o'rnatilsinmi?`)) return;
+    try { await salesApi('POST', '/shops/balances', { uuid, note: $('#note', v).value, lines }); } catch (e) { $('#err', v).textContent = e.message; return; }
+    flash('Balanslar o\'rnatildi');
     route();
-  });
+  }));
+};
+
+// The agents' expense types: a list of their own, apart from the Kassa's "Tranzaksiya turlari".
+// An accepted expense is the company's — a line of Foyda-zarar named after the type.
+views['agent-expense-types'] = async (v) => {
+  const types = await salesApi('GET', '/expense-types');
+  const manage = can('sales.manage');
+  v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Agent xarajat turlari</h2>${manage ? '<button id="add">+ Tur</button>' : ''}</div>
+    <p class="muted">Agent ilovada xarajat yozganda faqat shu turlarni ko'radi; kompaniyaning tranzaksiya turlari unga ko'rinmaydi. Qabul qilingan xarajat kompaniya xarajati bo'ladi:
+      Foyda-zararda tur nomi bilan alohida qator. Ishlatilgan tur o'chirilmaydi — faqat o'chirib qo'yiladi.</p></div>
+    <div class="card table-wrap"><table><thead><tr><th>Nomi</th><th>Holati</th><th></th></tr></thead><tbody>
+      ${types.map((t) => `<tr class="${t.active ? '' : 'voided'}"><td><b>${esc(t.name)}</b></td><td class="muted">${t.active ? 'Agent ilovasida bor' : "O'chirilgan"}</td>
+        <td class="row">${manage ? `<button class="ghost small" data-ed="${t.id}">Tahrirlash</button>${t.active ? `<button class="ghost small" data-del="${t.id}" title="O'chirish">🗑</button>` : ''}` : ''}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Tur yo\'q</td></tr>'}
+    </tbody></table></div>`;
+  if (!manage) return;
+  const form = (t = null) => openForm({ title: t ? `${t.name} — tahrirlash` : 'Yangi xarajat turi',
+    fields: [{ name: 'name', label: 'Nomi', value: t?.name, required: true, placeholder: 'Masalan: Avtoturargoh' }, ...(t ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: !!t.active }] : [])],
+    onSubmit: async (d) => { await salesApi(t ? 'PUT' : 'POST', t ? `/expense-types/${t.id}` : '/expense-types', d); flash('Saqlandi'); } });
+  $('#add', v).onclick = () => form();
+  $$('[data-ed]', v).forEach((b) => { b.onclick = () => form(types.find((x) => x.id === Number(b.dataset.ed))); });
+  $$('[data-del]', v).forEach((b) => { b.onclick = act(async () => {
+    const t = types.find((x) => x.id === Number(b.dataset.del));
+    if (!confirm(`"${t.name}" o'chirilsinmi?`)) return;
+    const r = await salesApi('DELETE', `/expense-types/${t.id}`);
+    flash(r.archived ? "Ishlatilgan — o'chirib qo'yildi" : "O'chirildi");
+    route();
+  }); });
 };
 
 // ------------------------------------------------------------------ Buyurtmalarni tasdiqlash
@@ -1015,7 +1105,7 @@ views['sales-settings'] = async (v) => {
     api('GET', '/pos-cashbox', null, '/api/erp/finance').catch(() => null)]);
   const manage = can('sales.manage');
   v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2>Do'kon turlari</h2>${manage ? '<button id="addT">+ Tur</button>' : ''}</div>
-      <p class="muted"><a href="#prices">Narxlar</a> sahifasida narx turi do'kon turiga biriktiriladi — o'sha turdagi hamma do'konlarga.</p>
+      <p class="muted">Do'konlarni turkumlash uchun (ro'yxatda va hisobotlarda saralash). Narxga ta'sir qilmaydi: do'kon narxi — agentining 2-narxi.</p>
       <div class="table-wrap"><table><thead><tr><th>Turi</th><th class="num">Do'konlar</th><th></th></tr></thead><tbody>
       ${types.map((t) => `<tr ${t.active ? '' : 'class="muted"'}><td><b>${esc(t.name)}</b>${t.active ? '' : ' (nofaol)'}</td><td class="num"><a href="#shops?typeId=${t.id}">${t.shops}</a></td>
         <td class="row">${manage ? `<button class="ghost small" data-tedit="${t.id}">Tahrirlash</button>${t.shops ? '' : `<button class="ghost small" data-tdel="${t.id}">🗑</button>`}` : ''}</td></tr>`).join('')
@@ -1374,8 +1464,8 @@ views.closing = async (v) => {
   $$('[data-xrej]', box).forEach((b) => { b.onclick = decide(`/expenses/${b.dataset.xrej}/reject`, 'Xarajat rad etildi', true); });
 };
 
-// The agent's own account (akt-sverka), read-only, at the 1-narx: loads, goods given back,
-// payments; changes of the 1-narx are a table of their own below. Not shown with the day's work.
+// The agent's account with the company as one counterparty (akt-sverka), read-only: loads and
+// returns at the 1-narx, the till, payments, set balances; changes of the 1-narx are a table of their own below. Not shown with the day's work.
 views['agent-statement'] = async (v) => {
   const q = hashParams();
   const id = Number(q.get('id'));
@@ -1384,10 +1474,10 @@ views['agent-statement'] = async (v) => {
   const a = agents.find((x) => x.id === id);
   v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2>${esc(a?.name ?? `#${id}`)} — agent balansi (akt-sverka)</h2>
       <div class="row"><label>Dan<input type="date" id="from" value="${f.from}"></label><label>Gacha<input type="date" id="to" value="${f.to}"></label></div></div>
-    <p class="muted">Hammasi 1-narxda: yuklama qarzni oshiradi; omborga qaytarish, topshirilgan naqd, do'konning karta / bank to'lovi va qabul qilingan xarajat kamaytiradi. Musbat — agent bizga qarzdor. Agentning do'konlarga sotuvi (2-narx) bu yerga kirmaydi.</p>
+    <p class="muted">Agentning kompaniya bilan umumiy hisobi — agent ilovasidagi "Balans" ham shu. Yuklama (1-narxda) va oddiy savdodan olgani qarzni oshiradi; qaytarish, topshirilgan naqd, do'konning karta / bank to'lovi, qabul qilingan xarajat va kassadagi to'lovlar kamaytiradi. Musbat — agent bizga qarzdor. Agentning do'konlarga sotuvi (2-narx) bu yerga kirmaydi.</p>
     <div class="table-wrap"><table><thead><tr><th>Sana</th><th>Turi</th><th>Izoh</th><th class="num">Summa</th><th class="num">Qoldiq</th></tr></thead><tbody>
       ${f.from ? `<tr class="muted"><td colspan="4">Boshlang'ich qoldiq</td><td class="num">${fmtMoney(st.before)}</td></tr>` : ''}
-      ${st.rows.map((r) => `<tr><td>${fmtDate(r.at)}</td><td>${esc(r.kind_label)}</td><td class="muted">${esc((r.note ?? '').replace(/^user:/, ''))}${(r.lines ?? []).map((l) => `<div>${esc(l.product)}: ${fmtNum(l.qty, 3)} × ${fmtMoney(l.price)}</div>`).join('')}</td><td class="num">${r.amount > 0 ? '+' : ''}${fmtMoney(r.amount)}</td><td class="num"><b>${fmtMoney(r.balance)}</b></td></tr>`).join('')
+      ${st.rows.map((r) => `<tr><td>${fmtDate(r.at)}</td><td>${esc(r.kind_label)}${r.role !== 'agent' ? `<div class="muted">${esc(r.role_label)}</div>` : ''}</td><td class="muted">${r.doc ? `${esc(r.doc)} ` : ''}${esc((r.note ?? '').replace(/^user:/, ''))}${(r.lines ?? []).map((l) => `<div>${esc(l.product)}: ${fmtNum(l.qty, 3)} × ${fmtMoney(l.price)}</div>`).join('')}</td><td class="num">${r.amount > 0 ? '+' : ''}${fmtMoney(r.amount)}</td><td class="num"><b>${fmtMoney(r.balance)}</b></td></tr>`).join('')
         || '<tr><td colspan="5" class="muted">Yozuv yo\'q</td></tr>'}
       <tr><td colspan="4"><b>Hozirgi balans</b></td><td class="num"><b>${fmtMoney(st.balance)}</b></td></tr></tbody></table></div></div>
     ${st.prices.length ? `<div class="card"><h2>1-narx o'zgarishlari</h2><p class="muted">Ma'lumot uchun: narx o'zgarishi balansni o'zgartirmaydi, keyingi yuklama va qaytarishlarga ta'sir qiladi.</p><div class="table-wrap"><table><thead><tr><th>Sana</th><th>Mahsulot</th><th class="num">Eski</th><th class="num">Yangi</th><th>Kim</th></tr></thead><tbody>
@@ -1480,7 +1570,7 @@ views['sales-reports'] = async (v) => {
     body = `<div class="card tiles"><div class="tile"><div class="k">Qabul qilingan xarajat</div><div class="v">${fmtMoney(r.total)}</div><div class="s">kompaniya xarajatiga yozilgan</div></div>
         <div class="tile"><div class="k">Qabul kutilmoqda</div><div class="v">${fmtMoney(r.waiting)}</div></div></div>
       <div class="grid2">${sums(r.agents, 'Agent')}${sums(r.types, 'Tur')}</div>
-      <div class="card table-wrap"><p class="muted">Xarajat turlari: Kassa → <a href="#cash-types">Tranzaksiya turlari</a>, "Agent ilovasida" belgisi. Qabul qilish: <a href="#closing">Agentdan qaytarish va to'lov</a>.</p><table><thead><tr><th>№</th><th>Sana</th><th>Agent</th><th>Turi</th><th>Izoh</th><th class="num">Summa</th><th>Holati</th><th></th></tr></thead><tbody>
+      <div class="card table-wrap"><p class="muted">Turlari: Agent → <a href="#agent-expense-types">Xarajat turlari</a>. Qabul qilish: <a href="#closing">Agentdan qaytarish va to'lov</a>.</p><table><thead><tr><th>№</th><th>Sana</th><th>Agent</th><th>Turi</th><th>Izoh</th><th class="num">Summa</th><th>Holati</th><th></th></tr></thead><tbody>
       ${r.rows.map((x) => `<tr class="${x.status === 'cancelled' || x.status === 'rejected' ? 'voided' : ''}"><td>${x.number}</td><td>${dmy(x.day)}</td><td>${esc(x.agent)}</td><td>${esc(x.type)}</td><td class="muted">${esc(x.note ?? '')}${x.reject_reason ? `<div class="err">${esc(x.reject_reason)}</div>` : ''}</td>
         <td class="num"><b>${fmtMoney(x.amount)}</b></td><td>${evBadge(x.status)}</td><td>${x.status === 'sent' ? `<a href="#closing?day=${x.day}&agentId=${x.agent_id}">Ko'rish</a>` : x.status === 'accepted' && can('sales.manage') ? `<button class="ghost small" data-xcancel="${x.id}">Bekor qilish</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">Bu davrda xarajat yo\'q</td></tr>'}
       </tbody></table></div>`;
@@ -1544,7 +1634,7 @@ views['sales-reports'] = async (v) => {
   }); });
 };
 
-Object.assign(PAGE_PARENT, { 'agent-statement': 'agents', 'agent-prices': 'agents', 'shop-prices': 'shops', 'price-type': 'prices', customer: 'customers', counterparty: 'counterparties' });
+Object.assign(PAGE_PARENT, { 'agent-statement': 'agents', 'shop-prices': 'shops', 'shop-balances': 'shops', 'price-type': 'prices', customer: 'customers', counterparty: 'counterparties' });
 GROUPS.splice(GROUPS.findIndex((g) => g[0] === 'stock') + 1, 0, ['cp', 'Kontragentlar'], ['sales', 'Savdo'], ['agent', 'Agent']);
 const CP_VIEW = [...SALES_VIEW, 'staff.manage', 'stock.costs', 'sales.pos'];
 PAGES.push(
@@ -1554,7 +1644,7 @@ PAGES.push(
   ['order-confirm', 'Buyurtmalarni tasdiqlash', ['sales.load', 'sales.manage'], 'agent'],
   ['loading', 'Agentga sotuv', [...SALES_VIEW, 'sales.load'], 'agent'], ['closing', "Agentdan qaytarish va to'lov", [...SALES_VIEW, 'sales.load', 'sales.cash'], 'agent'],
   ['crates', 'Savatlar', [...SALES_VIEW, 'sales.load'], 'agent'],
-  ['agent-stock', 'Ombor va kassa', SALES_VIEW, 'agent'], ['price2', '2-narx', SALES_VIEW, 'agent'], ['agent-perms', 'Agent ruxsatlari', SALES_VIEW, 'agent'],
+  ['agent-stock', 'Ombor va kassa', SALES_VIEW, 'agent'], ['agent-prices', 'Narxlar (1-narx, 2-narx)', SALES_VIEW, 'agent'], ['agent-expense-types', 'Xarajat turlari', SALES_VIEW, 'agent'], ['agent-perms', 'Agent ruxsatlari', SALES_VIEW, 'agent'],
   ['agent-history', 'Amallar tarixi', SALES_VIEW, 'agent'], ['unvisited', "Borilmagan do'konlar", [...SALES_VIEW, 'reports.view'], 'agent'],
   ['vehicles', 'Mashinalar', SALES_VIEW, 'agent'], ['sales-reports', 'Hisobotlar', [...SALES_VIEW, 'reports.view'], 'agent'], ['sales-settings', 'Sozlamalar', SALES_VIEW, 'agent'],
 );

@@ -71,6 +71,8 @@ function base(snap) {
     price1log: snap?.price1log ?? [],
     shops: (b?.shops ?? []).map((s) => ({ ...s, prices: { ...s.prices }, orders: [...(late[s.id] ?? []), ...s.orders.map((o) => ({ ...o }))] })),
     loads: (snap?.loads ?? []).map((l) => ({ ...l })), expenses: [...(snap?.expenses?.rows ?? [])], expenseTypes: snap?.expenses?.types ?? [],
+    // shops of mine the company has not let in (yet): seen, never traded with
+    pending: [...(snap?.pending_shops ?? [])],
     handovers: [...(snap?.handovers ?? [])], returns: [...(snap?.returns ?? [])],
     options: snap?.options ?? { regions: [], types: [] }, history: flat(snap?.history ?? []),
   };
@@ -206,7 +208,8 @@ const APPLY = {
   },
   shopAdd(st, b, item) {
     if (shopOf(st, item.shopId)) return;
-    st.shops.push({ id: item.shopId, name: b.name, owner: b.owner || null, phone: b.phone, region: b.region || null, address: b.address || null, lat: b.lat ?? null, lng: b.lng ?? null, photo: null, photoData: b.photo ?? null,
+    if (st.settings.shop_approval) { st.pending.unshift({ id: item.shopId, name: b.name, phone: b.phone ?? null, address: b.address || null, region: b.region || null, approval: 'waiting', item: item.id }); return; }
+    st.shops.push({ id: item.shopId, name: b.name, owner: b.owner || null, phone: b.phone ?? null, region: b.region || null, address: b.address || null, lat: b.lat ?? null, lng: b.lng ?? null, photo: null, photoData: b.photo ?? null,
       balance: 0, orders: [], prices: Object.fromEntries(st.std.map((p) => [p.id, p.standard])), last_sale: null, visit: null, item: item.id });
   },
   shopEdit(st, b, item) {

@@ -77,6 +77,17 @@ function card(db, cp) {
     roles: [...new Set(members.map((m) => m.role))], active: !members.length || members.some((m) => m.active),
     balance: r2(members.reduce((a, m) => a + m.balance, 0)), members };
 }
+// An agent's balance with the company as ONE counterparty: their loads, what they buy at the till
+// as a customer, payments, set balances and any other part of the same card (+ = they owe).
+export function agentOverall(db, agentId) {
+  const c = agentCard(db, agentId);
+  return c ? c.balance : agentTotal(db, agentId);
+}
+export function agentCard(db, agentId) {
+  const cp = db.prepare('SELECT cp_id FROM users WHERE id = ?').get(agentId)?.cp_id;
+  const c = cp ? counterpartyCard(db, cp) : null;
+  return c?.members.some((m) => m.role === 'agent' && m.id === agentId) ? c : null;
+}
 export function listCounterparties(db, { q = '', role = '', all = false } = {}) {
   const qq = String(q || '').trim().toLowerCase();
   const digits = qq.replace(/\D/g, '');
@@ -110,6 +121,7 @@ export function counterpartyStatement(db, key) {
       party('person', m.id, 'person', 1);
     }
     if (m.role === 'staff' || m.role === 'agent') party('staff', m.id, m.role, 1);
+    if (m.role === 'agent') party('agent', m.id, 'agent', 1);
     if (m.role === 'vendor') {
       const o = db.prepare('SELECT opening_balance FROM vendors WHERE id = ?').get(m.id)?.opening_balance;
       if (o) rows.push({ at: '0000', role: 'vendor', what: "Boshlang'ich", doc: null, amount: r2(-o) });

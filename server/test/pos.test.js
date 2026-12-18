@@ -112,8 +112,8 @@ test('POS 5.7: semi-finished and reprocessed goods are priced and sold from any 
   const { app, db, b, ok, fin, p1, qty } = await base();
   const pour = db.prepare("SELECT id FROM warehouses WHERE stage_code = 'pour'").get().id;
   const other = (await ok(call(app, 'POST', '/api/erp/warehouses', b, { name: 'Ikkinchi ombor', kind: 'general' }), 'wh2')).id;
-  const semi = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq quyma', kind: 'semi', unit: 'kg' }), 'semi')).id;
-  const rec = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qayta ishlangan qatiq', kind: 'recycled', unit: 'kg' }), 'rec')).id;
+  const semi = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq quyma', kind: 'semi', unit: 'kg', forSale: true }), 'semi')).id;
+  const rec = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qayta ishlangan qatiq', kind: 'recycled', unit: 'kg', forSale: true }), 'rec')).id;
   const types = (await ok(call(app, 'GET', '/api/erp/sales/price-types', b), 'types')).list;
   const pt = types.find((x) => x.target === 'default');
   const detail = await ok(call(app, 'GET', `/api/erp/sales/price-types/${pt.id}`, b), 'detail');

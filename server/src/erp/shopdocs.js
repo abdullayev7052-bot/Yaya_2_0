@@ -70,18 +70,18 @@ export function payOf(p) {
 // The prices the agent saw when the action was made: the shop was told them, so they stay when
 // the action arrives after a change. Only inside the range of today.
 export const seenPrices = (lines) => new Map((Array.isArray(lines) ? lines : []).filter((l) => Number(l?.price) > 0).map((l) => [Number(l.productId), r2(Number(l.price))]));
-const seenOr = (db, pid, seen, now) => {
+const seenOr = (db, shopId, pid, seen, now) => {
   const v = seen?.get(pid);
   if (v == null || now == null || Math.abs(v - now) < 0.005) return now;
-  if (!priceAllowed(db, pid, v)) fail(`"${pname(db, pid)}": ${v} narxi endi ruxsat etilmagan (hozirgi narx ${now})`);
+  if (!priceAllowed(db, shopId, pid, v)) fail(`"${pname(db, pid)}": ${v} narxi endi ruxsat etilmagan (hozirgi narx ${now})`);
   return v;
 };
 // The shop's price of every sold product (fails when one is not on sale there)
 export function salePrices(db, shopId, sale, seen) {
   return Object.fromEntries([...sale.keys()].map((pid) => {
     const pr = priceFor(db, pid, { customerId: shopId });
-    if (!pr) fail(`"${pname(db, pid)}": narx belgilanmagan (Savdo → Narxlar)`);
-    return [pid, seenOr(db, pid, seen, pr.price)];
+    if (!pr) fail(`"${pname(db, pid)}": narx belgilanmagan (Agent → Narxlar)`);
+    return [pid, seenOr(db, shopId, pid, seen, pr.price)];
   }));
 }
 
@@ -105,7 +105,10 @@ export function postReturn(db, c, uuid, returns) {
   let sum = 0; let i = 0;
   for (const [pid, q] of returns) {
     const ls = lastSold(db, c.shop.id, pid);
-    const price = seenOr(db, pid, c.seen, priceFor(db, pid, { customerId: c.shop.id })?.price ?? ls?.price ?? 0); // the shop's price now, or as the agent saw it
+    // goods that went off sale since are still taken back at what they were sold for; never sold and not on sale: refused
+    const now = priceFor(db, pid, { customerId: c.shop.id })?.price ?? ls?.price;
+    if (now == null) fail(`"${pname(db, pid)}": narx belgilanmagan (Agent → Narxlar)`);
+    const price = seenOr(db, c.shop.id, pid, c.seen, now); // the shop's price now, or as the agent saw it
     const unit = ls?.unit_cost ?? db.prepare('SELECT unit_cost FROM lots WHERE product_id = ? ORDER BY id DESC LIMIT 1').get(pid)?.unit_cost ?? 0;
     const lineId = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, unit_cost, price, price1, meta, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
       .run(d.id, pid, q, unit, price, price1(db, c.agentId, pid), JSON.stringify({ expired: true }), i).lastInsertRowid);

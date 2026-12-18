@@ -5,6 +5,8 @@ import { BUILTIN_ROLES, V3_TO_V4, PERMISSION_KEYS } from '../permissions.js';
 import { moveHandsToStages } from '../erp/stages.js';
 import { upgradeToV3 } from './legacy.js';
 import { migrateUnitLimits, seedErp, setupErp } from '../erp/schema.js';
+import { migrateAgentPrices } from '../erp/prices.js';
+import { agentIds } from '../erp/sales.js';
 import { openMadeLeftovers } from '../erp/batches.js';
 import bcrypt from 'bcryptjs';
 
@@ -596,6 +598,7 @@ export function openDb(file) {
   grantPosAny(db);
   grantExpire(db);
   grantPosBalance(db);
+  migrateAgentPrices(db, agentIds(db)); // after the permissions: they say who is an agent
   db.pragma(`user_version = ${SCHEMA_VERSION}`);
   return db;
 }

@@ -40,7 +40,7 @@ test('Omborda qoldirish: quyma at the stage before → Tayyor mahsulot ombori by
   assert.equal(bal(S.finished), 15);
   const cost = db.prepare("SELECT ROUND(SUM(cost), 2) c FROM stock_moves WHERE product_id = ? AND warehouse_id = ?").get(smetana, S.finished).c;
   assert.equal(cost, 300000, 'at its cost');
-  assert.equal(db.prepare('SELECT for_sale FROM products WHERE id = ?').get(smetana).for_sale, 1, 'on sale');
+  assert.equal(db.prepare('SELECT for_sale FROM products WHERE id = ?').get(smetana).for_sale, 0, 'on sale only by the switch in its card');
   assert.equal(db.prepare("SELECT COUNT(*) n FROM docs WHERE type = 'keep_store' AND status = 'posted'").get().n, 1);
   // a product that is not a quyma, or a place that is not a stage, is refused
   const wh = (await ok(call(app, 'POST', '/api/erp/warehouses', b, { name: 'Boshqa', kind: 'general' }), 'wh')).id;

@@ -3,6 +3,7 @@
 // purchases and payments, payroll (salary, bonus, fine, payout), profit and loss,
 // and the company-wide balances. A cashbox keeper may hand their own cashbox over
 // to the main cashbox without finance rights.
+import { isAgent } from '../erp/sales.js';
 import { canCash, keepersOf, setKeepers } from '../erp/keepers.js';
 import { audit } from '../db/index.js';
 import { makeGuard } from '../auth.js';
@@ -324,7 +325,8 @@ export default async function financeRoutes(app, { db }) {
   // ---------------------------------------------------------------- payroll
   app.get('/staff', guard('finance.payroll', 'finance.view'), async () => db.prepare(`SELECT u.id, u.login, COALESCE(u.name, u.login) AS name, COALESCE(u.is_staff, 1) AS is_staff, u.salary, u.salary_day, u.salary_since, u.active, CASE WHEN r.code = 'admin' THEN COALESCE(u.position, 'Rahbar') ELSE COALESCE(u.position, '') END AS role
     FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.is_test = 0 ORDER BY u.active DESC, name`).all().map((u) => ({ ...u, balance: staffBalance(db, u.id) }))
-    .filter((u) => u.is_staff !== 0 || Math.abs(u.balance) >= 0.01));
+    // agents are customers: no wage list (one with an old staff balance stays until it is settled)
+    .filter((u) => (u.is_staff !== 0 && !isAgent(db, u.id)) || Math.abs(u.balance) >= 0.01));
   app.get('/staff/:id', guard('finance.payroll', 'finance.view'), async (req, reply) => {
     const u = db.prepare('SELECT id, COALESCE(name, login) AS name, salary, salary_day, salary_since FROM users WHERE id = ?').get(Number(req.params.id));
     if (!u) return reply.code(404).send({ error: 'Topilmadi' });

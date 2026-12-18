@@ -214,7 +214,9 @@ function Statement({ title, now, label, path, row }) {
 const when = (x) => `${dm(dayOf(Date.parse(x.at)))}, ${hm(x.at)}`;
 export function MyStatement() {
   const st = useAgent();
-  return <Statement title="Akt sverka" label="Kompaniyaga qarzim, hozir" now={st.owe} path="/my/statement" row={(x) => [{ t: x.kind_label.replace(/ \(.*\)$/, ''), sub: `${when(x)}${x.note && x.kind !== 'balance_set' ? ` · ${raw(x.note)}` : ''}` }, { t: signed(x.amount), color: x.amount > 0 ? C.err : C.ok }, som(x.balance)]} />;
+  // the whole account with the company: loads, the till, payments, set balances
+  const sub = (x) => [when(x), x.doc && raw(x.doc), x.role !== 'agent' && x.role_label, x.note && x.kind !== 'balance_set' && raw(x.note), (x.lines ?? []).map((l) => `${raw(l.product)} ${num(l.qty)} × ${som(l.price)}`).join(', ')].filter(Boolean).join(' · ');
+  return <Statement title="Akt sverka" label={st.owe < 0 ? 'Kompaniya mendan qarz, hozir' : 'Kompaniyaga qarzim, hozir'} now={Math.abs(st.owe)} path="/my/statement" row={(x) => [{ t: x.kind_label.replace(/ \(.*\)$/, ''), sub: sub(x) }, { t: signed(x.amount), color: x.amount > 0 ? C.err : C.ok }, som(x.balance)]} />;
 }
 export function ShopStatement({ shopId }) {
   const st = useAgent(); const shop = st.shop(shopId);
@@ -358,7 +360,7 @@ export function MapPick({ lat, lng, name, onPick }) {
 function ShopForm({ title, shop, mayPhone, mayPlace, label, onSave }) {
   const st = useAgent(); const nav = useNav(); const [busy, setBusy] = useState(false);
   const [v, set] = useState({ name: shop?.name ?? '', phone: tel(shop?.phone ?? ''), owner: shop?.owner ?? '', region: shop?.region ?? null, address: shop?.address ?? '', lat: shop?.lat ?? null, lng: shop?.lng ?? null, photo: undefined });
-  const up = (p) => set((x) => ({ ...x, ...p }));
+  const up = (p) => set((x) => ({ ...x, ...p })); const mustPhone = !!st.settings.shop_phone_required;
   const pic = v.photo === undefined ? null : v.photo;
   const photo = async () => {
     if (!mayPhone) return;
@@ -367,8 +369,11 @@ function ShopForm({ title, shop, mayPhone, mayPlace, label, onSave }) {
   const here = async () => { setBusy(true); const p = await getOnce(); setBusy(false); if (p) { up({ lat: p.lat, lng: p.lng }); toast('Joylashuv belgilandi: hozir turgan joyingiz'); } else toast("Joylashuvni olib bo'lmadi. Telefonda GPS yoqilganini tekshiring"); };
   const save = () => {
     if (!v.name.trim()) { toast("Do'kon nomini yozing"); return; }
-    if (mayPhone && digits(v.phone).length < 12) { toast("Telefon raqamini to'liq yozing"); return; }
-    onSave({ ...v, name: v.name.trim(), owner: v.owner.trim(), address: v.address.trim(), phone: `+${digits(v.phone)}` });
+    // the phone may be left empty unless the company asks for it; a half-written one never goes
+    const d = digits(v.phone); const empty = !d || d === '998';
+    if (mayPhone && empty && mustPhone && (!shop || shop.phone)) { toast('Telefon raqamini yozing'); return; }
+    if (mayPhone && !empty && d.length < 12) { toast("Telefon raqamini to'liq yozing"); return; }
+    onSave({ ...v, name: v.name.trim(), owner: v.owner.trim(), address: v.address.trim(), phone: empty ? '' : `+${d}` });
   };
   return (
     <Screen title={title} right={shop?.phone ? <HeadBtn icon="phone" label="Qo'ng'iroq" onPress={() => call(v.phone)} /> : null} foot={mayPhone || mayPlace ? <Btn icon="check" label={label} onPress={save} /> : null}>
@@ -380,7 +385,7 @@ function ShopForm({ title, shop, mayPhone, mayPlace, label, onSave }) {
         </Pressable>
         <View style={{ flex: 1 }}><Field label="Do'kon nomi" value={v.name} onChange={(x) => up({ name: x })} disabled={!mayPhone} /></View>
       </View>
-      <Field label="Telefon raqami" icon="phone" fmt="tel" placeholder="+998 90 123 45 67" value={v.phone} onChange={(x) => up({ phone: x })} disabled={!mayPhone} />
+      <Field label={mustPhone ? 'Telefon raqami' : 'Telefon raqami (ixtiyoriy)'} icon="phone" fmt="tel" placeholder={mustPhone ? '+998 90 123 45 67' : 'Telefon (ixtiyoriy)'} value={v.phone} onChange={(x) => up({ phone: x })} disabled={!mayPhone} />
       <Field label="Do'kon egasining ismi" icon="user" value={v.owner} onChange={(x) => up({ owner: x })} disabled={!mayPhone} />
       <Row icon="map-2" label={v.region ? raw(v.region) : 'Hududni tanlang'} sub={v.region ? 'Hudud' : null} onPress={mayPlace ? () => choose({ title: 'Hudud', empty: "Hududlar panelda yozilmagan", items: st.options.regions.map((r) => ({ key: r, label: r })), fn: (r) => up({ region: r }) }) : undefined} />
       <Field label="Manzil" icon="map-pin" placeholder="Ko'cha, uy, mo'ljal" value={v.address} onChange={(x) => up({ address: x })} disabled={!mayPlace} />
@@ -391,10 +396,11 @@ function ShopForm({ title, shop, mayPhone, mayPlace, label, onSave }) {
   );
 }
 export function ShopNew() {
-  const nav = useNav();
+  const nav = useNav(); const wait = !!useAgent().settings.shop_approval;
   return <ShopForm title="Yangi do'kon" mayPhone mayPlace label="Do'konni qo'shish" onSave={(v) => {
     const id = `n:${newId()}`;
-    enqueue({ kind: 'shopAdd', title: "Yangi do'kon", shopId: id, shop: v.name, method: 'POST', path: '/my/shops', body: { name: v.name, phone: v.phone, owner: v.owner || undefined, region: v.region || undefined, address: v.address || undefined, ...(v.lat == null ? {} : { lat: v.lat, lng: v.lng }), ...(v.photo ? { photo: v.photo } : {}) } });
+    enqueue({ kind: 'shopAdd', title: "Yangi do'kon", shopId: id, shop: v.name, method: 'POST', path: '/my/shops', body: { name: v.name, phone: v.phone || undefined, owner: v.owner || undefined, region: v.region || undefined, address: v.address || undefined, ...(v.lat == null ? {} : { lat: v.lat, lng: v.lng }), ...(v.photo ? { photo: v.photo } : {}) } });
+    if (wait) { toast("Do'kon rahbar tasdig'iga yuborildi"); nav.back(); return; }
     toast("Do'kon qo'shildi"); nav.replace('shop', { shopId: id });
   }} />;
 }

@@ -10,7 +10,7 @@ test('semi product: in any warehouse; the till shows it once a warehouse holds i
   const ok = async (p, what) => { const r = await p; assert.ok(r.status === 200, `${what}: ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
   const raw = (await ok(call(app, 'POST', '/api/erp/warehouses', b, { name: 'Xomashyo', kind: 'raw' }), 'raw wh')).id;
   const semi = (await ok(call(app, 'POST', '/api/erp/warehouses', b, { name: 'Yarim tayyor ombori' }), 'semi wh')).id;
-  const tvorog = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Mayizli tvorog KG', kind: 'semi', unit: 'kg' }), 'p')).id;
+  const tvorog = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Mayizli tvorog KG', kind: 'semi', unit: 'kg', forSale: true }), 'p')).id;
   const cream = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Toza qaymoq', kind: 'semi', unit: 'kg' }), 'p2')).id;
   await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: raw }, lines: [{ productId: cream, qty: 10, unitCost: 1000 }] }), 'cream at raw');
   await ok(putPrice(app, b, tvorog, 'r', 30000), 'price');

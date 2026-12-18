@@ -2,14 +2,15 @@
 // An expense: the agent writes it down (a type, a sum), the company's cashier accepts or
 // rejects it. Accepted: the money leaves the agent's cashbox, the agent's debt is less by it and
 // it is the company's expense — the line of profit and loss named after its type. Until then
-// nothing moves, but the sum is held in the agent's cashbox. The types are the "Boshqa" Chiqim
-// types marked "Agent ilovasida" (Kassa → Tranzaksiya turlari).
+// nothing moves, but the sum is held in the agent's cashbox. The types are a list of the Agent
+// section ("Agent → Xarajat turlari", cash_types.agent = 1), apart from the Kassa's own types.
 // The agent's profit is from the trade alone (2-narx − 1-narx), without expenses.
 import { randomUUID } from 'node:crypto';
 import { StockError, cancelDocTx, getDoc, nextNumber, pnl } from './stock.js';
 import { agentMay, ensureAgentCashbox, listAgents } from './sales.js';
 import { agentParty } from './agentacc.js';
 import { madeAt } from './agentops.js';
+import { agentOverall } from './counterparties.js';
 import { salesReport, shopDebts } from './salesReports.js';
 
 const fail = (msg) => { throw new StockError(msg); };
@@ -219,6 +220,6 @@ export function agentCashMoves(db, f = {}) {
 // The tiles of "Bugun".
 export function agentToday(db, agentId) {
   const { total } = agentProfit(db, agentId);
-  const debt = r2(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'agent' AND party_id = ?").get(agentId).a);
+  const debt = agentOverall(db, agentId); // the whole account with the company, not only the loads
   return { day: localDay(), ...total, cash: boxCash(db, agentId), cash_held: heldCash(db, agentId), debt, shops_debt: shopDebts(db, { agentId }).total };
 }

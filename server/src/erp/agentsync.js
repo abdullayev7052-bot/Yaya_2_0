@@ -9,7 +9,7 @@ import { agentLoads, listLoads, localDay } from './loads.js';
 import { price1Log } from './agentacc.js';
 import { agentStdList, hideRange } from './prices.js';
 import { eveningSheet, listHandovers, listReturns } from './evening.js';
-import { listShopTypes, shopRegions } from './sales.js';
+import { approvedShops, listShopTypes, pendingShops, shopRegions } from './sales.js';
 
 const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const iso = (t) => (t ? new Date(`${String(t).replace(' ', 'T')}${/Z$/.test(t) ? '' : 'Z'}`).toISOString() : null);
@@ -33,6 +33,7 @@ export function agentSync(db, me, actor) {
     options: { regions: shopRegions(db), types: listShopTypes(db).filter((t) => t.active).map((t) => ({ id: t.id, name: t.name })) },
     history: actionHistory(db, { agentId: id }, { id, name: actor, manager: false }),
     notices: agentNotices(db, id),
+    pending_shops: pendingShops(db, id),
   };
 }
 
@@ -52,5 +53,7 @@ export function agentNotices(db, agentId) {
   decided(listHandovers(db, { agentId }), 'cash', 'cash', 'Pul qabul qilindi', 'Pul qabul qilinmadi', (r) => `${som(r.amount)} so'm`);
   decided(listExpenses(db, { agentId, from: addDays(localDay(), -10), waiting: true }), 'expense', 'expense', 'Xarajat qabul qilindi', 'Xarajat rad etildi', (r) => `${r.type}, ${som(r.amount)} so'm`);
   decided(listReturns(db, { agentId }), 'return', 'back', 'Ombor qaytarishni qabul qildi', 'Ombor qaytarishni rad etdi', (r) => `№${r.number}`);
+  for (const s of approvedShops(db, agentId)) put(`shop-${s.id}-ok`, s.approval_at, "Do'kon tasdiqlandi", s.name, 'shops');
+  for (const s of pendingShops(db, agentId)) if (s.approval === 'rejected') put(`shop-${s.id}-no`, s.approval_at, "Do'kon tasdiqlanmadi", `${s.name}: ${s.approval_note}`, 'shops');
   return out.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
 }

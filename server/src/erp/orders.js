@@ -45,7 +45,7 @@ function cleanLines(db, lines, customerId = null) {
   for (const l of Array.isArray(lines) ? lines : []) {
     const p = orderableProduct(db, Number(l?.productId));
     if (!p) fail('Mahsulot topilmadi');
-    if (customerId && !priceFor(db, p.id, { customerId }) && Number(l.qty) > 0) fail(`"${p.name}" bu do'konga sotuvda yo'q (Savdo → Narxlar)`);
+    if (customerId && !priceFor(db, p.id, { customerId }) && Number(l.qty) > 0) fail(`"${p.name}" bu do'konga sotuvda yo'q (Agent → Narxlar)`);
     const q = r3(Number(l.qty));
     if (!Number.isFinite(q) || q < 0) fail(`"${p.name}": miqdor noto'g'ri`);
     if (q <= 0) continue;

@@ -41,6 +41,7 @@ export function saveVisit(db, input, { actor, userId, manager = false }) {
   if (!shop) fail("Do'kon topilmadi");
   const agentId = manager && b.agentId ? Number(b.agentId) : userId;
   if (shop.agent_id !== agentId) fail("Bu do'kon sizga biriktirilmagan");
+  if (shop.approval) fail("Bu do'kon hali tasdiqlanmagan");
   const today = localDay();
   const day = isDay(b.day) && b.day <= today && b.day >= addDays(today, -3) ? b.day : today;
   if (db.prepare("SELECT 1 FROM sales_visits WHERE customer_id = ? AND day = ? AND status <> 'cancelled'").get(shop.id, day)) fail("Bu do'konga bugun tashrif allaqachon yozilgan");

@@ -47,6 +47,7 @@ export function saveDirect(db, input, { actor, userId, manager = false }) {
   if (!shop) fail("Do'kon topilmadi");
   const agentId = manager && b.agentId ? Number(b.agentId) : userId;
   if (shop.agent_id !== agentId) fail("Bu do'kon sizga biriktirilmagan");
+  if (shop.approval) fail("Bu do'kon hali tasdiqlanmagan");
   if (!manager && !agentMay(db, agentId, kind)) fail(`${KINDS[kind]}: marshrutdan tashqari ruxsatingiz yo'q`);
   const vehicle = db.prepare('SELECT * FROM vehicles WHERE agent_id = ? AND active = 1').get(agentId) ?? null;
   if (!vehicle && kind !== 'payment') fail('Sizga mashina biriktirilmagan');

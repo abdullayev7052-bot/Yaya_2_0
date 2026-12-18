@@ -11,7 +11,7 @@ import { migrateStageRates, migrateTexV2 } from './tex.js';
 import { ensureReprocessStages } from './reprocess.js';
 import { setupCash } from './cash.js';
 import { OPS_SCHEMA } from './agentops.js';
-import { migratePrice2, migratePriceTypes } from './prices.js';
+import { migrateForSale, migratePrice2, migratePriceTypes } from './prices.js';
 import { setupCounterparties } from './counterparties.js';
 import { mergeFinishedWarehouse, clearStageStock, snapshotKindPlaces, clearMayizliMinus, clearStageLeftoversV1 } from './stock.js';
 
@@ -839,6 +839,22 @@ CREATE TABLE IF NOT EXISTS agent_std_log (
   by TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_agent_std_log ON agent_std_log(agent_id, at);
+-- Each agent's own prices (2026-12-19): the 1-narx (company → agent) and the 2-narx (agent →
+-- shop: standard, min, max), each with its own "Sotuvda mavjud". agent_prices and
+-- agent_std_prices above are what it was filled from once; nothing reads them now.
+CREATE TABLE IF NOT EXISTS agent_product_prices (
+  agent_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  price1 REAL,
+  on_sale1 INTEGER NOT NULL DEFAULT 0,
+  min_price REAL,
+  max_price REAL,
+  price2 REAL,
+  on_sale2 INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_by TEXT,
+  PRIMARY KEY (agent_id, product_id)
+);
 -- Every change of a price: 'agent' (the 1-narx of an agent), 'shop' (a shop's 2-narx).
 CREATE TABLE IF NOT EXISTS price_log (
   id INTEGER PRIMARY KEY,
@@ -985,6 +1001,8 @@ export function setupErp(db, addColumn) {
   addColumn('cash_types', 'agent', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('customers', 'app_uuid', 'TEXT'); // a shop added in the agent app: a re-sent request is the same shop
   addColumn('customers', 'photo', 'TEXT'); // the shop's photo (images.js)
+  // a shop an agent added while "do'kon tasdiqlanadi" is on: 'waiting' / 'rejected' (and not active) until the panel decides
+  for (const [c, d] of [['approval', 'TEXT'], ['approval_note', 'TEXT'], ['approval_at', 'TEXT'], ['approval_by', 'TEXT']]) addColumn('customers', c, d);
   addColumn('sales_loads', 'crates', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('sales_evenings', 'crates', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('recipes', 'suggest', 'INTEGER NOT NULL DEFAULT 1');
@@ -1102,6 +1120,7 @@ export function setupErp(db, addColumn) {
   setupCounterparties(db);
   migratePriceTypes(db);
   migratePrice2(db);
+  migrateForSale(db);
   // the regions the shops already had become the list
   db.prepare("INSERT OR IGNORE INTO regions (name, sort) SELECT DISTINCT TRIM(region), 0 FROM customers WHERE region IS NOT NULL AND TRIM(region) <> ''").run();
 }

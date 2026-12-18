@@ -148,13 +148,14 @@ Ekranlar: "Yaya Agent konstruktor" artifacti.
 
 ## Narxlar
 
-- **1-narx** — kompaniya agentga sotadigan narx. Panel → Savdo → **Narxlar** (narx turi, kimlarga: "Agentlar" yoki tanlangan agentlar).
-- **2-narx** — agent do'konga sotadigan narx. Panel → **Agent → 2-narx**: kompaniya har mahsulotga **minimal / maksimal**
-  chegara va **standart narx** qo'yadi. Agent har do'kon uchun shu chegara ichida narx belgilaydi (bir tugma bilan standart narxlar tushadi).
-  Do'konning o'z narxi yo'q bo'lsa — standart narx. Chegara keyin o'zgarsa, tashqarida qolgan narx chegaraga suriladi.
-- **Agentning o'z standart narxi** (2026-12-18): ilovadagi "Narxlar" ekranida qalamcha bilan agent standart narxni o'zi uchun
-  qo'yadi; u agentning hamma do'konlariga ishlaydi, o'z narxi qo'yilgan do'kon o'z narxida qoladi. Tartib: do'kon narxi →
-  agent standarti → kompaniya standarti. Panel: Agentlar → "Narxlari" (`agent_std_prices`, `/my/prices`, `/agents/:id/prices`).
+- **Har bir agentning narxi alohida** (2026-12-19). Panel → Agent → **Narxlar**: agentni tanlab, har mahsulotga 1-narx, 2-narx
+  (standart), min va max qo'yiladi (`agent_product_prices`, `GET/PUT /agents/:id/prices`). Boshqa agent narxlari bilan bir bosishda to'ldirsa bo'ladi.
+- **1-narx** — kompaniya agentga sotadi: yuklama va omborga qaytarish. **2-narx** — agent do'konga sotadi. Har birining o'z "Sotuvda"
+  belgisi bor: belgisiz mahsulot yuklanmaydi (1-narx) yoki do'konga sotilmaydi, qaytarilmaydi, buyurtma qilinmaydi (2-narx).
+- Oddiy savdoda (kassa) agent ham mijoz: narxi Savdo → Narxlar'dagi narx turidan ("Agentlar (oddiy savdoda)" yoki tanlangan karta).
+- **Do'kon narxi** = biriktirilgan agentning standart narxi, agent shu do'konga ilovada boshqa narx qo'yguncha (`shop_prices`). Panelda do'kon
+  narxi faqat ko'rinadi. Agent standart narxini ilovada ham o'zgartiradi (oraliq ichida).
+- **Nima sotiladi**: tayyor mahsulot doim; boshqa turdagi mahsulot (quyma, xomashyo, idish) faqat kartasida "Sotuvda mavjud" yoqilgan bo'lsa.
 - **Oraliq agentga ko'rinmaydi**: minimal / maksimal narx agent ilovasiga yuborilmaydi; oraliqdan tashqari narx
   "bu narxni qo'yib bo'lmaydi" deb, sonlarsiz rad etiladi. Ilovada faqat 1-narx va standart narx.
 - **Narx hujjatda emas, shu ondagi narx**: buyurtmada narx saqlanmaydi; sotuv, qaytarish va ochiq buyurtmalar summasi hozirgi narxda.
@@ -175,9 +176,19 @@ Ekranlar: "Yaya Agent konstruktor" artifacti.
 Mashinadagi mahsulot kompaniya qoldig'i qiymatiga, do'konlar qarzi kompaniya balansiga kirmaydi.
 - Narxlar endi do'konlarga emas, **shaxslarga** bo'linadi: kontragentlar, tanlanmagan mijozlar, agentlar.
 
+### Agentning umumiy balansi (2026-12-19)
+Agent — kontragent: ilovadagi "Balans" va akt sverka kartasidagi hamma rollar bo'yicha (yuklama, oddiy savdo va qaytarish, kassadagi to'lovlar,
+o'rnatilgan balans) — panel → Kontragentlar bilan bir xil son (`agentOverall`, `agentStatement`). Agent xodimlar ro'yxatlariga kirmaydi.
+
+### Do'konlar (2026-12-19)
+- Sozlamalar: "Agent qo'shgan yangi do'kon rahbar tasdig'idan o'tsin" va "telefon raqami majburiy" — ikkalasi ham o'chiq. Tasdiq yoqilsa, do'kon
+  `approval = 'waiting'` bo'lib turadi va u bilan savdo qilinmaydi (Panel → Do'konlar → "Tasdiq kutayotgan do'konlar").
+- Do'kon balansi — do'kon va uning agenti orasida. Panel: Do'konlar → **Balansni o'rnatish** yoki Excel import ("Do'kon balansi": qarzi musbat, haqi minus).
+- Balansi 0 bo'lmagan do'konning agenti almashmaydi. Agent almashganda do'konga qo'yilgan alohida narxlar o'chadi: yangi agent standarti ishlaydi.
+
 ### Agent xarajati va foydasi
 - Agent xarajatni tur, summa va izoh bilan yozadi; kassir qabul qiladi yoki rad etadi (Agent → Agentdan qaytarish va to'lov). Qabul qilingach: agent kassasi −, agent qarzi −, kompaniya xarajati + (foyda-zararda turning nomi bilan). Kutayotgan summa agent kassasida band turadi.
-- Turlar: Kassa → Tranzaksiya turlari, "Agent ilovasida" belgisi. Ruxsat: "Xarajat yozish". Rahbar qabul qilinganini bekor qila oladi (Agent → Hisobotlar → Agent xarajatlari).
+- Turlar: Agent → **Xarajat turlari** (alohida ro'yxat, `cash_types.agent = 1`; Kassa turlari agentga, agent turlari Kassaga ko'rinmaydi). Ruxsat: "Xarajat yozish". Rahbar qabul qilinganini bekor qila oladi (Agent → Hisobotlar → Agent xarajatlari).
 - **Foydani olish** (2026-12-18): agent o'z foydasini o'z kassasidan oladi, darhol, tasdiqsiz. Faqat agent kassasi kamayadi; qarzlar va kompaniya foyda-zarari o'zgarmaydi. Olinmagan foyda = boshidan beri topilgan foyda − olingani; foyda olingach mahsulot qaytsa, minusga tushishi mumkin. Ko'pi bilan: olinmagan foyda va kassadagi bo'sh pul. Rahbar sabab bilan bekor qiladi. Jadval `agent_profit_takes`; server: `POST /my/profit-takes`, `GET /reports/agent-profit`, `GET /reports/agent-cash`, `POST /profit-takes/:id/cancel`.
 - Agent foydasi = 2-narxdagi sof savdo − 1-narx; xarajat unga kirmaydi. Server: `GET /my/today` (Bugun kafellari), `GET /my/profit?from&to` (jami, do'kon, mahsulot, kun), `GET/POST /my/expenses`.
 

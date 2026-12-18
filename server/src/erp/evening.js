@@ -20,6 +20,8 @@ import { agentIds, ensureAgentCashbox } from './sales.js';
 import { openVisits, vehicleFree } from './band.js';
 import { madeAt } from './agentops.js';
 import { agentParty, bookAgentDoc, price1Log } from './agentacc.js';
+import { agentCard, agentOverall } from './counterparties.js';
+import { counterpartyProfile } from './cpprofile.js';
 import { heldCash, listExpenses, listProfitTakes, pendingExpense, profitState } from './agentexp.js';
 
 const fail = (msg) => { throw new StockError(msg); };
@@ -30,7 +32,6 @@ const nowIso = () => new Date().toISOString();
 const json = (s, d) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
 const userName = (db, id) => db.prepare('SELECT COALESCE(name, login) n FROM users WHERE id = ?').get(id)?.n ?? `#${id}`;
 
-export const agentBalance = (db, agentId) => r2(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'agent' AND party_id = ?").get(agentId).a);
 const cashBalance = (db, id) => r2(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ?').get(id).a);
 const stockRows = (db, wh) => (wh ? db.prepare(`SELECT m.product_id, p.name AS product, p.unit, ROUND(SUM(m.qty), 3) AS qty FROM stock_moves m JOIN products p ON p.id = m.product_id
   WHERE m.warehouse_id = ? GROUP BY m.product_id HAVING ABS(SUM(m.qty)) > 0.0005 ORDER BY p.name`).all(wh) : []);
@@ -302,25 +303,17 @@ export function eveningDay(db, day) {
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-// The agent's own account (read-only), at the 1-narx: only what changes the debt.
-export const AGENT_KINDS = {
-  load: 'Yuklama (1-narxda)', load_return: 'Omborga qaytarish (1-narxda)', return_undo: 'Qaytarish bekor qilindi', cash: 'Naqd topshirildi',
-  expense: "Xarajat (kompaniya hisobiga)",
-  shop_payment: "Do'kon kompaniyaga to'ladi (karta / bank)", cash_back: "Bekor qilingan to'lov: pul agentga qaytdi", cash_in: "Kassaga to'lov", cash_out: 'Kassadan berildi',
-  writeoff: 'Hisobdan chiqarish (kompaniya hisobiga)', balance_set: "Balans o'rnatildi", reversal: 'Bekor qilindi',
-};
+// The agent's account with the company as ONE counterparty (read-only): loads and returns at the
+// 1-narx, what they bought and gave back at the till as a customer, payments, expenses, set
+// balances — every role of their card, as on "Kontragentlar" (+ = they owe the company).
 export function agentStatement(db, agentId, { from, to } = {}) {
-  const where = ["party_type = 'agent'", 'party_id = ?']; const args = [agentId];
-  const before = from ? r2(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'agent' AND party_id = ? AND date(at, '+5 hours') < ?").get(agentId, from).a) : 0;
-  if (from) { where.push("date(at, '+5 hours') >= ?"); args.push(from); }
-  if (to) { where.push("date(at, '+5 hours') <= ?"); args.push(to); }
-  let run = before;
-  const rows = db.prepare(`SELECT id, amount, kind, doc_id, note, at FROM party_entries WHERE ${where.join(' AND ')} ORDER BY at, id`).all(...args)
-    .map((r) => { run = r2(run + r.amount);
-      const lines = ['load', 'load_return', 'return_undo', 'writeoff'].includes(r.kind) ? db.prepare('SELECT p.name AS product, p.unit, l.qty, l.price FROM doc_lines l JOIN products p ON p.id = l.product_id WHERE l.doc_id = ? ORDER BY l.sort, l.id').all(r.doc_id) : [];
-      return { ...r, kind_label: AGENT_KINDS[r.kind] ?? r.kind, balance: run, lines }; });
+  const c = agentCard(db, agentId);
   // changes of the 1-narx are no movement of the account: apart from its lines, for the panel
   const prices = price1Log(db, agentId).filter((g) => { const d = localDay(Date.parse(g.at)); return (!from || d >= from) && (!to || d <= to); })
     .map((g) => ({ id: g.id, at: g.at, by: g.by ?? null, product: g.product, old: g.old_price, price: g.new_price }));
-  return { before, rows, after: run, balance: agentBalance(db, agentId), prices };
+  if (!c) return { before: 0, rows: [], after: 0, balance: agentOverall(db, agentId), prices }; // a test user: no card
+  const { akt } = counterpartyProfile(db, c.key, { from: from || null, to: to || null });
+  const rows = [...akt.rows].reverse().map((r, i) => ({ id: i + 1, at: r.at, amount: r.amount, kind: r.kind, kind_label: r.what, doc: r.doc, doc_id: r.doc_id, note: r.note, balance: r.balance,
+    role: r.role, role_label: r.role_label, lines: (r.lines ?? []).map((l) => ({ product: l.name, unit: l.unit, qty: l.qty, price: l.price })) }));
+  return { before: akt.opening, rows, after: akt.closing, balance: c.balance, prices };
 }

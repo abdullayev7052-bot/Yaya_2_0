@@ -157,7 +157,7 @@ function openForm({ title, fields, submit = 'Saqlash', onSubmit, intro = '', dan
         `<label><input type="checkbox" name="${f.name}" value="${esc(v)}" ${(f.value ?? []).map(String).includes(String(v)) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div>
         ${f.hint ? `<span class="muted">${esc(f.hint)}</span>` : ''}</div>`;
       if (f.type === 'checkbox') return `<label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" name="${f.name}" ${f.value ? 'checked' : ''}> ${esc(f.label)}</label>`;
-      if (f.type === 'select') return `<label>${esc(f.label)}<select name="${f.name}" ${f.required ? 'required' : ''}>${f.options.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(f.value ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+      if (f.type === 'select') return `<label>${esc(f.label)}<select name="${f.name}" ${f.required ? 'required' : ''}>${f.options.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(f.value ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>${f.hint ? `<span class="muted">${esc(f.hint)}</span>` : ''}</label>`;
       return `<label>${esc(f.label)}<input name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" ${f.required ? 'required' : ''}
         ${f.pattern ? `pattern="${f.pattern}"` : ''} ${f.inputmode ? `inputmode="${f.inputmode}"` : ''} ${f.step ? `step="${f.step}"` : ''} ${f.min != null ? `min="${f.min}"` : ''} placeholder="${esc(f.placeholder ?? '')}" autocomplete="${f.type === 'password' ? 'new-password' : 'off'}">
         ${f.hint ? `<span class="muted">${esc(f.hint)}</span>` : ''}</label>`;

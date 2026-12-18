@@ -10,6 +10,7 @@
 import { counterpartyCard, CP_ROLES } from './counterparties.js';
 import { DOC_TYPES } from './stock.js';
 import { actorName, cashFeed } from './cash.js';
+import { AGENT_GOODS, AGENT_KINDS } from './agentacc.js';
 import { statement as householdStatement } from '../ledger.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -53,7 +54,7 @@ export function counterpartyProfile(db, key, { from = null, to = null } = {}) {
       if (d?.status === 'cancelled' && Math.abs(net.get(d.id) ?? 0) < 0.005) continue;
       if (d && TRADE[d.type]) tradeDocs.set(d.id, role);
       if (role === 'staff' || role === 'agent') staffKinds[e.kind] = r2((staffKinds[e.kind] ?? 0) + (inP(e.at) ? e.amount : 0));
-      moves.push({ at: e.at, role, kind: e.kind, what: KIND[e.kind] || DOC_TYPES[d?.type]?.label || e.kind, note: (e.note && e.note !== KIND[e.kind] ? e.note : d?.note) || null, doc: docLabel(d), doc_id: d?.id ?? null,
+      moves.push({ at: e.at, role, kind: e.kind, what: (type === 'agent' && AGENT_KINDS[e.kind]) || KIND[e.kind] || DOC_TYPES[d?.type]?.label || e.kind, note: (e.note && e.note !== KIND[e.kind] ? e.note : d?.note) || null, doc: docLabel(d), doc_id: d?.id ?? null,
         by_name: actorName(db, d?.created_by), amount: r2(sign * e.amount) });
     }
   };
@@ -100,7 +101,7 @@ export function counterpartyProfile(db, key, { from = null, to = null } = {}) {
     rows.push({ ...mv, role_label: CP_ROLES[mv.role], debit: mv.amount > 0 ? mv.amount : 0, credit: mv.amount < 0 ? -mv.amount : 0, balance: run });
   }
   const closing = rows.length ? rows[rows.length - 1].balance : opening;
-  for (const r of rows) if (r.doc_id && !r.lines) { const d = doc(r.doc_id); if (d && TRADE[d.type]) r.lines = docLines(db, d.id, d.type === 'purchase' || d.type === 'vendor_return'); }
+  for (const r of rows) if (r.doc_id && !r.lines) { const d = doc(r.doc_id); if (d && TRADE[d.type]) r.lines = docLines(db, d.id, d.type === 'purchase' || d.type === 'vendor_return'); else if (d && r.role === 'agent' && AGENT_GOODS.includes(r.kind)) r.lines = docLines(db, d.id); }
 
   // ---- trade history (every trade document, all time — the dashboard needs it; the list is for the period)
   const trades = [...tradeDocs].map(([id, role]) => {

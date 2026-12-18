@@ -4,6 +4,7 @@
 // without stock.costs, so ordinary staff never receive them.
 import { KEEPER_ACTIONS, KEEPER_TEMPLATES, canKeep, fullKeepersOf, fullWarehouses, hideStock, isFullKeeper, keepersOf, partialWarehouses, setKeepers, balanceWarehouses, seesBalance, KEEPER_GROUPS } from '../erp/keepers.js';
 import { audit } from '../db/index.js';
+import { agentIds } from '../erp/sales.js';
 import { makeGuard } from '../auth.js';
 import { getSetting, setSetting } from '../settings.js';
 import { lotCostReport } from '../erp/lotcost.js';
@@ -103,7 +104,9 @@ export default async function erpRoutes(app, { db }) {
     lotStatuses: LOT_STATUSES,
     stageTypes: STAGE_TYPES,
     // is_staff: only people of the company are offered for "kim bilan", "kim hisobiga"
-    staff: db.prepare('SELECT id, COALESCE(name, login) AS name, COALESCE(is_staff, 1) AS is_staff FROM users WHERE active = 1 AND is_test = 0 ORDER BY name').all(),
+    // (agents are customers, not staff)
+    staff: ((ag) => db.prepare('SELECT id, COALESCE(name, login) AS name, COALESCE(is_staff, 1) AS is_staff FROM users WHERE active = 1 AND is_test = 0 ORDER BY name').all()
+      .map((u) => (ag.has(u.id) ? { ...u, is_staff: 0 } : u)))(new Set(agentIds(db))),
     reasons: db.prepare("SELECT id, name, charge FROM stock_reasons WHERE active = 1 AND section = 'warehouse' ORDER BY sort, id").all(),
     techReasons: db.prepare("SELECT id, name, COALESCE(effect, 'company') AS effect, limit_qty, limit_base FROM stock_reasons WHERE active = 1 AND section = 'tech' ORDER BY sort, id").all(),
     reasonSections: REASON_SECTIONS, reasonEffects: REASON_EFFECTS,

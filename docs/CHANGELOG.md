@@ -2,6 +2,17 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Agentlar: alohida narx, umumiy balans, do'kon balansi; quyma mahsulotlar Narxlardan chiqdi, 2026-12-19
+- Narxlar: ro'yxatda tayyor mahsulotlar va kartasida **"Sotuvda mavjud"** yoqilgan boshqa mahsulotlar qoladi. Hozir sotuvda turganlari (masalan Tvorog KG, Toza qaymoq, bo'sh paqir) o'zi yoqilgan bo'lib o'tdi, qolgan quymalar chiqdi. "Sotuvga o'tkazish" va "Omborda qoldirish" bu belgini endi o'zi yoqmaydi.
+- Agent → **Narxlar**: har bir agentga alohida 1-narx, 2-narx (standart), min, max va sotuvda belgilari; boshqa agentdan bir bosishda to'ldirish. Hozirgi narxlar har agentga ko'chirildi. Yuklama shu 1-narxda; oddiy savdo avvalgidek Savdo → Narxlar bo'yicha.
+- Do'kon narxi — agentining standart narxi; alohida narxni agent ilovada qo'yadi, panelda faqat ko'rinadi.
+- Agent balansi va akt sverkasi (ilova va panel) — kontragent sifatidagi umumiy hisob: yuklama, oddiy savdo, qaytarish, to'lovlar, o'rnatilgan balans.
+- Agent → **Xarajat turlari**: alohida ro'yxat; Kassa turlari agentga ko'rinmaydi.
+- Do'konlar → **Balansni o'rnatish** sahifasi va Excel shablonida "Do'kon balansi"; bitta telefonli bir nechta do'kon ham to'g'ri yuklanadi. Balansi bor do'konning agenti almashmaydi.
+- Sozlamalar: yangi do'kon tasdiqlanishi va telefon majburiyligi (ikkalasi o'chiq).
+- Agentlar "kim bilan", "kim hisobiga" va ish haqi ro'yxatlarida chiqmaydi.
+- Yaya Agent ilovasi (keyingi APK): telefonsiz do'kon qo'shish, tasdiq kutayotgan do'konlar, to'liq akt sverka.
+
 ## Omborchining agent bo'limi qulaylashtirildi (desktop), 2026-12-18
 - Agent bo'limida omborchi ishi uch qadam: **Tasdiqlash → Yuklama → Qaytgan yuk**.
 - Bugun: nechta buyurtmaga mahsulot yetadi, nechtasiga yetmaydi; agent yuk qaytarsa, "Ali: yuk qaytardi" qatori (mahsulot va savat soni) to'g'ridan-to'g'ri qabul qilish oynasini ochadi.

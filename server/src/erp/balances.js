@@ -89,6 +89,8 @@ export function createBalanceSet(db, b, { actor, userId }) {
     const row = setParties(db, l.role, { limit: 100000 }).find((r) => r.id === Number(l.id))
       ?? (l.role === 'household' ? db.prepare('SELECT id, name, phone FROM suppliers WHERE id = ?').get(Number(l.id)) : null);
     if (!row) fail(`${i + 1}-qator: kontragent topilmadi`);
+    // a shop's balance is with its agent
+    if (l.role === 'shop' && Math.abs(target) >= 0.01 && !db.prepare('SELECT agent_id FROM customers WHERE id = ?').get(row.id)?.agent_id) fail(`"${row.name}" — avval do'konga agent biriktiring (balans shu agent bilan)`);
     const key = `${l.role}:${row.id}`;
     if (seen.has(key)) fail(`${row.name} (${SET_ROLES[l.role]}) ikki marta yozilgan`);
     seen.add(key);

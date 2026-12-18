@@ -7,7 +7,8 @@ import { agentCrates } from './crates.js';
 import { permsOf } from '../permissions.js';
 import { getSetting, setSetting } from '../settings.js';
 import { StockError } from './stock.js';
-import { dropPriceTarget } from './prices.js';
+import { changingShopAgent, dropPriceTarget, pricesFor } from './prices.js';
+import { agentOverall } from './counterparties.js';
 import { vehicleHolds } from './agentacc.js';
 import { ImageError, checkPhoto, setPhoto } from '../images.js';
 
@@ -36,6 +37,9 @@ export const SALES_SETTINGS = {
   suggest_visits: { def: 2, min: 1, max: 4, hidden: true, label: 'Tavsiya oxirgi nechta tashrif sotuvidan hisoblanadi (1–4)' },
   // 80 mm receipts of a load (shops' and the agent's); off: no print buttons, nothing prints itself
   load_receipts: { def: 1, min: 0, max: 1, label: "Agentga yuklamada chek chiqarish" },
+  // a shop an agent adds in the app: waits for the panel's word before it can be traded with
+  shop_approval: { def: 0, min: 0, max: 1, label: "Agent qo'shgan yangi do'kon rahbar tasdig'idan o'tsin" },
+  shop_phone_required: { def: 0, min: 0, max: 1, label: "Agent yangi do'kon qo'shganda telefon raqami majburiy" },
   // Quti turi bilan ishlash: quantities as "yashik + dona" where the card has a box size (erp/box.js)
   box_mode: { def: 0, min: 0, max: 1, label: 'Quti (yashik) turi bilan ishlash' },
 };
@@ -83,8 +87,9 @@ export function listAgents(db) {
     const cb = ensureAgentCashbox(db, id);
     const v = db.prepare('SELECT id, name, plate FROM vehicles WHERE agent_id = ? AND active = 1').get(id);
     return { ...u, vehicle: v ?? null, cashbox_id: cb, cash: cashBalance(db, cb),
-      // what they owe the company (goods at the 1-narx less returns and payments)
-      balance: r2(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type IN ('agent', 'staff') AND party_id = ?").get(id).a),
+      // everything between them and the company as one counterparty: goods at the 1-narx, what they
+      // buy at the till, payments, set balances (+ = they owe)
+      balance: agentOverall(db, id),
       shops: db.prepare('SELECT COUNT(*) n FROM customers WHERE agent_id = ? AND active = 1').get(id).n, crates: agentCrates(db, id) };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -231,9 +236,10 @@ const ensureRegion = (db, name) => {
 };
 export const shopBalance = (db, id) => r2((db.prepare('SELECT opening_balance FROM customers WHERE id = ?').get(id)?.opening_balance ?? 0)
   + db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'customer' AND party_id = ?").get(id).a);
-export function listShops(db, { q, agentId, typeId, region, all } = {}) {
+export function listShops(db, { q, agentId, typeId, region, all, waiting } = {}) {
   const where = []; const args = [];
-  if (!all) where.push('c.active = 1');
+  if (waiting) where.push("c.approval = 'waiting'");
+  else if (!all) where.push('c.active = 1');
   if (agentId === 'none') where.push('c.agent_id IS NULL');
   else if (agentId) { where.push('c.agent_id = ?'); args.push(Number(agentId)); }
   if (typeId) { where.push('c.type_id = ?'); args.push(Number(typeId)); }
@@ -273,15 +279,22 @@ function shopFields(db, b, cur) {
 // The shop's photo: undefined = unchanged, null = removed, a data: URL = replaced.
 const photoOk = (b) => { try { checkPhoto(b?.photo); } catch (e) { if (e instanceof ImageError) fail(e.message); throw e; } };
 const putPhoto = (db, id, b) => { try { setPhoto(db, 'customers', id, b?.photo); } catch (e) { if (e instanceof ImageError) fail(e.message); throw e; } };
-export const saveShop = (db, id, b) => { photoOk(b); return db.transaction(() => { const sid = saveShopRow(db, id, b); putPhoto(db, sid, b); return sid; })(); };
-function saveShopRow(db, id, b) {
+export const saveShop = (db, id, b, actor = null) => { photoOk(b); return db.transaction(() => { const sid = saveShopRow(db, id, b, actor); putPhoto(db, sid, b); return sid; })(); };
+// The balance is between the shop and this very agent: while there is one, the agent stays.
+function agentCanChange(db, shop) {
+  if (!shop.agent_id) return;
+  const bal = shopBalance(db, shop.id);
+  if (Math.abs(bal) >= 0.01) fail(`"${shop.name}": balansi ${bal} so'm (${userName(db, shop.agent_id)} bilan). Balans 0 bo'lmaguncha agentini almashtirib bo'lmaydi`);
+}
+function saveShopRow(db, id, b, actor) {
   const cur = id ? db.prepare('SELECT * FROM customers WHERE id = ?').get(id) : null;
   if (id && !cur) fail("Do'kon topilmadi");
   const f = shopFields(db, b ?? {}, cur);
   const vals = [f.name, f.code, f.owner, f.phone, f.address, f.region, f.lat, f.lng, f.typeId, f.agentId, f.nextVisit, f.creditLimit, f.opening, f.note, f.active];
   if (cur) {
-    db.prepare(`UPDATE customers SET name = ?, code = ?, owner = ?, phone = ?, address = ?, region = ?, lat = ?, lng = ?, type_id = ?, agent_id = ?, next_visit = ?,
-      credit_limit = ?, opening_balance = ?, note = ?, active = ? WHERE id = ?`).run(...vals, id);
+    const save = () => db.prepare(`UPDATE customers SET name = ?, code = ?, owner = ?, phone = ?, address = ?, region = ?, lat = ?, lng = ?, type_id = ?, agent_id = ?, next_visit = ?,
+      credit_limit = ?, opening_balance = ?, note = ?, active = ?${f.active ? ', approval = NULL, approval_note = NULL' : ''} WHERE id = ?`).run(...vals, id);
+    if ((cur.agent_id ?? null) !== f.agentId) { agentCanChange(db, cur); changingShopAgent(db, id, actor, save); } else save();
     return id;
   }
   return Number(db.prepare(`INSERT INTO customers (name, code, owner, phone, address, region, lat, lng, type_id, agent_id, next_visit, credit_limit, opening_balance, note, active)
@@ -298,7 +311,9 @@ const phoneText = (v) => {
 };
 function agentFields(db, f) {
   if (f.phone !== undefined) f = { ...f, phone: phoneText(f.phone) };
-  if (f.phone !== undefined && String(f.phone ?? '').replace(/\D/g, '').length < 9) fail("Telefon raqamini to'liq yozing");
+  // empty is allowed unless the settings ask for it; a half-written one never
+  if (f.phone !== undefined) { const d = String(f.phone ?? '').replace(/\D/g, ''); const n = d.length; if (!n || d === '998') f = { ...f, phone: null }; else if (n < 9) fail("Telefon raqamini to'liq yozing"); }
+  if (f.phone === null && salesSettings(db).shop_phone_required) fail('Telefon raqamini yozing');
   if ((f.lat == null) !== (f.lng == null)) fail("Joylashuv noto'g'ri");
   if (f.region && !shopRegions(db).some((r) => r.toLowerCase() === String(f.region).trim().toLowerCase())) fail("Hududni ro'yxatdan tanlang");
   return f;
@@ -307,19 +322,38 @@ export function agentAddShop(db, agentId, b) {
   if (!agentMay(db, agentId, 'shop_add')) fail("Yangi do'kon qo'shishga ruxsatingiz yo'q");
   const uuid = str(b?.uuid, 80);
   const same = uuid ? db.prepare('SELECT id, agent_id FROM customers WHERE app_uuid = ?').get(uuid) : null;
-  if (same) { if (same.agent_id !== agentId) fail("Bu do'kon sizga biriktirilmagan"); return { id: same.id, again: true }; }
-  const f = agentFields(db, only(b, ['name', 'typeId', 'note', ...PHONE_KEYS, ...PLACE_KEYS]));
+  const out = (id) => ({ id, pending: db.prepare('SELECT approval FROM customers WHERE id = ?').get(id).approval === 'waiting' });
+  if (same) { if (same.agent_id !== agentId) fail("Bu do'kon sizga biriktirilmagan"); return { ...out(same.id), again: true }; }
+  const f = agentFields(db, { phone: null, ...only(b, ['name', 'typeId', 'note', ...PHONE_KEYS, ...PLACE_KEYS]) });
   const name = str(f.name, 120); const digits = String(f.phone ?? '').replace(/\D/g, '').slice(-9);
-  if (!digits) fail('Telefon raqamini yozing');
-  const dup = db.prepare('SELECT name, phone FROM customers WHERE active = 1 AND phone IS NOT NULL').all()
-    .some((c) => c.phone.replace(/\D/g, '').slice(-9) === digits && c.name.trim().toLowerCase() === String(name ?? '').toLowerCase());
-  if (dup) fail(`"${name}" shu telefon bilan ro'yxatda bor. Ko'rinmasa, rahbarga ayting`);
+  // the same name and phone anywhere; with no phone written — the same name among the agent's own shops
+  const dup = db.prepare("SELECT name, phone, agent_id FROM customers WHERE active = 1 OR approval = 'waiting'").all()
+    .some((c) => c.name.trim().toLowerCase() === String(name ?? '').toLowerCase() && (digits ? String(c.phone ?? '').replace(/\D/g, '').slice(-9) === digits : c.agent_id === agentId));
+  if (dup) fail(digits ? `"${name}" shu telefon bilan ro'yxatda bor. Ko'rinmasa, rahbarga ayting` : `"${name}" nomli do'koningiz bor. Boshqa do'kon bo'lsa, nomini farqlab yoki telefonini yozing`);
   return db.transaction(() => {
-    const id = saveShop(db, null, { ...f, agentId });
-    db.prepare('UPDATE customers SET app_uuid = ? WHERE id = ?').run(uuid, id);
-    return { id };
+    // waiting for the panel: not active, so it is in no list and nothing can be done with it
+    const wait = !!salesSettings(db).shop_approval;
+    const id = saveShop(db, null, { ...f, agentId, active: !wait });
+    db.prepare('UPDATE customers SET app_uuid = ?, approval = ? WHERE id = ?').run(uuid, wait ? 'waiting' : null, id);
+    return out(id);
   })();
 }
+export function decideShop(db, id, ok, reason, actor) {
+  const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(id);
+  if (!c) fail("Do'kon topilmadi");
+  if (c.approval !== 'waiting') fail("Bu do'kon tasdiq kutmayapti");
+  const why = str(reason, 300);
+  if (!ok && !why) fail('Rad etish sababini yozing');
+  db.transaction(() => {
+    if (ok) saveShop(db, id, { active: true }, actor);
+    db.prepare("UPDATE customers SET approval = ?, approval_note = ?, approval_by = ?, approval_at = datetime('now') WHERE id = ?").run(ok ? null : 'rejected', ok ? null : why, actor ?? null, id);
+  })();
+}
+// the agent's own shops the panel has not let in (yet)
+export const pendingShops = (db, agentId) => db.prepare(`SELECT id, name, owner, phone, address, region, photo, approval, approval_note, approval_at FROM customers
+  WHERE agent_id = ? AND (approval = 'waiting' OR (approval = 'rejected' AND approval_at >= datetime('now', '-10 days'))) ORDER BY id DESC`).all(agentId);
+// shops of the agent let in lately (for the notices)
+export const approvedShops = (db, agentId) => db.prepare(`SELECT id, name, approval_at FROM customers WHERE agent_id = ? AND active = 1 AND approval IS NULL AND approval_at >= datetime('now', '-3 days')`).all(agentId);
 export function agentEditShop(db, agentId, id, b) {
   const cur = db.prepare('SELECT agent_id, active FROM customers WHERE id = ?').get(id);
   if (!cur || cur.agent_id !== agentId || !cur.active) fail("Bu do'kon sizga biriktirilmagan");
@@ -340,11 +374,19 @@ export function deleteShop(db, id) {
     db.prepare('DELETE FROM customers WHERE id = ?').run(id);
   })();
 }
-export function assignShops(db, ids, agentId) {
+export function assignShops(db, ids, agentId, actor = null) {
   if (agentId && !isAgent(db, agentId)) fail('Tanlangan xodim agent emas');
   const st = db.prepare('UPDATE customers SET agent_id = ? WHERE id = ?');
-  db.transaction(() => { for (const id of ids) st.run(agentId || null, Number(id)); })();
-  return ids.length;
+  let n = 0;
+  db.transaction(() => {
+    for (const id of ids) {
+      const c = db.prepare('SELECT id, name, agent_id FROM customers WHERE id = ?').get(Number(id));
+      if (!c || (c.agent_id ?? null) === (agentId || null)) continue;
+      agentCanChange(db, c);
+      changingShopAgent(db, c.id, actor, () => st.run(agentId || null, c.id)); n += 1;
+    }
+  })();
+  return n;
 }
 
 // ---------------------------------------------------------------- shops: Excel
@@ -359,7 +401,7 @@ export const SHOP_COLUMNS = [
   { key: 'agent', header: 'Agent (ism yoki login)', width: 20 },
   { key: 'nextVisit', header: 'Keyingi tashrif (YYYY-MM-DD)', width: 18 },
   { key: 'creditLimit', header: "Qarz limiti (so'm)", width: 16 },
-  { key: 'debt', header: "Joriy qarz (so'm)", width: 16 },
+  { key: 'debt', header: "Do'kon balansi (so'm: qarzi musbat, haqi minus)", width: 24 },
   { key: 'lat', header: 'Kenglik (lat)', width: 12 },
   { key: 'lng', header: 'Uzunlik (lng)', width: 12 },
   { key: 'note', header: 'Izoh', width: 20 },
@@ -391,7 +433,10 @@ export async function shopsXlsx(db, { empty = false } = {}) {
     "Mavjud do'kon shu tartibda topiladi: Kod bo'yicha, keyin Telefon bo'yicha, keyin Nomi bo'yicha. Topilsa — yangilanadi, topilmasa — yangi qo'shiladi.",
     "Bo'sh katak — o'zgarmaydi (yangi do'konda bo'sh qoladi).",
     "Do'kon turi — yo'q bo'lsa o'zi yaratiladi. Agent — tizimdagi agentning ismi yoki logini (\"Agent\" ruxsatli xodim).",
-    "Joriy qarz — do'konning bugungi qarzi. Tarixi bor do'konda boshlang'ich qarz shunday o'zgartiriladiki, qoldiq aynan shu son bo'ladi.",
+    "Do'kon balansi — do'kon bilan biriktirilgan agent orasidagi bugungi hisob: do'kon agentga qarz bo'lsa musbat son (350000), agent do'konga qarz bo'lsa minus (-50000). Agent ilovasida shu summa do'kon qarzi bo'lib chiqadi va keyingi sotuv / to'lovlar shundan davom etadi.",
+    "Balansi 0 bo'lmagan do'konga agent yozish shart. Balansi bor do'konning agentini import bilan ham almashtirib bo'lmaydi: avval balans 0 bo'lsin.",
+    "Narx yozilmaydi: do'kon narxi — biriktirilgan agentning 2-narxi (standart). Shuning uchun importdan oldin panelda Agent → Narxlar sahifasida agentlarning narxlarini kiriting. Keyin agent o'z ilovasida do'konga alohida narx qo'yishi mumkin.",
+    "Telefon — 901234567 yoki +998901234567 ko'rinishida. Majburiy emas.",
     "Kenglik / uzunlik — xaritadagi nuqta (masalan 41.311081 va 69.240562). Keyin paneldan xaritada belgilash ham mumkin.",
   ].forEach((t) => help.addRow([t]));
   return wb.xlsx.writeBuffer();
@@ -416,11 +461,17 @@ const findAgent = (db, text) => {
   const t = text.toLowerCase();
   return agentIds(db).find((id) => { const u = db.prepare('SELECT login, name FROM users WHERE id = ?').get(id); return u.login.toLowerCase() === t || (u.name ?? '').toLowerCase() === t; }) ?? 0;
 };
-export async function importShops(db, buf, { dryRun = true } = {}) {
+export async function importShops(db, buf, { dryRun = true, actor = null } = {}) {
   const { ws, col } = await readSheet(buf, "Do'konlar", SHOP_COLUMNS);
   const idx = Object.fromEntries(SHOP_COLUMNS.map((c) => [c.key, col(c.header)]));
+  if (idx.debt < 1) idx.debt = col('Joriy qarz'); // files made before 2026-12-19
+  const seen = new Set(); // shops this file has already written
   if (idx.name < 1) fail(`"${SHOP_COLUMNS[0].header}" ustuni topilmadi — shablondan foydalaning`);
   const rows = [];
+  // a phone written in several rows is of several shops: those are told apart by name only
+  const nine = (t) => String(t ?? '').replace(/\D/g, '').slice(-9);
+  const phones = new Map();
+  if (idx.phone > 0) ws.eachRow((row, n) => { const d = nine(cellText(row.getCell(idx.phone))); if (n > 1 && d.length === 9) phones.set(d, (phones.get(d) ?? 0) + 1); });
   const summary = { created: 0, updated: 0, typesCreated: 0, errorRows: 0 };
   const newTypes = new Map();
   const work = () => {
@@ -431,12 +482,16 @@ export async function importShops(db, buf, { dryRun = true } = {}) {
       if (!Object.values(r).some(Boolean)) return;
       const out = { row: n, name: r.name, phone: r.phone, type: r.type, agent: r.agent, errors: [], actions: [] };
       rows.push(out);
-      try {
+      try { db.transaction(() => { // a row with a mistake leaves nothing behind
         if (!r.name) fail("Do'kon nomi bo'sh");
-        const phone = r.phone.replace(/[^\d+]/g, '');
+        if (r.phone) r.phone = phoneText(r.phone.replace(/[^\d+]/g, ''));
+        const digits = nine(r.phone);
+        const byPhone = digits.length === 9 ? db.prepare("SELECT * FROM customers WHERE replace(phone, '+', '') LIKE ?").all(`%${digits}`) : [];
+        const same = (c) => c.name.trim().toLowerCase() === r.name.toLowerCase();
         const cur = (r.code && db.prepare('SELECT * FROM customers WHERE code = ?').get(r.code))
-          || (phone && db.prepare('SELECT * FROM customers WHERE phone = ?').get(phone))
-          || db.prepare('SELECT * FROM customers WHERE lower(name) = lower(?)').get(r.name);
+          || byPhone.find(same) || (phones.get(digits) > 1 ? null : byPhone[0])
+          || (byPhone.length ? null : db.prepare('SELECT * FROM customers WHERE lower(name) = lower(?)').get(r.name));
+        if (cur && seen.has(cur.id)) fail("Bu do'kon faylda ikki marta yozilgan");
         const b = { name: r.name };
         for (const k of ['code', 'owner', 'phone', 'address', 'region', 'note', 'nextVisit', 'creditLimit', 'lat', 'lng']) if (r[k] !== '') b[k] = k === 'creditLimit' || k === 'lat' || k === 'lng' ? Number(String(r[k]).replace(/\s/g, '').replace(',', '.')) : r[k];
         if (r.type) {
@@ -452,15 +507,20 @@ export async function importShops(db, buf, { dryRun = true } = {}) {
           if (!a) fail(`Agent topilmadi: ${r.agent}`);
           b.agentId = a;
         }
-        const id = saveShop(db, cur?.id ?? null, b);
+        const id = saveShop(db, cur?.id ?? null, b, actor);
+        const agentId = db.prepare('SELECT agent_id FROM customers WHERE id = ?').get(id).agent_id;
         if (r.debt !== '') {
           const debt = Number(String(r.debt).replace(/\s/g, '').replace(',', '.'));
-          if (!Number.isFinite(debt)) fail('Joriy qarz noto\'g\'ri');
+          if (!Number.isFinite(debt)) fail("Do'kon balansi noto'g'ri");
+          if (Math.abs(debt) >= 0.01 && !agentId) fail("Balans yozilgan — agentini ham yozing (qarz shu agentga)");
           const diff = debt - shopBalance(db, id);
-          if (Math.abs(diff) > 0.005) { db.prepare('UPDATE customers SET opening_balance = opening_balance + ? WHERE id = ?').run(diff, id); out.actions.push(`qarz: ${debt}`); }
+          if (Math.abs(diff) > 0.005) { db.prepare('UPDATE customers SET opening_balance = opening_balance + ? WHERE id = ?').run(diff, id); out.actions.push(`balansi: ${debt}`); }
         }
+        if (agentId && (!cur || cur.agent_id !== agentId)) { const n = pricesFor(db, { customerId: id }).size; out.actions.push(n ? `narxi: agent standarti (${n} ta mahsulot)` : "DIQQAT: agentning 2-narxlari hali kiritilmagan"); }
         out.actions.unshift(cur ? 'yangilanadi' : 'yangi');
         if (cur) summary.updated++; else summary.created++;
+        seen.add(id);
+        })();
       } catch (e) {
         if (!(e instanceof StockError)) throw e;
         out.errors.push(e.message); summary.errorRows++;
