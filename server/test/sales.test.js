@@ -558,7 +558,7 @@ test('confirmation: the oldest orders first, a short one waits, its goods are ke
   // the stock shows the Band part (A 12 + C 8); one order still waits on the storekeeper's first screen
   const seen = (await ok(call(app, 'GET', '/api/erp/stock', b), 'stock')).rows.filter((r) => r.band);
   assert.deepEqual(seen.map((r) => [r.product, r.qty, r.band]), [['Qatiq', 30, 20]]);
-  assert.match((await ok(call(app, 'GET', '/api/mobile/today', TK), 'today')).tasks.find((t) => t.go === 'orders').title, /^1 ta buyurtma/);
+  assert.match((await ok(call(app, 'GET', '/api/mobile/today', TK), 'today')).tasks.find((t) => t.go === 'orders').title, /: 1 ta buyurtma tasdiqlanmagan$/);
   const row = async () => (await ok(call(app, 'GET', `/api/erp/sales/loading?day=${today}`, TK), 'day')).agents.find((x) => x.id === a1);
   assert.deepEqual([(await row()).to_load, (await row()).unconfirmed], [2, 1]);
   // the till sells only the free 10
@@ -1136,6 +1136,87 @@ test('a return sent yesterday still waits today and is on the first screen once;
   assert.equal(await rec(), true);
   await ok(call(app, 'PUT', `${S}/settings`, b, { load_receipts: 0 }), 'off');
   assert.equal(await rec(), false);
+});
+
+test("the storekeeper's agent work: who sees what, free goods for the reserve, tasks per agent, undoing what was accepted", async () => {
+  const { app, b, db, ok, bad, add, a1, TA, TK, p, shops, today, order, visit, load } = await world();
+  const S = '/api/erp/sales';
+  add('kas', 'collector', 'Kassir');
+  db.prepare("UPDATE users SET permissions = ? WHERE login = 'kas'").run(JSON.stringify(['sales.cash']));
+  const TC = await login(app, 'kas', 'pass1234');
+  const tasks = async (t) => (await ok(call(app, 'GET', '/api/mobile/today', t), 'today')).tasks;
+  const work = async (t, q = '') => (await ok(call(app, 'GET', `${S}/agent-work${q}`, t), 'work')).rows;
+  // one task per agent; the free goods are what no order keeps
+  await ok(order(shops[0], 5, TK, { confirm: true }), 'A');
+  await ok(order(shops[1], 100000), 'B, far too much');
+  const t1 = (await tasks(TK)).filter((t) => t.go === 'orders');
+  assert.deepEqual(t1.map((t) => [t.title, t.sub, t.id, t.only]), [['Ali: 1 ta buyurtma tasdiqlanmagan', 'Mahsulot yetmaydi', a1, 'short']]);
+  const goods = async () => (await ok(call(app, 'GET', `${S}/loading/${a1}/goods`, TK), 'goods')).find((x) => x.id === p[0]);
+  const g = await goods();
+  const free = (await ok(call(app, 'GET', `${S}/loading/${a1}?day=${today}`, TK), 'sheet')).totals.find((x) => x.product_id === p[0]).free;
+  assert.deepEqual([g.free, g.no_price], [free, false]);
+  assert.ok(!('price' in g));
+  // a sent load may be taken back, an accepted one may not
+  await load(5, 3);
+  const r = await work(TK);
+  assert.deepEqual(r.map((x) => [x.kind, x.status, x.can_cancel, x.lines.map((l) => [l.order_qty, l.reserve_qty])]), [['load', 'accepted', false, [[5, 3]]]]);
+  assert.ok(!JSON.stringify(r).includes('price1'));
+  const l2 = await ok(call(app, 'POST', `${S}/loads`, TK, { agentId: a1, lines: [{ productId: p[0], reserveQty: 1 }], crates: 0 }), 'load 2');
+  assert.equal((await work(TK)).find((y) => y.id === l2.id).can_cancel, true);
+  await ok(call(app, 'POST', `${S}/loads/${l2.id}/cancel`, TK, {}), 'cancel');
+  assert.deepEqual((await work(TK)).map((x) => x.status).sort(), ['accepted', 'cancelled']);
+  // cash and an expense: only the cashier sees them, with their own decisions marked
+  await ok(visit({ customerId: shops[0], sale: [{ productId: p[0], qty: 5 }], payment: { cash: 50000 } }), 'visit');
+  const h = await ok(call(app, 'POST', `${S}/my/cash`, TA, { amount: 20000 }), 'cash');
+  const x = await ok(call(app, 'POST', `${S}/my/expenses`, TA, { typeId: (await ok(call(app, 'GET', `${S}/my/expenses`, TA), 'types')).types[0].id, amount: 5000 }), 'expense');
+  assert.ok(!(await work(TK)).some((y) => ['cash', 'expense'].includes(y.kind)));
+  assert.deepEqual((await work(TC)).map((y) => [y.kind, y.status]).sort(), [['cash', 'sent'], ['expense', 'sent']]);
+  assert.ok(!(await tasks(TK)).some((t) => t.go === 'agentCash'));
+  assert.deepEqual((await tasks(TC)).filter((t) => t.go === 'agentCash').map((t) => [t.title, t.sub]), [['2 ta pul yoki xarajat tasdiq kutmoqda', 'Ali']]);
+  await ok(call(app, 'POST', `${S}/handovers/${h.id}/accept`, TC, {}), 'accept');
+  await ok(call(app, 'POST', `${S}/expenses/${x.id}/reject`, TC, { reason: "Chek yo'q" }), 'reject');
+  assert.deepEqual((await work(TC, '?what=money')).map((y) => [y.kind, y.status, y.mine, y.reason]).sort(), [['cash', 'accepted', true, null], ['expense', 'rejected', true, "Chek yo'q"]]);
+  // the agents' own cashbox and profit: not for the storekeeper or the cashier
+  for (const t of [TK, TC]) {
+    const sh = await ok(call(app, 'GET', `${S}/evening/${a1}`, t), 'sheet');
+    assert.ok(!('cash' in sh) && !('profit' in sh) && !('takes' in sh) && !('profit_taken' in sh.day_figures));
+    const row = (await ok(call(app, 'GET', `${S}/evening`, t), 'day')).agents[0];
+    assert.ok(!('cash_now' in row) && !('profit_taken' in row));
+    for (const u of ['agent-profit', 'agent-cash']) assert.equal((await call(app, 'GET', `${S}/reports/${u}`, t)).status, 403);
+  }
+  db.prepare("UPDATE users SET permissions = ? WHERE login = 'kas'").run(JSON.stringify(['sales.cash', 'sales.agent_money']));
+  assert.ok('cash' in await ok(call(app, 'GET', `${S}/evening/${a1}`, TC), 'with 6.6'));
+  await ok(call(app, 'GET', `${S}/reports/agent-profit`, TC), 'with 6.6');
+  // undoing the accepted cash and return: the leader only, everything as it was before
+  const sums = () => [db.prepare("SELECT ROUND(COALESCE(SUM(amount), 0), 2) a FROM party_entries WHERE party_type = 'agent' AND party_id = ?").get(a1).a,
+    db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM cash_entries c JOIN cashboxes b ON b.id = c.cashbox_id WHERE b.is_main = 1").get().a,
+    db.prepare('SELECT ROUND(COALESCE(SUM(amount), 0), 2) a FROM pnl_entries').get().a,
+    db.prepare("SELECT COALESCE(SUM(qty), 0) q FROM stock_moves m JOIN warehouses w ON w.id = m.warehouse_id WHERE w.kind = 'vehicle'").get().q];
+  const s1 = sums();
+  for (const t of [TK, TC]) assert.equal((await call(app, 'POST', `${S}/handovers/${h.id}/cancel`, t, { reason: 'x' })).status, 403);
+  await bad(call(app, 'POST', `${S}/handovers/${h.id}/cancel`, b, {}), /sababini/);
+  await ok(call(app, 'POST', `${S}/handovers/${h.id}/cancel`, b, { reason: 'Xato' }), 'undo cash');
+  assert.deepEqual(sums(), [s1[0] + 20000, s1[1] - 20000, s1[2], s1[3]]);
+  await bad(call(app, 'POST', `${S}/handovers/${h.id}/cancel`, b, { reason: 'x' }), /Faqat qabul/);
+  const s2 = sums();
+  await ok(call(app, 'POST', `${S}/my/return`, TA, { crates: 0 }), 'return');
+  const id = db.prepare('SELECT MAX(id) id FROM sales_evenings').get().id;
+  await ok(call(app, 'POST', `${S}/returns/${id}/accept`, TK, {}), 'accept return');
+  assert.equal(sums()[3], 0);
+  assert.equal((await work(b)).find((y) => y.kind === 'return').can_cancel, true);
+  assert.equal((await work(TK)).find((y) => y.kind === 'return').can_cancel, false);
+  assert.equal((await call(app, 'POST', `${S}/returns/${id}/cancel`, TK, { reason: 'x' })).status, 403);
+  await ok(call(app, 'POST', `${S}/returns/${id}/cancel`, b, { reason: 'Xato' }), 'undo return');
+  assert.deepEqual(sums(), s2);
+  assert.equal((await work(b)).find((y) => y.kind === 'return').status, 'cancelled');
+  // the agent may send it again; goods already gone from the warehouse stay accepted
+  await ok(call(app, 'POST', `${S}/my/return`, TA, { crates: 0 }), 'return again');
+  const id2 = db.prepare('SELECT MAX(id) id FROM sales_evenings').get().id;
+  await ok(call(app, 'POST', `${S}/returns/${id2}/accept`, TK, {}), 'accept again');
+  const m = db.prepare("SELECT m.* FROM stock_moves m JOIN docs d ON d.id = m.doc_id WHERE d.source = 'evening' AND d.status = 'posted' AND m.qty > 0 ORDER BY m.id DESC").get();
+  db.prepare('INSERT INTO stock_moves (doc_id, product_id, lot_id, warehouse_id, qty, cost, kind, at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)').run(m.doc_id, m.product_id, m.lot_id, m.warehouse_id, -999, 'sale', m.at);
+  db.prepare('UPDATE stock_moves SET doc_id = (SELECT MIN(id) FROM docs) WHERE id = (SELECT MAX(id) FROM stock_moves)').run();
+  await bad(call(app, 'POST', `${S}/returns/${id2}/cancel`, b, { reason: 'x' }), /chiqib ketgan/);
 });
 
 test('statuses: what the agent did not sell comes back Yangi, whatever a shop gave back comes back Muddati o\'tgan', async () => {

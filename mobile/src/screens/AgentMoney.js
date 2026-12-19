@@ -7,7 +7,7 @@ import { C, s } from '../ui';
 // "Agent kassasi" for the leader: the profit every agent has taken out of their own cashbox and
 // has not taken yet, and all the movements of those cashboxes by day (shops' cash, cash handed
 // over, expenses, the profit taken as a minus). The panel's two tabs of Savdo hisobotlari.
-export const canAgentMoney = () => ['sales.manage', 'sales.cash', 'reports.view', 'sales.view', 'sales.load'].some((p) => api.can(p));
+export const canAgentMoney = () => api.can('sales.agent_money'); // 6.6
 const signed = (n) => `${n < 0 ? '−' : n > 0 ? '+' : ''}${fmtMoney(Math.abs(n))}`;
 
 export function AgentMoney({ tick }) {

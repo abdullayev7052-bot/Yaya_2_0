@@ -2,6 +2,17 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Desktopda Agent bo'limi yangilandi, 2026-12-19
+- Bo'limlar: **Tasdiqlash, Yuklama, Qaytarish, Kassa olish, Oxirgilar**. Yorliqni 2 soniya ushlab surib joyi almashtiriladi; birinchi turgani birinchi ochiladi (har kimga, har qurilmada alohida).
+- Bugun: tasdiqlanmagan buyurtmalar har agentga alohida qator; "Ochish" shu agentning buyurtmalarini ochadi. Kutayotgan pul va xarajat Kassa olishni ochadi.
+- Tasdiqlash: agent filtri o'ngda bitta tugma.
+- Yuklama: "Zaxiraga mahsulot qo'shish" alohida oynada, oddiy savdodagidek (narxsiz); yozilganlar Tasdiqlashga o'tib qaytganda ham saqlanadi. Bugun yuborilgan yuklama bosilsa, Band / Zaxira / Jami chiqadi; agent qabul qilmagan bo'lsa, omborchi bekor qiladi.
+- Qaytarish: faqat mahsulot va savat; Yangi va Muddati o'tgan alohida guruhda, o'z jami bilan.
+- Kassa olish: agentlar yuborgan pul va xarajatni qabul qilish yoki sabab bilan rad etish; "Men qabul qilganlar".
+- Oxirgilar: oxirgi 7 kundagi yuklama, pul, xarajat va qaytarishlar tafsiloti bilan.
+- Qabul qilingan pul, xarajat va qaytarishni faqat rahbar (6.5) sabab yozib bekor qiladi: Oxirgilarda va panelda.
+- Yangi ruxsat **6.6 "Agentlar kassasi va foydasini ko'rish"**: 6.5 borlarga o'zi yoqildi, omborchiga yoqilmaydi. Kassa va foyda usiz ko'rinmaydi.
+
 ## Agentlar: alohida narx, umumiy balans, do'kon balansi; quyma mahsulotlar Narxlardan chiqdi, 2026-12-19
 - Narxlar: ro'yxatda tayyor mahsulotlar va kartasida **"Sotuvda mavjud"** yoqilgan boshqa mahsulotlar qoladi. Hozir sotuvda turganlari (masalan Tvorog KG, Toza qaymoq, bo'sh paqir) o'zi yoqilgan bo'lib o'tdi, qolgan quymalar chiqdi. "Sotuvga o'tkazish" va "Omborda qoldirish" bu belgini endi o'zi yoqmaydi.
 - Agent → **Narxlar**: har bir agentga alohida 1-narx, 2-narx (standart), min, max va sotuvda belgilari; boshqa agentdan bir bosishda to'ldirish. Hozirgi narxlar har agentga ko'chirildi. Yuklama shu 1-narxda; oddiy savdo avvalgidek Savdo → Narxlar bo'yicha.

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import * as api from '../api';
-import { Header, Logo, useInnerHeaderOpen } from '../components';
+import { DragTabs, Header, Logo, useInnerHeaderOpen } from '../components';
 import Collector from './Collector';
 import Profile from './Profile';
 import { MyPayments, ShiftDetail, Shifts, Today } from './Office';
@@ -21,6 +21,7 @@ import { Oxliq, canOxliq, loadOxliqPlaces } from './Oxliq';
 import { Reprocess, canReprocess, loadReprocessStages } from './Reprocess';
 import { Cash, TxDetail, TxForm, canCash, loadCash } from './Cash';
 import { Balances, CashDay, canBalances, canCashDay } from './Balances';
+import { AgentCash, AgentLog, canAgentCash, canAgentLog } from './AgentWork';
 import { AgentMoney, canAgentMoney } from './AgentMoney';
 import { WriteoffForm } from './Writeoff';
 import { ExpireForm } from './Expire';
@@ -60,8 +61,9 @@ const SECTIONS = [
   // the storekeeper's part (confirming orders, loading, the evening) is here.
   { key: 'agent', no: 6, name: 'Agent', sub: 'buyurtmalar, yuklama', screens: [
     ['agent', "Do'konlar", () => AGENT_APP && canAgent(), "do'konlar"], ['orders', 'Tasdiqlash', () => !AGENT_APP && canConfirm(), 'buyurtmalarni tasdiqlash'],
-    ['loading', 'Yuklama', canLoad, 'agentga yuklama'], ['returns', 'Qaytgan yuk', canReturns, 'qaytgan mahsulot va savat'],
-    ['agentMoney', 'Agent kassasi', () => !AGENT_APP && canAgentMoney(), 'agentlar kassasi va foydasi'],
+    ['loading', 'Yuklama', canLoad, 'agentga yuklama'], ['returns', 'Qaytarish', canReturns, 'qaytgan mahsulot va savat'],
+    ['agentCash', 'Kassa olish', () => !AGENT_APP && canAgentCash(), 'agentlardan pul va xarajat'], ['agentLog', 'Oxirgilar', () => !AGENT_APP && canAgentLog(), 'oxirgi amallar'],
+    ['agentMoney', 'Agentlar kassasi', () => !AGENT_APP && canAgentMoney(), 'agentlar kassasi va foydasi'],
   ] },
   // Moliya: the Kassa (cashbox rights), the open balances (7.8–7.11) and, for a balances
   // right without 7.4, every cashbox's movements of the day (amounts, no balances)
@@ -100,7 +102,7 @@ function QuickCash({ dir, preset, onBack, onDone }) {
   );
   return <TxForm dir={dir} overview={o} preset={preset} onBack={onBack} onDone={onDone} />;
 }
-const TASK_SECTION = { loading: 'agent', shift: 'milk', stock: 'stock', prod: 'prod', kirim: 'cash', orders: 'agent' };
+const TASK_SECTION = { loading: 'agent', shift: 'milk', stock: 'stock', prod: 'prod', kirim: 'cash', orders: 'agent', agentCash: 'agent' };
 const DAYS = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
 const MONTHS = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
 const dateLine = () => { const d = new Date(); return `${DAYS[d.getDay()]}, ${d.getDate()}-${MONTHS[d.getMonth()]}`; };
@@ -299,7 +301,12 @@ export default function Home({ tick, refresh, onLogout }) {
   useEffect(() => { loadOxliqPlaces().then(() => setReady((n) => n + 1)); }, []);
   useEffect(() => { loadReprocessStages().then(() => setReady((n) => n + 1)); }, []);
   useEffect(() => { loadCash().then(() => setReady((n) => n + 1)); }, []);
-  const sections = SECTIONS.map((sec) => ({ ...sec, list: sec.screens.filter((x) => x[2]()) })).filter((sec) => sec.list.length);
+  // the tabs of Agent stand as this person put them on this device; the first one opens first
+  const tabsKey = `agentTabs:${api.me()?.id ?? 0}`;
+  const [agentTabs, setAgentTabs] = useState(() => api.getLocal(tabsKey, []));
+  const place = (k) => { const i = agentTabs.indexOf(k); return i < 0 ? 99 : i; };
+  const sections = SECTIONS.map((sec) => ({ ...sec, list: sec.screens.filter((x) => x[2]()) })).filter((sec) => sec.list.length)
+    .map((sec) => (sec.key === 'agent' && agentTabs.length ? { ...sec, list: [...sec.list].sort((a, b) => place(a[0]) - place(b[0])) } : sec));
   const collector = api.can('collect.shift');
   // monoblok (15.6") / computer: sidebar layout
   const desk = useWindowDimensions().width >= 900;
@@ -324,7 +331,8 @@ export default function Home({ tick, refresh, onLogout }) {
   const [agentWo, setAgentWo] = useState(false);
   const [posPreset, setPosPreset] = useState(null);
   const [loadAgent, setLoadAgent] = useState(null);
-  const [backAgent, setBackAgent] = useState(null); // "Qaytgan yuk" of one agent
+  const [backAgent, setBackAgent] = useState(null); // "Qaytarish" of one agent
+  const [ordersFor, setOrdersFor] = useState(null); // Tasdiqlash opened for one agent: { agent, only, back, n }
   const [toast, setToast] = useState('');
   // Long-pressing the "Bugun" tab (2s) opens a collector's own shift history.
   const [histReq, setHistReq] = useState(0);
@@ -350,7 +358,8 @@ export default function Home({ tick, refresh, onLogout }) {
   const prodDone = (m) => { setProdView(null); say(m); refresh(); };
   const openSection = (key, screen) => {
     setTab('sections'); setSection(key); setProdFocus(null);
-    if (screen) setScreens((x) => ({ ...x, [key]: screen }));
+    setOrdersFor(null);
+    if (screen || key === 'agent') setScreens((x) => ({ ...x, [key]: screen }));
   };
   const onQuick = (k) => {
     const q = QUICK[k];
@@ -364,7 +373,8 @@ export default function Home({ tick, refresh, onLogout }) {
     if (t.go === 'shift') setShiftId(t.id);
     else if (t.go === 'kirim') setKirimKey(t.id);
     else if (t.go === 'stock') openSection('stock', 'stock');
-    else if (t.go === 'orders') openSection('agent', 'orders'); else if (t.to === 'returns') { openSection('agent', 'returns'); setBackAgent(t.id); } else if (t.go === 'loading') openSection('agent', 'loading');
+    else if (t.go === 'orders') { openSection('agent', 'orders'); if (t.id) setOrdersFor({ agent: t.id, only: t.only ?? 'auto', n: Date.now() }); } else if (t.go === 'agentCash') openSection('agent', 'agentCash');
+    else if (t.to === 'returns') { openSection('agent', 'returns'); setBackAgent(t.id); } else if (t.go === 'loading') openSection('agent', 'loading');
     else if (t.go === 'prod') {
       openSection('prod', 'prod');
       if (t.focus) setProdFocus({ stageId: t.stageId, key: t.focus });
@@ -397,7 +407,7 @@ export default function Home({ tick, refresh, onLogout }) {
   let body;
   if (quickCash) body = <QuickCash {...quickCash} onBack={() => setQuickCash(null)} onDone={(m) => { setQuickCash(null); say(m); refresh(); }} />;
   else if (backAgent) body = <ReturnSheet agentId={backAgent} onBack={() => { setBackAgent(null); refresh(); }} onDone={(m) => { setBackAgent(null); say(m); refresh(); }} />;
-  else if (loadAgent) body = <LoadingSheet agentId={loadAgent} onBack={() => setLoadAgent(null)} onConfirm={canConfirm() ? () => { setLoadAgent(null); openSection('agent', 'orders'); } : null} onDone={(m) => { setLoadAgent(null); say(m); refresh(); }} />;
+  else if (loadAgent) body = <LoadingSheet agentId={loadAgent} onBack={() => setLoadAgent(null)} onConfirm={canConfirm() ? (a) => { setLoadAgent(null); openSection('agent', 'orders'); setOrdersFor({ agent: a.id, only: 'auto', back: a, n: Date.now() }); } : null} onDone={(m) => { setLoadAgent(null); say(m); refresh(); }} />;
   else if (agentWo) body = <AgentWriteoff onBack={() => setAgentWo(false)} onDone={(m) => { setAgentWo(false); say(m); refresh(); }} />;
   else if (visitShop) {
     body = <AgentShop shopId={visitShop} onBack={() => setVisitShop(null)} onOrder={(id) => { setVisitShop(null); setOrderShop(id); }}
@@ -428,7 +438,7 @@ export default function Home({ tick, refresh, onLogout }) {
   else {
     let inner;
     if (screen === 'agent') inner = <AgentShops tick={tick} onOrder={setVisitShop} onWriteoff={() => setAgentWo(true)} onChanged={(m) => { say(m); refresh(); }} />;
-    else if (screen === 'orders') inner = <OrderConfirm tick={tick} onDone={(m) => { say(m); refresh(); }} />;
+    else if (screen === 'orders') inner = <OrderConfirm key={ordersFor?.n ?? 0} start={ordersFor} back={ordersFor?.back && { name: ordersFor.back.name, onPress: () => { const { id } = ordersFor.back; openSection('agent', 'loading'); setLoadAgent(id); } }} tick={tick} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'returns') inner = <ReturnsDay tick={tick} onAgent={setBackAgent} />;
     else if (screen === 'loading') inner = <LoadingDay tick={tick} onAgent={setLoadAgent} />;
     else if (screen === 'pos') inner = <Pos preset={posPreset} onPresetUsed={() => setPosPreset(null)} onDone={(m) => { say(m); refresh(); }} />;
@@ -437,6 +447,8 @@ export default function Home({ tick, refresh, onLogout }) {
     else if (screen === 'reprocess') inner = <Reprocess tick={tick} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'cash') inner = <Cash tick={tick} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'balances') inner = <Balances tick={tick} />;
+    else if (screen === 'agentCash') inner = <AgentCash tick={tick} onDone={(m) => { say(m); refresh(); }} />;
+    else if (screen === 'agentLog') inner = <AgentLog tick={tick} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'agentMoney') inner = <AgentMoney tick={tick} />;
     else if (screen === 'cashDay') inner = <CashDay tick={tick} />;
     else if (screen === 'oxliq') inner = <Oxliq tick={tick} onDone={(m) => { say(m); refresh(); }} />;
@@ -448,12 +460,19 @@ export default function Home({ tick, refresh, onLogout }) {
     else if (screen === 'mypays') inner = <MyPayments />;
     else if (screen === 'prodLog') inner = <ProdJournal tick={tick} onTask={(id) => setProdView({ screen: 'task', id })} onCard={(x) => setProdView({ screen: 'move', stage: { id: x.stage_id, name: x.stage }, item: { ...x, edit: true } })} />;
     else if (screen === 'received' || screen === 'docs') inner = <StockDocs key={screen} tick={tick} kind={screen} onDone={(m) => { say(m); refresh(); }} />;
+    const dragTabs = sec.key === 'agent' && (
+      <DragTabs pill={desk} items={sec.list} active={screen} onPick={(k) => { setOrdersFor(null); setScreens((x) => ({ ...x, agent: k })); }}
+        onReorder={(keys) => {
+          setScreens((x) => ({ ...x, agent: screen })); setAgentTabs(keys); api.setLocal(tabsKey, keys);
+          say(`Agent bo'limi endi "${sec.list.find((x) => x[0] === keys[0])[1]}"dan ochiladi`);
+        }} />
+    );
     body = (
       <View style={{ flex: 1 }}>
         {innerOpen ? null : desk ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8 }}>
             <Text style={[s.h1, { fontSize: 24 }]} numberOfLines={1}>{sec.name}</Text>
-            {sec.list.length > 1 && (
+            {sec.list.length > 1 && (dragTabs || (
               <View style={{ flexDirection: 'row', gap: 6, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 99, padding: 4 }}>
                 {sec.list.map(([k, label]) => (
                   <Pressable key={k} onPress={() => setScreens((x) => ({ ...x, [sec.key]: k }))}
@@ -462,10 +481,12 @@ export default function Home({ tick, refresh, onLogout }) {
                   </Pressable>
                 ))}
               </View>
-            )}
+            ))}
           </View>
         ) : <Header root title={sec.name} onBack={() => setSection(null)} />}
-        {!innerOpen && !desk && sec.list.length > 1 && (
+        {!innerOpen && !desk && sec.list.length > 1 && (dragTabs ? (
+          <ScrollView horizontal scrollEnabled showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 8 }}>{dragTabs}</ScrollView>
+        ) : (
           <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingBottom: 8 }}>
             {sec.list.map(([k, label]) => (
               <Pressable key={k} onPress={() => setScreens((x) => ({ ...x, [sec.key]: k }))}
@@ -475,7 +496,7 @@ export default function Home({ tick, refresh, onLogout }) {
               </Pressable>
             ))}
           </View>
-        )}
+        ))}
         <View style={{ flex: 1 }}>{inner}</View>
       </View>
     );

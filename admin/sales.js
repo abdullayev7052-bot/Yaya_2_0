@@ -1430,25 +1430,25 @@ views.closing = async (v) => {
         <div class="muted">${r.lines.map((l) => `${esc(l.product)} ${fmtNum(l.qty, 3)}${l.kind === 'expired' ? ' (muddati o\'tgan)' : ''} → ${esc(l.to ?? '')}`).join('; ')}</div>
         <div>Savat: <b>${fmtNum(r.crates)} ta</b></div>
         ${r.reject_reason ? `<div class="err">${esc(r.reject_reason)}</div>` : ''}
-        ${canReturn && r.status === 'sent' ? `<div class="row" style="margin-top:6px"><button class="small" data-racc="${r.id}">Qabul qilish</button><button class="ghost small" data-rrej="${r.id}">Rad etish</button></div>` : ''}</div>`).join('')}
+        ${canReturn && r.status === 'sent' ? `<div class="row" style="margin-top:6px"><button class="small" data-racc="${r.id}">Qabul qilish</button><button class="ghost small" data-rrej="${r.id}">Rad etish</button></div>` : ''}${can('sales.manage') && r.status === 'accepted' ? `<div class="row" style="margin-top:6px"><button class="ghost small" data-undo="returns/${r.id}">Bekor qilish</button></div>` : ''}</div>`).join('')}
       ${!waiting && (sh.clean.length || sh.expired.length) ? '<p class="muted">Agent hali qaytarishni yubormagan (ilovadan "Omborga qaytarish").</p>' : ''}</div>
     <div class="card"><h2>Kassa topshirish</h2>
       <table><tbody><tr><td>Bugun do'konlardan naqd</td><td class="num">${fmtMoney(sh.day_figures.cash)}</td></tr><tr><td>Bugun kassaga topshirgan</td><td class="num">${fmtMoney(sh.day_figures.handed)}</td></tr>
-        <tr><td><b>Agent kassasida hozir</b></td><td class="num"><b>${fmtMoney(sh.cash)}</b></td></tr></tbody></table>
+        ${sh.profit ? `<tr><td><b>Agent kassasida hozir</b></td><td class="num"><b>${fmtMoney(sh.cash)}</b></td></tr>` : ''}</tbody></table>
       ${sh.handovers.map((h) => `<div style="margin-top:10px;padding:8px;border:1px solid var(--line);border-radius:8px"><div class="row" style="justify-content:space-between"><b>№${h.number}: ${fmtMoney(h.amount)} so'm</b>${evBadge(h.status)}</div>
         ${h.note ? `<div>Izoh: <b>${esc(h.note)}</b></div>` : ''}<div class="muted">${fmtDate(h.created_at)}${h.decided_by ? ` · ${esc(h.decided_by.replace(/^user:/, ''))}` : ''}</div>${h.reject_reason ? `<div class="err">${esc(h.reject_reason)}</div>` : ''}
-        ${canCash && h.status === 'sent' ? `<div class="row" style="margin-top:6px"><button class="small" data-cacc="${h.id}">Qabul qilish</button><button class="ghost small" data-crej="${h.id}">Rad etish</button></div>` : ''}</div>`).join('')
+        ${canCash && h.status === 'sent' ? `<div class="row" style="margin-top:6px"><button class="small" data-cacc="${h.id}">Qabul qilish</button><button class="ghost small" data-crej="${h.id}">Rad etish</button></div>` : ''}${can('sales.manage') && h.status === 'accepted' ? `<div class="row" style="margin-top:6px"><button class="ghost small" data-undo="handovers/${h.id}">Bekor qilish</button></div>` : ''}</div>`).join('')
         || '<p class="muted">Agent hali naqd topshirmagan (ilovadan "Kassaga topshirish").</p>'}
       <h2 style="margin-top:18px">Agent xarajatlari</h2>
       <p class="muted">Qabul qilingach pul agent kassasidan chiqadi, uning qarzi shunchaga kamayadi va kompaniya xarajatiga yoziladi.</p>
       ${sh.expenses.map((e) => `<div style="margin-top:10px;padding:8px;border:1px solid var(--line);border-radius:8px"><div class="row" style="justify-content:space-between"><b>№${e.number}: ${esc(e.type)} — ${fmtMoney(e.amount)} so'm</b>${evBadge(e.status)}</div>
         <div class="muted">${e.day !== sh.day ? `${dmy(e.day)} · ` : ''}${fmtDate(e.created_at)}${e.note ? ` · ${esc(e.note)}` : ''}${e.decided_by ? ` · ${esc(e.decided_by.replace(/^user:/, ''))}` : ''}</div>${e.reject_reason ? `<div class="err">${esc(e.reject_reason)}</div>` : ''}
-        ${canCash && e.status === 'sent' ? `<div class="row" style="margin-top:6px"><button class="small" data-xacc="${e.id}">Qabul qilish</button><button class="ghost small" data-xrej="${e.id}">Rad etish</button></div>` : ''}</div>`).join('')
+        ${canCash && e.status === 'sent' ? `<div class="row" style="margin-top:6px"><button class="small" data-xacc="${e.id}">Qabul qilish</button><button class="ghost small" data-xrej="${e.id}">Rad etish</button></div>` : ''}${can('sales.manage') && e.status === 'accepted' ? `<div class="row" style="margin-top:6px"><button class="ghost small" data-undo="expenses/${e.id}">Bekor qilish</button></div>` : ''}</div>`).join('')
         || '<p class="muted">Xarajat yo\'q.</p>'}
-      <h2 style="margin-top:18px">Agent foydasi</h2>
+      ${!sh.profit ? '' : `<h2 style="margin-top:18px">Agent foydasi</h2>
       <table><tbody><tr><td>Shu kuni olgani</td><td class="num">${fmtMoney(sh.day_figures.profit_taken)}</td></tr><tr><td>Hali olinmagan</td><td class="num"><b>${fmtMoney(sh.profit.left)}</b></td></tr></tbody></table>
       ${sh.takes.map((t) => `<div class="${t.status === 'cancelled' ? 'voided' : ''}" style="margin-top:8px"><b>№${t.number}: −${fmtMoney(t.amount)} so'm</b> <span class="muted">${fmtDate(t.at)}${t.note ? ` · ${esc(t.note)}` : ''}${t.cancel_reason ? ` · bekor: ${esc(t.cancel_reason)}` : ''}</span></div>`).join('')}
-      <p class="muted">O'z kassasidan oladi, tasdiq kerak emas; kompaniyaga qarzi o'zgarmaydi. Hammasi: <a href="#sales-reports?tab=profit&agentId=${sh.agent.id}">Agent foydasi</a>.</p></div></div>`;
+      <p class="muted">O'z kassasidan oladi, tasdiq kerak emas; kompaniyaga qarzi o'zgarmaydi. Hammasi: <a href="#sales-reports?tab=profit&agentId=${sh.agent.id}">Agent foydasi</a>.</p>`}</div></div>`;
   const decide = (path, msg, ask) => act(async () => {
     let reason = null;
     if (ask) { reason = prompt('Rad etish sababi:'); if (reason === null) return; }
@@ -1456,6 +1456,14 @@ views.closing = async (v) => {
     flash(msg);
     route();
   });
+  // only the leader undoes what was already accepted
+  $$('[data-undo]', box).forEach((b) => { b.onclick = act(async () => {
+    const reason = prompt('Bekor qilish sababi (agent ham ko\'radi):');
+    if (!reason?.trim()) return;
+    await salesApi('POST', `/${b.dataset.undo}/cancel`, { reason });
+    flash(b.dataset.undo.startsWith('returns') ? 'Bekor qilindi — mahsulot va savat agent mashinasiga qaytdi' : 'Bekor qilindi — pul agent kassasiga qaytdi');
+    route();
+  }); });
   $$('[data-racc]', box).forEach((b) => { b.onclick = decide(`/returns/${b.dataset.racc}/accept`, 'Qabul qilindi — mahsulot va savat omborga qaytdi'); });
   $$('[data-rrej]', box).forEach((b) => { b.onclick = decide(`/returns/${b.dataset.rrej}/reject`, 'Rad etildi — mahsulot va savat agentda qoldi', true); });
   $$('[data-cacc]', box).forEach((b) => { b.onclick = decide(`/handovers/${b.dataset.cacc}/accept`, 'Naqd qabul qilindi — asosiy kassaga tushdi'); });
@@ -1493,12 +1501,14 @@ const diffCell = (d) => (Math.abs(d) < 0.0005 ? '<span class="muted">0</span>'
 views['sales-reports'] = async (v) => {
   const q = hashParams();
   const today = todayLocal();
-  const f = { tab: q.get('tab') || 'trade', from: q.get('from') || addDays(today, -6), to: q.get('to') || today, agentId: q.get('agentId') || '',
+  // the agents' own cashboxes and profit need 6.6
+  const tabs = REP_TABS.filter(([k]) => !['cash', 'profit'].includes(k) || can('sales.agent_money') || can('sales.manage'));
+  const f = { tab: tabs.some(([k]) => k === q.get('tab')) ? q.get('tab') : 'trade', from: q.get('from') || addDays(today, -6), to: q.get('to') || today, agentId: q.get('agentId') || '',
     group: q.get('group') || 'agent', shopId: q.get('shopId') || '' };
   const go = (patch) => setHash('sales-reports', { ...f, ...patch });
   const [agents, shopsList] = await Promise.all([salesApi('GET', '/agents'), salesApi('GET', '/shops?all=1').then((x) => x.shops)]);
   const qs = new URLSearchParams(Object.entries({ from: f.from, to: f.to, agentId: f.agentId }).filter(([, x]) => x));
-  const head = `<div class="card"><div class="presets">${REP_TABS.map(([k, t]) => `<button class="ghost small ${k === f.tab ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
+  const head = `<div class="card"><div class="presets">${tabs.map(([k, t]) => `<button class="ghost small ${k === f.tab ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
     <div class="row" style="margin-top:8px">
       ${f.tab !== 'debts' ? `<label>Dan<input type="date" id="from" value="${f.from}"></label><label>Gacha<input type="date" id="to" value="${f.to}"></label>` : ''}
       ${f.tab !== 'shop' ? `<label>Agent<select id="ag"><option value="">Hammasi</option>${agents.map((a) => `<option value="${a.id}" ${String(a.id) === f.agentId ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>` : ''}

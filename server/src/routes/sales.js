@@ -16,8 +16,9 @@ import { cancelVisit, listVisits, saveVisit } from '../erp/visits.js';
 import { actionHistory, cancelAction, saveDirect, unvisitedShops } from '../erp/shopops.js';
 import { cancelPosDoc, editPosDoc, listPersons, listPosDocs, personDetail, posDoc, posPreviewReceipt, posProducts, posReceipt, posReturn, posSale, posView, posViewProducts, savePerson, savePosView } from '../erp/pos.js';
 import { orderVsSale, returnsReport, salesReport, shopAnalytics, shopDebts, shopStatement } from '../erp/salesReports.js';
-import { agentStatement, agentWriteoff, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
+import { agentStatement, agentWriteoff, cancelCash, cancelReturn, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
 import { agentCashMoves, agentExpenseTypes, agentProfit, agentToday, cancelExpense, cancelProfitTake, decideExpense, expensesReport, heldCash, listExpenses, profitReport, sendExpense, takeProfit } from '../erp/agentexp.js';
+import { agentWork, reserveGoods } from '../erp/agentwork.js';
 import { AGENT_KINDS, agentTrade, changingPrice1 } from '../erp/agentacc.js';
 import { agentBoard, agentRoute, cancelOrder, confirmBoard, confirmOrders, listOrders, orderDetail, orderTotals, saveOrder, unconfirmOrder } from '../erp/orders.js';
 import {
@@ -221,6 +222,8 @@ export default async function salesRoutes(app, { db }) {
   const dayOf = (req) => (isDay(req.query.day) ? req.query.day : localDay());
   app.get('/loading', need(...LOADER, 'sales.view', 'sales.cash'), async (req) => ({ day: dayOf(req), agents: loadingDay(db, dayOf(req)) }));
   app.get('/loading/:agentId', need(...LOADER, 'sales.view', 'sales.cash'), async (req, reply) => run(reply, () => loadingSheet(db, { day: dayOf(req), agentId: Number(req.params.agentId) })));
+  // "Zaxira qo'shish": the products on sale with what is free of them
+  app.get('/loading/:agentId/goods', need(...LOADER), async (req) => reserveGoods(db, Number(req.params.agentId)));
   app.get('/loads', need(...LOADER, 'sales.view'), async (req) => listLoads(db, { day: req.query.day, agentId: req.query.agentId }));
   app.post('/loads', need(...LOADER), async (req, reply) => run(reply, () => {
     const l = sendLoad(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
@@ -284,8 +287,22 @@ export default async function salesRoutes(app, { db }) {
 
   // ---------------------------------------------------------------- the evening (11.5)
   const EVENING = ['sales.load', 'sales.cash', 'sales.view', 'sales.manage'];
-  app.get('/evening', need(...EVENING), async (req) => ({ day: dayOf(req), agents: eveningDay(db, dayOf(req)) }));
-  app.get('/evening/:agentId', need(...EVENING), async (req, reply) => run(reply, () => eveningSheet(db, { agentId: Number(req.params.agentId), day: dayOf(req) })));
+  // the agents' own cashboxes and profit: 6.6 (and whoever runs the agents), never the storekeeper
+  const MONEY = ['sales.agent_money', 'sales.manage'];
+  const seesMoney = (req) => MONEY.some((k) => req.me.perms.has(k));
+  app.get('/evening', need(...EVENING), async (req) => ({ day: dayOf(req), agents: eveningDay(db, dayOf(req)).map((a) => { if (seesMoney(req)) return a; const { cash_now: _c, profit_taken: _p, ...x } = a; return x; }) }));
+  app.get('/evening/:agentId', need(...EVENING), async (req, reply) => run(reply, () => {
+    const sh = eveningSheet(db, { agentId: Number(req.params.agentId), day: dayOf(req) });
+    if (seesMoney(req)) return sh;
+    const { cash: _c, profit: _p, takes: _t, day_figures: { profit_taken: _x, ...figures }, ...rest } = sh;
+    return { ...rest, day_figures: figures };
+  }));
+  // "Kassa olish" and "Oxirgilar": what the agents sent and what was done with it
+  app.get('/agent-work', need('sales.load', 'sales.cash', 'sales.manage'), async (req) => {
+    const p = req.me.perms; const all = p.has('sales.manage'); const what = req.query.what;
+    return { rows: agentWork(db, { days: req.query.days, agentId: req.query.agentId, actor: req.actor, leader: all,
+      goods: what !== 'money' && (all || p.has('sales.load')), money: what !== 'goods' && (all || p.has('sales.cash')) }) };
+  });
   app.get('/my/evening', need('sales.agent'), async (req, reply) => run(reply, () => eveningSheet(db, { agentId: req.me.id, day: localDay() })));
   // the agent: send the vehicle back, hand cash over, write off from the vehicle
   app.post('/my/return', need('sales.agent'), async (req, reply) => run(reply, () => {
@@ -315,6 +332,17 @@ export default async function salesRoutes(app, { db }) {
     const r = decideReturn(db, Number(req.params.id), false, req.body?.reason, { actor: req.actor });
     log(req, 'evening.reject', { id: r.id, reason: req.body?.reason });
     return r;
+  }));
+  // what was accepted is undone only by the leader
+  app.post('/returns/:id/cancel', need('sales.manage'), async (req, reply) => run(reply, () => {
+    const r = cancelReturn(db, Number(req.params.id), req.body?.reason, { actor: req.actor });
+    log(req, 'evening.cancel', { id: r.id, number: r.number, reason: req.body?.reason });
+    return r;
+  }));
+  app.post('/handovers/:id/cancel', need('sales.manage'), async (req, reply) => run(reply, () => {
+    const h = cancelCash(db, Number(req.params.id), req.body?.reason, { actor: req.actor });
+    log(req, 'cash.cancel', { id: h.id, amount: h.amount, reason: req.body?.reason });
+    return h;
   }));
   app.get('/handovers', need(...EVENING), async (req) => listHandovers(db, { day: req.query.day, agentId: req.query.agentId, status: req.query.status }));
   app.post('/handovers/:id/accept', need('sales.cash', 'sales.manage'), async (req, reply) => run(reply, () => {
@@ -352,8 +380,8 @@ export default async function salesRoutes(app, { db }) {
     log(req, 'profit.take', { id: t.id, amount: t.amount });
     return t;
   }));
-  app.get('/reports/agent-profit', need(...EVENING, 'reports.view'), async (req) => profitReport(db, { agentId: req.query.agentId, from: req.query.from, to: req.query.to }));
-  app.get('/reports/agent-cash', need(...EVENING, 'reports.view'), async (req) => agentCashMoves(db, { agentId: req.query.agentId, from: req.query.from, to: req.query.to }));
+  app.get('/reports/agent-profit', need(...MONEY), async (req) => profitReport(db, { agentId: req.query.agentId, from: req.query.from, to: req.query.to }));
+  app.get('/reports/agent-cash', need(...MONEY), async (req) => agentCashMoves(db, { agentId: req.query.agentId, from: req.query.from, to: req.query.to }));
   app.post('/profit-takes/:id/cancel', need('sales.manage'), async (req, reply) => run(reply, () => {
     const t = cancelProfitTake(db, Number(req.params.id), req.body?.reason, { actor: req.actor });
     log(req, 'profit.take_cancel', { id: t.id, amount: t.amount, reason: req.body?.reason });

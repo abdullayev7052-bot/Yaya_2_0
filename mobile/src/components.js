@@ -136,6 +136,60 @@ export function ReorderTabs({ items, order, active, onPick, onReorder }) {
   );
 }
 
+// The tabs of a section whose order is the person's own: a short press opens; held for two
+// seconds a tab is picked up and moves with the finger (mouse). onReorder(keys) on release.
+export function DragTabs({ items, active, onPick, onReorder, pill }) {
+  const [keys, setKeys] = useState(null); // the order while one is being moved
+  const [held, setHeld] = useState(null);
+  const r = useRef({ els: {}, w: {} }).current; // the tabs and their widths, measured when one is picked up
+  const gap = pill ? 6 : 8;
+  const own = items.map((x) => x[0]);
+  const shown = (keys ?? own).filter((k) => own.includes(k)).map((k) => items.find((x) => x[0] === k));
+  r.onReorder = onReorder;
+  const end = () => {
+    const k = r.moved ? r.keys : null;
+    r.held = null; r.drag = false; r.keys = null; r.w = {}; r.moved = false;
+    setHeld(null); setKeys(null);
+    if (k) r.onReorder(k);
+  };
+  const pan = useRef(PanResponder.create({
+    onMoveShouldSetPanResponderCapture: () => !!r.held,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: () => { r.drag = true; },
+    onPanResponderMove: (_e, g) => {
+      const l = r.keys;
+      if (!r.held || l.some((k) => !r.w[k])) return;
+      // the middle of a tab when they stand in this order
+      const midIn = (list, k) => list.slice(0, list.indexOf(k)).reduce((a, x) => a + r.w[x] + gap, 0) + r.w[k] / 2;
+      const mid = (k) => midIn(l, k);
+      const i = l.indexOf(r.held); const at = midIn(r.start, r.held) + g.dx;
+      const j = i > 0 && at < mid(l[i - 1]) ? i - 1 : i < l.length - 1 && at > mid(l[i + 1]) ? i + 1 : i;
+      if (j === i) return;
+      const next = [...l]; next.splice(j, 0, next.splice(i, 1)[0]);
+      r.keys = next; r.moved = true; setKeys(next);
+    },
+    onPanResponderRelease: end,
+    onPanResponderTerminate: end,
+  })).current;
+  return (
+    <View {...pan.panHandlers} style={pill ? { flexDirection: 'row', gap: 6, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 99, padding: 4 } : { flexDirection: 'row', gap: 8 }}>
+      {shown.map(([k, label]) => (
+        <Pressable key={k} ref={(el) => { r.els[k] = el; }} delayLongPress={2000}
+          onPress={() => onPick(k)} onLongPress={() => {
+            r.held = k; r.keys = own; r.start = own; r.moved = false; setHeld(k);
+            for (const x of own) r.els[x]?.measureInWindow((_x, _y, w) => { r.w[x] = w; });
+          }}
+          onPressOut={() => setTimeout(() => { if (r.held && !r.drag) end(); }, 0)}
+          style={[{ borderRadius: 99, paddingVertical: 9, paddingHorizontal: pill ? 18 : 16, backgroundColor: active === k ? C.accent : pill ? 'transparent' : C.card },
+            !pill && { borderWidth: 1, borderColor: active === k ? C.accent : C.line },
+            held === k && { transform: [{ scale: 1.08 }], opacity: 0.85 }, held === k && active !== k && { backgroundColor: C.accentSoft }]}>
+          <Text selectable={false} style={{ fontSize: 15, fontWeight: '700', color: active === k ? C.accentText : C.muted }}>{label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', '⌫'];
 
 /**

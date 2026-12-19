@@ -7,7 +7,8 @@ import { supplierBalance } from '../ledger.js';
 import { ShiftError, blockingShift, closeShift, copyShift, displayStatus, ensureShift, reopenShift, shiftDetail, shiftCopyText, shiftLabel, shiftTotals, listShifts } from '../shifts.js';
 import { inbox } from '../erp/stock.js';
 import { confirmBoard } from '../erp/orders.js';
-import { listReturns } from '../erp/evening.js';
+import { listHandovers, listReturns } from '../erp/evening.js';
+import { listExpenses } from '../erp/agentexp.js';
 import { approvals } from '../erp/production.js';
 import { limitRejected, limitWaiting } from '../erp/batches.js';
 import { getStage, keptWarehouses, stageWaiting } from '../erp/stages.js';
@@ -96,13 +97,23 @@ export default async function mobileRoutes(app, { db }) {
       const day = (n) => new Date(Date.now() + 5 * 3600e3 + n * 86400e3).toISOString().slice(0, 10);
       const any = db.prepare(`SELECT 1 FROM sales_orders o WHERE o.status = 'new' AND o.confirmed_at IS NULL AND NOT ${IN_LOAD} AND o.delivery_date BETWEEN ? AND ?`).get(day(-7), day(1));
       const c = any && confirmBoard(db, { from: day(-7), to: day(1) });
-      // how many of them the goods on hand are enough for
-      if (c) tasks.push({ key: 'orders', title: `${c.waiting} ta buyurtma tasdiqlanishi kerak`, sub: `Agent · ${c.waiting - c.short} tasiga mahsulot yetadi${c.short ? `, ${c.short} tasiga yetmaydi` : ''}`, action: 'Ochish', go: 'orders' });
+      // one task per agent: how many of their orders the goods on hand are enough for
+      const by = new Map();
+      for (const o of c?.orders ?? []) if (!o.confirmed) { const a = by.get(o.agent_id) ?? { name: o.agent, n: 0, short: 0 }; a.n += 1; if (o.short) a.short += 1; by.set(o.agent_id, a); }
+      for (const [id, a] of by) {
+        tasks.push({ key: `orders-${id ?? 0}`, title: `${a.name ?? "Agentsiz do'konlar"}: ${a.n} ta buyurtma tasdiqlanmagan`, action: 'Ochish', go: 'orders', id, only: a.short ? 'short' : 'fit',
+          sub: !a.short ? 'Hammasiga mahsulot yetadi' : a.short === a.n ? (a.n === 1 ? 'Mahsulot yetmaydi' : 'Hammasiga mahsulot yetmaydi') : `${a.short} tasiga mahsulot yetmaydi, ${a.n - a.short} tasiga yetadi` });
+      }
     }
     // an agent's return (goods and crates together) is accepted on its own screen, not in the inbox
     const back = p.has('sales.load') ? listReturns(db, { status: 'sent' }) : [];
     for (const r of back) {
       tasks.push({ key: `return-${r.id}`, title: `${r.agent}: yuk qaytardi`, sub: `Agent · ${Math.round(r.lines.reduce((a, l) => a + l.qty, 0) * 1000) / 1000} ta mahsulot, ${r.crates ?? 0} ta savat`, action: 'Qabul qilish', go: 'loading', to: 'returns', id: r.agent_id });
+    }
+    // cash and expenses waiting for whoever takes the agents' cash (an older app opens its return page)
+    if (p.has('sales.cash')) {
+      const wait = [...listHandovers(db, { status: 'sent' }), ...listExpenses(db, { status: 'sent' })].filter((x) => x.agent_id !== req.me.id);
+      if (wait.length) tasks.push({ key: 'agent-cash', title: `${wait.length} ta pul yoki xarajat tasdiq kutmoqda`, sub: [...new Set(wait.map((x) => x.agent))].join(', '), action: 'Ochish', go: 'agentCash', to: 'returns', id: wait[0].agent_id });
     }
     const backDocs = new Set(back.flatMap((r) => r.doc_ids));
     const box = inbox(db, req.me.id).filter((d) => !backDocs.has(d.id));

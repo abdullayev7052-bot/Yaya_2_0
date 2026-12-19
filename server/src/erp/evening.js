@@ -13,8 +13,9 @@
 // is not shown with today's work. It is what the agent owes for goods at the 1-narx, less
 // what they gave back and paid (agentacc.js).
 import { randomUUID } from 'node:crypto';
-import { agentCrates, crateCount } from './crates.js';
-import { StockError, createDoc, getDoc, placeOf, nextNumber, pnl, postDoc, reasonLine, lossPnl, r3, rejectDoc, takeOut } from './stock.js';
+import { agentCrates, crateCount, crateSummary } from './crates.js';
+import { needCash } from './cashlimit.js';
+import { StockError, cancelDocTx, createDoc, getDoc, placeOf, nextNumber, pnl, postDoc, reasonLine, lossPnl, r3, rejectDoc, takeOut } from './stock.js';
 import { stageByCode } from './stages.js';
 import { agentIds, ensureAgentCashbox } from './sales.js';
 import { openVisits, vehicleFree } from './band.js';
@@ -49,6 +50,7 @@ const docsStatus = (db, ids, stored) => {
   const st = ids.map((id) => getDoc(db, id)?.status);
   if (st.length && st.every((s) => s === 'posted')) return 'accepted';
   if (st.some((s) => s === 'rejected')) return 'rejected';
+  if (st.some((s) => s === 'cancelled')) return 'cancelled';
   return 'sent';
 };
 function returnRow(db, e) {
@@ -56,6 +58,7 @@ function returnRow(db, e) {
   return { ...e, doc_ids: ids, lines: json(e.lines, []), status: docsStatus(db, ids, e.status), agent: userName(db, e.agent_id),
     reject_reason: ids.map((id) => getDoc(db, id)?.reject_reason).find(Boolean) ?? e.reject_reason ?? null };
 }
+export const returnDetail = (db, id) => { const e = db.prepare('SELECT * FROM sales_evenings WHERE id = ?').get(id); return e ? returnRow(db, e) : null; };
 export const listReturns = (db, { day, agentId, status } = {}) => {
   const where = []; const args = [];
   if (day) { where.push('day = ?'); args.push(day); }
@@ -147,6 +150,28 @@ export function decideReturn(db, id, accept, reason, { actor }) {
   return returnRow(db, db.prepare('SELECT * FROM sales_evenings WHERE id = ?').get(id));
 }
 
+// An accepted return undone by the leader: the goods and crates are in the agent's vehicle again
+// and are owed again. Only while they still lie in the warehouse and the vehicle is the agent's.
+export function cancelReturn(db, id, reason, { actor }) {
+  const r = returnDetail(db, id);
+  if (!r) fail('Qaytarish topilmadi');
+  if (r.status !== 'accepted') fail('Faqat qabul qilingan qaytarish bekor qilinadi');
+  const why = String(reason ?? '').trim().slice(0, 300);
+  if (!why) fail('Bekor qilish sababini yozing');
+  if (vehicleOf(db, r.agent_id)?.id !== r.vehicle_id) fail("Bekor qilib bo'lmaydi: agentning mashinasi o'zgargan");
+  if ((r.crates ?? 0) > 0 && crateSummary(db).warehouse < r.crates) fail("Bekor qilib bo'lmaydi: omborda shuncha savat yo'q");
+  // the very goods of this return must still be there, also in a warehouse that may go below zero
+  for (const did of r.doc_ids) for (const m of db.prepare('SELECT product_id, lot_id, warehouse_id, SUM(qty) q FROM stock_moves WHERE doc_id = ? AND warehouse_id IS NOT NULL GROUP BY 1, 2, 3 HAVING SUM(qty) > 0.0005').all(did)) {
+    const left = db.prepare('SELECT COALESCE(SUM(qty), 0) q FROM stock_moves WHERE warehouse_id = ? AND product_id = ? AND lot_id IS ?').get(m.warehouse_id, m.product_id, m.lot_id).q;
+    if (left < m.q - 0.0005) fail(`Bekor qilib bo'lmaydi: ${db.prepare('SELECT name FROM products WHERE id = ?').get(m.product_id)?.name} ombordan allaqachon chiqib ketgan`);
+  }
+  db.transaction(() => {
+    for (const did of r.doc_ids) cancelDocTx(db, getDoc(db, did), actor, why);
+    db.prepare("UPDATE sales_evenings SET status = 'cancelled', reject_reason = ?, decided_by = ?, decided_at = datetime('now') WHERE id = ?").run(why, actor, id);
+  })();
+  return returnDetail(db, id);
+}
+
 // ---------------------------------------------------------------- cash hand-over
 const handRow = (db, h) => ({ ...h, agent: userName(db, h.agent_id) });
 // Of a day, and whatever was sent earlier and still waits: it must not vanish at midnight.
@@ -203,6 +228,24 @@ export function decideCash(db, id, accept, reason, { actor, userId }) {
     ins.run(main, h.amount, naqd, docId, 'move', `Agent: ${userName(db, h.agent_id)}`, at);
     agentParty(db, h.agent_id, -h.amount, 'cash', docId, 'Naqd topshirildi', at);
     db.prepare("UPDATE sales_handovers SET status = 'accepted', doc_id = ?, decided_by = ?, decided_at = datetime('now') WHERE id = ?").run(docId, actor, id);
+  })();
+  return handRow(db, db.prepare('SELECT * FROM sales_handovers WHERE id = ?').get(id));
+}
+
+// Accepted cash undone by the leader: it goes from the main cashbox back into the agent's, who
+// owes it again.
+export function cancelCash(db, id, reason, { actor }) {
+  const h = db.prepare('SELECT * FROM sales_handovers WHERE id = ?').get(id);
+  if (!h) fail('Topshirish topilmadi');
+  if (h.status !== 'accepted') fail('Faqat qabul qilingan pul bekor qilinadi');
+  const why = String(reason ?? '').trim().slice(0, 300);
+  if (!why) fail('Bekor qilish sababini yozing');
+  const inn = db.prepare("SELECT cashbox_id, method_id FROM cash_entries WHERE doc_id = ? AND amount > 0 AND kind = 'move'").get(h.doc_id);
+  if (!inn) fail('Kassa yozuvi topilmadi');
+  needCash(db, inn.cashbox_id, inn.method_id, h.amount, " — bekor qilib bo'lmaydi");
+  db.transaction(() => {
+    cancelDocTx(db, getDoc(db, h.doc_id), actor, why);
+    db.prepare("UPDATE sales_handovers SET status = 'cancelled', reject_reason = ?, decided_by = ?, decided_at = datetime('now') WHERE id = ?").run(why, actor, id);
   })();
   return handRow(db, db.prepare('SELECT * FROM sales_handovers WHERE id = ?').get(id));
 }

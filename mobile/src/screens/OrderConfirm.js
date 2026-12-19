@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import * as api from '../api';
 import { ask, notify } from '../dialog';
 import { Btn, Chip, Err, READABLE, addDays, fmtDay, kioskField, todayLocal, toNumber, useLoad } from '../components';
+import { AgentPick } from './AgentWork';
 import { C, fmtQty, s } from '../ui';
 
 // Buyurtmalarni tasdiqlash (storekeeper / leader; the desktop app first). The same rules as the
@@ -41,24 +42,32 @@ function count(board, vals) {
   return { orders, products };
 }
 
-export function OrderConfirm({ tick, onDone }) {
+// start: { agent, only } — opened for one agent (from Bugun or a load); only 'auto' = the short
+// orders if there are any, else those that fit. back: { name, onPress } — back to that load.
+export function OrderConfirm({ tick, onDone, start, back }) {
   const wide = useWindowDimensions().width >= 1000;
   const today = todayLocal();
   const [days, setDays] = useState(1); // up to today + n
-  const [agentId, setAgentId] = useState(null);
+  const [agentId, setAgentId] = useState(start?.agent ?? null);
   const [vals, setVals] = useState({}); // order → product → typed text
   const [busy, setBusy] = useState(false);
-  const [only, setOnly] = useState('all'); // all | fit | short | done
+  const [only, setOnly] = useState(start?.only && start.only !== 'auto' ? start.only : 'all'); // all | fit | short | done
   const [pid, setPid] = useState(null); // only the orders with this product
   const [openId, setOpenId] = useState({}); // a confirmed order is folded until pressed
   const { data, err, busy: loading, load } = useLoad(() => api.erp('GET', `/sales/orders/confirm?from=${addDays(today, -7)}&to=${addDays(today, days)}`), [tick, days]);
-  const agents = [...new Map((data?.orders ?? []).filter((o) => o.agent_id).map((o) => [o.agent_id, o.agent])).entries()];
+  const agents = [...new Map((data?.orders ?? []).filter((o) => o.agent_id).map((o) => [o.agent_id, o.agent])).entries()]
+    .map(([id, name]) => [id, name, data.orders.filter((o) => o.agent_id === id).length]);
   // all agents share the same goods: everything is counted, the agent only narrows the list
   const c = useMemo(() => (data ? count(data, vals) : null), [data, vals]);
   const mine = (c?.orders ?? []).filter((o) => !agentId || o.agent_id === agentId);
   // an order being changed stays in the list until it is saved, whatever its state becomes
   const IS = { all: () => true, fit: (o) => !o.confirmed && (!o.short || o.dirty), short: (o) => !o.confirmed && (o.short || o.dirty), done: (o) => o.confirmed };
   const shown = mine.filter((o) => IS[only](o) && (!pid || o.lines.some((l) => l.product_id === pid)));
+  const [auto, setAuto] = useState(start?.only === 'auto');
+  useEffect(() => {
+    if (!auto || !c) return;
+    setAuto(false); setOnly(mine.some((o) => !o.confirmed && o.short) ? 'short' : 'fit');
+  }, [c, auto]);
   const picked = c?.products.find((p) => p.product_id === pid);
   const fit = mine.filter((o) => !o.confirmed && !o.short && !o.empty);
   const waiting = mine.filter((o) => !o.confirmed).length;
@@ -93,10 +102,11 @@ export function OrderConfirm({ tick, onDone }) {
   return (
     <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
       <Err err={err} />
+      {!!back && <Btn title={`‹ ${back.name} yuklamasiga qaytish`} kind="ghost" style={{ alignSelf: 'flex-start' }} onPress={back.onPress} />}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-        {[[0, 'Bugun'], [1, 'Ertagacha'], [3, '3 kun']].map(([n, t]) => <Chip key={n} label={t} on={days === n} onPress={() => setDays(n)} />)}
-        {agents.length > 1 && [[null, 'Hamma agent'], ...agents].map(([id, n]) => <Chip key={id ?? 'all'} label={n} on={agentId === id} onPress={() => setAgentId(id)} />)}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{[[0, 'Bugun'], [1, 'Ertagacha'], [3, '3 kun']].map(([n, t]) => <Chip key={n} label={t} on={days === n} onPress={() => setDays(n)} />)}</View>
         <View style={{ flex: 1 }} />
+        {(agents.length > 1 || !!agentId) && <AgentPick value={agentId} items={agents} total={data?.orders.length} onPick={setAgentId} />}
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         {[['all', 'Hammasi'], ['fit', 'Yetadi'], ['short', 'Yetmaydi'], ['done', 'Tasdiqlangan']].map(([k, t]) => <Chip key={k} label={`${t} (${n[k]})`} on={only === k} onPress={() => setOnly(k)} />)}

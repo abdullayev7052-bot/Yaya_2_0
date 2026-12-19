@@ -403,6 +403,24 @@ export function grantPosBalance(db) {
   return n;
 }
 
+// 6.6 "Agentlar kassasi va foydasini ko'rish" (2026-12-19): on once for everyone (and every
+// template) who runs the agents (6.5); the storekeepers do not see it any more.
+export function grantAgentMoney(db) {
+  if (db.prepare("SELECT 1 FROM settings WHERE key = 'perm_agent_money_v1'").get()) return 0;
+  let n = 0;
+  const add = (list) => { const s = new Set(JSON.parse(list || '[]')); if (!s.has('sales.manage') || s.has('sales.agent_money')) return null; s.add('sales.agent_money'); return JSON.stringify([...s]); };
+  for (const u of db.prepare('SELECT id, permissions FROM users WHERE permissions IS NOT NULL').all()) {
+    const next = add(u.permissions);
+    if (next) { db.prepare('UPDATE users SET permissions = ? WHERE id = ?').run(next, u.id); n += 1; }
+  }
+  for (const r of db.prepare("SELECT id, permissions FROM roles WHERE COALESCE(code, '') <> 'admin'").all()) {
+    const next = add(r.permissions);
+    if (next) db.prepare('UPDATE roles SET permissions = ? WHERE id = ?').run(next, r.id);
+  }
+  db.prepare("INSERT INTO settings (key, value) VALUES ('perm_agent_money_v1', '1') ON CONFLICT(key) DO NOTHING").run();
+  return n;
+}
+
 // 4.12 "Yaroqsizga o'tkazish" (2026-12-06): on once for everyone with 4.7 Hisobdan chiqarish who
 // is a full keeper of a Tayyor mahsulot ombori (also after a restore); it can be switched off later.
 export function grantExpire(db) {
@@ -598,6 +616,7 @@ export function openDb(file) {
   grantPosAny(db);
   grantExpire(db);
   grantPosBalance(db);
+  grantAgentMoney(db);
   migrateAgentPrices(db, agentIds(db)); // after the permissions: they say who is an agent
   db.pragma(`user_version = ${SCHEMA_VERSION}`);
   return db;
