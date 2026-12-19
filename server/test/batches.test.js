@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
-import { setup, call, login, boss, grant } from './helpers.js';
+import { setup, call, login, boss, grant, putPrice } from './helpers.js';
 import { migrateUnitLimits } from '../src/erp/schema.js';
 import { openMadeLeftovers } from '../src/erp/batches.js';
 import { roleIdByCode, ensureDeviceSlots } from '../src/db/index.js';
@@ -393,4 +393,21 @@ test('The old way (cards off): no card for the technologist\'s finished product'
   const x = await barrel(false);
   await x.make(100);
   assert.equal(x.cards().length, 0);
+});
+
+test('The till marks the quyma the pourers work with (it warns before selling it); other goods are not marked', async () => {
+  const x = await plant();
+  const { app, db, b, ok, q, g, S } = x;
+  const cream = (await x.post(b, '/api/erp/products', { name: 'Toza qaymoq', kind: 'semi', unit: 'kg', forSale: true })).id;
+  db.prepare('UPDATE products SET for_sale = 1 WHERE id = ?').run(q);
+  await x.post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.produce }, lines: [{ productId: cream, qty: 5, unitCost: 10000 }] });
+  for (const id of [q, cream, g]) await ok(putPrice(app, b, id, 'r', 20000), 'price');
+  for (const url of ['', '?all=1']) {
+    const list = await ok(call(app, 'GET', `/api/erp/sales/pos/products${url}`, b), 'list');
+    const mark = (id) => { const p = list.find((y) => y.id === id); assert.ok(p, `offered ${id}`); return p.quyma; };
+    assert.deepEqual([mark(q), mark(cream), mark(g)], [true, undefined, undefined]);
+  }
+  // only a warning: the sale itself goes through
+  await ok(call(app, 'POST', '/api/erp/sales/pos/sale', b, { lines: [{ productId: q, qty: 4 }], payments: [{ method: 'cash', amount: 80000 }] }), 'sale');
+  assert.equal(x.bal(S.produce, q).q, 36);
 });

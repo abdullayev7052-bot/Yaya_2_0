@@ -158,6 +158,11 @@ export function posOrdered(db, list) {
 // Savdo sozlamalari: every product the till may show, in the till's order
 export const posViewProducts = (db) => posOrdered(db, priceableProducts(db)).map((p) => ({ id: p.id, name: p.name, unit: p.unit, photo: p.photo, kind: p.kind }));
 
+// The quyma the pourers / packers work with (a line of an active Quyish / Qadoqlash recipe): the till
+// warns before selling it, so that they know their quantity went down.
+const pouredQuyma = (db) => new Set(db.prepare(`SELECT DISTINCT l.product_id AS id FROM recipe_lines l JOIN recipes r ON r.id = l.recipe_id JOIN products p ON p.id = l.product_id
+  WHERE r.kind IN ('pour','pack') AND r.active = 1 AND p.kind = 'semi'`).all().map((x) => x.id));
+
 export function posProducts(db, { personId = null, any = false, allTypes = false } = {}) {
   const prices = pricesFor(db, personId ? { personId: Number(personId) } : {});
   // with allTypes: also each product's price in every active price type ({ typeId: price }), and the
@@ -179,13 +184,14 @@ export function posProducts(db, { personId = null, any = false, allTypes = false
       typeRules.get(r.p)[r.t] = { min: r.mn ?? null, max: r.mx ?? null };
     }
   }
+  const quyma = pouredQuyma(db);
   return posOrdered(db, priceableProducts(db)).filter((p) => prices.has(p.id) || byType.has(p.id))
     .map((p) => {
       const home = saleWarehouse(db, p.id);
       const places = salePlaces(db, p.id, any);
       const stock = r3(places.reduce((a, w) => a + Math.max(0, saleQty(db, w, p.id)), 0));
       // a product with no warehouse of its own is offered only while some place holds it
-      return { ...p, price: prices.get(p.id) ?? null, edit: rules.get(p.id) ?? null, ...(allTypes ? { prices: byType.get(p.id) ?? {}, edits: typeRules.get(p.id) ?? {} } : {}), stock, has_warehouse: !!home || stock > 0 };
+      return { ...p, price: prices.get(p.id) ?? null, edit: rules.get(p.id) ?? null, ...(allTypes ? { prices: byType.get(p.id) ?? {}, edits: typeRules.get(p.id) ?? {} } : {}), stock, has_warehouse: !!home || stock > 0, ...(quyma.has(p.id) ? { quyma: true } : {}) };
     }).filter((p) => p.has_warehouse);
 }
 

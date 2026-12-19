@@ -233,6 +233,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
   const [picker, setPicker] = useState(false);
   const [pay, setPay] = useState(false);
   const [ret, setRet] = useState(null); // null | { kind }
+  const [warnQuyma, setWarnQuyma] = useState(false); // quyma in the cart: tell the pourers first
   const [editQty, setEditQty] = useState(null);
   const [pickTick, setPickTick] = useState(0); // each pick on the left (focuses a box product's dona field)
   const [qtyDraft, setQtyDraft] = useState(''); // what is typed in the cart's quantity field
@@ -283,6 +284,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
   const lines = cart.filter((c) => P[c.productId]).map((c) => ({ ...c, p: P[c.productId], unit: priceOf(c), sum: r2(c.qty * priceOf(c)) }));
   const total = r2(lines.reduce((a, l) => a + l.sum, 0));
   const count = lines.reduce((a, l) => a + l.qty, 0);
+  const quyma = lines.filter((l) => l.p.quyma);
   const add = (p) => {
     if (p.price == null) { notify('Narx yo\'q', `"${p.name}" uchun narx belgilanmagan (Savdo → Narxlar)`); return; }
     const inCart = cart.find((x) => x.productId === p.id);
@@ -435,7 +437,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
         <View style={{ flexDirection: 'row', gap: 10 }}>
           {api.can('sales.pos_return') && editing?.type !== 'sale' && <Btn title={editing ? 'Qaytarish (tahrir)' : 'Qaytarish'} kind={api.can('sales.pos') && !editing ? 'ghost' : undefined} style={{ flex: 1 }} disabled={!lines.length || busy}
             onPress={() => setRet({ kind: editing?.kind ?? null })} />}
-          {api.can('sales.pos') && editing?.type !== 'return' && <Btn title={editing ? 'Sotish (tahrir)' : 'Sotish'} style={{ flex: 1 }} disabled={!lines.length || busy} onPress={() => setPay(true)} />}
+          {api.can('sales.pos') && editing?.type !== 'return' && <Btn title={editing ? 'Sotish (tahrir)' : 'Sotish'} style={{ flex: 1 }} disabled={!lines.length || busy} onPress={() => (quyma.length ? setWarnQuyma(true) : setPay(true))} />}
         </View>
       </View>
     </View>
@@ -460,6 +462,19 @@ export function Pos({ onDone, preset, onPresetUsed }) {
         </Pressable>
       )}
       <CustomerPicker visible={picker} onClose={() => setPicker(false)} onPick={(p) => { choosePerson(p); setPicker(false); }} />
+      {/* quyma is what the pourers are working with: the seller is told before the payment */}
+      <Modal visible={warnQuyma} transparent animationType="fade" onRequestClose={() => setWarnQuyma(false)}>
+        <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={() => setWarnQuyma(false)} />
+        <View style={{ position: 'absolute', top: '22%', left: wide ? '25%' : 16, right: wide ? '25%' : 16, backgroundColor: C.card, borderRadius: 16, padding: 18, gap: 12, borderWidth: 2, borderColor: C.warn }}>
+          <Text style={[s.h2, { color: C.warn }]}>⚠ Quyish bosqichidagi mahsulotdan sotyapsiz</Text>
+          <Text style={[s.text, { fontSize: 18 }]}>Quyuvchilarni bu haqida ogohlantiring!</Text>
+          {quyma.map((l) => <View key={l.productId} style={{ flexDirection: 'row', gap: 8 }}><Text style={[s.text, { flex: 1 }]}>{l.p.name}</Text><Text style={[s.text, { fontWeight: '800' }]}>{fmtQty(l.qty)} {l.p.unit}</Text></View>)}
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Btn title="Orqaga" kind="ghost" style={{ flex: 1 }} onPress={() => setWarnQuyma(false)} />
+            <Btn title="Tushundim, davom etish" style={{ flex: 1.6 }} onPress={() => { setWarnQuyma(false); setPay(true); }} />
+          </View>
+        </View>
+      </Modal>
       <PayModal visible={pay} title="Yakunlash — sotuv" total={total} allowDebt={!!person} busy={busy} onClose={() => setPay(false)}
         onFinish={(ls) => finish('sale', { payments: ls }, 'Sotuv')} />
       {/* return: first Toza / Muddati o'tgan; with a customer off the balance, else paid back */}

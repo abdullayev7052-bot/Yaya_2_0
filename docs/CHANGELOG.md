@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Kassa: quyma sotilganda ogohlantirish, 2026-12-20
+- Savatda quyuvchilar / qadoqlovchilar ishlatadigan quyma (Quyish yoki Qadoqlash tarkibidagi yarim tayyor mahsulot) bo'lsa, "Sotish" bosilganda to'lovdan oldin ogohlantirish chiqadi: "Quyish bosqichidagi mahsulotdan sotyapsiz. Quyuvchilarni bu haqida ogohlantiring!", mahsulot va miqdori bilan. Sotuvni to'xtatmaydi; qaytarishda chiqmaydi. Desktopga push bilan, telefonga keyingi Yaya 2.0 APK bilan kiradi.
+
 ## Yaya Agent: marshrutda tasdiqlanmagan buyurtmalar, 2026-12-19
 - **Marshrut** tanlangan kunning tasdiqlanmagan buyurtmalarini ham "Tasdiqlanmagan" holati bilan ko'rsatadi; bosilsa buyurtma ochiladi, tashrif esa faqat tasdiqlangach boshlanadi. Kalendarda shu kunlar ham belgilanadi, Asosiyda soni alohida yoziladi. APK'ga keyingi build bilan kiradi.
 
