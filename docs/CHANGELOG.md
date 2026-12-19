@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Agent ruxsati: buyurtma sanasini avvalroqqa o'zgartirish, 2026-12-19
+- Panel → Agent → Agent ruxsatlari → Buyurtma: yangi ruxsat (vaqtincha, standart o'chiq). Yoqilsa, agent ertaga yoki indinga ham buyurtma yozadi; bugunga yozib bo'lmaydi.
+- Yaya Agent ilovasida sana tanlash keyingi APK bilan; brauzerdagi `/agent/` da darhol.
+
 ## Do'konlar importi: telefon, 2026-12-19
 - Tekshiruv jadvalida telefon qanday saqlanishi ko'rinadi (901234567 → +998901234567); 9 xonali bo'lmasa "DIQQAT" chiqadi.
 - Tuzatildi: havola bo'lib qolgan formatli katakdagi telefon yo'qolib qolardi.

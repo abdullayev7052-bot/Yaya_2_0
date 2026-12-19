@@ -7,7 +7,8 @@
 // - one active order per shop and delivery date (saving again replaces its lines);
 // - the shop's next visit becomes the date of its latest active future order;
 // - an agent orders only for their own shops, for the standard day (next_order_days
-//   ahead); with the permission a later day, never an earlier one. A written order is
+//   ahead); with the permissions a later day (order_date) or an earlier one, from
+//   tomorrow on (order_early, 2026-12-19, for the time being). A written order is
 //   changed or cancelled (with the permission) only until the lock (order_lock_hours
 //   before the start of the production day); leaders may still change it after that;
 // - Tasdiqlash (2026-12-17): the storekeeper / leader confirms orders once the goods are
@@ -109,7 +110,11 @@ export function saveOrder(db, input, by) {
     }
     if (!cur || cur.delivery_date !== day) {
       const std = addDays(by.visit?.day ?? localDay(madeAt(b.at)), s.next_order_days);
-      if (day < std) fail(`Buyurtma sanasi ${std} dan oldin bo'lmaydi (standart ${s.next_order_days} kun)`);
+      if (day < std) {
+        if (!rules.order_early) fail(`Buyurtma sanasi ${std} dan oldin bo'lmaydi (standart ${s.next_order_days} kun)`);
+        // "today" is the day it was written, also when it is sent later
+        if (day <= localDay(by.visit ? Date.parse(by.visit.at) : madeAt(b.at))) fail("Bugunga buyurtma yozib bo'lmaydi, eng erta sana ertaga");
+      }
       if (day > std && !rules.order_date) fail(`Buyurtma sanasini o'zgartirishga ruxsatingiz yo'q — standart sana ${std}`);
     }
   } else if (b.confirm || cur?.confirmed_at) {
@@ -283,7 +288,7 @@ export function agentBoard(db, userId) {
   const ad = agentDay(db, userId);
   const rules = agentSettings(db, userId);
   return {
-    today, settings: s, defaultDate: addDays(today, s.next_order_days), minDate: addDays(today, s.next_order_days), products,
+    today, settings: s, defaultDate: addDays(today, s.next_order_days), minDate: addDays(today, rules.perms.order_early ? 1 : s.next_order_days), products,
     perms: rules.perms, return_limit_off: rules.return_limit_off, open_visits: ad.open_visits,
     vehicle: ad.vehicle, skipReasons: ad.skipReasons, cash: ad.cash, returns: ad.returns, handovers: ad.handovers, crates: ad.crates,
     shops: shops.map((x) => ({ ...x, orders: open.filter((o) => o.customer_id === x.id),

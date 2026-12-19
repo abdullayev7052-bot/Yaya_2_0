@@ -596,7 +596,14 @@ test('the order date: the standard day, later only with the permission, earlier 
   const put = (day, qty = 5, uuid = undefined) => call(app, 'PUT', '/api/erp/sales/orders', TA, { uuid, customerId: shops[0], deliveryDate: day, lines: [{ productId: p[0], qty }] });
   await bad(put(plusDays(today, 2)), /oldin bo'lmaydi/);
   await bad(put(plusDays(today, 5)), /ruxsatingiz yo'q/);
-  await perms({ order_date: true });
+  // earlier: from tomorrow up to the standard day, never today; it opens no later day
+  await perms({ order_early: true });
+  await bad(put(today), /Bugunga buyurtma yozib bo'lmaydi/);
+  await bad(put(plusDays(today, 5)), /ruxsatingiz yo'q/);
+  const early = async (n, shop) => (await ok(call(app, 'PUT', '/api/erp/sales/orders', TA, { customerId: shop, deliveryDate: plusDays(today, n), lines: [{ productId: p[0], qty: 1 }] }), `+${n}`)).delivery_date;
+  assert.deepEqual([await early(1, shops[2]), await early(2, shops[2])], [plusDays(today, 1), plusDays(today, 2)]);
+  await perms({ order_early: false, order_date: true });
+  await bad(put(plusDays(today, 1)), /oldin bo'lmaydi/);
   const o = await ok(put(plusDays(today, 5)), 'later');
   assert.equal(o.lock_at, `${plusDays(today, 3)} 22:00`);
   await perms({ order_edit: false, order_cancel: false });

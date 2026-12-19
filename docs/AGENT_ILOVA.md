@@ -107,7 +107,7 @@ Oddiy yo'l boshlanish davri uchun; keyin har agentga alohida ruxsatdan o'chirila
 Savat faqat son: narxi yo'q, hech qanday summa va balansga kirmaydi. Yuklama va qaytarishda soni majburiy (0 bo'lishi mumkin), mahsulot bilan birga bitta tugmada qabul qilinadi. Agentdagi savat = qabul qilingan yuklamalar − qabul qilingan qaytarishlar; qo'lda tuzatilmaydi. Yo'qolgan savat ham qaytarishda yoziladi, keyin kompaniya Savatlar bo'limida hisobdan chiqaradi.
 
 ### Muddatlar
-- Buyurtma sanasi: standart 3 kun (umumiy sozlama). Ruxsati bor agent faqat **keyinroqqa** o'tkazadi, oldinroqqa hech qachon.
+- Buyurtma sanasi: standart 3 kun (umumiy sozlama). "Keyinroqqa o'tkazish" ruxsati bor agent keyingi kunlarga, "Avvalroqqa o'zgartirish" (vaqtincha, 2026-12-19) ruxsati bori **ertadan** boshlab standart kungacha yozadi. Bugunga hech qachon.
 - Yetkazish kuni D bo'lsa, yozilgan buyurtmani o'zgartirish va bekor qilish **D−2 kuni 22:00 gacha** (`order_lock_hours` = 2).
 - Yakunlangan amalni bekor qilish: ruxsati bor agent mol omborga qaytarilguncha; keyin faqat rahbar. Mol agent mashinasiga,
   pul kassasidan qaytadi; omborga yoki kassaga topshirilgani o'sha yerdan olinadi.
@@ -115,7 +115,7 @@ Savat faqat son: narxi yo'q, hech qanday summa va balansga kirmaydi. Yuklama va 
 ### Agent ruxsatlari (xodimlardan alohida, har agentga)
 Standart yoqiq: oddiy sotuv / qaytarish / buyurtma / to'lov; buyurtmani o'zgartirish; buyurtmani bekor qilish;
 yangi do'kon qo'shish; do'kon nomi, telefoni va egasi; do'kon manzili va joylashuvi; do'kon narxlari (o'z standart narxi ham).
-Standart o'chiq: buyurtma sanasini keyinroqqa o'tkazish; tashrifni, sotuvni, qaytarishni, to'lovni bekor qilish.
+Standart o'chiq: buyurtma sanasini keyinroqqa o'tkazish; avvalroqqa o'zgartirish; tashrifni, sotuvni, qaytarishni, to'lovni bekor qilish.
 
 ### Agent do'konlari (2026-12-18)
 - Agent yangi do'kon qo'shadi: nomi va telefoni shart, do'kon darhol o'ziniki bo'ladi. Keyin nomi, egasining ismi, telefon (+998 90 123 45 67 ko'rinishida, bosilsa qo'ng'iroq ochiladi), manzil, hudud va joylashuvni o'zgartiradi.

@@ -1070,7 +1070,7 @@ views.unvisited = async (v) => {
 };
 
 // ------------------------------------------------------------------ Agent: per-agent rules
-const RULE_GROUPS = [['Marshrutdan tashqari amallar', ['sale', 'return', 'order', 'payment']], ['Buyurtma', ['order_date', 'order_edit', 'order_cancel']],
+const RULE_GROUPS = [['Marshrutdan tashqari amallar', ['sale', 'return', 'order', 'payment']], ['Buyurtma', ['order_date', 'order_early', 'order_edit', 'order_cancel']],
   ['Pul', ['expense', 'profit_take']],
   ['Bekor qilish (mahsulot omborga qaytarilguncha)', ['visit_cancel', 'sale_cancel', 'return_cancel', 'payment_cancel']],
   ["Do'konlar", ['shop_add', 'shop_phone', 'shop_place', 'shop_price']]];

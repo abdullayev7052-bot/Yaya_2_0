@@ -117,13 +117,20 @@ export function Return({ shopId }) {
 
 // ---------------------------------------------------------------- order
 const fromLines = (o) => Object.fromEntries((o?.lines ?? []).map((l) => [l.product_id, l.qty]));
-function OrderForm({ shop, head, day, setDay, min, canMove, q, setQ, label, save, copy, title, disabled }) {
+// The days an order may be moved to: later than the standard day with order_date, earlier (from
+// tomorrow on) with order_early; `keep` is the date an order being changed already has.
+function orderDays(st, std, keep) {
+  const lo = st.perms.order_early ? [addDays(st.today, 1), std].sort()[0] : std;
+  return { min: keep ? [keep, lo].sort()[0] : lo, max: st.perms.order_date ? undefined : keep ? [keep, std].sort()[1] : std,
+    may: !!(st.perms.order_date || st.perms.order_early), ok: (d) => d === keep || (d >= lo && (st.perms.order_date || d <= std)) };
+}
+function OrderForm({ shop, head, day, setDay, min, max, canMove, q, setQ, label, save, copy, title, disabled }) {
   const st = useAgent(); const [find, setFind] = useState('');
   const list = st.products.filter((p) => (shop ? priceOf(shop, p.id) != null : true) || q[p.id]);
   return (
     <Screen title={title} foot={<><Total icon="checklist" label={label} qty={count(q)} sum={sumOf(toLines(q, shop))} /><Btn label="Buyurtmani saqlash" icon="check" disabled={disabled} onPress={save} /></>}>
       {head}
-      <DayBar value={day} min={min} locked={!canMove} title="Yetkazish sanasi" onChange={setDay} />
+      <DayBar value={day} min={min} max={max} locked={!canMove} title="Yetkazish sanasi" onChange={setDay} />
       {copy}
       {list.length > 7 ? <Search value={find} onChange={setFind} placeholder="Mahsulot qidirish" /> : null}
       {list.filter((p) => found(p.name, find)).map((p) => <ProductInput key={p.id} product={p} value={q[p.id] ?? null} disabled={disabled} onChange={(n) => setQ({ ...q, [p.id]: n })} sub={shop ? som(priceOf(shop, p.id)) : null} />)}
@@ -135,7 +142,7 @@ export function VisitOrder({ shopId, day }) {
   const shop = st.shop(shopId); const d = draftOf(st, shopId, day); const key = draftKey(shopId, day);
   const days = st.settings.next_order_days ?? 3;
   const std = [addDays(day, days), addDays(st.today, 1)].sort().pop();
-  const ready = nextOrderOf(shop, day);
+  const ready = nextOrderOf(shop, day); const can = orderDays(st, std);
   const [when, setWhen] = useState(() => d.order?.day ?? ready?.delivery_date ?? std);
   const [q, setQ] = useState(() => d.order?.q ?? fromLines(ready));
   const today = shop?.orders.find((o) => o.delivery_date === day);
@@ -146,7 +153,7 @@ export function VisitOrder({ shopId, day }) {
     toast(`Buyurtma yozildi: ${dm(when)}`); nav.back();
   };
   return (
-    <OrderForm title="Buyurtma" shop={shop} day={when} setDay={setWhen} min={std} canMove={!!st.perms.order_date && !closed} q={q} setQ={setQ} label="Keyingi buyurtma" save={save} disabled={closed}
+    <OrderForm title="Buyurtma" shop={shop} day={when} setDay={setWhen} min={can.min} max={can.max} canMove={can.may && !closed} q={q} setQ={setQ} label="Keyingi buyurtma" save={save} disabled={closed}
       head={closed ? <Warn tone="ok" icon="check" text={`Keyingi buyurtma bor: ${dayName(ready.delivery_date)}. Uni endi o'zgartirib bo'lmaydi.`} /> : <Muted>Keyingi tashrif uchun buyurtma. Usiz tashrif yakunlanmaydi.</Muted>}
       copy={today && !closed ? <Btn kind="ghost" icon="copy" label="Bugungi buyurtmani qo'yish" onPress={() => setQ(fromLines(today))} /> : null} />
   );
@@ -155,7 +162,7 @@ export function Order({ shopId, order }) {
   const st = useAgent(); const nav = useNav();
   const [sid, setSid] = useState(shopId ?? null);
   const shop = sid == null ? null : st.shop(sid);
-  const std = addDays(st.today, st.settings.next_order_days ?? 3);
+  const std = addDays(st.today, st.settings.next_order_days ?? 3); const can = orderDays(st, std, order?.delivery_date);
   const [day, setDay] = useState(order?.delivery_date ?? std);
   const cur = order ?? shop?.orders.find((o) => o.delivery_date === day && o.status === 'new') ?? null;
   const [mine, setMine] = useState(null); // typed by hand; else what the order of that day holds
@@ -168,7 +175,7 @@ export function Order({ shopId, order }) {
     toast(`Buyurtma yozildi: ${dm(day)}`); nav.back();
   };
   return (
-    <OrderForm title={order ? "Buyurtmani o'zgartirish" : 'Buyurtma'} shop={shop} day={day} setDay={(d) => setDay(d < std && d !== order?.delivery_date ? std : d)} min={order ? [order.delivery_date, std].sort()[0] : std} canMove={!!st.perms.order_date && !closed} q={q} setQ={setMine} label="Jami buyurtma" save={save} disabled={closed}
+    <OrderForm title={order ? "Buyurtmani o'zgartirish" : 'Buyurtma'} shop={shop} day={day} setDay={(d) => setDay(can.ok(d) ? d : std)} min={can.min} max={can.max} canMove={can.may && !closed} q={q} setQ={setMine} label="Jami buyurtma" save={save} disabled={closed}
       head={<>
         {order ? <Row left={<ShopPhoto shop={shop} size={40} />} label={raw(shop?.name)} /> : <ShopRow shop={shop} onPick={(id) => { setSid(id); setMine(null); }} />}
         {cur ? <Warn icon="clock" text={closed ? (cur.confirmed ? 'Bu kungi buyurtma tasdiqlangan. Endi uni ombor yoki rahbar o\'zgartiradi.' : "Bu kungi buyurtmani o'zgartirish muddati o'tgan yoki ruxsat yo'q.") : `Shu kunga buyurtma bor, o'zgartiryapsiz${cur.lock_at ? `. ${dm(cur.lock_at.slice(0, 10))} soat ${cur.lock_at.slice(11, 16)} gacha mumkin` : ''}`} /> : null}
