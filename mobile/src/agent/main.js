@@ -21,7 +21,7 @@ export const ordered = (list, mine) => (mine && mine.length === list.length && l
 const TABS = ['home', 'route', 'shops', 'trade', 'kassa', 'me'];
 export function Home() {
   const st = useAgent(); const nav = useNav();
-  const route = routeOf(st, st.today); const late = lateOf(st);
+  const all = routeOf(st, st.today); const route = all.filter((x) => x.state !== 'waiting'); const unsure = all.length - route.length; const late = lateOf(st);
   const waiting = st.loads.filter((l) => l.status === 'sent').length;
   if (!st.hasData) return <Screen title="Asosiy" back={false}><Empty icon="cloud-upload" text={st.net.online ? (st.net.error ?? "Ma'lumotlar yuklanmoqda…") : "Internet yo'q. Birinchi marta ochilganda internet kerak."} /></Screen>;
   const go = (k) => (TABS.includes(k) ? nav.tab(k) : nav.go(k));
@@ -37,20 +37,20 @@ export function Home() {
         <Figure label={st.owe < 0 ? 'Balans (haqim)' : 'Balans (qarzim)'} value={som(Math.abs(st.owe))} onPress={() => nav.tab('me')} />
       </Grid>
       <Grid>{ordered(TILES, settings().tiles).map(([k, l, i]) => <Tile key={k} label={l} icon={i} badge={k === 'load' ? waiting || null : null} onPress={() => go(k)} />)}</Grid>
-      <Row icon="route" label="Bugungi marshrut" sub={route.length ? `${route.length} ta do'kon · ${route.filter((x) => x.state !== 'open').length} tasi yopildi` : "Bugunga tashrif yo'q"} onPress={() => nav.tab('route')} />
+      <Row icon="route" label="Bugungi marshrut" sub={`${route.length ? `${route.length} ta do'kon · ${route.filter((x) => x.state !== 'open').length} tasi yopildi` : "Bugunga tashrif yo'q"}${unsure ? ` · ${unsure} ta tasdiqlanmagan` : ''}`} onPress={() => nav.tab('route')} />
       {late.length ? <Warn text={`Oldingi kundan ${late.length} ta tashrif ochiq`} onPress={() => nav.tab('route')} /> : null}
     </Screen>
   );
 }
 
 // ---------------------------------------------------------------- Marshrut
-const STATE = { done: ['Yakunlandi', 'ok'], skipped: ['Borilmadi', 'err'], planned: ['Rejada', 'info'], open: ['Kutmoqda', 'mute'], draft: ['Qoralama', 'warn'] };
+const STATE = { done: ['Yakunlandi', 'ok'], skipped: ['Borilmadi', 'err'], planned: ['Rejada', 'info'], open: ['Kutmoqda', 'mute'], waiting: ['Tasdiqlanmagan', 'warn'], draft: ['Qoralama', 'warn'] };
 function Stop({ x, me, st, nav }) {
   const d = st.drafts[draftKey(x.shop.id, x.day)];
   const state = x.state === 'open' && d?.on ? 'draft' : x.state;
   const m = distanceM(me, x.shop);
   return (
-    <Pressable onPress={() => nav.go('visit', { shopId: x.shop.id, day: x.day })} style={({ pressed }) => [box, { padding: 10, gap: 12, flexDirection: 'row', alignItems: 'center' }, pressed && { opacity: 0.65 }]}>
+    <Pressable onPress={() => (x.state === 'waiting' ? nav.go('order', { shopId: x.shop.id, order: x.order }) : nav.go('visit', { shopId: x.shop.id, day: x.day }))} style={({ pressed }) => [box, { padding: 10, gap: 12, flexDirection: 'row', alignItems: 'center' }, pressed && { opacity: 0.65 }]}>
       <ShopPhoto shop={x.shop} size={52} />
       <View style={{ flex: 1, gap: 2 }}>
         <Tx bold="700" size={16}>{raw(x.shop.name)}</Tx>
@@ -69,10 +69,11 @@ export function Route({ day: first }) {
   const [day, setDay] = useState(first ?? st.today); const [q, setQ] = useState('');
   useEffect(() => { startLocation(); }, []);
   const d = day < st.today ? st.today : day;
-  const marks = new Set(st.shops.flatMap((s) => s.orders.filter((o) => o.confirmed).map((o) => o.delivery_date)));
-  // not visited yet first, then by the distance from here
+  const marks = new Set(st.shops.flatMap((s) => s.orders.filter((o) => o.confirmed || o.status === 'new').map((o) => o.delivery_date)));
+  // not visited yet first, then the not confirmed, then the closed; each by the distance from here
+  const rank = (x) => ({ waiting: 1, done: 2, skipped: 2 })[x.state] ?? 0;
   const list = routeOf(st, d).filter((x) => found(`${x.shop.name} ${x.shop.address ?? ''}`, q))
-    .map((x) => ({ ...x, m: distanceM(me, x.shop) ?? 1e12 })).sort((a, b) => Number(['done', 'skipped'].includes(a.state)) - Number(['done', 'skipped'].includes(b.state)) || a.m - b.m || a.shop.name.localeCompare(b.shop.name));
+    .map((x) => ({ ...x, m: distanceM(me, x.shop) ?? 1e12 })).sort((a, b) => rank(a) - rank(b) || a.m - b.m || a.shop.name.localeCompare(b.shop.name));
   const late = d === st.today ? lateOf(st) : [];
   return (
     <Screen title="Marshrut" back={false}>
@@ -80,7 +81,7 @@ export function Route({ day: first }) {
       {late.length ? <><Warn text="Oldingi kundan yopilmagan tashrif bor. Uni yakunlang yoki bekor qiling." />{late.map((x) => <View key={`l${x.shop.id}${x.day}`} style={{ gap: 4 }}><Muted>{dayName(x.day)}</Muted><Stop x={x} me={me} st={st} nav={nav} /></View>)}<Title>Bugun</Title></> : null}
       <Search value={q} onChange={setQ} placeholder="Do'kon qidirish" />
       {list.map((x) => <Stop key={x.shop.id} x={x} me={me} st={st} nav={nav} />)}
-      {!list.length ? <Empty icon="route" text={q ? 'Topilmadi' : "Bu kunga tasdiqlangan buyurtma yo'q"} /> : null}
+      {!list.length ? <Empty icon="route" text={q ? 'Topilmadi' : "Bu kunga buyurtma yo'q"} /> : null}
     </Screen>
   );
 }
@@ -94,7 +95,7 @@ export function wayTo(shop) {
 export function Visit({ shopId, day }) {
   const st = useAgent(); const nav = useNav();
   const shop = st.shop(shopId);
-  const stop = shop ? [...lateOf(st), ...routeOf(st, day)].find((x) => x.shop.id === shop.id && x.day === day) : null;
+  const stop = shop ? [...lateOf(st), ...routeOf(st, day)].find((x) => x.shop.id === shop.id && x.day === day && x.state !== 'waiting') : null;
   if (!shop || !stop) return <Screen title="Tashrif"><Empty icon="route" text="Bu tashrif endi ro'yxatda yo'q" /></Screen>;
   const key = draftKey(shopId, day); const d = draftOf(st, shopId, day);
   const open = stop.state === 'open'; const on = open && !!d.on;

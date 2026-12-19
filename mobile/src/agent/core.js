@@ -255,13 +255,16 @@ export function useAgent() {
 }
 
 // ---------------------------------------------------------------- what the screens ask
-// The route of a day: the confirmed orders of that very date and how each visit went.
+// The route of a day: the orders of that very date and how each visit went. An order the company
+// has not confirmed yet is only shown ('waiting'): there is no visit to make for it.
 export function routeOf(st, day) {
   const out = [];
   for (const s of st.shops) {
     const list = s.orders.filter((x) => x.delivery_date === day);
     const o = list.find(isOpen) ?? list.find((x) => ['delivered', 'partial'].includes(x.status)) ?? null;
     const v = s.visit && s.visit.day === day && !(o && isOpen(o)) ? s.visit : null;
+    const wait = !v && !o && list.find((x) => x.status === 'new' && !x.confirmed);
+    if (wait) { out.push({ shop: s, order: wait, day, state: 'waiting', reason: null }); continue; }
     if (!v && !o) continue;
     out.push({ shop: s, order: o, day, state: v?.status === 'skipped' ? 'skipped' : v || !isOpen(o) ? 'done' : day > st.today ? 'planned' : 'open', reason: v?.skip_reason ?? null });
   }

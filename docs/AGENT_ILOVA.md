@@ -74,6 +74,7 @@ Oddiy yo'l boshlanish davri uchun; keyin har agentga alohida ruxsatdan o'chirila
 
 ### Marshrut va tashrif
 - **Buyurtma = tashrif.** Buyurtma yozilgan sana marshrutga o'zi tushadi. Ro'yxat eng yaqin do'kondan boshlanadi.
+- **Tasdiqlanmagan buyurtma** ham o'z kunida ko'rinadi, "Tasdiqlanmagan" holati bilan. Unga tashrif boshlanmaydi: bosilsa buyurtmaning o'zi ochiladi. Kompaniya tasdiqlagach oddiy tashrifga aylanadi.
 - "Keldim" bosilmaguncha sotuv, qaytarish va to'lov yopiq. Hozircha istalgan joydan bosiladi.
 - **Keyingi tashrif buyurtmasi yozilmaguncha tashrif yakunlanmaydi ham, bekor qilinmaydi ham.** Bugungi buyurtmani
   maydonlarga bir bosishda qo'yish tugmasi bor.
