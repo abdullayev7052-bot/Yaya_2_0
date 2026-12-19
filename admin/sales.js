@@ -1070,7 +1070,7 @@ views.unvisited = async (v) => {
 };
 
 // ------------------------------------------------------------------ Agent: per-agent rules
-const RULE_GROUPS = [['Marshrutdan tashqari amallar', ['sale', 'return', 'order', 'payment']], ['Buyurtma', ['order_date', 'order_early', 'order_edit', 'order_cancel']],
+const RULE_GROUPS = [['Marshrutdan tashqari amallar', ['sale', 'return', 'order', 'payment']], ['Buyurtma', ['order_date', 'order_early', 'order_edit', 'order_cancel', 'suggest_min', 'suggest_max']],
   ['Pul', ['expense', 'profit_take']],
   ['Bekor qilish (mahsulot omborga qaytarilguncha)', ['visit_cancel', 'sale_cancel', 'return_cancel', 'payment_cancel']],
   ["Do'konlar", ['shop_add', 'shop_phone', 'shop_place', 'shop_price']]];
@@ -1125,6 +1125,7 @@ views['sales-settings'] = async (v) => {
         ? `<label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="${k}" ${s.values[k] ? 'checked' : ''} ${manage ? '' : 'disabled'}> ${esc(d.label)}</label>`
         : `<label>${esc(d.label)}<input type="number" name="${k}" min="${d.min}" max="${d.max}" step="1" value="${s.values[k]}" ${manage ? '' : 'disabled'}></label>`)).join('')}
         <p class="muted" style="grid-column:1/-1">Masalan: "Reja yetkazishdan 1 kun oldin" — 3-dekabrga yozilgan buyurtmalar 2-dekabr ishlab chiqarish rejasiga tushadi.
+          <b>Buyurtma tavsiyasi</b>: do'konning oxirgi tashriflaridagi o'rtacha sotuvdan oxirgi qaytarish ayriladi. Agentga majburiy qilish: <a href="#agent-perms">Agent ruxsatlari</a>.
           "2 soat oldingacha" — ishlab chiqarish kuni 00:00 dan 2 soat oldin, ya'ni oldingi kun soat 22:00 gacha buyurtmani o'zgartirish mumkin.
 </p>
         ${manage ? '<div><button>Saqlash</button></div>' : ''}</form></div>

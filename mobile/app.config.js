@@ -19,7 +19,10 @@ const agentApp = (config) => {
   return {
     ...config, name: 'Yaya Agent', slug: 'yaya-agent', version: a.version,
     ios: { ...config.ios, bundleIdentifier: 'uz.yaya2.agent', infoPlist: { NSLocationWhenInUseUsageDescription: here } },
-    android: { ...config.android, package: 'uz.yaya2.agent', versionCode: a.versionCode },
+    android: { ...config.android, package: 'uz.yaya2.agent', versionCode: a.versionCode,
+      adaptiveIcon: { foregroundImage: './assets/agent-foreground.png', backgroundColor: '#000000' } },
+    // its own logo (black and gold), whatever the admin panel's logo is
+    icon: './assets/agent-icon.png', web: { ...config.web, favicon: './assets/agent-logo.png' },
     plugins: [
       ...config.plugins.filter((p) => ![].concat(p)[0].match(/expo-location|local-authentication/)),
       ['expo-location', { locationWhenInUsePermission: here, isAndroidBackgroundLocationEnabled: false }],
@@ -31,6 +34,7 @@ const agentApp = (config) => {
 
 export default ({ config: yaya }) => {
   const config = process.env.EXPO_PUBLIC_VARIANT === 'agent' ? agentApp(yaya) : yaya;
+  if (process.env.EXPO_PUBLIC_VARIANT === 'agent') return { ...config, extra: { ...config.extra, apiUrl: process.env.YAYA_API_URL || DEFAULT_API_URL } };
   const branded = existsSync(BRAND_ICON) && existsSync(BRAND_FG);
   return {
     ...config,

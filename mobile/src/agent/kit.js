@@ -33,13 +33,13 @@ export function Fig({ children, size = 20, width, color = C.text, style }) {
   const s = t(children); const z = Math.min(size * zoom(), width ? width / (Math.max(1, s.length) * 0.6) : 999);
   return <Text numberOfLines={1} style={[{ fontSize: z, lineHeight: z * 1.25, fontWeight: '800', color }, style]}>{s}</Text>;
 }
-const useWidth = () => Math.min(useWindowDimensions().width, 560) - 24;
+export const useWidth = () => Math.min(useWindowDimensions().width, 560) - 24;
 
 export const box = { backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14 };
 const down = ({ pressed }) => (pressed ? { opacity: 0.65 } : null);
 
 export function Grid({ children }) { return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{children}</View>; }
-const half = (w) => (w - 8) / 2;
+export const half = (w) => (w - 8) / 2;
 
 export function Figure({ label, value, unit, onPress, wide, color, icon }) {
   const w = useWidth(); const mine = wide ? w : half(w);
@@ -132,7 +132,10 @@ export function Field({ label, value, onChange, icon, fmt, placeholder, disabled
 }
 
 // A product with a number to write. max: never more than that. fmt 'sum' = a price.
-export function ProductInput({ product, sub, value, onChange, max, hint, fmt, icon = 'milk', disabled, strike }) {
+// view: 'row' | 'compact' (small, no photo) | 'grid' (two in a row, big photo) | 'step' (− number +).
+// suggest: the pale number; what is typed is green when equal, blue when more, orange when less (apart for colour-blind eyes, too).
+export function ProductInput({ product, sub, value, onChange, max, hint, fmt, icon = 'milk', disabled, strike, view = 'row', suggest }) {
+  const wide = useWidth();
   const unit = product.unit ?? 'dona';
   const whole = unit === 'dona' || fmt === 'sum';
   const [text, setText] = useState(null); // while typing "1," is kept as typed
@@ -148,6 +151,46 @@ export function ProductInput({ product, sub, value, onChange, max, hint, fmt, ic
   };
   const on = value !== null && value !== undefined && value !== '' && (fmt === 'sum' || value > 0);
   const z = 1 + (zoom() - 1) * 0.6;
+  if (hint == null && suggest != null) hint = suggest;
+  const ink = !on || suggest == null ? C.text : Math.abs(value - suggest) < 0.0005 ? C.ok : value > suggest ? C.more : C.less;
+  const input = (style) => (
+    <TextInput value={show} onChangeText={set} onBlur={() => setText(null)} editable={!disabled} selectTextOnFocus placeholder={hint != null ? num(hint) : '0'} placeholderTextColor={C.placeholder}
+      keyboardType={whole ? 'number-pad' : 'decimal-pad'} accessibilityLabel={product.name} maxLength={12}
+      style={[{ borderRadius: 10, borderWidth: 1.5, borderColor: on ? C.accent : C.line, backgroundColor: disabled ? C.bg : C.card, color: ink, textAlign: 'center', fontSize: 19 * z, height: 44 * z, fontWeight: '800', padding: 0, minWidth: 0 }, noOutline, style]} />
+  );
+  const step = (n) => {
+    const off = disabled || (n < 0 && !on);
+    return <Pressable disabled={off} accessibilityLabel={`${product.name}: ${n < 0 ? '−1' : '+1'}`} onPress={() => { const x = !on && suggest > 0 ? suggest : Math.max(0, Math.round(((value || 0) + n) * 1000) / 1000); if (max != null && x > max) { toast(`Ko'pi bilan ${num(max)} ${unitOf(unit)}`); return; } setText(null); onChange(x || null); }}
+      style={(p) => [{ width: 40 * z, height: 44 * z, borderRadius: 10, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center', opacity: off ? 0.35 : 1 }, down(p)]}><Icon n={n < 0 ? 'minus' : 'plus'} size={20} /></Pressable>;
+  };
+  const name = (size, lines) => <Tx bold="600" size={size} numberOfLines={lines} style={strike && { textDecorationLine: 'line-through', color: C.muted }}>{raw(product.name)}</Tx>;
+  if (view === 'grid') {
+    const w = half(wide);
+    return (
+      <View style={[box, { width: w, padding: 8, gap: 6 }, on && { borderColor: C.accent }]}>
+        <View style={{ alignItems: 'center' }}><Photo photo={product.photo} size={Math.min(w - 18, 130)} radius={10}><Icon n={icon} size={44} /></Photo></View>
+        <View style={{ flex: 1 }}>{name(14, 2)}{sub ? <Tx size={12} color={C.muted} grow={0.6}>{sub}</Tx> : null}</View>
+        <View style={{ flexDirection: 'row', gap: 4 }}>{step(-1)}{input({ flex: 1, width: 10 })}{step(1)}</View>
+      </View>
+    );
+  }
+  if (view === 'compact') {
+    return (
+      <View style={[box, { paddingVertical: 4, paddingLeft: 10, paddingRight: 6, gap: 8, flexDirection: 'row', alignItems: 'center', borderRadius: 10 }, on && { borderColor: C.accent }]}>
+        <View style={{ flex: 1 }}>{name(14, 1)}{sub ? <Tx size={11.5} color={C.muted} grow={0.6} numberOfLines={1}>{sub}</Tx> : null}</View>
+        {input({ width: 66 * z, height: 36 * z, fontSize: 17 * z })}
+      </View>
+    );
+  }
+  if (view === 'step') {
+    return (
+      <View style={[box, { padding: 8, gap: 8, flexDirection: 'row', alignItems: 'center' }, on && { borderColor: C.accent }]}>
+        <Photo photo={product.photo} size={40} radius={10}><Icon n={icon} /></Photo>
+        <View style={{ flex: 1 }}>{name(15)}{sub ? <Tx size={12.5} color={C.muted}>{sub}</Tx> : null}</View>
+        <View style={{ flexDirection: 'row', gap: 4 }}>{step(-1)}{input({ width: 58 * z })}{step(1)}</View>
+      </View>
+    );
+  }
   return (
     <View style={[box, { padding: 8, paddingRight: 10, gap: 10, flexDirection: 'row', alignItems: 'center' }, on && !fmt && { borderColor: C.accent }]}>
       <Photo photo={product.photo} size={44} radius={10}><Icon n={icon} /></Photo>
@@ -157,7 +200,7 @@ export function ProductInput({ product, sub, value, onChange, max, hint, fmt, ic
       </View>
       <TextInput value={show} onChangeText={set} onBlur={() => setText(null)} editable={!disabled} selectTextOnFocus placeholder={hint != null ? num(hint) : '0'} placeholderTextColor={C.placeholder}
         keyboardType={whole ? 'number-pad' : 'decimal-pad'} accessibilityLabel={product.name} maxLength={12}
-        style={[{ width: (fmt === 'sum' ? 92 : 74) * z, height: 44 * z, borderRadius: 10, borderWidth: 1.5, borderColor: on ? C.accent : C.line, backgroundColor: disabled ? C.bg : C.card, color: C.text, textAlign: 'center', fontSize: (fmt === 'sum' ? 16 : 19) * z, fontWeight: '800', padding: 0 }, noOutline]} />
+        style={[{ width: (fmt === 'sum' ? 92 : 74) * z, height: 44 * z, borderRadius: 10, borderWidth: 1.5, borderColor: on ? C.accent : C.line, backgroundColor: disabled ? C.bg : C.card, color: ink, textAlign: 'center', fontSize: (fmt === 'sum' ? 16 : 19) * z, fontWeight: '800', padding: 0 }, noOutline]} />
     </View>
   );
 }

@@ -18,7 +18,11 @@ export function Photo({ photo, size = 48, radius = 12, round = false, bg = C.acc
   return <View style={[box, style]}>{children}</View>;
 }
 
+// Yaya Agent has its own logo, kept in the app; Yaya 2.0 shows the one of the admin panel
+const AGENT_LOGO = process.env.EXPO_PUBLIC_VARIANT === 'agent' ? require('../assets/agent-logo.png') : null;
+export const ownLogo = !!AGENT_LOGO;
 export function Logo({ size = 48 }) {
+  if (AGENT_LOGO) return <Image source={AGENT_LOGO} style={{ width: size, height: size }} resizeMode="contain" accessibilityLabel="Logo" />;
   const b = getBrand();
   if (b.logo) return <Image source={{ uri: b.logo }} style={{ width: size, height: size }} resizeMode="contain" accessibilityLabel="Logo" />;
   return null;

@@ -31,10 +31,9 @@ export const SALES_SETTINGS = {
   orders_to_plan: { def: 1, min: 0, max: 1, label: 'Buyurtmalar ishlab chiqarish rejasiga aylansin' },
   plan_offset_days: { def: 1, min: 0, max: 7, label: 'Reja yetkazishdan necha kun oldin (kun)' },
   order_lock_hours: { def: 2, min: 0, max: 72, label: "Buyurtmani ishlab chiqarish kunidan necha soat oldingacha o'zgartirish mumkin" },
-  // the next order's suggestion: PAUSED by the user (2026-12-17) until its rule is thought over
-  // again — off and not shown in the settings (hidden)
-  suggest_on: { def: 0, min: 0, max: 1, hidden: true, label: 'Aqlli buyurtma tavsiyasi' },
-  suggest_visits: { def: 2, min: 1, max: 4, hidden: true, label: 'Tavsiya oxirgi nechta tashrif sotuvidan hisoblanadi (1–4)' },
+  // the next order's suggestion: pale numbers in the agent app; off until the panel switches it on
+  suggest_on: { def: 0, min: 0, max: 1, label: "Buyurtma tavsiyasi: agent buyurtma yozayotganda xira raqam bo'lib ko'rinsin" },
+  suggest_visits: { def: 2, min: 1, max: 4, label: 'Tavsiya oxirgi nechta tashrif sotuvidan hisoblanadi (1–4)' },
   // 80 mm receipts of a load (shops' and the agent's); off: no print buttons, nothing prints itself
   load_receipts: { def: 1, min: 0, max: 1, label: "Agentga yuklamada chek chiqarish" },
   // a shop an agent adds in the app: waits for the panel's word before it can be traded with
@@ -105,6 +104,9 @@ export const AGENT_RULES = {
   profit_take: { def: 1, label: "Foydani olish (o'z kassasidan)" },
   order_date: { def: 0, label: "Buyurtma sanasini keyinroqqa o'tkazish" },
   order_early: { def: 0, label: "Buyurtma sanasini avvalroqqa o'zgartirish (eng erta ertaga)" },
+  // both on = exactly the suggestion; they matter only while the suggestion is switched on
+  suggest_min: { def: 0, label: "Buyurtmani tavsiyadan kam yoza olmaydi" },
+  suggest_max: { def: 0, label: "Buyurtmani tavsiyadan ko'p yoza olmaydi" },
   order_edit: { def: 1, label: "Buyurtmani o'zgartirish (muddatigacha)" },
   order_cancel: { def: 1, label: 'Buyurtmani bekor qilish (muddatigacha)' },
   visit_cancel: { def: 0, label: 'Yakunlangan tashrifni bekor qilish' },

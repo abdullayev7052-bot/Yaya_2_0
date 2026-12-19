@@ -7,7 +7,7 @@ import { C } from '../ui';
 import { draftKey, enqueue, lateOf, nextOrderOf, openVisits, priceOf, r2, routeOf, saleMax, saveDraft, sumOf, useAgent } from './core';
 import { Badge, Btn, DayBar, Figure, Grid, HeadBtn, Icon, Muted, Row, Screen, Search, ShopPhoto, Table, Tile, Title, Tx, Warn, ask, askReason, box, choose, toast, useNav } from './kit';
 import { Empty, count, draftOf, toLines } from './forms';
-import { dayName, digits, dm, found, hm, num, raw, settings, som, unitOf } from './t';
+import { dayName, dayOf, digits, dm, found, hm, num, raw, settings, som, unitOf } from './t';
 
 export const call = (phone) => Linking.openURL(`tel:+${digits(phone).length === 9 ? '998' : ''}${digits(phone)}`).catch(() => toast("Qo'ng'iroq qilib bo'lmadi"));
 const red = (n) => (n > 0 ? C.err : C.text);
@@ -110,7 +110,7 @@ export function Visit({ shopId, day }) {
     if (!on && screen !== 'visitOrder') { toast('Avval "Keldim" ni bosing'); return; }
     nav.go(screen, { shopId, day });
   };
-  const nextOrder = () => (d.order ? { uuid: d.order.uuid, deliveryDate: d.order.day, lines: Object.entries(d.order.q).map(([id, qty]) => ({ productId: Number(id), qty, price: priceOf(shop, id) ?? undefined })) } : undefined);
+  const nextOrder = () => (d.order ? { uuid: d.order.uuid, deliveryDate: d.order.day, lines: Object.entries(d.order.q).map(([id, qty]) => ({ productId: Number(id), qty, price: priceOf(shop, id) ?? undefined, suggested: d.order.sug?.[id] })) } : undefined);
   const sentDay = day; // the visit belongs to the day of its order
   const push = (body, title, sum) => {
     enqueue({ kind: 'visit', title, sum, method: 'POST', path: '/visits', body: { customerId: shop.id, day: sentDay, nextOrder: nextOrder(), ...body }, undo: { key, draft: d } });
@@ -239,8 +239,10 @@ export function Car() {
 }
 
 // ---------------------------------------------------------------- Yuklama
+const loadInfo = (l) => ({ title: 'Yuklama', value: som(l.sum1), label: 'Jami, 1-narxda', lines: l.lines.map((x) => ({ product: x.product, unit: x.unit, qty: x.qty, price: x.price1 ?? x.price ?? null })),
+  rows: [['Raqami', `№${l.number}`], ['Yuborilgan', whenOf(l.created_at)], ['Holati', l.status === 'accepted' ? 'Qabul qilindi' : l.status === 'rejected' ? 'Rad etildi' : 'Bekor qilindi'], ['Savat', `${num(l.crates ?? 0)} ta`], l.reject_reason && ['Sababi', raw(l.reject_reason)]] });
 export function Load() {
-  const st = useAgent();
+  const st = useAgent(); const nav = useNav();
   const list = st.loads.filter((l) => l.status === 'sent');
   const done = st.loads.filter((l) => l.status !== 'sent');
   const yes = (l) => { enqueue({ kind: 'loadOk', title: `Yuklama №${l.number} qabul qilindi`, sum: l.sum1, method: 'POST', path: `/loads/${l.id}/accept`, ref: { id: l.id } }); toast("Mahsulot mashinaga o'tdi"); };
@@ -257,13 +259,15 @@ export function Load() {
         </View>
       ))}
       {!list.length ? <Empty icon="check" text="Kutayotgan yuklama yo'q" /> : null}
-      {done.length ? <Table title="Bugungi yuklamalar" head={['Yuklama', '1-narxda', 'Holati']} rows={done.map((l) => [{ t: `№${l.number}`, sub: `${num(l.total)} ta · ${num(l.crates ?? 0)} savat` }, som(l.sum1), l.status === 'accepted' ? { t: 'Qabul qilindi', color: C.ok } : { t: l.status === 'rejected' ? 'Rad etildi' : 'Bekor qilindi', color: C.err }])} /> : null}
+      {done.length ? <Table title="Bugungi yuklamalar" head={['Yuklama', '1-narxda', 'Holati']} onRow={(i) => nav.go('info', loadInfo(done[i]))} rows={done.map((l) => [{ t: `№${l.number}`, sub: `${num(l.total)} ta · ${num(l.crates ?? 0)} savat` }, som(l.sum1), l.status === 'accepted' ? { t: 'Qabul qilindi', color: C.ok } : { t: l.status === 'rejected' ? 'Rad etildi' : 'Bekor qilindi', color: C.err }])} /> : null}
     </Screen>
   );
 }
 
 // ---------------------------------------------------------------- Kassa
 export const HAND = { sent: ['Kutilmoqda', C.warn], accepted: ['Qabul qilindi', C.ok], rejected: ['Rad etildi', C.err], cancelled: ['Bekor qilindi', C.muted] };
+const whenOf = (v) => { const iso = v && !/[TZ]/.test(v) ? `${v.replace(' ', 'T')}Z` : v; return iso ? `${dm(dayOf(Date.parse(iso)))}, ${hm(iso)}` : null; };
+export { whenOf };
 const atOf = (x) => x.at ?? (x.created_at ? `${x.created_at.replace(' ', 'T')}Z` : null);
 const isToday = (st, iso) => iso && new Date(Date.parse(iso) + 5 * 3600e3).toISOString().slice(0, 10) === st.today;
 export function Kassa() {
@@ -292,7 +296,7 @@ export function Kassa() {
 export function Me() {
   const st = useAgent(); const nav = useNav();
   const n = st.unsent.length; const wait = st.loads.filter((l) => l.status === 'sent').length;
-  const rows = [['load', "Jo'natmani tasdiqlash", 'truck-delivery', wait ? <Badge text={`${wait} ta`} tone="warn" /> : null], ['back', 'Omborga qaytarish', 'truck-return'], ['cash', 'Kassa topshirish', 'send'], ['statement', 'Akt sverka', 'file-invoice'], ['prices', 'Narxlar', 'tags'], ['cash', "To'lovlar tarixi", 'history'],
+  const rows = [['report', 'Hisobotlar', 'chart-bar'], ['load', "Jo'natmani tasdiqlash", 'truck-delivery', wait ? <Badge text={`${wait} ta`} tone="warn" /> : null], ['back', 'Omborga qaytarish', 'truck-return'], ['cash', 'Kassa topshirish', 'send'], ['statement', 'Akt sverka', 'file-invoice'], ['prices', 'Narxlar', 'tags'], ['cash', "To'lovlar tarixi", 'history'],
     ['sync', 'Sinxronlash', 'cloud-upload', n ? <Badge text={`${n} ta`} tone={st.bad ? 'err' : 'warn'} /> : null]];
   return (
     <Screen title="Profil" back={false} right={<HeadBtn icon="settings" label="Sozlama" onPress={() => nav.go('settings')} />}>

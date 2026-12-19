@@ -2,6 +2,18 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent: hisobotlar, ro'yxat ko'rinishi, buyurtma tavsiyasi, yangi logotip, 2026-12-19
+- **Hisobotlar** Profilda ham chiqadi va yangilandi: davr (bugun, kecha, hafta, oy, istalgan), do'kon va mahsulot filtri; savdo hajmi, foyda, soni, qaytarish va ularning oldingi davrga nisbatan foizi; bugun / hafta / oy o'sishi; kunlar grafigi; eng yaxshi do'konlar va mahsulotlar, har do'konda qaysi mahsulot birinchi.
+- **Sozlama → Mahsulotlar ko'rinishi**: Oddiy (avvalgidek), Ixcham, + / − tugmali, Rasmli plitka. **Mahsulotlar tartibi**: agent o'zi belgilaydi. Ikkalasi sotuv, qaytarish va buyurtmada ishlaydi.
+- Sotuv, qaytarish va buyurtmada do'kon tanlanmagan bo'lsa ham faqat shu agentga narx qo'yilgan (2-narx belgisi yoqilgan) mahsulotlar chiqadi.
+- **Buyurtma tavsiyasi**: Savdo sozlamalarida yoqiladi (standart o'chiq). Ilovada xira raqam; teng yozilsa yashil, ko'p bo'lsa ko'k, kam bo'lsa to'q sariq; "Tavsiyani qo'yish" tugmasi. Agent ruxsatlarida ikki yangi belgi: tavsiyadan **kam** yoza olmaydi, **ko'p** yoza olmaydi (standart o'chiq; ikkalasi yoqilsa, faqat tavsiyadek).
+- Tashrifda qaytarish limiti o'chiq bo'lsa, sotuvdagi hamma mahsulot istalgan miqdorda qaytariladi; yoniq bo'lsa, oxirgi tashrifda sotilganidan ko'p emas.
+- **Akt sverka**: amal bosilsa tafsiloti ochiladi (mahsulotlar, narx, izoh, kim yozgani, oldingi va keyingi qoldiq). Yuklamalar, topshirilgan pul, xarajat va omborga qaytarish ro'yxatlarida ham.
+- **Shu do'kon narxlari → Boshqa do'kondan namuna**: tanlangan do'kon narxlari bir bosishda qo'yiladi.
+- Chiqishda sinxronlanmagan amal yoki yakunlanmagan tashrif bo'lsa ogohlantiradi ("Hozir sinxronlash").
+- Agent ilovasining o'z logotipi (qora-oltin); Yaya 2.0 logotipi avvalgidek paneldan olinadi.
+- Telefonga Yaya Agent 1.0.2 APK bilan; brauzerdagi `/agent/` da push bilan darhol.
+
 ## Agent ruxsati: buyurtma sanasini avvalroqqa o'zgartirish, 2026-12-19
 - Panel → Agent → Agent ruxsatlari → Buyurtma: yangi ruxsat (vaqtincha, standart o'chiq). Yoqilsa, agent ertaga yoki indinga ham buyurtma yozadi; bugunga yozib bo'lmaydi.
 - Yaya Agent ilovasida sana tanlash keyingi APK bilan; brauzerdagi `/agent/` da darhol.

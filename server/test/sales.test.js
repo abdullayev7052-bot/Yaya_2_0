@@ -1556,3 +1556,46 @@ test('shop import: a phone is taken in any form of cell and shown as it will be 
   assert.deepEqual(r.rows.map((x) => x.actions.some((a) => /DIQQAT: telefon/.test(a))), [false, false, false, false, true]);
   assert.equal(db.prepare("SELECT phone FROM customers WHERE name = 'Havola'").get().phone, '+998901234564');
 });
+
+test("the agent's report: shops, products, growth and filters; the suggestion as a rule for orders", async () => {
+  const { app, b, db, ok, bad, TA, p, shops, a1, today, load, act } = await world();
+  const S = '/api/erp/sales';
+  const dash = (q = '') => ok(call(app, 'GET', `${S}/my/dash?from=${today}&to=${today}${q}`, TA), 'dash');
+  assert.deepEqual([(await dash()).total.sale, (await dash()).shops], [0, []]);
+  await load(0, 60);
+  const sell = (s, q) => ok(act({ kind: 'sale', customerId: s, lines: [{ productId: p[0], qty: q }] }), 'sale');
+  // yesterday: 5 to A
+  await sell(shops[0], 5);
+  db.prepare("UPDATE docs SET meta = json_set(meta, '$.day', ?) WHERE source = 'direct'").run(plusDays(today, -1));
+  await sell(shops[0], 10); await sell(shops[1], 2);
+  await ok(act({ kind: 'return', customerId: shops[1], lines: [{ productId: p[0], qty: 1 }] }), 'return');
+  const d = await dash();
+  const was = (await ok(call(app, 'GET', `${S}/my/profit?from=${today}&to=${today}`, TA), 'profit')).total;
+  assert.deepEqual([d.total.sale, d.total.returns, d.total.profit, d.total.qty], [was.sale, was.returns, was.profit, 11], 'the same figures as "Foyda"');
+  assert.deepEqual(d.shops.map((x) => [x.id, x.sale, x.prev.qty]), [[shops[0], 100000, 5], [shops[1], 20000, 0]]);
+  assert.deepEqual(d.products.map((x) => [x.id, x.qty, x.prev.qty]), [[p[0], 11, 5]]);
+  assert.deepEqual(d.cells.map((x) => [x.shop, x.qty]).sort(), [[shops[0], 10], [shops[1], 1]].sort());
+  assert.deepEqual([d.growth[0].now.sale, d.growth[0].prev.sale, d.days.length, d.days.at(-1).sale], [120000, 50000, 7, 120000]);
+  assert.deepEqual([(await dash(`&shopId=${shops[1]}`)).total.sale, (await dash(`&productId=${p[1]}`)).total.sale], [20000, 0]);
+  assert.ok(!/cogs|unit_cost|price1/.test(JSON.stringify(d)), "nothing of the company's cost");
+  await bad(call(app, 'GET', `${S}/my/dash?from=2026-02-02&to=2026-01-01`, TA), /Sana/);
+  assert.equal((await call(app, 'GET', `${S}/my/dash`, b)).status, 403);
+
+  // the suggestion: the panel's settings show it, the order keeps it, the two rules hold only for the agent
+  const form = await ok(call(app, 'GET', `${S}/settings`, b), 'settings');
+  assert.ok(!JSON.stringify(form).includes('"hidden":true') || !form.defs?.suggest_on?.hidden);
+  db.prepare(`INSERT INTO sales_visits (uuid, number, customer_id, agent_id, day, status, sale_doc) SELECT 'sv', 9999, ?, ?, ?, 'done', id FROM docs WHERE source = 'direct' AND type = 'sale' ORDER BY id LIMIT 1`).run(shops[0], a1, plusDays(today, -1));
+  await ok(call(app, 'PUT', `${S}/settings`, b, { suggest_on: 1 }), 'on');
+  const rules = (perms) => ok(call(app, 'PUT', `${S}/agent-settings/${a1}`, b, { perms }), 'perms');
+  const std = plusDays(today, 3);
+  const put = (qty, t = TA, more = {}) => call(app, 'PUT', `${S}/orders`, t, { uuid: 'sg', customerId: shops[0], deliveryDate: std, lines: [{ productId: p[0], qty, ...more }] });
+  const mine = async () => (await ok(call(app, 'GET', `${S}/my`, TA), 'my')).shops.find((x) => x.id === shops[0]).suggested;
+  assert.equal((await mine())[p[0]], 5);
+  const free = await ok(put(9, TA, { suggested: 5 }), 'free');
+  assert.equal(free.lines[0].suggested, 5);
+  await rules({ suggest_min: true, suggest_max: true });
+  await bad(put(6), /tavsiya 5, undan ko'p/); await bad(put(4, TA, { suggested: 5 }), /tavsiya 5, undan kam/);
+  await ok(put(5), 'exactly'); await ok(put(7, TA, { suggested: 7 }), 'the suggestion seen when written');
+  await ok(put(3, b), 'the leader is free');
+  await ok(call(app, 'PUT', `${S}/settings`, b, { suggest_on: 0 }), 'off'); await ok(put(1), 'off: free');
+});

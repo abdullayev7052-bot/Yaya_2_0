@@ -16,6 +16,7 @@ import { cancelVisit, listVisits, saveVisit } from '../erp/visits.js';
 import { actionHistory, cancelAction, saveDirect, unvisitedShops } from '../erp/shopops.js';
 import { cancelPosDoc, editPosDoc, listPersons, listPosDocs, personDetail, posDoc, posPreviewReceipt, posProducts, posReceipt, posReturn, posSale, posView, posViewProducts, savePerson, savePosView } from '../erp/pos.js';
 import { orderVsSale, returnsReport, salesReport, shopAnalytics, shopDebts, shopStatement } from '../erp/salesReports.js';
+import { agentDash } from '../erp/agentdash.js';
 import { agentStatement, agentWriteoff, cancelCash, cancelReturn, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
 import { agentCashMoves, agentExpenseTypes, agentProfit, agentToday, cancelExpense, cancelProfitTake, decideExpense, expensesReport, heldCash, listExpenses, profitReport, sendExpense, takeProfit } from '../erp/agentexp.js';
 import { agentWork, reserveGoods } from '../erp/agentwork.js';
@@ -389,6 +390,7 @@ export default async function salesRoutes(app, { db }) {
   }));
   // the agent's own figures: today's tiles; sales and profit of a period by shop, product, day
   app.get('/my/today', need('sales.agent'), async (req) => agentToday(db, req.me.id));
+  app.get('/my/dash', need('sales.agent'), async (req, reply) => run(reply, () => agentDash(db, req.me.id, req.query)));
   app.get('/my/profit', need('sales.agent'), async (req, reply) => run(reply, () => agentProfit(db, req.me.id, { from: req.query.from, to: req.query.to })));
   // the agent's own account (akt-sverka), read-only
   app.get('/agents/:id/statement', need('sales.view', 'sales.manage', 'sales.cash'), async (req) => ({ ...agentStatement(db, Number(req.params.id), { from: req.query.from, to: req.query.to }), kinds: AGENT_KINDS }));

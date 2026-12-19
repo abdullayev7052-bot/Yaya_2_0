@@ -4,15 +4,21 @@ import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { draftKey, enqueue, newId, nextOrderOf, openVisits, priceOf, r2, saleMax, saveDraft, sumOf, useAgent } from './core';
 import { Btn, Chips, DayBar, Field, Figure, Grid, Icon, Muted, ProductInput, Row, Screen, Search, ShopPhoto, Title, Total, Warn, alertBox, choose, toast, useNav } from './kit';
-import { addDays, dayName, dm, found, num, raw, som, unitOf } from './t';
+import { addDays, byMine, dayName, dm, found, num, raw, settings, som, unitOf } from './t';
 
 // { pid: qty } → lines with the price the agent sees now
 const toLines = (q, shop) => Object.entries(q).filter(([, n]) => n > 0).map(([id, qty]) => ({ productId: Number(id), qty, price: priceOf(shop, id) ?? undefined }));
+// with no shop chosen yet: only what the agent sells, at their standard prices
+const anyShop = (st) => ({ prices: Object.fromEntries(st.std.map((p) => [p.id, p.standard])) });
+// on sale to this shop now; a product taken off sale keeps its last price only for returns
+const onSale = (shop, id) => shop?.prices?.[id] != null;
+// the products side by side when the agent chose the tiles
+const Goods = ({ children }) => (settings().view === 'grid' ? <Grid>{children}</Grid> : children);
 const count = (q) => Object.values(q).reduce((a, n) => a + (Number(n) || 0), 0);
 export const draftOf = (st, shopId, day) => st.drafts[draftKey(shopId, day)] ?? {};
 
-export function pickShop(st, fn, { title = "Do'konni tanlang" } = {}) {
-  choose({ title, items: [...st.shops].sort((a, b) => a.name.localeCompare(b.name)).map((s) => ({ key: s.id, label: s.name, sub: raw(s.address ?? s.region ?? ''), right: s.balance ? som(s.balance) : null, rightColor: s.balance > 0 ? '#B42318' : '#0F7B4F', left: <ShopPhoto shop={s} size={40} /> })), fn, empty: "Do'kon yo'q" });
+export function pickShop(st, fn, { title = "Do'konni tanlang", only = () => true } = {}) {
+  choose({ title, items: st.shops.filter(only).sort((a, b) => a.name.localeCompare(b.name)).map((s) => ({ key: s.id, label: s.name, sub: raw(s.address ?? s.region ?? ''), right: s.balance ? som(s.balance) : null, rightColor: s.balance > 0 ? '#B42318' : '#0F7B4F', left: <ShopPhoto shop={s} size={40} /> })), fn, empty: "Do'kon yo'q" });
 }
 function ShopRow({ shop, onPick }) {
   const st = useAgent();
@@ -27,8 +33,8 @@ export function VisitSale({ shopId, day }) {
   const ordered = useMemo(() => Object.fromEntries((order?.lines ?? []).map((l) => [l.product_id, l.qty])), [order]);
   const max = (id) => Math.max(0, saleMax(st, order, Number(id)));
   const [q, setQ] = useState(() => d.sale ?? Object.fromEntries(Object.entries(ordered).map(([id, n]) => [id, Math.min(n, max(id))])));
-  const ids = [...new Set([...Object.keys(ordered), ...Object.keys(q)])];
-  const more = st.products.filter((p) => !ids.includes(String(p.id)) && (st.free[p.id] ?? 0) > 0 && priceOf(shop, p.id) != null);
+  const ids = byMine([...new Set([...Object.keys(ordered), ...Object.keys(q)])], (id) => id);
+  const more = byMine(st.products).filter((p) => !ids.includes(String(p.id)) && (st.free[p.id] ?? 0) > 0 && onSale(shop, p.id));
   const save = () => {
     const bad = Object.entries(q).find(([id, n]) => n > max(id) + 0.0005);
     if (bad) { alertBox('Mashinada yetarli emas', `${raw(st.product[bad[0]]?.name)}: ko'pi bilan ${num(max(bad[0]))}`); return; }
@@ -39,11 +45,11 @@ export function VisitSale({ shopId, day }) {
     <Screen title="Sotuv" foot={<Btn label="Saqlash" icon="check" onPress={save} />}>
       {order?.status === 'new' ? <Warn text="Bu buyurtma hali mashinaga yuklanmagan. Faqat bo'sh mahsulot sotiladi." /> : null}
       <Title>{ids.length ? 'Bugungi buyurtma' : "Buyurtmada mahsulot yo'q"}</Title>
-      {ids.map((id) => {
+      <Goods>{ids.map((id) => {
         const p = st.product[id] ?? { id, name: order?.lines.find((l) => String(l.product_id) === id)?.product ?? `#${id}` };
-        return <ProductInput key={id} product={p} value={q[id] ?? null} max={max(id)} strike={!q[id]} onChange={(n) => setQ({ ...q, [id]: n ?? 0 })}
+        return <ProductInput view={settings().view} key={id} product={p} value={q[id] ?? null} max={max(id)} strike={!q[id]} onChange={(n) => setQ({ ...q, [id]: n ?? 0 })}
           sub={`${ordered[id] ? `Buyurtma ${num(ordered[id])} · ` : ''}bo'sh ${num(st.free[id] ?? 0)} ${unitOf(p.unit)} · ${som(priceOf(shop, id))}`} />;
-      })}
+      })}</Goods>
       <Btn kind="ghost" icon="plus" label="Mahsulot qo'shish" onPress={() => choose({ title: "Mashinadagi bo'sh mahsulot", empty: "Bo'sh mahsulot yo'q", fn: (id) => setQ({ ...q, [id]: 0 }),
         items: more.map((p) => ({ key: p.id, label: p.name, icon: 'milk', sub: `Bo'sh ${num(st.free[p.id])} ${unitOf(p.unit)} · ${som(priceOf(shop, p.id))}` })) })} />
       <Total label="Jami sotuv" qty={count(q)} sum={sumOf(toLines(q, shop))} />
@@ -54,7 +60,9 @@ export function Sale({ shopId }) {
   const st = useAgent(); const nav = useNav();
   const [sid, setSid] = useState(shopId ?? null); const [find, setFind] = useState(''); const [q, setQ] = useState({});
   const shop = sid == null ? null : st.shop(sid);
-  const list = st.products.filter((p) => ((st.stock[p.id] ?? 0) > 0) && (!shop || priceOf(shop, p.id) != null)).sort((a, b) => Number((st.free[b.id] ?? 0) > 0) - Number((st.free[a.id] ?? 0) > 0));
+  const at = shop ?? anyShop(st);
+  const all = st.products.filter((p) => (st.stock[p.id] ?? 0) > 0 && onSale(at, p.id));
+  const list = settings().prod ? byMine(all) : all.sort((a, b) => Number((st.free[b.id] ?? 0) > 0) - Number((st.free[a.id] ?? 0) > 0));
   const save = () => {
     if (!shop) { toast("Do'konni tanlang"); return; }
     const lines = toLines(q, shop); if (!lines.length) { toast('Mahsulot va miqdor kiriting'); return; }
@@ -64,12 +72,12 @@ export function Sale({ shopId }) {
     toast('Sotuv yozildi'); nav.back();
   };
   return (
-    <Screen title="Sotuv" foot={<><Total label="Jami sotuv" qty={count(q)} sum={sumOf(toLines(q, shop))} /><Btn label="Sotish" icon="check" onPress={save} /></>}>
+    <Screen title="Sotuv" foot={<><Total label="Jami sotuv" qty={count(q)} sum={sumOf(toLines(q, at))} /><Btn label="Sotish" icon="check" onPress={save} /></>}>
       <ShopRow shop={shop} onPick={setSid} />
       {list.length > 7 ? <Search value={find} onChange={setFind} placeholder="Mahsulot qidirish" /> : null}
       {!list.length ? <Warn text="Mashinada mahsulot yo'q" icon="truck" /> : null}
-      {list.filter((p) => found(p.name, find)).map((p) => <ProductInput key={p.id} product={p} value={q[p.id] ?? null} max={st.free[p.id] ?? 0} onChange={(n) => setQ({ ...q, [p.id]: n })}
-        sub={`Bo'sh ${num(st.free[p.id] ?? 0)} ${unitOf(p.unit)}${shop ? ` · ${som(priceOf(shop, p.id))}` : ''}`} />)}
+      <Goods>{list.filter((p) => found(p.name, find)).map((p) => <ProductInput view={settings().view} key={p.id} product={p} value={q[p.id] ?? null} max={st.free[p.id] ?? 0} onChange={(n) => setQ({ ...q, [p.id]: n })}
+        sub={`Bo'sh ${num(st.free[p.id] ?? 0)} ${unitOf(p.unit)} · ${som(priceOf(at, p.id))}`} />)}</Goods>
     </Screen>
   );
 }
@@ -80,14 +88,18 @@ export function VisitReturn({ shopId, day }) {
   const shop = st.shop(shopId); const d = draftOf(st, shopId, day);
   const [q, setQ] = useState(() => d.ret ?? {});
   const last = shop?.last_sale ?? {};
-  const list = (st.noLimit ? st.products.filter((p) => priceOf(shop, p.id) != null || last[p.id]) : Object.keys(last).map((id) => st.product[id] ?? { id, name: `#${id}` }));
+  // the limit switched off: anything on sale, in any quantity; on: only the last visit's goods, up to what was sold
+  const list = byMine(st.noLimit ? st.products.filter((p) => priceOf(shop, p.id) != null || last[p.id]) : Object.keys(last).map((id) => st.product[id] ?? { id, name: `#${id}` }));
+  const [find, setFind] = useState('');
   const save = () => { saveDraft(draftKey(shopId, day), { ret: Object.fromEntries(Object.entries(q).filter(([, n]) => n > 0)), retDone: true }); toast(count(q) ? 'Qaytarish yozildi' : "Qaytarish yo'q deb yozildi"); nav.back(); };
   return (
     <Screen title="Qaytarish" foot={<><Total icon="receipt-refund" label="Jami qaytarish" qty={count(q)} sum={sumOf(toLines(q, shop))} /><Btn label="Saqlash" icon="check" onPress={save} /></>}>
       <Title>Muddati o'tgan qaytarish</Title>
+      {st.noLimit && list.length ? <Muted>Qaytarish limiti o'chiq: istagan mahsulotni istagan miqdorda yozasiz.</Muted> : null}
+      {list.length > 7 ? <Search value={find} onChange={setFind} placeholder="Mahsulot qidirish" /> : null}
       {!list.length ? <Muted>O'tgan tashrifda sotuv bo'lmagan, shuning uchun qaytarib olinadigan mahsulot yo'q. Saqlashni bossangiz, qaytarish yo'q deb yoziladi.</Muted> : null}
-      {list.map((p) => <ProductInput key={p.id} product={p} value={q[p.id] ?? null} hint={last[p.id]?.qty} max={st.noLimit ? undefined : last[p.id]?.qty ?? 0} onChange={(n) => setQ({ ...q, [p.id]: n })}
-        sub={`${last[p.id] ? `O'tgan safar ${num(last[p.id].qty)} ${unitOf(p.unit)} · ` : ''}${som(priceOf(shop, p.id))}`} />)}
+      <Goods>{list.filter((p) => found(p.name, find)).map((p) => <ProductInput view={settings().view} key={p.id} product={p} value={q[p.id] ?? null} hint={last[p.id]?.qty} max={st.noLimit ? undefined : last[p.id]?.qty ?? 0} onChange={(n) => setQ({ ...q, [p.id]: n })}
+        sub={`${last[p.id] ? `O'tgan safar ${num(last[p.id].qty)} ${unitOf(p.unit)} · ` : ''}${som(priceOf(shop, p.id))}`} />)}</Goods>
     </Screen>
   );
 }
@@ -103,13 +115,13 @@ export function Return({ shopId }) {
     enqueue({ kind: 'action', title: 'Qaytarish', sum: sumOf(lines), method: 'POST', path: '/actions', body: { kind: 'return', customerId: shop.id, lines } });
     toast('Qaytarish yozildi'); nav.back();
   };
-  const list = st.products.filter((p) => !shop || priceOf(shop, p.id) != null);
+  const at = shop ?? anyShop(st); const list = byMine(st.products.filter((p) => priceOf(at, p.id) != null));
   return (
-    <Screen title="Qaytarish" foot={<><Total icon="receipt-refund" label="Jami qaytarish" qty={count(q)} sum={sumOf(toLines(q, shop))} /><Btn label="Qaytarib olish" icon="check" disabled={!!open} onPress={save} /></>}>
+    <Screen title="Qaytarish" foot={<><Total icon="receipt-refund" label="Jami qaytarish" qty={count(q)} sum={sumOf(toLines(q, at))} /><Btn label="Qaytarib olish" icon="check" disabled={!!open} onPress={save} /></>}>
       <ShopRow shop={shop} onPick={setSid} />
       {open ? <Warn text={`Bu do'konda ochiq tashrif bor (${dm(open.day)}). Qaytarishni shu tashrifda qiling.`} onPress={() => nav.go('visit', { shopId: shop.id, day: open.day })} /> : <>
         {list.length > 7 ? <Search value={find} onChange={setFind} placeholder="Mahsulot qidirish" /> : null}
-        {list.filter((p) => found(p.name, find)).map((p) => <ProductInput key={p.id} product={p} value={q[p.id] ?? null} onChange={(n) => setQ({ ...q, [p.id]: n })} sub={shop ? som(priceOf(shop, p.id)) : null} />)}
+        <Goods>{list.filter((p) => found(p.name, find)).map((p) => <ProductInput view={settings().view} key={p.id} product={p} value={q[p.id] ?? null} onChange={(n) => setQ({ ...q, [p.id]: n })} sub={som(priceOf(at, p.id))} />)}</Goods>
       </>}
     </Screen>
   );
@@ -124,16 +136,35 @@ function orderDays(st, std, keep) {
   return { min: keep ? [keep, lo].sort()[0] : lo, max: st.perms.order_date ? undefined : keep ? [keep, std].sort()[1] : std,
     may: !!(st.perms.order_date || st.perms.order_early), ok: (d) => d === keep || (d >= lo && (st.perms.order_date || d <= std)) };
 }
+// The suggestion (switched on in the panel): pale numbers; the agent's permissions may forbid less
+// or more than it. Returns what is wrong with the order, or null.
+const suggestWrong = (st, shop, q) => {
+  const { suggest_min: lo, suggest_max: hi } = st.perms; if (!shop?.suggested || (!lo && !hi)) return null;
+  for (const [id, s] of Object.entries(shop.suggested)) {
+    if (!onSale(shop, id)) continue;
+    const n = q[id] ?? 0; const say = (w) => `${raw(st.product[id]?.name)}: tavsiya ${num(s)}, undan ${w} yozib bo'lmaydi`;
+    if (lo && n < s - 0.0005) return say('kam');
+    if (hi && n > s + 0.0005) return say("ko'p");
+  }
+  return null;
+};
 function OrderForm({ shop, head, day, setDay, min, max, canMove, q, setQ, label, save, copy, title, disabled }) {
   const st = useAgent(); const [find, setFind] = useState('');
-  const list = st.products.filter((p) => (shop ? priceOf(shop, p.id) != null : true) || q[p.id]);
+  const at = shop ?? anyShop(st);
+  const list = byMine(st.products.filter((p) => onSale(at, p.id) || q[p.id]));
+  const sug = !disabled && shop?.suggested ? shop.suggested : null; const some = !!sug && list.some((p) => sug[p.id] != null);
+  const go = () => { const bad = sug && suggestWrong(st, shop, q); if (bad) alertBox('Buyurtma tavsiyaga mos emas', bad); else save(); };
   return (
-    <Screen title={title} foot={<><Total icon="checklist" label={label} qty={count(q)} sum={sumOf(toLines(q, shop))} /><Btn label="Buyurtmani saqlash" icon="check" disabled={disabled} onPress={save} /></>}>
+    <Screen title={title} foot={<><Total icon="checklist" label={label} qty={count(q)} sum={sumOf(toLines(q, at))} /><Btn label="Buyurtmani saqlash" icon="check" disabled={disabled} onPress={go} /></>}>
       {head}
       <DayBar value={day} min={min} max={max} locked={!canMove} title="Yetkazish sanasi" onChange={setDay} />
       {copy}
+      {some ? <>
+        <Btn kind="ghost" icon="wand" label="Tavsiyani qo'yish" onPress={() => setQ({ ...q, ...Object.fromEntries(list.filter((p) => sug[p.id] != null).map((p) => [p.id, sug[p.id]])) })} />
+        <Muted>{`Xira raqam: tavsiya. Yozganingiz yashil bo'lsa tavsiyadek, ko'k bo'lsa ko'p, to'q sariq bo'lsa kam.${st.perms.suggest_min || st.perms.suggest_max ? ` Tavsiyadan ${st.perms.suggest_min && st.perms.suggest_max ? "kam ham, ko'p ham" : st.perms.suggest_min ? 'kam' : "ko'p"} yozib bo'lmaydi.` : ''}`}</Muted>
+      </> : null}
       {list.length > 7 ? <Search value={find} onChange={setFind} placeholder="Mahsulot qidirish" /> : null}
-      {list.filter((p) => found(p.name, find)).map((p) => <ProductInput key={p.id} product={p} value={q[p.id] ?? null} disabled={disabled} onChange={(n) => setQ({ ...q, [p.id]: n })} sub={shop ? som(priceOf(shop, p.id)) : null} />)}
+      <Goods>{list.filter((p) => found(p.name, find)).map((p) => <ProductInput view={settings().view} key={p.id} product={p} value={q[p.id] ?? null} suggest={sug?.[p.id]} disabled={disabled} onChange={(n) => setQ({ ...q, [p.id]: n })} sub={priceOf(at, p.id) == null ? null : som(priceOf(at, p.id))} />)}</Goods>
     </Screen>
   );
 }
@@ -149,7 +180,7 @@ export function VisitOrder({ shopId, day }) {
   const closed = !!ready && (!!ready.confirmed || !!ready.locked || !st.perms.order_edit);
   const save = () => {
     if (!count(q)) { toast('Kamida bitta mahsulot va miqdor kiriting'); return; }
-    saveDraft(key, { order: { uuid: ready?.uuid ?? d.order?.uuid ?? newId(), day: when, q: Object.fromEntries(Object.entries(q).filter(([, n]) => n > 0)) } });
+    saveDraft(key, { order: { uuid: ready?.uuid ?? d.order?.uuid ?? newId(), day: when, sug: shop?.suggested ?? null, q: Object.fromEntries(Object.entries(q).filter(([, n]) => n > 0)) } });
     toast(`Buyurtma yozildi: ${dm(when)}`); nav.back();
   };
   return (
@@ -171,7 +202,7 @@ export function Order({ shopId, order }) {
   const save = () => {
     if (!shop) { toast("Do'konni tanlang"); return; }
     const lines = toLines(q, shop); if (!lines.length) { toast('Mahsulot va miqdor kiriting'); return; }
-    enqueue({ kind: 'order', title: 'Buyurtma', sum: sumOf(lines), method: 'PUT', path: '/orders', body: { uuid: cur?.uuid, customerId: shop.id, deliveryDate: day, lines: lines.map(({ price, ...l }) => l) } });
+    enqueue({ kind: 'order', title: 'Buyurtma', sum: sumOf(lines), method: 'PUT', path: '/orders', body: { uuid: cur?.uuid, customerId: shop.id, deliveryDate: day, lines: lines.map(({ price, ...l }) => ({ ...l, suggested: shop.suggested?.[l.productId] })) } });
     toast(`Buyurtma yozildi: ${dm(day)}`); nav.back();
   };
   return (

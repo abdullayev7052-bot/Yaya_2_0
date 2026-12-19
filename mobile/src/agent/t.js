@@ -5,13 +5,20 @@ import * as store from '../db';
 import { getSession } from '../api';
 
 const key = () => `ag:${getSession()?.user?.id ?? 0}:set`;
-const DEF = { cyr: false, size: 0, nav: null, tiles: null };
+// view: how the products look while writing a sale / return / order; prod: the agent's own order of them
+const DEF = { cyr: false, size: 0, nav: null, tiles: null, view: 'row', prod: null };
 let cache = null; let cacheKey = null;
 export const settings = () => { const k = key(); if (!cache || cacheKey !== k) { cache = { ...DEF, ...store.getKv(k, {}) }; cacheKey = k; } return cache; };
 const subs = new Set();
 export const onSettings = (fn) => { subs.add(fn); return () => subs.delete(fn); };
 export function setSettings(patch) { const n = { ...settings(), ...patch }; store.setKv(key(), n); cache = n; subs.forEach((f) => f()); }
 export const resetSettings = () => setSettings(DEF);
+// products in the agent's own order; those not placed yet (new ones) stay after them as they were
+export function byMine(list, id = (x) => x.id) {
+  const mine = settings().prod; if (!mine?.length) return list;
+  const at = new Map(mine.map((x, i) => [Number(x), i])); const pos = (x) => at.get(Number(id(x))) ?? 1e9;
+  return [...list].sort((a, b) => pos(a) - pos(b));
+}
 export const ZOOM = [1, 1.5, 2];
 export const zoom = () => ZOOM[settings().size] ?? 1;
 

@@ -1,0 +1,72 @@
+// The agent app's report (2026-12-19): the agent's own trade of a period by day, shop and product
+// (and which shop sells which product), each with the same figures of an earlier period, and
+// today / this week / this month against yesterday / last week / last month (the same number of
+// days). Filters: one shop, one product. Only the agent's figures: nothing of the company's cost.
+import { StockError } from './stock.js';
+
+const fail = (msg) => { throw new StockError(msg); };
+const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const r3 = (n) => Math.round((Number(n) + Number.EPSILON) * 1000) / 1000;
+const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '') && !Number.isNaN(Date.parse(v));
+const localDay = (ms = Date.now()) => new Date(ms + 5 * 3600e3).toISOString().slice(0, 10);
+const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const span = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+
+// this day / week (from Monday) / month so far, and the same days of the one before
+export function growthRanges(today) {
+  const mon = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
+  const first = `${today.slice(0, 7)}-01`; const lastEnd = addDays(first, -1); const lastFirst = `${lastEnd.slice(0, 7)}-01`;
+  const same = addDays(lastFirst, span(first, today));
+  return [
+    { key: 'day', from: today, to: today, prevFrom: addDays(today, -1), prevTo: addDays(today, -1) },
+    { key: 'week', from: mon, to: today, prevFrom: addDays(mon, -7), prevTo: addDays(today, -7) },
+    { key: 'month', from: first, to: today, prevFrom: lastFirst, prevTo: same > lastEnd ? lastEnd : same },
+  ];
+}
+
+const zero = () => ({ sale: 0, returns: 0, qty: 0, profit: 0 });
+const put = (o, r) => { o.sale = r2(o.sale + r.sale); o.returns = r2(o.returns + r.ret); o.qty = r3(o.qty + r.sq - r.rq); o.profit = r2(o.profit + r.profit); return o; };
+
+export function agentDash(db, agentId, f = {}) {
+  const today = localDay();
+  const from = isDay(f.from) ? f.from : today; const to = isDay(f.to) ? f.to : today;
+  if (from > to || span(from, to) > 370) fail("Sana noto'g'ri");
+  const prevFrom = isDay(f.prevFrom) ? f.prevFrom : addDays(from, -span(from, to) - 1); const prevTo = isDay(f.prevTo) ? f.prevTo : addDays(from, -1);
+  if (prevFrom > prevTo || span(prevFrom, from) > 800) fail("Sana noto'g'ri");
+  const shop = Number(f.shopId) || null; const product = Number(f.productId) || null;
+  const grow = growthRanges(today);
+  // a period shorter than a week is drawn inside its last seven days
+  const chartFrom = [from, addDays(to, -6)].sort()[0];
+  const a = [prevFrom, chartFrom, ...grow.map((g) => g.prevFrom)].sort()[0]; const z = [to, today].sort()[1];
+  const rows = db.prepare(`WITH d(id, k, day, shop) AS (
+      SELECT sale_doc, 1, day, customer_id FROM sales_visits WHERE agent_id = @agent AND status = 'done' AND day BETWEEN @a AND @z AND sale_doc IS NOT NULL
+      UNION ALL SELECT return_doc, -1, day, customer_id FROM sales_visits WHERE agent_id = @agent AND status = 'done' AND day BETWEEN @a AND @z AND return_doc IS NOT NULL
+      UNION ALL SELECT id, CASE type WHEN 'sale' THEN 1 ELSE -1 END, json_extract(meta, '$.day'), customer_id FROM docs WHERE source = 'direct' AND status = 'posted'
+        AND type IN ('sale', 'return') AND json_extract(meta, '$.agentId') = @agent AND json_extract(meta, '$.day') BETWEEN @a AND @z)
+    SELECT d.day, d.shop, l.product_id AS pid, SUM(CASE WHEN d.k = 1 THEN l.qty ELSE 0 END) AS sq, SUM(CASE WHEN d.k = -1 THEN l.qty ELSE 0 END) AS rq,
+      SUM(CASE WHEN d.k = 1 THEN ROUND(l.qty * COALESCE(l.price, 0), 2) ELSE 0 END) AS sale, SUM(CASE WHEN d.k = -1 THEN ROUND(l.qty * COALESCE(l.price, 0), 2) ELSE 0 END) AS ret,
+      SUM(d.k * (ROUND(l.qty * COALESCE(l.price, 0), 2) - ROUND(l.qty * COALESCE(l.price1, 0), 2))) AS profit
+    FROM d JOIN doc_lines l ON l.doc_id = d.id WHERE (@shop IS NULL OR d.shop = @shop) AND (@product IS NULL OR l.product_id = @product) GROUP BY d.day, d.shop, l.product_id`)
+    .all({ agent: Number(agentId), a, z, shop, product });
+  const visitsOf = (x, y) => db.prepare("SELECT COUNT(*) n FROM sales_visits WHERE agent_id = ? AND status = 'done' AND day BETWEEN ? AND ? AND (? IS NULL OR customer_id = ?)").get(Number(agentId), x, y, shop, shop).n;
+  const sumOf = (x, y) => rows.reduce((o, r) => (r.day >= x && r.day <= y ? put(o, r) : o), zero());
+
+  const days = new Map(); for (let d = chartFrom; d <= to; d = addDays(d, 1)) days.set(d, zero());
+  const shops = new Map(); const products = new Map(); const cells = new Map();
+  const at = (map, id) => { if (!map.has(id)) map.set(id, { id, ...zero(), prev: zero() }); return map.get(id); };
+  for (const r of rows) {
+    if (days.has(r.day)) put(days.get(r.day), r);
+    const now = r.day >= from && r.day <= to; const was = r.day >= prevFrom && r.day <= prevTo;
+    if (now) { put(at(shops, r.shop), r); put(at(products, r.pid), r); const k = `${r.shop}:${r.pid}`; if (!cells.has(k)) cells.set(k, { shop: r.shop, product: r.pid, ...zero() }); put(cells.get(k), r); }
+    if (was) { put(at(shops, r.shop).prev, r); put(at(products, r.pid).prev, r); }
+  }
+  const shopName = db.prepare('SELECT name FROM customers WHERE id = ?'); const prod = db.prepare('SELECT name, unit, photo FROM products WHERE id = ?');
+  return {
+    today, from, to, prevFrom, prevTo, total: { ...sumOf(from, to), visits: visitsOf(from, to) }, prev: { ...sumOf(prevFrom, prevTo), visits: visitsOf(prevFrom, prevTo) },
+    growth: grow.map((g) => ({ ...g, now: sumOf(g.from, g.to), prev: sumOf(g.prevFrom, g.prevTo) })),
+    days: [...days].map(([day, o]) => ({ day, ...o })),
+    shops: [...shops.values()].map((s) => ({ ...s, name: shopName.get(s.id)?.name ?? `#${s.id}` })).sort((x, y) => y.sale - x.sale),
+    products: [...products.values()].map((p) => ({ ...p, ...prod.get(p.id) })).sort((x, y) => y.sale - x.sale),
+    cells: [...cells.values()],
+  };
+}

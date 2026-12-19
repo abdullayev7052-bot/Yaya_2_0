@@ -8,13 +8,13 @@ import { getOnce, mapPickerUrl } from '../geo';
 import { C } from '../ui';
 import { clearSent, draftKey, enqueue, flat, heldBy, lateOf, newId, openVisits, removeOp, retryOp, routeOf, sumOf, sync, useAgent, useRemote } from './core';
 import { Badge, Btn, Chips, DayBar, Field, Figure, Grid, HeadBtn, Icon, Muted, Period, ProductInput, Row, Screen, Search, ShopPhoto, Table, Title, Total, Tx, Warn, alertBox, ask, askReason, box, choose, toast, useNav } from './kit';
-import { Empty } from './forms';
-import { HAND, TILES, atOf, call, nameOf, ordered, wayTo } from './main';
+import { Empty, pickShop } from './forms';
+import { HAND, TILES, atOf, call, nameOf, ordered, wayTo, whenOf } from './main';
 import { notifyAllowed } from './notify';
 import { pickPhoto } from './photo';
-import { addDays, dayName, dayOf, digits, dm, found, hm, num, raw, resetSettings, setSettings, settings, signed, som, t, tel, unitOf } from './t';
+import { addDays, byMine, dayName, dayOf, digits, dm, found, hm, num, raw, resetSettings, setSettings, settings, signed, som, t, tel, unitOf } from './t';
 
-const OLD = "Internet yo'q. Oxirgi yuklangan ma'lumot ko'rsatilmoqda.";
+export const OLD = "Internet yo'q. Oxirgi yuklangan ma'lumot ko'rsatilmoqda.";
 function Net({ r }) {
   const st = useAgent();
   return <>
@@ -22,28 +22,6 @@ function Net({ r }) {
     {r.err ? <Warn tone="err" text={r.err} /> : null}
     {st.unsent.length ? <Muted>{`${st.unsent.length} ta sinxronlanmagan amal bu hisobga hali kirmagan.`}</Muted> : null}
   </>;
-}
-
-// ---------------------------------------------------------------- Hisobot
-export function Report() {
-  const st = useAgent(); const nav = useNav(); const [k, setK] = useState(0);
-  const from = k === 0 ? st.today : addDays(st.today, k === 7 ? -6 : -29);
-  const r = useRemote(`/my/profit?from=${from}&to=${st.today}`); const d = r.data;
-  const here = k === 0; // today's two figures count the actions not sent yet, too
-  return (
-    <Screen title="Hisobot">
-      <Chips options={[[0, 'Bugun'], [7, 'Hafta'], [30, 'Oy']]} value={k} onChange={setK} />
-      {here ? <>{r.old ? <Warn icon="wifi-off" text={OLD} /> : null}</> : <Net r={r} />}
-      <Grid>
-        <Figure label="Savdo" value={som(here ? st.sale : d?.total.sale ?? 0)} /><Figure label="Sof foyda" value={som(here ? st.profit : d?.total.profit ?? 0)} color={C.ok} />
-        <Figure label="Qaytarish" value={som(here ? st.returnsSum : d?.total.returns ?? 0)} /><Figure label="Tashriflar" value={num(here ? routeOf(st, st.today).filter((x) => x.state === 'done').length : d?.total.visits ?? 0)} />
-      </Grid>
-      <Grid><Figure label="Olingan foyda" value={som(here ? st.takenToday : d?.taken ?? 0)} onPress={() => nav.go('profit')} /><Figure label="Hali olinmagan foyda" value={som(st.left)} color={st.left < 0 ? C.err : undefined} onPress={() => nav.go('profit')} /></Grid>
-      <Muted>Foyda: do'konga sotilgani, qaytarish va mahsulotning 1-narxi ayrilgan.</Muted>
-      <Table title="Do'konlar bo'yicha" head={["Do'kon", 'Savdo', 'Foyda']} empty={r.busy ? 'Yuklanmoqda…' : "Savdo yo'q"} rows={(d?.shops ?? []).map((x) => [raw(x.name), som(x.net), som(x.profit)])} onRow={(i) => nav.go('shop', { shopId: d.shops[i].id })} />
-      <Table title="Mahsulotlar bo'yicha" head={['Mahsulot', 'Soni', 'Foyda']} empty={r.busy ? 'Yuklanmoqda…' : "Savdo yo'q"} rows={(d?.products ?? []).map((x) => [raw(x.name), num(x.sale_qty - x.ret_qty), som(x.profit)])} />
-    </Screen>
-  );
 }
 
 // ---------------------------------------------------------------- Amallar tarixi and one action
@@ -161,7 +139,11 @@ function Prices({ list, foot, sub, value, onChange, editable }) {
 }
 export function ShopPrices({ shopId }) {
   const st = useAgent(); const nav = useNav(); const shop = st.shop(shopId); const [v, setV] = useState({});
-  const list = st.std; const edit = !!st.perms.shop_price;
+  const list = byMine(st.std); const edit = !!st.perms.shop_price;
+  const sample = () => pickShop(st, (id) => {
+    const from = st.shop(id); if (!from) return;
+    setV(Object.fromEntries(list.map((p) => [p.id, from.prices[p.id] ?? p.standard]))); toast("Narxlar qo'yildi. Tekshirib, saqlang");
+  }, { title: "Qaysi do'kon narxlari?", only: (s) => s.id !== shop?.id });
   const val = (p) => (p.id in v ? v[p.id] : shop?.prices[p.id] ?? p.standard);
   const save = () => {
     const items = list.filter((p) => p.id in v && v[p.id] !== (shop.prices[p.id] ?? p.standard)).map((p) => ({ productId: p.id, price: v[p.id] }));
@@ -174,6 +156,7 @@ export function ShopPrices({ shopId }) {
     <Screen title="Do'kon narxlari" foot={edit ? <Btn icon="check" label="Saqlash" onPress={save} /> : null}>
       <Muted>{raw(shop?.name)}</Muted>
       {!edit ? <Warn text="Narxni o'zgartirishga ruxsat berilmagan, faqat ko'rish mumkin" /> : <Btn kind="ghost" icon="wand" label="Standart narxlarni qo'yish" onPress={() => setV(Object.fromEntries(list.map((p) => [p.id, p.standard])))} />}
+      {edit && st.shops.length > 1 ? <Btn kind="ghost" icon="copy" label="Boshqa do'kondan namuna" onPress={sample} /> : null}
       <Prices list={list} editable={edit} value={val} onChange={(id, x) => setV({ ...v, [id]: x })} sub={(p) => `Standart ${som(p.standard)}${p.price1 == null ? '' : ` · 1-narx ${som(p.price1)}`}`} />
     </Screen>
   );
@@ -191,23 +174,36 @@ export function MyPrices() {
     <Screen title="Narxlar" right={st.perms.shop_price && !on ? <HeadBtn icon="pencil" label="O'zgartirish" onPress={() => setOn(true)} /> : null}
       foot={on ? <View style={{ flexDirection: 'row', gap: 8 }}><Btn kind="ghost" style={{ flex: 1 }} label="Bekor qilish" onPress={() => { setOn(false); setV({}); }} /><Btn style={{ flex: 1 }} icon="check" label="Saqlash" onPress={save} /></View> : null}>
       <Muted>{on ? "Do'konlarga sotadigan standart narxingizni yozing. O'z narxi qo'yilgan do'kon o'z narxida qoladi." : "O'ngda do'konlarga standart narx, tagida 1-narx (kompaniyadan olish narxi)."}</Muted>
-      <Prices list={st.std} editable={on} value={(p) => (p.id in v ? v[p.id] : p.standard)} onChange={(id, x) => setV({ ...v, [id]: x })} sub={(p) => (p.price1 == null ? null : `1-narx ${som(p.price1)}`)} />
+      <Prices list={byMine(st.std)} editable={on} value={(p) => (p.id in v ? v[p.id] : p.standard)} onChange={(id, x) => setV({ ...v, [id]: x })} sub={(p) => (p.price1 == null ? null : `1-narx ${som(p.price1)}`)} />
       {!on ? <Table title="1-narx o'zgarishlari" head={['Mahsulot', 'Eski', 'Yangi']} empty="O'zgarish bo'lmagan" rows={st.price1log.map((x) => [{ t: raw(x.product), sub: dm(dayOf(Date.parse(x.at))) }, x.old == null ? '—' : som(x.old), x.price == null ? '—' : som(x.price)])} /> : null}
     </Screen>
   );
 }
 
 // ---------------------------------------------------------------- statements
-function Statement({ title, now, label, path, row }) {
-  const st = useAgent(); const [p, setP] = useState([addDays(st.today, -6), st.today]);
+// One row of a statement or of a list of hand-overs, in full: { title, label, value, color, rows, lines }
+export function Info({ title, label, value, color, rows = [], lines = [] }) {
+  return (
+    <Screen title={title}>
+      {value != null ? <Figure wide label={label} value={value} color={color} /> : null}
+      <View style={[box, { padding: 12, gap: 8 }]}>{rows.filter((r) => r && r[1]).map(([l, v]) => <Line key={l} l={l} v={v} />)}</View>
+      {lines.length ? <Table title="Mahsulotlar" head={['Mahsulot', 'Soni', 'Narxi', 'Summa']} rows={[...lines.map((l) => [raw(l.product), `${num(l.qty)}${l.unit && l.unit !== 'dona' ? ` ${l.unit}` : ''}`, l.price == null ? '—' : som(l.price), l.price == null ? '—' : som(l.qty * l.price)]),
+        ['Jami', num(lines.reduce((a, l) => a + l.qty, 0)), '', som(sumOf(lines))]]} /> : null}
+    </Screen>
+  );
+}
+function Statement({ title, now, label, path, row, info }) {
+  const st = useAgent(); const nav = useNav(); const [p, setP] = useState([addDays(st.today, -6), st.today]);
   const r = useRemote(path && `${path}?from=${p[0]}&to=${p[1]}`); const d = r.data;
+  const list = [...(d?.rows ?? [])].reverse();
   return (
     <Screen title={title}>
       <Figure wide label={label} value={som(now)} />
       <Period from={p[0]} to={p[1]} onChange={(a, b) => setP([a, b])} />
       <Net r={r} />
       <Grid><Figure label="Davr boshida" value={d ? som(d.before) : '…'} /><Figure label="Davr oxirida" value={d ? som(d.after) : '…'} /></Grid>
-      <Table title="Harakatlar" head={['Nima', 'Summa', 'Qoldiq']} empty={r.busy ? 'Yuklanmoqda…' : "Bu davrda harakat yo'q"} rows={[...(d?.rows ?? [])].reverse().map(row)} />
+      <Table title="Harakatlar" head={['Nima', 'Summa', 'Qoldiq']} empty={r.busy ? 'Yuklanmoqda…' : "Bu davrda harakat yo'q"} rows={list.map(row)} onRow={(i) => nav.go('info', info(list[i]))} />
+      {list.length ? <Muted>Amalni bossangiz, tafsiloti ochiladi.</Muted> : null}
     </Screen>
   );
 }
@@ -215,19 +211,25 @@ const when = (x) => `${dm(dayOf(Date.parse(x.at)))}, ${hm(x.at)}`;
 export function MyStatement() {
   const st = useAgent();
   // the whole account with the company: loads, the till, payments, set balances
-  const sub = (x) => [when(x), x.doc && raw(x.doc), x.role !== 'agent' && x.role_label, x.note && x.kind !== 'balance_set' && raw(x.note), (x.lines ?? []).map((l) => `${raw(l.product)} ${num(l.qty)} × ${som(l.price)}`).join(', ')].filter(Boolean).join(' · ');
-  return <Statement title="Akt sverka" label={st.owe < 0 ? 'Kompaniya mendan qarz, hozir' : 'Kompaniyaga qarzim, hozir'} now={Math.abs(st.owe)} path="/my/statement" row={(x) => [{ t: x.kind_label.replace(/ \(.*\)$/, ''), sub: sub(x) }, { t: signed(x.amount), color: x.amount > 0 ? C.err : C.ok }, som(x.balance)]} />;
+  const sub = (x) => [when(x), x.doc && raw(x.doc), x.role !== 'agent' && x.role_label, x.note && x.kind !== 'balance_set' && raw(x.note), x.lines?.length ? `${x.lines.length} xil mahsulot` : null].filter(Boolean).join(' · ');
+  const what = (x) => x.kind_label.replace(/ \(.*\)$/, '');
+  const info = (x) => ({ title: what(x), label: x.amount > 0 ? 'Qarzim oshdi' : 'Qarzim kamaydi', value: som(Math.abs(x.amount)), color: x.amount > 0 ? C.err : C.ok, lines: x.lines ?? [],
+    rows: [['Vaqti', when(x)], ['Hujjat', x.doc && raw(x.doc)], ['Turi', x.role !== 'agent' ? x.role_label : null], ['Izoh', x.note && raw(x.note)], ['Kim yozdi', x.by && raw(x.by)], ['Oldingi qoldiq', som(x.balance - x.amount)], ['Keyingi qoldiq', som(x.balance)]] });
+  return <Statement title="Akt sverka" label={st.owe < 0 ? 'Kompaniya mendan qarz, hozir' : 'Kompaniyaga qarzim, hozir'} now={Math.abs(st.owe)} path="/my/statement" info={info} row={(x) => [{ t: what(x), sub: sub(x) }, { t: signed(x.amount), color: x.amount > 0 ? C.err : C.ok }, som(x.balance)]} />;
 }
 export function ShopStatement({ shopId }) {
   const st = useAgent(); const shop = st.shop(shopId);
   return <Statement title="Do'kon akt sverkasi" label={`${raw(shop?.name)}: qarzi, hozir`} now={shop?.balance ?? 0} path={typeof shop?.id === 'number' ? `/my/shops/${shop.id}/statement` : null}
+    info={(x) => { const a = x.debit - x.credit; return { title: x.kind_label, label: a > 0 ? "Do'kon qarzi oshdi" : "Do'kon qarzi kamaydi", value: som(Math.abs(a)), color: a > 0 ? C.err : C.ok, lines: x.lines ?? [],
+      rows: [['Vaqti', when(x)], ['Hujjat', x.doc && raw(x.doc)], ...[['cash', 'Naqd'], ['card', 'Karta'], ['bank', 'Bank']].map(([k, l]) => x.pay?.[k] > 0 && [l, som(x.pay[k])]), ['Izoh', x.note && raw(x.note)], ['Oldingi qarz', som(x.balance - a)], ['Keyingi qarz', som(x.balance)]] }; }}
     row={(x) => { const a = x.debit - x.credit; return [{ t: x.kind_label, sub: `${when(x)}${x.note ? ` · ${raw(x.note)}` : ''}` }, { t: signed(a), color: a > 0 ? C.err : C.ok }, som(x.balance)]; }} />;
 }
 
 // ---------------------------------------------------------------- money to the company
 const handRows = (list, what) => list.slice(0, 20).map((x) => [{ t: what(x), sub: [atOf(x) && `${dm(dayOf(Date.parse(atOf(x))))}, ${hm(atOf(x))}`, x.item ? 'sinxronlanmagan' : null, x.note && raw(x.note), x.reject_reason && `sababi: ${raw(x.reject_reason)}`].filter(Boolean).join(' · ') }, som(x.amount), { t: HAND[x.status]?.[0] ?? x.status, color: HAND[x.status]?.[1] }]);
+const handInfo = (x, title, more = []) => ({ title, label: 'Summa', value: som(x.amount), rows: [['Yuborilgan', whenOf(atOf(x))], ...more, ['Holati', HAND[x.status]?.[0] ?? x.status], ['Javob vaqti', whenOf(x.decided_at)], ['Izoh', x.note && raw(x.note)], ['Sababi', x.reject_reason && raw(x.reject_reason)], ['Sinxronlash', x.item ? 'Hali yuborilmagan' : null]] });
 export function Cash() {
-  const st = useAgent(); const [sum, setSum] = useState(0); const [note, setNote] = useState('');
+  const st = useAgent(); const nav = useNav(); const [sum, setSum] = useState(0); const [note, setNote] = useState('');
   const send = () => {
     if (!(sum > 0)) { toast('Summani kiriting'); return; }
     if (sum > st.cashFree) { alertBox("Kassada buncha pul yo'q", `Topshirish mumkin: ${som(st.cashFree)} so'm`); return; }
@@ -241,12 +243,12 @@ export function Cash() {
       <Field label="Summani yozing" icon="cash" fmt="sum" value={sum} onChange={setSum} />
       <Field label="Izoh (majburiy emas)" icon="message" value={note} onChange={setNote} />
       {st.cashFree > 0 ? <Btn kind="ghost" label={`Hammasini topshirish: ${som(st.cashFree)}`} onPress={() => setSum(Math.floor(st.cashFree))} /> : null}
-      <Table title="Topshirganlarim" head={['Nima', 'Summa', 'Holati']} rows={handRows(st.handovers, () => 'Naqd')} />
+      <Table title="Topshirganlarim" head={['Nima', 'Summa', 'Holati']} rows={handRows(st.handovers, () => 'Naqd')} onRow={(i) => nav.go('info', handInfo(st.handovers[i], 'Kassa topshirish'))} />
     </Screen>
   );
 }
 export function Expense() {
-  const st = useAgent(); const types = st.expenseTypes; const [type, setType] = useState(types.length === 1 ? types[0].id : null); const [sum, setSum] = useState(0); const [note, setNote] = useState('');
+  const st = useAgent(); const nav = useNav(); const types = st.expenseTypes; const [type, setType] = useState(types.length === 1 ? types[0].id : null); const [sum, setSum] = useState(0); const [note, setNote] = useState('');
   const send = () => {
     if (!type) { toast('Xarajat turini tanlang'); return; }
     if (!(sum > 0)) { toast('Summani kiriting'); return; }
@@ -261,7 +263,7 @@ export function Expense() {
       <Field label="Summani yozing" icon="cash" fmt="sum" value={sum} onChange={setSum} />
       <Field label="Izoh (majburiy emas)" icon="message" value={note} onChange={setNote} />
       <Muted>Rahbar qabul qilgach, pul kassangizdan chiqadi va kompaniyaga qarzingiz shunchaga kamayadi.</Muted>
-      <Table title="Xarajatlarim" head={['Nima', 'Summa', 'Holati']} rows={handRows(st.expenses, (x) => raw(x.type))} />
+      <Table title="Xarajatlarim" head={['Nima', 'Summa', 'Holati']} rows={handRows(st.expenses, (x) => raw(x.type))} onRow={(i) => nav.go('info', handInfo(st.expenses[i], 'Xarajat', [['Turi', raw(st.expenses[i].type)]]))} />
     </Screen>
   );
 }
@@ -334,7 +336,8 @@ export function Back() {
         <View style={{ flexDirection: 'row' }}><Btn kind="ghost" label="Savat yo'q: 0" onPress={() => setCrates(0)} style={{ flex: 1 }} /></View>
         {crates === 0 ? <Muted>Savat: 0 ta yozildi</Muted> : null}
       </> : null}
-      <Table title="Yuborganlarim" head={['Nima', 'Summa', 'Holati']} rows={st.returns.slice(0, 15).map((r) => [{ t: r.number ? `№${r.number}` : 'Qaytarish', sub: [atOf(r) && `${dm(dayOf(Date.parse(atOf(r))))}, ${hm(atOf(r))}`, `${num(r.total ?? (r.lines ?? []).reduce((a, l) => a + l.qty, 0))} ta`, r.crates ? `${num(r.crates)} savat` : null, r.item ? 'sinxronlanmagan' : null, r.reject_reason && `sababi: ${raw(r.reject_reason)}`].filter(Boolean).join(' · ') }, som(worth(r)), { t: HAND[r.status]?.[0] ?? r.status, color: HAND[r.status]?.[1] }])} />
+      <Table title="Yuborganlarim" head={['Nima', 'Summa', 'Holati']} onRow={(i) => { const r = st.returns[i]; nav.go('info', { ...handInfo({ ...r, amount: worth(r) }, 'Omborga qaytarish', [['Raqami', r.number && `№${r.number}`], ['Savat', `${num(r.crates ?? 0)} ta`]]), label: 'Jami, 1-narxda',
+        lines: (r.lines ?? []).map((l) => ({ product: `${l.product ?? nameOf(st, l.product_id)}${(l.kind ?? l.place) === 'expired' ? " (muddati o'tgan)" : ''}`, unit: l.unit, qty: l.qty, price: l.price1 ?? l.price ?? p1(l.product_id) })) }); }} rows={st.returns.slice(0, 15).map((r) => [{ t: r.number ? `№${r.number}` : 'Qaytarish', sub: [atOf(r) && `${dm(dayOf(Date.parse(atOf(r))))}, ${hm(atOf(r))}`, `${num(r.total ?? (r.lines ?? []).reduce((a, l) => a + l.qty, 0))} ta`, r.crates ? `${num(r.crates)} savat` : null, r.item ? 'sinxronlanmagan' : null, r.reject_reason && `sababi: ${raw(r.reject_reason)}`].filter(Boolean).join(' · ') }, som(worth(r)), { t: HAND[r.status]?.[0] ?? r.status, color: HAND[r.status]?.[1] }])} />
     </Screen>
   );
 }
@@ -428,16 +431,45 @@ function Sorter({ list, onChange }) {
     </View>
   ))}</View>;
 }
+// the agent's own order of the products: in every list where a quantity or a price is written
+export function ProductOrder() {
+  const st = useAgent(); const [q, setQ] = useState(''); const list = byMine(st.std); const n = list.length;
+  const to = (i, k) => { const a = list.map((p) => p.id); const [x] = a.splice(i, 1); a.splice(k, 0, x); setSettings({ prod: a }); };
+  const b = (icon, label, off, fn) => <Pressable disabled={off} onPress={fn} accessibilityLabel={label} style={{ padding: 10, opacity: off ? 0.2 : 1 }}><Icon n={icon} /></Pressable>;
+  return (
+    <Screen title="Mahsulotlar tartibi">
+      <Muted>Sotuv, qaytarish, buyurtma va narxlarda mahsulotlar shu tartibda chiqadi. Yangi mahsulot oxiriga qo'shiladi.</Muted>
+      {n > 7 ? <Search value={q} onChange={setQ} placeholder="Mahsulot qidirish" /> : null}
+      {list.map((p, i) => (found(p.name, q) ? (
+        <View key={p.id} style={[box, { flexDirection: 'row', alignItems: 'center', paddingLeft: 12, minHeight: 50, gap: 6 }]}>
+          <Tx bold="800" color={C.muted} grow={0.4} style={{ minWidth: 24 }}>{`${i + 1}`}</Tx><Tx bold="600" style={{ flex: 1 }} grow={0.5}>{raw(p.name)}</Tx>
+          {b('arrow-bar-to-up', 'Eng tepaga', !i, () => to(i, 0))}{b('chevron-up', 'Tepaga', !i, () => to(i, i - 1))}{b('chevron-down', 'Pastga', i === n - 1, () => to(i, i + 1))}
+        </View>
+      ) : null))}
+      {!n ? <Empty icon="milk" text="Sotuvdagi mahsulot yo'q" /> : null}
+      {settings().prod ? <Btn kind="ghost" icon="rotate" label="Standart tartibga qaytarish" onPress={() => setSettings({ prod: null })} /> : null}
+    </Screen>
+  );
+}
+const VIEWS = [['row', 'Oddiy'], ['compact', 'Ixcham'], ['step', '+ / − tugmali'], ['grid', 'Rasmli plitka']];
 export function Settings({ tabs }) {
-  const st = useAgent(); const c = settings(); const me = api.getSession()?.user; const [ok, setOk] = useState(true);
+  const st = useAgent(); const nav = useNav(); const [try1, setTry] = useState({ a: 12 }); const c = settings(); const me = api.getSession()?.user; const [ok, setOk] = useState(true);
   useEffect(() => { notifyAllowed().then(setOk); }, []);
-  const out = () => ask({ title: 'Hisobdan chiqilsinmi?', text: st.unsent.length ? `${st.unsent.length} ta amal hali serverga yuborilmagan. Ular shu telefonda qoladi va siz qayta kirganingizda yuboriladi.` : 'Qayta kirish uchun login va parol kerak bo\'ladi.', opts: [{ t: 'Chiqish', kind: 'red', fn: () => api.logout() }, { t: 'Yopish' }] });
+  const drafts = [...lateOf(st), ...routeOf(st, st.today)].filter((x) => x.state === 'open' && st.drafts[draftKey(x.shop.id, x.day)]).length;
+  const out = () => (st.unsent.length || drafts ? ask({ title: st.unsent.length ? 'Avval sinxronlang' : 'Yakunlanmagan tashrif bor',
+    text: [st.unsent.length && `${st.unsent.length} ta amal hali serverga yuborilmagan: ular hisobga kirmagan va rahbarga ko'rinmaydi.`, drafts && `${drafts} ta tashrif qoralamada turibdi.`, "Chiqib ketsangiz, ular faqat shu telefonda qoladi va shu yerda qayta kirganingizda davom etadi."].filter(Boolean).join(' '),
+    opts: [st.unsent.length ? { t: 'Hozir sinxronlash', kind: 'main', fn: () => { sync(); nav.go('sync'); } } : { t: 'Marshrutni ochish', kind: 'main', fn: () => nav.tab('route') }, { t: 'Baribir chiqish', kind: 'red', fn: () => api.logout() }, { t: 'Yopish' }] }) : ask({ title: 'Hisobdan chiqilsinmi?', text: 'Qayta kirish uchun login va parol kerak bo\'ladi.', opts: [{ t: 'Chiqish', kind: 'red', fn: () => api.logout() }, { t: 'Yopish' }] }));
   return (
     <Screen title="Sozlama">
       <Title>Yozuv</Title>
       <Chips options={[[false, 'Lotin'], [true, 'Kirill']]} value={c.cyr} onChange={(x) => setSettings({ cyr: x })} />
       <Title>Matn kattaligi</Title>
       <Chips options={[[0, 'Oddiy'], [1, '1.5x'], [2, '2x']]} value={c.size} onChange={(x) => setSettings({ size: x })} />
+      <Title>Mahsulotlar ko'rinishi</Title>
+      <Muted>Sotuv, qaytarish va buyurtma yozayotganda. Namuna:</Muted>
+      <Chips options={VIEWS} value={c.view} onChange={(x) => setSettings({ view: x })} />
+      {(() => { const two = byMine(st.std).slice(0, 2).map((p, i) => <ProductInput key={p.id} view={c.view} product={p} sub={som(p.standard)} value={try1[i ? 'b' : 'a'] ?? null} onChange={(n) => setTry({ ...try1, [i ? 'b' : 'a']: n })} />); return c.view === 'grid' ? <Grid>{two}</Grid> : two; })()}
+      <Row icon="milk" label="Mahsulotlar tartibi" sub={c.prod ? "O'zim belgilagan tartib" : 'Standart tartib'} onPress={() => nav.go('prodOrder')} />
       <Title>Pastki bo'limlar tartibi</Title>
       <Sorter list={ordered(tabs, c.nav)} onChange={(x) => setSettings({ nav: x })} />
       <Title>Asosiy plitalari tartibi</Title>

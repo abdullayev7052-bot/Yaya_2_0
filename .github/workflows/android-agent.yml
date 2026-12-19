@@ -42,42 +42,7 @@ jobs:
       - name: Add the agent app's own packages
         run: npm install --save-exact --no-audit --no-fund $(node -p "Object.entries(require('./agent.json').dependencies).map(([n, v]) => n + '@' + v).join(' ')")
 
-      # The logo uploaded in the admin panel is the app's face: the launcher icon and the
-      # adaptive-icon foreground (mobile/app.config.js uses assets/brand-icon.png and
-      # assets/brand-foreground.png when they exist). The copies kept in the repo are
-      # refreshed here from the panel, so a new logo needs no code change. Adaptive icons
-      # crop the edges, so the foreground keeps a safe-zone margin.
-      - name: Use company logo as app icon
-        env:
-          VAR_URL: ${{ vars.YAYA_API_URL }}
-          PROD_URL: https://yaya2-production.up.railway.app
-        run: |
-          command -v convert >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
-          # The same push redeploys the server on Railway, so it can be down for a minute or
-          # two: keep retrying for ~4 minutes, and fall back to the production address when a
-          # custom YAYA_API_URL does not answer. Each try is logged (URL, HTTP code, size).
-          got=
-          for base in "$VAR_URL" "$PROD_URL"; do
-            [ -n "$base" ] || continue
-            url="${base%/}/api/public/logo.png"
-            rm -f logo.png
-            code=$(curl -sSL --retry 16 --retry-delay 15 --retry-all-errors --max-time 30 -o logo.png -w '%{http_code}' "$url" || true)
-            size=$(stat -c %s logo.png 2>/dev/null || echo 0)
-            magic=$(head -c 8 logo.png 2>/dev/null | od -An -tx1 | tr -d ' \n')
-            echo "$url -> HTTP $code, $size bytes, header $magic"
-            if [ "$code" = 200 ] && [ "$magic" = 89504e470d0a1a0a ]; then got=1; break; fi
-          done
-          if [ -n "$got" ]; then
-            convert logo.png -resize 896x896 -gravity center -background white -extent 1024x1024 -flatten assets/brand-icon.png
-            convert logo.png -resize 620x620 -gravity center -background none -extent 1024x1024 assets/brand-foreground.png
-            echo "Company logo from the panel applied as the app icon"
-          elif [ -f assets/brand-icon.png ] && [ -f assets/brand-foreground.png ]; then
-            echo "::warning::Could not fetch the panel logo; using the copy kept in the repo"
-          else
-            echo "::error::No company logo (panel or repo)"; exit 1
-          fi
-          file assets/brand-icon.png assets/brand-foreground.png
-
+      # the icon is the app's own logo: mobile/assets/agent-icon.png, agent-foreground.png (app.config.js)
       - name: Generate native Android project
         run: npx expo prebuild --platform android --no-install
         env:

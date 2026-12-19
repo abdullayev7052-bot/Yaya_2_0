@@ -8,12 +8,12 @@ import { StyleSheet } from 'react-native';
 const LIGHT = {
   bg: '#F4F5FB', card: '#FFFFFF', text: '#12123A', muted: '#5B5F7A', line: '#E3E5F0',
   accent: '#1B10A3', accentText: '#FFFFFF', accentSoft: '#ECEBFB', warn: '#B45309', warnSoft: '#FDF1E3',
-  err: '#B42318', errSoft: '#FDECEA', ok: '#0F7B4F', okSoft: '#E7F5EE', placeholder: '#A3A7BD',
+  err: '#B42318', errSoft: '#FDECEA', ok: '#0F7B4F', okSoft: '#E7F5EE', placeholder: '#A3A7BD', more: '#1D6FD8', less: '#C2410C',
 };
 const DARK = {
   bg: '#0E0F1F', card: '#181A2E', text: '#ECEDF7', muted: '#A0A3BD', line: '#2A2D47',
   accent: '#8C85FF', accentText: '#FFFFFF', accentSoft: '#25234A', warn: '#E59248', warnSoft: '#3A2A17',
-  err: '#F0796F', errSoft: '#3A1D1B', ok: '#3DBB86', okSoft: '#16332A', placeholder: '#6C7090',
+  err: '#F0796F', errSoft: '#3A1D1B', ok: '#3DBB86', okSoft: '#16332A', placeholder: '#6C7090', more: '#6AA5FF', less: '#E59248',
 };
 
 export const C = { ...LIGHT };

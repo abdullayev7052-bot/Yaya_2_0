@@ -73,6 +73,20 @@ function shortOf(db, lines, free) {
   }).filter((l) => l.lack > 0.0005);
 }
 
+// "Tavsiyadan kam / ko'p yoza olmaydi": against the suggestion the agent saw when writing (the
+// app sends it with each line), else the one of now. Goods with no suggestion are free.
+function bySuggestion(db, shopId, lines, rules) {
+  if (!rules.suggest_min && !rules.suggest_max) return;
+  const now = suggestFor(db, shopId); if (!now) return;
+  const seen = lines.some((l) => l.suggested != null);
+  const want = new Map(seen ? lines.filter((l) => l.suggested != null).map((l) => [l.productId, l.suggested]) : Object.entries(now).map(([id, q]) => [Number(id), q]));
+  for (const [id, s] of want) {
+    const q = lines.find((l) => l.productId === id)?.qty ?? 0;
+    if (rules.suggest_max && q > s + 0.0005) fail(`"${orderableProduct(db, id)?.name}": tavsiya ${s}, undan ko'p yozib bo'lmaydi`);
+    if (rules.suggest_min && q < s - 0.0005 && priceFor(db, id, { customerId: shopId })) fail(`"${orderableProduct(db, id)?.name}": tavsiya ${s}, undan kam yozib bo'lmaydi`);
+  }
+}
+
 // Create or replace an order. by = { id, name, manager, visit } (manager: the panel and the
 // storekeeper; visit { day, at }: the next order written inside a visit). confirm: true
 // (managers) also confirms it, if the warehouse covers it.
@@ -108,6 +122,7 @@ export function saveOrder(db, input, by) {
       const now = by.visit ? Math.min(Date.now(), Date.parse(by.visit.at)) : madeAt(b.at); // sent late: the moment it was written counts
       if (isLocked(db, cur.delivery_date, now)) fail(`Buyurtmani o'zgartirish muddati o'tgan (${lockLocal(db, cur.delivery_date)} gacha edi)`);
     }
+    bySuggestion(db, shop.id, lines, rules);
     if (!cur || cur.delivery_date !== day) {
       const std = addDays(by.visit?.day ?? localDay(madeAt(b.at)), s.next_order_days);
       if (day < std) {

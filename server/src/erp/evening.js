@@ -356,7 +356,7 @@ export function agentStatement(db, agentId, { from, to } = {}) {
     .map((g) => ({ id: g.id, at: g.at, by: g.by ?? null, product: g.product, old: g.old_price, price: g.new_price }));
   if (!c) return { before: 0, rows: [], after: 0, balance: agentOverall(db, agentId), prices }; // a test user: no card
   const { akt } = counterpartyProfile(db, c.key, { from: from || null, to: to || null });
-  const rows = [...akt.rows].reverse().map((r, i) => ({ id: i + 1, at: r.at, amount: r.amount, kind: r.kind, kind_label: r.what, doc: r.doc, doc_id: r.doc_id, note: r.note, balance: r.balance,
+  const rows = [...akt.rows].reverse().map((r, i) => ({ id: i + 1, at: r.at, amount: r.amount, kind: r.kind, kind_label: r.what, doc: r.doc, doc_id: r.doc_id, note: r.note, by: r.by_name ?? null, balance: r.balance,
     role: r.role, role_label: r.role_label, lines: (r.lines ?? []).map((l) => ({ product: l.name, unit: l.unit, qty: l.qty, price: l.price })) }));
   return { before: akt.opening, rows, after: akt.closing, balance: c.balance, prices };
 }

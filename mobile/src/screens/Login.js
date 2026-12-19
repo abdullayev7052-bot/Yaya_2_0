@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as api from '../api';
-import { Logo } from '../components';
+import { Logo, ownLogo } from '../components';
 import { C, s } from '../ui';
 
 const FORGOT_MSG = 'Men "Yaya" ilovasidagi parolimni unutdim';
@@ -48,7 +48,7 @@ export default function Login({ onDone, onKiosk }) {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={[s.pad, { flexGrow: 1, justifyContent: 'center', gap: 16, width: '100%', maxWidth: 440, alignSelf: 'center' }]} keyboardShouldPersistTaps="handled">
         <Pressable onPress={() => setTaps((t) => t + 1)} style={{ alignItems: 'center', gap: 8 }}>
-          <Logo size={brand.logo ? 96 : 0} />
+          <Logo size={ownLogo ? 128 : brand.logo ? 96 : 0} />
           <Text style={[s.h1, { fontSize: 36, color: C.accent, textAlign: 'center', letterSpacing: -0.6 }]}>{brand.companyName || 'Yaya'}</Text>
         </Pressable>
         <View style={[s.card, { gap: 14, padding: 20 }]}>

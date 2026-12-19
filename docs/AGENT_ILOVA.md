@@ -115,7 +115,7 @@ Savat faqat son: narxi yo'q, hech qanday summa va balansga kirmaydi. Yuklama va 
 ### Agent ruxsatlari (xodimlardan alohida, har agentga)
 Standart yoqiq: oddiy sotuv / qaytarish / buyurtma / to'lov; buyurtmani o'zgartirish; buyurtmani bekor qilish;
 yangi do'kon qo'shish; do'kon nomi, telefoni va egasi; do'kon manzili va joylashuvi; do'kon narxlari (o'z standart narxi ham).
-Standart o'chiq: buyurtma sanasini keyinroqqa o'tkazish; avvalroqqa o'zgartirish; tashrifni, sotuvni, qaytarishni, to'lovni bekor qilish.
+Standart o'chiq: buyurtma sanasini keyinroqqa o'tkazish; avvalroqqa o'zgartirish; tavsiyadan kam yoza olmaydi; tavsiyadan ko'p yoza olmaydi; tashrifni, sotuvni, qaytarishni, to'lovni bekor qilish.
 
 ### Agent do'konlari (2026-12-18)
 - Agent yangi do'kon qo'shadi: nomi va telefoni shart, do'kon darhol o'ziniki bo'ladi. Keyin nomi, egasining ismi, telefon (+998 90 123 45 67 ko'rinishida, bosilsa qo'ng'iroq ochiladi), manzil, hudud va joylashuvni o'zgartiradi.
@@ -126,8 +126,8 @@ Standart o'chiq: buyurtma sanasini keyinroqqa o'tkazish; avvalroqqa o'zgartirish
 Sotilmagan mahsulot "Yangi", do'kondan qaytgan mahsulot (tashrifda ham, oddiy qaytarishda ham) har doim "Muddati o'tgan" bo'lib tushadi.
 
 ### Aqlli tavsiya va nazorat
-- **KUTISHDA** (2026-12-17): buyurtma tavsiyasi keyingi yangilanishda chuqur tahlil bilan qayta ko'riladi. Server kodi bor, o'chiq
-  (`suggest_on` = 0, sozlamada yashirin). Hozirgi hisobi: oxirgi 1–4 tashrifdagi sotuvning **bir tashrifga o'rtachasi** minus oxirgi tashrifda qaytgani.
+- **Buyurtma tavsiyasi** (2026-12-19): panelda Savdo sozlamalaridan yoqiladi (`suggest_on`, standart o'chiq), ilova qayta yig'ilmaydi.
+  Majburiy qilish: agent ruxsatlari `suggest_min` / `suggest_max`; tekshiruv agent ko'rgan tavsiyaga (`lines[].suggested`) nisbatan, rahbarga tegishli emas. Hisobi (keyin qayta ko'rilishi mumkin): oxirgi 1–4 tashrifdagi sotuvning **bir tashrifga o'rtachasi** minus oxirgi tashrifda qaytgani.
   Faqat tashriflar; oddiy sotuv va qaytarish hisobga olinmaydi. 
 - Borilmagan do'konlar (qizil ro'yxat): 3, 5, 7 yoki istalgan kun filtri bilan.
 
@@ -191,6 +191,12 @@ o'rnatilgan balans) — panel → Kontragentlar bilan bir xil son (`agentOverall
 - Turlar: Agent → **Xarajat turlari** (alohida ro'yxat, `cash_types.agent = 1`; Kassa turlari agentga, agent turlari Kassaga ko'rinmaydi). Ruxsat: "Xarajat yozish". Rahbar qabul qilinganini bekor qila oladi (Agent → Hisobotlar → Agent xarajatlari).
 - **Foydani olish** (2026-12-18): agent o'z foydasini o'z kassasidan oladi, darhol, tasdiqsiz. Faqat agent kassasi kamayadi; qarzlar va kompaniya foyda-zarari o'zgarmaydi. Olinmagan foyda = boshidan beri topilgan foyda − olingani; foyda olingach mahsulot qaytsa, minusga tushishi mumkin. Ko'pi bilan: olinmagan foyda va kassadagi bo'sh pul. Rahbar sabab bilan bekor qiladi. Jadval `agent_profit_takes`; server: `POST /my/profit-takes`, `GET /reports/agent-profit`, `GET /reports/agent-cash`, `POST /profit-takes/:id/cancel`.
 - Agent foydasi = 2-narxdagi sof savdo − 1-narx; xarajat unga kirmaydi. Server: `GET /my/today` (Bugun kafellari), `GET /my/profit?from&to` (jami, do'kon, mahsulot, kun), `GET/POST /my/expenses`.
+
+### Hisobotlar (2026-12-19)
+`GET /my/dash?from&to&prevFrom&prevTo&shopId&productId` (`server/src/erp/agentdash.js`): `total` / `prev`, `growth` (bugun, hafta, oy va oldingisining xuddi shuncha kuni), `days` (kamida 7 kun), `shops`, `products`, `cells` (do'kon × mahsulot). Faqat agentning o'zi; tannarx chiqmaydi. `GET /my/profit` eski ilovalar uchun qoladi.
+
+### Ilova sozlamalari (2026-12-19)
+Telefonda saqlanadi: `view` (row, compact, step, grid) va `prod` (mahsulotlar tartibi) — `mobile/src/agent/t.js`. Logotip fayllari: `mobile/assets/agent-logo.png`, `agent-icon.png`, `agent-foreground.png`.
 
 ### Marshrut, izoh, rasm, akt-sverka (2026-12-18)
 - **Marshrut** = o'sha sanaga tasdiqlangan buyurtmalar. `GET /my/route?day=` → `stops` (holati: open, done, skipped, planned; do'kon rasmi bilan) va `late` (o'tgan kunlarning ochiq tashriflari, faqat eslatma). Agent marshrut qo'sha olmaydi.
