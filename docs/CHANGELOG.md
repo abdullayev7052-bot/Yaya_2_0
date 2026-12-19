@@ -2,7 +2,7 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
-## Yaya Agent: hisobotlar, ro'yxat ko'rinishi, buyurtma tavsiyasi, yangi logotip, 2026-12-19
+## Yaya Agent 1.0.2 (3): hisobotlar, ro'yxat ko'rinishi, buyurtma tavsiyasi, yangi logotip, 2026-12-19
 - **Hisobotlar** Profilda ham chiqadi va yangilandi: davr (bugun, kecha, hafta, oy, istalgan), do'kon va mahsulot filtri; savdo hajmi, foyda, soni, qaytarish va ularning oldingi davrga nisbatan foizi; bugun / hafta / oy o'sishi; kunlar grafigi; eng yaxshi do'konlar va mahsulotlar, har do'konda qaysi mahsulot birinchi.
 - **Sozlama → Mahsulotlar ko'rinishi**: Oddiy (avvalgidek), Ixcham, + / − tugmali, Rasmli plitka. **Mahsulotlar tartibi**: agent o'zi belgilaydi. Ikkalasi sotuv, qaytarish va buyurtmada ishlaydi.
 - Sotuv, qaytarish va buyurtmada do'kon tanlanmagan bo'lsa ham faqat shu agentga narx qo'yilgan (2-narx belgisi yoqilgan) mahsulotlar chiqadi.
