@@ -395,11 +395,14 @@ test('The old way (cards off): no card for the technologist\'s finished product'
   assert.equal(x.cards().length, 0);
 });
 
-test('The till marks the quyma the pourers work with (it warns before selling it); other goods are not marked', async () => {
+test('The till marks the quyma the technologist passes to the pourers (it warns before selling it); goods packed from the warehouse are not marked', async () => {
   const x = await plant();
   const { app, db, b, ok, q, g, S } = x;
   const cream = (await x.post(b, '/api/erp/products', { name: 'Toza qaymoq', kind: 'semi', unit: 'kg', forSale: true })).id;
   db.prepare('UPDATE products SET for_sale = 1 WHERE id = ?').run(q);
+  // poured into jars sometimes too, but nobody cooks it: it comes from the warehouse
+  db.prepare("INSERT INTO recipe_lines (recipe_id, product_id, qty) SELECT id, ?, 0.1 FROM recipes WHERE product_id = ? AND kind = 'pour'").run(cream, g);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM recipe_lines WHERE product_id = ?').get(cream).n, 1);
   await x.post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.produce }, lines: [{ productId: cream, qty: 5, unitCost: 10000 }] });
   for (const id of [q, cream, g]) await ok(putPrice(app, b, id, 'r', 20000), 'price');
   for (const url of ['', '?all=1']) {

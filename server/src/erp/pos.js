@@ -158,10 +158,12 @@ export function posOrdered(db, list) {
 // Savdo sozlamalari: every product the till may show, in the till's order
 export const posViewProducts = (db) => posOrdered(db, priceableProducts(db)).map((p) => ({ id: p.id, name: p.name, unit: p.unit, photo: p.photo, kind: p.kind }));
 
-// The quyma the pourers / packers work with (a line of an active Quyish / Qadoqlash recipe): the till
-// warns before selling it, so that they know their quantity went down.
+// The quyma the technologist cooks and passes on to the pourers / packers (made by an active Tayyorlash
+// recipe, a line of a Quyish / Qadoqlash one): the till warns before selling it, so that they know their
+// quantity went down. Not what is packed from the warehouse (bought tvorog, Toza qaymoq of the separation).
 const pouredQuyma = (db) => new Set(db.prepare(`SELECT DISTINCT l.product_id AS id FROM recipe_lines l JOIN recipes r ON r.id = l.recipe_id JOIN products p ON p.id = l.product_id
-  WHERE r.kind IN ('pour','pack') AND r.active = 1 AND p.kind = 'semi'`).all().map((x) => x.id));
+  WHERE r.kind IN ('pour','pack') AND r.active = 1 AND p.kind = 'semi'
+    AND EXISTS (SELECT 1 FROM recipes c WHERE c.kind = 'cook' AND c.active = 1 AND c.product_id = p.id)`).all().map((x) => x.id));
 
 export function posProducts(db, { personId = null, any = false, allTypes = false } = {}) {
   const prices = pricesFor(db, personId ? { personId: Number(personId) } : {});
