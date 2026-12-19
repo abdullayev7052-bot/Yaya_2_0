@@ -1535,3 +1535,17 @@ test('once, on the old data: quyma goods on sale keep the switch, the others lea
   const names = (await ok(call(app, 'GET', `/api/erp/sales/price-types/${t1}`, b), 'list')).products.map((x) => x.name);
   assert.ok(names.includes('Tvorog KG') && !names.includes('Qatiq quyma') && !names.includes('Quti'));
 });
+
+test('shop import: a phone is taken in any form of cell and shown as it will be saved', async () => {
+
+  const { importShops, shopsXlsx } = await import('../src/erp/sales.js');
+  const { db } = setup();
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await shopsXlsx(db, { empty: true }));
+  const ws = wb.worksheets[0]; ws.spliceRows(2, 1);
+  const link = { text: { richText: [{ text: '9012345' }, { text: '64' }] }, hyperlink: 'tel:901234564' };
+  for (const [name, phone] of [['Matn', '901234561'], ['Son', 901234562], ["To'liq", '+998 90 123-45-63'], ['Havola', link], ['Kam', '90123456']]) ws.addRow([name, '', '', phone]);
+  const r = await importShops(db, await wb.xlsx.writeBuffer(), { dryRun: false });
+  assert.deepEqual(r.rows.map((x) => x.phone), ['+998901234561', '+998901234562', '+998901234563', '+998901234564', '90123456']);
+  assert.deepEqual(r.rows.map((x) => x.actions.some((a) => /DIQQAT: telefon/.test(a))), [false, false, false, false, true]);
+  assert.equal(db.prepare("SELECT phone FROM customers WHERE name = 'Havola'").get().phone, '+998901234564');
+});

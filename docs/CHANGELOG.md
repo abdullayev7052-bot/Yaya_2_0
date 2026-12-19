@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Do'konlar importi: telefon, 2026-12-19
+- Tekshiruv jadvalida telefon qanday saqlanishi ko'rinadi (901234567 → +998901234567); 9 xonali bo'lmasa "DIQQAT" chiqadi.
+- Tuzatildi: havola bo'lib qolgan formatli katakdagi telefon yo'qolib qolardi.
+
 ## Desktopda Agent bo'limi yangilandi, 2026-12-19
 - Bo'limlar: **Tasdiqlash, Yuklama, Qaytarish, Kassa olish, Oxirgilar**. Yorliqni 2 soniya ushlab surib joyi almashtiriladi; birinchi turgani birinchi ochiladi (har kimga, har qurilmada alohida).
 - Bugun: tasdiqlanmagan buyurtmalar har agentga alohida qator; "Ochish" shu agentning buyurtmalarini ochadi. Kutayotgan pul va xarajat Kassa olishni ochadi.

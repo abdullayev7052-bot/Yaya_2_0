@@ -442,7 +442,8 @@ export async function shopsXlsx(db, { empty = false } = {}) {
   return wb.xlsx.writeBuffer();
 }
 const cellText = (c) => {
-  const v = c?.value;
+  let v = c?.value;
+  if (v?.text && typeof v.text === 'object') v = v.text; // a link whose text is formatted
   if (v == null) return '';
   if (v instanceof Date) return v.toISOString().slice(0, 10);
   if (typeof v === 'object') return String(v.text ?? v.result ?? v.richText?.map((r) => r.text).join('') ?? '').trim();
@@ -484,7 +485,12 @@ export async function importShops(db, buf, { dryRun = true, actor = null } = {})
       rows.push(out);
       try { db.transaction(() => { // a row with a mistake leaves nothing behind
         if (!r.name) fail("Do'kon nomi bo'sh");
-        if (r.phone) r.phone = phoneText(r.phone.replace(/[^\d+]/g, ''));
+        if (r.phone) {
+          const typed = r.phone;
+          r.phone = phoneText(typed.replace(/[^\d+]/g, ''));
+          out.phone = r.phone || typed; // what will be saved is shown in the check
+          if (!/^\+998\d{9}$/.test(r.phone)) out.actions.push(`DIQQAT: telefon 9 xonali emas (${typed})`);
+        }
         const digits = nine(r.phone);
         const byPhone = digits.length === 9 ? db.prepare("SELECT * FROM customers WHERE replace(phone, '+', '') LIKE ?").all(`%${digits}`) : [];
         const same = (c) => c.name.trim().toLowerCase() === r.name.toLowerCase();

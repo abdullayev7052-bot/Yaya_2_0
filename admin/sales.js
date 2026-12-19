@@ -21,9 +21,10 @@ function salesImport(box, { title, path, help, describe }) {
     if (!f) return;
     file = await fileToBase64(f);
     const r = await send(true);
+    const phones = r.rows.some((x) => x.phone);
     $('#impRes', box).innerHTML = `<p><b>Tekshiruv natijasi:</b> ${describe(r.summary)}, <span class="${r.summary.errorRows ? 'err' : ''}">xato qatorlar — ${r.summary.errorRows}</span></p>
-      <div class="table-wrap" style="max-height:360px;overflow:auto"><table><tr><th>Qator</th><th>Nomi</th><th>Natija</th></tr>
-      ${r.rows.map((x) => `<tr><td>${x.sheet ? `${esc(x.sheet)} · ` : ''}${x.row}</td><td>${esc(x.name)}</td>
+      <div class="table-wrap" style="max-height:360px;overflow:auto"><table><tr><th>Qator</th><th>Nomi</th>${phones ? '<th>Telefon</th>' : ''}<th>Natija</th></tr>
+      ${r.rows.map((x) => `<tr><td>${x.sheet ? `${esc(x.sheet)} · ` : ''}${x.row}</td><td>${esc(x.name)}</td>${phones ? `<td>${esc(x.phone || '')}</td>` : ''}
         <td>${x.errors.length ? `<span class="err">${esc(x.errors.join('; '))}</span>` : `<span class="muted">${esc((x.actions ?? ['ok']).join('; '))}</span>`}</td></tr>`).join('')}</table></div>
       <p>${r.summary.errorRows ? '<span class="err">Xato qatorlar (yoki kataklar) o\'tkazib yuboriladi.</span> ' : ''}<button id="go">Import qilish</button></p>`;
     $('#go', box).onclick = act(async () => {
