@@ -6,3 +6,4 @@ server/data/
 *.keystore
 *.jks
 desktop/obj/
+demo/dist/

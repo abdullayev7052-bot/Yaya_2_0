@@ -1,0 +1,15 @@
+{
+  "name": "yaya-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs ../mobile/dist ../mobile/dist-agent dist",
+    "seed": "node --import ./hooks.mjs seed.mjs"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "buffer": "^6.0.3",
+    "esbuild": "^0.28.2",
+    "sql.js": "1.17.0"
+  }
+}

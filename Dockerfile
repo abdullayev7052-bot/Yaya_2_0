@@ -9,7 +9,19 @@ RUN npx expo export --platform web --output-dir /webapp
 # the Yaya Agent app: the same project, its own variant (mobile/app.config.js)
 RUN EXPO_PUBLIC_VARIANT=agent npx expo export --platform web --clear --output-dir /agentapp
 
-# 2) Server + admin panel.
+# 2) The sample company (/demo/): the same web apps with the server inside the browser. If it
+# cannot be built, the release goes on without it.
+FROM node:22-slim AS demo
+WORKDIR /d/demo
+COPY demo/package.json demo/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY demo ./
+COPY server/src /d/server/src
+COPY --from=webapp /webapp /d/webapp
+COPY --from=webapp /agentapp /d/agentapp
+RUN node build.mjs /d/webapp /d/agentapp /demo || (echo "demo: not built" && rm -rf /demo && mkdir /demo)
+
+# 3) Server + admin panel.
 FROM node:22-slim
 WORKDIR /app
 COPY server/package.json server/package-lock.json ./server/
@@ -19,6 +31,7 @@ COPY admin ./admin
 COPY desktop/release ./desktop/release
 COPY --from=webapp /webapp ./webapp
 COPY --from=webapp /agentapp ./agentapp
-ENV NODE_ENV=production DB_FILE=/data/yaya.db WEBAPP_DIR=/app/webapp AGENTAPP_DIR=/app/agentapp DESKTOP_DIR=/app/desktop/release
+COPY --from=demo /demo ./demo
+ENV NODE_ENV=production DB_FILE=/data/yaya.db WEBAPP_DIR=/app/webapp AGENTAPP_DIR=/app/agentapp DESKTOP_DIR=/app/desktop/release DEMO_DIR=/app/demo
 WORKDIR /app/server
 CMD ["node", "src/index.js"]

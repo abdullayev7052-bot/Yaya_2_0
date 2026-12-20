@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yaya 2.0: namuna korxona</title>
+<meta name="claude:search" content="A working demonstration of a dairy company's management app with a sample company inside. A person picks an employee role (storekeeper, technologist, pourer, packer, seller, accountant, manager, delivery agent) and works in the real screens: production, warehouse, inventory, till sales, agent orders, loads, returns and cash. Guided processes lead through each job step by step. Blue and white, in Uzbek.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e0d24);--ink:light-dark(#15163a,#f1f1fb);--soft:light-dark(#5a5c7c,#b3b4d2);--line:light-dark(#dfe0ee,#2d2c52);--tint:light-dark(#ecebfb,#1d1b45);--blue:#1b10a3;--act:light-dark(#1b10a3,#a9a2ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;text-align:start}
+button:focus-visible{outline:3px solid #ffb703;outline-offset:2px}
+header{background:var(--blue);color:#fff;display:flex;align-items:center;gap:8px;padding:6px 16px;min-height:52px;flex:none}
+header b{font-size:18px;white-space:nowrap}
+header .who{flex:1;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-inline-start:10px}
+header button{min-height:40px;padding:0 14px;border-radius:10px;background:#ffffff1f;white-space:nowrap}
+header button:hover{background:#ffffff38}
+.guide{display:flex;align-items:center;gap:14px;background:#ffd166;color:#1d1a05;padding:8px 16px;flex:none}
+.guide p{margin:0;flex:1}.guide small{display:block;font-size:13px;opacity:.8}
+.guide button{min-height:44px;padding:0 16px;border-radius:10px;background:#1d1a0518;font-weight:600;white-space:nowrap}
+.guide .next{background:#1d1a05;color:#fff}.guide button:disabled{opacity:.35;cursor:default}
+main{flex:1;min-height:0;position:relative}
+#home{height:100%;overflow:auto}
+.in{max-width:1240px;margin:0 auto;padding:28px 20px 48px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:40px}
+h1{font-size:34px;line-height:1.1;margin:0 0 6px;grid-column:1/-1}
+.lead{grid-column:1/-1;margin:-26px 0 -8px;color:var(--soft);max-width:70ch}
+h2{font-size:20px;margin:0 0 12px}h3{font-size:15px;margin:20px 0 8px;color:var(--soft);font-weight:600}
+.people{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.people button{display:flex;gap:12px;align-items:center;padding:12px;border-radius:14px;background:var(--tint);min-height:68px}
+.people button:hover,.jobs button:hover{box-shadow:inset 0 0 0 2px var(--act)}
+.people i{flex:none;width:42px;height:42px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-style:normal;font-weight:700}
+.people strong,.jobs strong{display:block;line-height:1.25}.people span span{color:var(--soft);font-size:14px}
+.jobs{display:grid}
+.jobs button{padding:13px 10px;border-top:1px solid var(--line)}.jobs button:last-child{border-bottom:1px solid var(--line)}
+.jobs span{color:var(--soft);font-size:14px}
+#stage{position:absolute;inset:0;background:#fff;display:none}
+#stage iframe{width:100%;height:100%;border:0;display:block;background:#fff}
+#stage.phone{background:#e4e3f8;display:none;justify-content:center;align-items:center;gap:40px;padding:12px}
+#stage.phone iframe{width:min(412px,100%);max-height:880px;border-radius:26px;box-shadow:0 0 0 8px #15163a,0 20px 50px #15163a44;flex:none}
+#stage.phone aside{display:block}#stage aside{display:none;width:280px;color:#15163a}#stage aside h2{font-size:24px;line-height:1.15}
+#load{position:absolute;inset:0;background:var(--bg);display:grid;place-content:center;text-align:center;gap:10px;padding:20px;z-index:3}
+#load progress{width:min(320px,80vw);accent-color:var(--act);margin:0 auto}
+dialog{border:0;border-radius:18px;padding:24px;max-width:440px;background:var(--bg);color:var(--ink)}dialog::backdrop{background:#100e3c88}
+dialog div{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}dialog button{min-height:46px;padding:0 20px;border-radius:12px;border:1px solid var(--line);font-weight:600}dialog .go{background:var(--blue);color:#fff}
+[hidden]{display:none!important}
+@media(max-width:900px){.in{grid-template-columns:minmax(0,1fr);gap:28px;padding-top:20px}.lead{margin:-18px 0 0}h1{font-size:28px}#stage.phone aside{display:none}#stage.phone{padding:0}#stage.phone iframe{max-height:none;border-radius:0;box-shadow:none;width:100%}}
+@media(max-width:600px){header b{display:none}header .who{padding:0}.guide{flex-wrap:wrap;gap:8px}.guide p{flex-basis:100%}}
+</style>
+</head>
+<body>
+<header><b>Yaya 2.0</b><span class="who" id="who">Namuna korxona</span>
+<button id="bHome" hidden>Xodimni almashtirish</button><button id="bReset">Boshidan boshlash</button></header>
+<div class="guide" id="guide" hidden><p><small id="gTop"></small><span id="gText"></span></p><button id="gPrev">Oldingi</button><button id="gNext" class="next">Keyingi</button><button id="gEnd">Yopish</button></div>
+<main>
+<div id="home"><div class="in">
+<h1>Kim bo'lib ishlab ko'ramiz?</h1>
+<p class="lead">Bu ilovaning o'zi, faqat ichidagi korxona, do'kon va odamlar namuna. Bemalol bosing, yozing, o'chiring: haqiqiy ma'lumotlarga tegmaydi.</p>
+<section id="people"></section>
+<section><h2>Jarayonlarni ketma-ket ko'rish</h2><div class="jobs" id="jobs"></div></section>
+</div></div>
+<div id="stage"><aside><h2 id="pName"></h2><p>Agent bu ilovani telefonida ochadi. Qolgan xodimlar monoblok yoki kompyuterda ishlaydi.</p></aside></div>
+<div id="load"><strong id="lText">Namuna korxona tayyorlanmoqda</strong><progress id="lBar" max="4" value="0"></progress></div>
+</main>
+<dialog id="ask"><strong>Hammasini boshidan boshlaymizmi?</strong><p style="margin:8px 0 0">Shu namunada qilingan barcha o'zgarishlar o'chadi va korxona bugungi ertalabki holatiga qaytadi.</p><div><button id="aNo">Yo'q</button><button id="aYes" class="go">Ha, boshidan</button></div></dialog>
+<script type="module" src="shell.js"></script>
+</body>
+</html>

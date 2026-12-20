@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Namuna korxona: /demo/, 2026-12-20
+- Xodimlarga ilovani ko'rsatish uchun ochiq manzil: `/demo/`. Kirish so'ralmaydi: xodim tanlanadi (omborchidan agentgacha) va haqiqiy ekranlarda namuna korxonada ishlab ko'riladi; 10 ta jarayon qadamma-qadam. "Boshidan boshlash" hammasini qaytaradi.
+- Hammasi ochgan odamning brauzerida ishlaydi, jonli bazaga so'rov yubormaydi. Tafsiloti: `demo/README.md`.
+
 ## Kassa: quyma sotilganda ogohlantirish, 2026-12-20
 - Savatda texnolog tayyorlab, quyuvchi / qadoqlovchiga o'tkazadigan quyma bo'lsa, "Sotish" bosilganda to'lovdan oldin ogohlantirish chiqadi: "Quyish bosqichidagi mahsulotdan sotyapsiz. Quyuvchilarni bu haqida ogohlantiring!", mahsulot va miqdori bilan. Ombordan olib qadoqlanadigan yarim tayyorlarda (sotib olingan tvorog, separatsiyadan chiqqan Toza qaymoq) chiqmaydi. Sotuvni to'xtatmaydi; qaytarishda chiqmaydi. Desktopga push bilan, telefonga keyingi Yaya 2.0 APK bilan kiradi.
 

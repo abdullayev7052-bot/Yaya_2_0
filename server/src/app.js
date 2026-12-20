@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import fastifyJwt from '@fastify/jwt';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import authRoutes from './auth.js';
 import mobileRoutes from './routes/mobile.js';
@@ -25,6 +26,10 @@ const AGENTAPP_DIR = process.env.AGENTAPP_DIR ?? fileURLToPath(new URL('../../mo
 // Windows desktop app (desktop/build.ps1): Yaya.exe and version.json, which the installed
 // apps ask for to show "Yangilash".
 const DESKTOP_DIR = process.env.DESKTOP_DIR ?? fileURLToPath(new URL('../../desktop/release', import.meta.url));
+
+// The sample company for showing the app to employees (demo/): static files, the whole of it
+// runs in the visitor's browser and never asks this server's API.
+const DEMO_DIR = process.env.DEMO_DIR ?? fileURLToPath(new URL('../../demo/dist', import.meta.url));
 
 export function buildApp({ db, jwtSecret, logger = false, rateLimit = true }) {
   // Behind Railway's proxy: trust it so rate limiting sees real client IPs.
@@ -52,6 +57,10 @@ export function buildApp({ db, jwtSecret, logger = false, rateLimit = true }) {
       // Map tiles (OpenStreetMap) and address lookup (Nominatim) are the only
       // third-party hosts; Leaflet itself is served from our own origin.
       reply.header('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob: https://*.tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://nominatim.openstreetmap.org; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'");
+    }
+    if (req.url.startsWith('/demo')) {
+      // no 'self' in connect-src: the browser itself keeps the sample away from the live API
+      reply.header('Content-Security-Policy', "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src data:; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'");
     }
     if (req.url.startsWith('/api/') && !req.url.startsWith('/api/public/logo') && !req.url.startsWith('/api/public/img/')) reply.header('Cache-Control', 'no-store');
   });
@@ -86,6 +95,11 @@ export function buildApp({ db, jwtSecret, logger = false, rateLimit = true }) {
         res.setHeader('Cache-Control', 'no-cache');
         if (path.endsWith('.exe')) res.setHeader('Content-Disposition', 'attachment; filename="Yaya.exe"');
       } });
+  }
+  if (existsSync(join(DEMO_DIR, 'index.html'))) {
+    app.get('/demo', (_req, reply) => reply.redirect('/demo/'));
+    app.register(fastifyStatic, { root: DEMO_DIR, prefix: '/demo/', decorateReply: false, cacheControl: false,
+      setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') });
   }
   app.get('/', (_req, reply) => reply.redirect('/admin/'));
   return app;
