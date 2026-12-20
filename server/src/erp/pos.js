@@ -234,11 +234,11 @@ function cleanLines(db, lines) {
   if (!m.size) fail("Savat bo'sh");
   return [...m.values()];
 }
-function newDoc(db, type, { uuid, actor, userId, personId, note }) {
+function newDoc(db, type, { uuid, actor, userId, personId, note, at = nowIso() }) {
   const id = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, person_id, source, note, created_by, created_by_id)
-    VALUES (?, ?, ?, 'draft', ?, ?, 'pos', ?, ?, ?)`).run(uuid, type, nextNumber(db, type), nowIso(), personId ?? null, note ?? null, actor, userId).lastInsertRowid);
+    VALUES (?, ?, ?, 'draft', ?, ?, 'pos', ?, ?, ?)`).run(uuid, type, nextNumber(db, type), at, personId ?? null, note ?? null, actor, userId).lastInsertRowid);
   const doc = getDoc(db, id);
-  return { doc, ctx: { doc, at: nowIso(), touched: new Set() } };
+  return { doc, ctx: { doc, at, touched: new Set() } };
 }
 const personOf = (db, id) => {
   if (!id) return null;
@@ -262,7 +262,8 @@ function linePrice(db, l, person, keepPrices) {
   if (rule.max != null && a > rule.max + 0.005) fail(`"${l.p.name}": narx ${rule.max} dan ko'p bo'lmaydi`);
   return a;
 }
-export function posSale(db, b, { actor, userId, any = false, keepPrices = null }) {
+// at: only for a sale written in place of something else of an earlier moment (loadtosale.js)
+export function posSale(db, b, { actor, userId, any = false, keepPrices = null, at = undefined }) {
   const uuid = String(b?.uuid || randomUUID()).slice(0, 80);
   const ex = db.prepare('SELECT id FROM docs WHERE uuid = ?').get(uuid);
   if (ex) return posDoc(db, ex.id);
@@ -283,7 +284,7 @@ export function posSale(db, b, { actor, userId, any = false, keepPrices = null }
   if (pay.debt && !person) fail('Qarzga sotish uchun mijozni tanlang');
   if (Math.abs(paid - total) > 0.005) fail(`To'lov jami summaga teng bo'lishi kerak: ${total} (kiritildi ${paid})`);
   return db.transaction(() => {
-    const { doc, ctx } = newDoc(db, 'sale', { uuid, actor, userId, personId: person?.id, note: b.note });
+    const { doc, ctx } = newDoc(db, 'sale', { uuid, actor, userId, personId: person?.id, note: b.note, at });
     const before = person ? personBalance(db, person.id) : null;
     let cost = 0;
     lines.forEach((l, i) => {
@@ -300,7 +301,7 @@ export function posSale(db, b, { actor, userId, any = false, keepPrices = null }
       db.prepare("INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at) VALUES (?, ?, ?, ?, 'pos_sale', ?, ?)").run(boxFor(db, m), a, methodRow(db, m), doc.id, person?.name ?? 'Oddiy sotuv', ctx.at);
     }
     if (pay.debt) db.prepare("INSERT INTO party_entries (party_type, party_id, amount, kind, doc_id, at) VALUES ('person', ?, ?, 'sale', ?, ?)").run(person.id, pay.debt, doc.id, ctx.at);
-    db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ?, meta = ? WHERE id = ?").run(actor, nowIso(),
+    db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ?, meta = ? WHERE id = ?").run(actor, ctx.at,
       JSON.stringify({ total, payments: pay, person: person?.name ?? null, balance_before: before, balance_after: person ? personBalance(db, person.id) : null }), doc.id);
     return posDoc(db, doc.id);
   })();

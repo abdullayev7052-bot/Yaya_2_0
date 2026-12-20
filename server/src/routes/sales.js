@@ -26,6 +26,7 @@ import {
   RECEIPT_ROWS, acceptLoad, agentLoads, cancelLoad, listLoads, loadDetail, loadingDay, loadingReceipt, loadingSheet, localDay, receiptSettings, rejectLoad, sampleReceipt,
   saveReceiptSettings, sendLoad,
 } from '../erp/loads.js';
+import { loadToSale } from '../erp/loadtosale.js';
 import { PRICE_TARGETS, agentPriceList, agentStdList, deletePriceType, hideRange, listPriceTypes, priceTargetOptions, priceTypeDetail, saveAgentPrices, saveAgentStd, saveShopPrices, shopPriceList, savePriceType } from '../erp/prices.js';
 import { balanceSet, createBalanceSet, listBalanceSets } from '../erp/balances.js';
 import { deleteCashType, listCashTypes, saveCashType } from '../erp/cash.js';
@@ -235,6 +236,12 @@ export default async function salesRoutes(app, { db }) {
     const l = cancelLoad(db, Number(req.params.id), req.body?.reason, { actor: req.actor });
     log(req, 'load.cancel', { id: l.id, number: l.number });
     return l;
+  }));
+  // the leader: an accepted load undone and sold to the same person as an ordinary sale on credit
+  app.post('/loads/:id/to-sale', need('sales.manage'), async (req, reply) => run(reply, () => {
+    const r = loadToSale(db, Number(req.params.id), req.body?.reason, { actor: req.actor, userId: req.me.id });
+    log(req, 'load.to_sale', { id: r.load.id, number: r.load.number, agent: r.load.agent, sale: r.sale.label, total: r.sale.total, orders: r.orders, reason: req.body?.reason });
+    return r;
   }));
   // the agent: loads waiting for me, accept / reject
   app.get('/my/loads', need('sales.agent'), async (req) => agentLoads(db, req.me.id));

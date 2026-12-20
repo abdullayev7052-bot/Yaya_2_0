@@ -1599,3 +1599,41 @@ test("the agent's report: shops, products, growth and filters; the suggestion as
   await ok(put(3, b), 'the leader is free');
   await ok(call(app, 'PUT', `${S}/settings`, b, { suggest_on: 0 }), 'off'); await ok(put(1), 'off: free');
 });
+
+test("a leader undoes an agent's day: the accepted load becomes an ordinary sale of its moment, the whole debt stays", async () => {
+  const { app, db, b, ok, bad, a1, TA, TK, fin, p, shops, order, qty, veh, debt, visit } = await world();
+  const S = '/api/erp/sales';
+  const cp = db.prepare('SELECT cp_id FROM users WHERE id = ?').get(a1).cp_id;
+  const card = await ok(call(app, 'POST', `${S}/counterparties/cp:${cp}/roles`, b, { role: 'person' }), 'a customer too');
+  const person = card.members.find((m) => m.role === 'person').id;
+  await ok(call(app, 'POST', `${S}/pos/sale`, b, { personId: person, lines: [{ productId: p[1], qty: 1 }], payments: [{ method: 'debt', amount: 10000 }] }), 'an older debt');
+  for (const [s, q] of [[shops[0], 10], [shops[1], 5]]) await ok(order(s, q), 'order');
+  await confirmAll(app, b, ok);
+  const sent = await ok(call(app, 'POST', `${S}/loads`, TK, { agentId: a1, crates: 4, lines: [{ productId: p[0], orderQty: 15, reserveQty: 5 }] }), 'load');
+  await bad(call(app, 'POST', `${S}/loads/${sent.id}/to-sale`, b, { reason: 'x' }), /qabul qilgan/);
+  await ok(call(app, 'POST', `${S}/loads/${sent.id}/accept`, TA, {}), 'accept');
+  const at = '2026-01-05T04:47:47.023Z'; // the load's own moment, long ago: nothing may land on today
+  db.prepare("UPDATE docs SET posted_at = ? WHERE source = 'load'").run(at);
+  for (const t of ['stock_moves', 'party_entries', 'pnl_entries']) db.prepare(`UPDATE ${t} SET at = ? WHERE doc_id IN (SELECT id FROM docs WHERE source = 'load')`).run(at);
+  const whole = async () => (await ok(call(app, 'GET', `${S}/counterparties/cp:${cp}`, b), 'card')).balance;
+  const owed = await whole();
+  assert.equal(owed, 10000 + 20 * 7000);
+  const pnl = () => db.prepare("SELECT line, SUM(amount) a FROM pnl_entries GROUP BY line ORDER BY line").all();
+  const before = pnl(); const n = db.prepare('SELECT MAX(id) m FROM pnl_entries').get().m;
+  const v = await ok(visit({ customerId: shops[0], sale: [{ productId: p[0], qty: 10 }] }), 'visit');
+  await bad(call(app, 'POST', `${S}/loads/${sent.id}/to-sale`, b, { reason: 'x' }), /tashriflarni bekor/);
+  await ok(call(app, 'POST', `${S}/visits/${v.id}/cancel`, b, { reason: 'x' }), 'visit cancelled');
+  assert.equal((await call(app, 'POST', `${S}/loads/${sent.id}/to-sale`, TK, { reason: 'x' })).status, 403);
+  await bad(call(app, 'POST', `${S}/loads/${sent.id}/to-sale`, b, {}), /Sababini/);
+  const r = await ok(call(app, 'POST', `${S}/loads/${sent.id}/to-sale`, b, { reason: 'agent bugun ilovada ishlamaydi' }), 'to sale');
+  assert.deepEqual([r.load.status, r.orders, r.sale.total, r.sale.doc_date, r.sale.person.id, r.sale.created_by_id], ['cancelled', 2, 140000, at, person, sent.created_by_id]);
+  assert.deepEqual(r.sale.lines.map((x) => [x.product_id, x.qty, x.price]), [[p[0], 20, 7000]]);
+  // the vehicle, its crates, the shops and the agent's account are as before; the whole debt is the same
+  assert.deepEqual([qty(veh().warehouse_id, p[0]), qty(fin, p[0]), debt(shops[0]), await whole()], [0, 80, 0, owed]);
+  assert.equal((await ok(call(app, 'GET', `${S}/crates/agent/${a1}`, b), 'crates')).crates, 0);
+  assert.equal(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'agent' AND party_id = ?").get(a1).a, 0);
+  assert.deepEqual(db.prepare('SELECT DISTINCT status FROM sales_orders WHERE delivery_date <= ?').all(localToday()).map((x) => x.status), ['cancelled']);
+  assert.deepEqual(pnl(), before);
+  assert.deepEqual(db.prepare('SELECT DISTINCT at FROM pnl_entries WHERE id > ?').all(n).map((x) => x.at), [at]);
+  await bad(call(app, 'POST', `${S}/loads/${sent.id}/to-sale`, b, { reason: 'x' }), /qabul qilgan/);
+});

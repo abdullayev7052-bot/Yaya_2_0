@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yuklamani oddiy sotuvga aylantirish, 2026-12-20
+- Agent qabul qilgan yuklama bekor qilinib, o'rniga shu odamning Mijoz hisobiga qarzga oddiy sotuv yoziladi: o'sha mahsulotlar, o'sha narxlar, yuklama qabul qilingan vaqt bilan. Yuklamadagi buyurtmalar bekor bo'ladi, savatlar qaytadi, umumiy qarz o'zgarmaydi. Tashriflar avval bekor qilingan va mahsulot mashinada to'liq turgan bo'lishi kerak. Faqat rahbar (Savdoni boshqarish); ilovada tugmasi yo'q: `POST /api/erp/sales/loads/:id/to-sale`.
+
 ## Namuna korxona: /demo/, 2026-12-20
 - Xodimlarga ilovani ko'rsatish uchun ochiq manzil: `/demo/`. Kirish so'ralmaydi: xodim tanlanadi (omborchidan agentgacha) va haqiqiy ekranlarda namuna korxonada ishlab ko'riladi; 10 ta jarayon qadamma-qadam. "Boshidan boshlash" hammasini qaytaradi.
 - Hammasi ochgan odamning brauzerida ishlaydi, jonli bazaga so'rov yubormaydi. Tafsiloti: `demo/README.md`.
