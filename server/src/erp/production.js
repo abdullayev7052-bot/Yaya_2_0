@@ -33,7 +33,7 @@
 import { isAgent } from './sales.js';
 import { randomUUID } from 'node:crypto';
 import {
-  StockError, addAlert, addIn, allowNegative, commonStore, cancelDocTx, createDoc, chargeStaff, getDoc, holderName, placeOf, STORE_PLACE, insertMove, linkNegative, milkWarehouse, nextNumber, pnl,
+  StockError, addAlert, addIn, allowNegative, commonStore, homeOf, cancelDocTx, createDoc, chargeStaff, getDoc, holderName, placeOf, STORE_PLACE, insertMove, linkNegative, milkWarehouse, nextNumber, pnl,
   negativeAlerts, productBalance, r2, r3, rawMilkProduct, revalueLot, takeOut, statusBalance, STORE_KINDS, reasonLine, lossPnl } from './stock.js';
 import { getStage, keptWarehouses, prevStage, productMap, stageByCode, texRecipe } from './stages.js';
 
@@ -867,6 +867,11 @@ function inputSource(db, { t, r, productId, qty, status = null }) {
   }
   if (t.shift_id && sepProducts(db).has(productId) && bal(sepWarehouse(db, t.user_id)) >= qty - EPS) return { h: { warehouseId: sepWarehouse(db, t.user_id) } };
   const store = STORE_KINDS.has(p?.kind);
+  // One common stock (2026-12-21): what the pourer or the packer takes from the stock and not from
+  // a stage's own goods is counted there, below zero too — never at their own stage.
+  if (p?.kind === 'semi' && commonStore(db)) {
+    return { h: { warehouseId: prevs.find((id) => bal(id) >= qty - EPS) ?? homeOf(db, productId) }, allowNeg: true };
+  }
   // A semi-finished product (quyma) is sometimes bought or kept in a warehouse: when the stage
   // before cannot give it all, a warehouse that has enough gives it, instead of pushing the
   // stage below zero.

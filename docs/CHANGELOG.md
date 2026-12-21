@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Quyish / Qadoqlash: ombordan olingan yarim tayyor bosqichni manfiyga tushirmaydi, 2026-12-21
+- Texnologdan o'tmaydigan yarim tayyor mahsulot (Do'lta KG, Mayizli tvorog KG...) quyilsa yoki qadoqlansa, umumiy qoldiqdan ayiriladi; yetmasa minus ham umumiy qoldiqda "Yarim tayyor" bo'lib ko'rinadi, bosqichda emas.
+- Bosqichlarda turgan eski minuslar server yonganda umumiy qoldiqqa ko'chadi: miqdor, tannarx va Foyda-zarar o'zgarmaydi, qoldiqda bor mahsulot bilan minus yopishadi.
+
 ## Yuklamani oddiy sotuvga aylantirish, 2026-12-20
 - Agent qabul qilgan yuklama bekor qilinib, o'rniga shu odamning Mijoz hisobiga qarzga oddiy sotuv yoziladi: o'sha mahsulotlar, o'sha narxlar, yuklama qabul qilingan vaqt bilan. Yuklamadagi buyurtmalar bekor bo'ladi, savatlar qaytadi, umumiy qarz o'zgarmaydi. Tashriflar avval bekor qilingan va mahsulot mashinada to'liq turgan bo'lishi kerak. Faqat rahbar (Savdoni boshqarish); ilovada tugmasi yo'q: `POST /api/erp/sales/loads/:id/to-sale`.
 

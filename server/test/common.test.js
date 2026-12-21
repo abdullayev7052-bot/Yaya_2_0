@@ -130,3 +130,41 @@ test('Goods taken from a stage before the switch, cancelled after it: they come 
   assert.equal(x.value(), v + 55000);
   assert.equal(db.prepare('SELECT COALESCE(SUM(qty), 0) q FROM stock_moves WHERE warehouse_id = ?').get(S.pour).q, 0);
 });
+
+test('What the pourer and the packer take from the stock is counted in the common stock, never below zero at their stage; the old minuses move there', async () => {
+  const x = await world();
+  const { app, db, b, T, S, p, u } = x;
+  await x.on();
+  await x.ok(call(app, 'PUT', `/api/erp/prod/stages/${S.pack}`, b, { keepers: [u.pour] }), 'packer');
+  const P = async (o) => (await x.post(b, '/api/erp/products', o)).id;
+  const at = (wh, pid) => db.prepare('SELECT ROUND(COALESCE(SUM(qty), 0), 3) q FROM stock_moves WHERE warehouse_id = ? AND product_id = ?').get(wh, pid).q;
+  const make = async (code, units) => {
+    // no technologist on its map: the quyma comes from the stock
+    const g = await P({ name: `Tvorog ${code}`, kind: 'finished', unit: 'dona', netto_g: 400 });
+    await x.ok(call(app, 'PUT', `/api/erp/prod/map/${g}`, b, { packId: p.jar, stages: [{ stageId: S[code], fillId: p.q }, { stageId: S.finished }] }), 'map');
+    const card = await x.post(T.pour, '/api/erp/prod/batches', { stageId: S[code], productId: g, units });
+    await x.post(T.keep, `/api/erp/prod/batches/${card.id}/accept`, { qty: units });
+    assert.equal(x.qty(g), units);
+    assert.equal(at(S[code], p.q), 0, `${code}: nothing at the stage`);
+  };
+  await make('pack', 50); // 20 of 60 kg
+  assert.equal(at(S.produce, p.q), 40);
+  await make('pour', 125); // 50 kg, 40 there: below zero in the common stock
+  assert.equal(at(S.produce, p.q), -10);
+  const rows = async () => (await x.get(b, '/api/erp/stock')).rows.filter((r) => r.product_id === p.q).map((r) => [r.holder_name, r.qty]);
+  assert.deepEqual(await rows(), [['Umumiy qoldiq', -10]]);
+
+  // the old way: the minus stood at the packer's stage while the stock had some
+  db.prepare("UPDATE stock_moves SET warehouse_id = ? WHERE product_id = ? AND kind = 'consume' AND lot_id IS NULL").run(S.pack, p.q);
+  db.prepare('UPDATE neg_links SET warehouse_id = ? WHERE product_id = ?').run(S.pack, p.q);
+  await x.post(b, '/api/erp/docs', { type: 'opening', to: { warehouseId: S.produce }, lines: [{ productId: p.q, qty: 7, unitCost: 10000 }] });
+  assert.deepEqual([at(S.pack, p.q), at(S.produce, p.q)], [-10, 7]);
+  const v = x.value(); const pnl = db.prepare('SELECT COUNT(*) n, SUM(amount) a FROM pnl_entries').get();
+  const { gatherStageMinus } = await import('../src/erp/common.js');
+  assert.equal(gatherStageMinus(db).length, 1);
+  assert.deepEqual(await rows(), [['Umumiy qoldiq', -3]]);
+  assert.deepEqual([at(S.pack, p.q), x.value()], [0, v]);
+  assert.deepEqual(db.prepare('SELECT COUNT(*) n, SUM(amount) a FROM pnl_entries').get(), pnl);
+  assert.equal(db.prepare('SELECT ROUND(SUM(open_qty), 3) q FROM neg_links WHERE warehouse_id = ? AND product_id = ?').get(S.produce, p.q).q, 3);
+  assert.deepEqual(gatherStageMinus(db), [], 'nothing left to move');
+});

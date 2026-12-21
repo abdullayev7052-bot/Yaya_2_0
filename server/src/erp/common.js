@@ -88,13 +88,31 @@ function settleMet(db, places, actor) {
       if (!lots.length) continue;
       if (!ctx) {
         const id = Number(db.prepare(`INSERT INTO docs (uuid, type, number, status, doc_date, to_wh, source, note, created_by, posted_by, posted_at)
-          VALUES (?, 'neg_clear', ?, 'posted', ?, ?, 'system', 'Omborlar birlashtirildi: bir joydagi minus boshqa joydagi qoldiqdan yopildi', ?, ?, ?)`)
+          VALUES (?, 'neg_clear', ?, 'posted', ?, ?, 'system', 'Bir joydagi minus boshqa joydagi qoldiqdan yopildi', ?, ?, ?)`)
           .run(randomUUID(), nextNumber(db, 'neg_clear'), nowIso(), commonStore(db), actor, actor, nowIso()).lastInsertRowid);
         ctx = { doc: getDoc(db, id), at: nowIso(), touched: new Set() };
       }
       for (const l of lots) settleNegative(db, ctx, { warehouseId: wh }, pid, l.lot_id);
     }
   }
+}
+
+// Semi-finished goods the pourers and packers took from the stock used to be written off at their
+// own stage, which went below zero (until 2026-12-21). Those moves are re-addressed to the common
+// stock like the merge did: quantities, costs and Foyda-zarar stay the same.
+export function gatherStageMinus(db, actor = 'system') {
+  if (!commonStore(db)) return [];
+  return db.transaction(() => {
+    const places = commonPlaces(db);
+    const rows = db.prepare(`SELECT m.warehouse_id wh, m.product_id pid, ROUND(SUM(m.qty), 3) qty FROM stock_moves m JOIN warehouses w ON w.id = m.warehouse_id JOIN products p ON p.id = m.product_id
+      WHERE w.is_stage = 1 AND p.kind = 'semi' GROUP BY m.warehouse_id, m.product_id HAVING SUM(m.qty) < -${EPS}`).all().filter((r) => !places.includes(r.wh));
+    for (const r of rows) {
+      const home = homeOf(db, r.pid);
+      for (const t of ['stock_moves', 'neg_links']) db.prepare(`UPDATE ${t} SET warehouse_id = ? WHERE warehouse_id = ? AND product_id = ?`).run(home, r.wh, r.pid);
+    }
+    if (rows.length) settleMet(db, places, actor);
+    return rows;
+  })();
 }
 
 // "Kirimi kiritilmagan": what stands below zero — used or sold before its receipt was entered.
