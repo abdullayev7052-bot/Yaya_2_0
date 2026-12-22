@@ -2,6 +2,14 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent: marshrut ogohlantirishi, hisobot ko'rsatkichlari, do'kon nomi va telefoni, 2026-12-22
+- Oddiy Buyurtma / Qaytarish (konstruktor 17, 18, 9.7, 9.8): do'konning marshrutda ochiq buyurtmasi bo'lsa mahsulotlar o'rniga "Bu do'kon uchun allaqachon marshrut ochilgan…" va "Ko'rish" (aynan o'sha buyurtma); do'kon kartasidan bosilganda darhol.
+- Tashrif sotuvi: omborchi o'zgartirgan qatorda "Buyurtma 9 (siz 12 yozgansiz)".
+- Hisobotlar (7.10–7.13): Buyurtmalar summasi (→ Buyurtmalar), Tasdiqlangan %, Bekor qilganlarim % (tasdiqlangandan keyin), Hisobdan chiqarish (→ Hisobdan chiqarish).
+- Asosiydagi Balans → Akt sverka. Profil: "Hisobotlar" Narxlardan keyin, "To'lovlar tarixi" o'rniga "Buyurtmalar".
+- Do'kon nomi takrorlanmaydi (29.8): istalgan do'kon nomi bilan bir xil bo'lsa "Bu nom allaqachon mavjud" (katta-kichik harf va ortiqcha bo'sh joy hisobga olinmaydi).
+- Agent ruxsati "Do'kon telefoni va joylashuvini o'zgartira olmaydi" (51.18, standart o'chiq): telefon maydoni va "Turgan joyimni belgilash" xira, server ham qabul qilmaydi. Test.
+
 ## Yaya Agent: Ishni to'xtatish, 2026-12-22
 - Tashrifdagi Buyurtma ekrani (konstruktor 14) → tepadagi uch nuqta → **Ishni to'xtatish**: sabab (Do'kon yopildi / Boshqa brendlar bilan ishlayapti / Qarzdorlik ko'payib ketdi / boshqa). Buyurtma qadami "ish to'xtatildi (sabab)" bo'ladi, keyingi buyurtmasiz yakunlanadi (yoki bekor qilinadi); uch nuqtada "To'xtatishni bekor qilish". Do'konning keyingi kunlardagi buyurtmalari bekor bo'ladi.
 - Tashrif yuborilganda so'rov rahbarga boradi: panel → Agent → Do'konlar → **Ishni to'xtatish so'rovlari** (Tasdiqlash / Rad etish). Tasdiqlansa do'kon "Ish to'xtatilgan" (qarzi va tarixi qoladi, "Davom ettirish" bilan qaytadi). Agentga xabar boradi; tashrif bekor qilinsa so'rov ham bekor. Test.

@@ -49,7 +49,7 @@ export function Home() {
         <Figure label="Foyda, bugun" value={som(st.profit)} onPress={() => nav.go('report')} />
         <Figure label="Kassa" value={som(st.cash)} onPress={() => nav.tab('kassa')} />
         <Figure label="Do'konlar qarzi" value={som(st.shopsDebt)} onPress={() => nav.tab('shops')} />
-        <Figure label={st.owe < 0 ? 'Balans (haqim)' : 'Balans (qarzim)'} value={som(Math.abs(st.owe))} onPress={() => nav.tab('me')} />
+        <Figure label={st.owe < 0 ? 'Balans (haqim)' : 'Balans (qarzim)'} value={som(Math.abs(st.owe))} onPress={() => nav.go('statement')} />
       </Grid>
       <Grid>{ordered(TILES, settings().tiles).map(([k, l, i]) => <Tile key={k} label={l} icon={i} badge={k === 'load' ? waiting || null : null} onPress={() => go(k)} />)}</Grid>
       <Row icon="route" label="Bugungi marshrut" sub={`${route.length ? `${route.length} ta do'kon · ${route.filter((x) => x.state !== 'open').length} tasi yopildi` : "Bugunga tashrif yo'q"}${unsure ? ` · ${unsure} ta tasdiqlanmagan` : ''}`} onPress={() => nav.tab('route')} />
@@ -345,7 +345,7 @@ export function Kassa() {
 export function Me() {
   const st = useAgent(); const nav = useNav();
   const n = st.unsent.length; const wait = st.loads.filter((l) => l.status === 'sent').length;
-  const rows = [['report', 'Hisobotlar', 'chart-bar'], ['load', "Jo'natmani tasdiqlash", 'truck-delivery', wait ? <Badge text={`${wait} ta`} tone="warn" /> : null], ['back', 'Omborga qaytarish', 'truck-return'], ['cash', 'Kassa topshirish', 'send'], ['statement', 'Akt sverka', 'file-invoice'], ['prices', 'Narxlar', 'tags'], ['writeoff', 'Hisobdan chiqarish', 'trash'], ['cash', "To'lovlar tarixi", 'history'],
+  const rows = [['load', "Jo'natmani tasdiqlash", 'truck-delivery', wait ? <Badge text={`${wait} ta`} tone="warn" /> : null], ['back', 'Omborga qaytarish', 'truck-return'], ['cash', 'Kassa topshirish', 'send'], ['statement', 'Akt sverka', 'file-invoice'], ['prices', 'Narxlar', 'tags'], ['report', 'Hisobotlar', 'chart-bar'], ['writeoff', 'Hisobdan chiqarish', 'trash'], ['orders', 'Buyurtmalar', 'checklist'],
     ['sync', 'Sinxronlash', 'cloud-upload', n ? <Badge text={`${n} ta`} tone={st.bad ? 'err' : 'warn'} /> : null]];
   return (
     <Screen title="Profil" back={false} right={<HeadBtn icon="settings" label="Sozlama" onPress={() => nav.go('settings')} />}>

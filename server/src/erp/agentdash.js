@@ -2,6 +2,7 @@
 // (and which shop sells which product), each with the same figures of an earlier period, and
 // today / this week / this month against yesterday / last week / last month (the same number of
 // days). Filters: one shop, one product. Only the agent's figures: nothing of the company's cost.
+import { priceFor } from './prices.js';
 import { StockError } from './stock.js';
 
 const fail = (msg) => { throw new StockError(msg); };
@@ -61,7 +62,22 @@ export function agentDash(db, agentId, f = {}) {
     if (was) { put(at(shops, r.shop).prev, r); put(at(products, r.pid).prev, r); }
   }
   const shopName = db.prepare('SELECT name FROM customers WHERE id = ?'); const prod = db.prepare('SELECT name, unit, photo FROM products WHERE id = ?');
+  // konstruktor 7.10–7.13: the orders of the period (by delivery day), how many were confirmed,
+  // how many of the confirmed ones were cancelled afterwards, and the write-offs
+  const priceMemo = new Map();
+  const priceOf = (shop, pid) => { const k = `${shop}:${pid}`; if (!priceMemo.has(k)) priceMemo.set(k, priceFor(db, pid, { customerId: shop })?.price ?? 0); return priceMemo.get(k); };
+  const ordersOf = (a, z) => {
+    const w = ['o.agent_id = @agent', 'o.delivery_date BETWEEN @a AND @z']; const p = { agent: agentId, a, z };
+    if (f.shopId) { w.push('o.customer_id = @shop'); p.shop = Number(f.shopId); }
+    const lines = db.prepare(`SELECT product_id, qty FROM sales_order_lines WHERE order_id = ?${f.productId ? ' AND product_id = ?' : ''}`);
+    const rows = db.prepare(`SELECT o.id, o.customer_id, o.status, o.confirmed_at FROM sales_orders o WHERE ${w.join(' AND ')}`).all(p)
+      .map((o) => ({ ...o, sum: (f.productId ? lines.all(o.id, Number(f.productId)) : lines.all(o.id)).reduce((s, l) => s + l.qty * priceOf(o.customer_id, l.product_id), 0) }));
+    const live = rows.filter((o) => o.status !== 'cancelled'); const conf = rows.filter((o) => o.confirmed_at);
+    return { sum: Math.round(live.reduce((s, o) => s + o.sum, 0) * 100) / 100, count: live.length, total: rows.length, confirmed: conf.length, cancelled_after: conf.filter((o) => o.status === 'cancelled').length };
+  };
+  const woOf = (a, z) => (f.shopId || f.productId ? null : Math.round((db.prepare("SELECT COALESCE(SUM(goods_sum + crate_sum), 0) s FROM agent_writeoffs WHERE agent_id = ? AND status = 'done' AND day BETWEEN ? AND ?").get(agentId, a, z)?.s ?? 0) * 100) / 100);
   return {
+    orders: ordersOf(from, to), orders_prev: ordersOf(prevFrom, prevTo), writeoffs: woOf(from, to), writeoffs_prev: woOf(prevFrom, prevTo),
     today, from, to, prevFrom, prevTo, total: { ...sumOf(from, to), visits: visitsOf(from, to) }, prev: { ...sumOf(prevFrom, prevTo), visits: visitsOf(prevFrom, prevTo) },
     growth: grow.map((g) => ({ ...g, now: sumOf(g.from, g.to), prev: sumOf(g.prevFrom, g.prevTo) })),
     days: [...days].map(([day, o]) => ({ day, ...o })),

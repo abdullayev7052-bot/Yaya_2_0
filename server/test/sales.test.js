@@ -1277,7 +1277,7 @@ test('the agent adds a shop and changes its phone, place and prices; each is swi
   await bad(add({ region: 'Marsda' }), /ro'yxatdan/);
   const { id } = await ok(add({ uuid: 'n1', lat: 40.78, lng: 72.34, address: 'Bobur 5', agentId: 1, openingBalance: 500000, creditLimit: 9, code: 'X', active: 0 }), 'add');
   assert.equal((await ok(add({ uuid: 'n1' }), 're-sent')).id, id);
-  await bad(add({ uuid: 'n2' }), /ro'yxatda bor/);
+  await bad(add({ uuid: 'n2' }), /allaqachon mavjud/);
   const row = () => db.prepare('SELECT * FROM customers WHERE id = ?').get(id);
   const s = row();
   assert.deepEqual([s.agent_id, s.active, s.opening_balance, s.credit_limit, s.code, s.phone, s.lat], [a1, 1, 0, null, null, '+998901112233', 40.78]);
@@ -1454,7 +1454,7 @@ test('a shop added by an agent waits for the panel when the settings say so; the
   const add = (name, more = {}) => call(app, 'POST', `${S}/my/shops`, TA, { name, ...more });
   const free = await ok(add('Telefonsiz', { uuid: 'f1' }), 'no phone');
   assert.equal(free.pending, false);
-  await bad(add('Telefonsiz', { uuid: 'f2' }), /do'koningiz bor/);
+  await bad(add('Telefonsiz', { uuid: 'f2' }), /allaqachon mavjud/);
   await ok(call(app, 'PUT', `${S}/settings`, b, { shop_approval: 1 }), 'on');
   const w = await ok(add('Kutadi', { uuid: 'w1' }), 'waiting');
   assert.equal(w.pending, true);
@@ -1853,4 +1853,17 @@ test("Ishni to'xtatish: the visit closes without a next order, the leader approv
   await ok(call(app, 'POST', `${S}/shops/${shops[0]}/resume`, b, {}), 'resume');
   s = await ok(call(app, 'GET', `${S}/my/sync`, TA), 'sync');
   assert.equal(s.board.shops.find((x) => x.id === shops[0]).stopped_at, null);
+});
+
+test("shops: a name is unique among all shops (case and spaces do not count); the phone and place lock", async () => {
+  const { app, b, ok, bad, TA, shops, perms } = await world(5);
+  const S = '/api/erp/sales';
+  await bad(call(app, 'POST', `${S}/my/shops`, TA, { name: '  a ' }), /allaqachon mavjud/); // the panel's shop "A"
+  const n = await ok(call(app, 'POST', `${S}/my/shops`, TA, { name: 'Yangi  nom' }), 'add');
+  await bad(call(app, 'PATCH', `${S}/my/shops/${n.id}`, TA, { name: 'b' }), /allaqachon mavjud/);
+  await ok(call(app, 'PATCH', `${S}/my/shops/${n.id}`, TA, { name: 'YANGI nom' }), 'its own name, other case');
+  await perms({ shop_lock: true });
+  await bad(call(app, 'PATCH', `${S}/my/shops/${shops[0]}`, TA, { phone: '+998901234567' }), /telefoni va joylashuvini/);
+  await bad(call(app, 'PATCH', `${S}/my/shops/${shops[0]}`, TA, { lat: 40.1, lng: 70.1 }), /telefoni va joylashuvini/);
+  await ok(call(app, 'PATCH', `${S}/my/shops/${shops[0]}`, TA, { address: 'Navoiy 1', owner: 'Vali' }), 'the rest stays open');
 });

@@ -119,6 +119,7 @@ export const AGENT_RULES = {
   shop_add: { def: 1, label: "Yangi do'kon qo'shish" },
   shop_phone: { def: 1, label: "Do'kon nomi, rasmi, telefoni va egasini o'zgartirish" },
   shop_place: { def: 1, label: "Do'kon manzili va joylashuvini belgilash" },
+  shop_lock: { def: 0, label: "Do'kon telefoni va joylashuvini o'zgartira olmaydi" },
   shop_price: { def: 1, label: "Do'kon narxlarini o'zgartirish (o'z standart narxi ham)" },
 };
 const permsFrom = (s) => {
@@ -327,6 +328,10 @@ function agentFields(db, f) {
   if (f.region && !shopRegions(db).some((r) => r.toLowerCase() === String(f.region).trim().toLowerCase())) fail("Hududni ro'yxatdan tanlang");
   return f;
 }
+// konstruktor 29.8: a shop's name is unique among all shops (any agent's, the panel's): case and
+// extra spaces do not count
+const nameKey = (s) => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+export const nameTaken = (db, name, exceptId = 0) => { const k = nameKey(name); return !!k && db.prepare("SELECT id, name FROM customers WHERE (active = 1 OR approval = 'waiting') AND id <> ?").all(exceptId).some((c) => nameKey(c.name) === k); };
 export function agentAddShop(db, agentId, b) {
   if (!agentMay(db, agentId, 'shop_add')) fail("Yangi do'kon qo'shishga ruxsatingiz yo'q");
   const uuid = str(b?.uuid, 80);
@@ -334,11 +339,8 @@ export function agentAddShop(db, agentId, b) {
   const out = (id) => ({ id, pending: db.prepare('SELECT approval FROM customers WHERE id = ?').get(id).approval === 'waiting' });
   if (same) { if (same.agent_id !== agentId) fail("Bu do'kon sizga biriktirilmagan"); return { ...out(same.id), again: true }; }
   const f = agentFields(db, { phone: null, ...only(b, ['name', 'typeId', 'note', ...PHONE_KEYS, ...PLACE_KEYS]) });
-  const name = str(f.name, 120); const digits = String(f.phone ?? '').replace(/\D/g, '').slice(-9);
-  // the same name and phone anywhere; with no phone written — the same name among the agent's own shops
-  const dup = db.prepare("SELECT name, phone, agent_id FROM customers WHERE active = 1 OR approval = 'waiting'").all()
-    .some((c) => c.name.trim().toLowerCase() === String(name ?? '').toLowerCase() && (digits ? String(c.phone ?? '').replace(/\D/g, '').slice(-9) === digits : c.agent_id === agentId));
-  if (dup) fail(digits ? `"${name}" shu telefon bilan ro'yxatda bor. Ko'rinmasa, rahbarga ayting` : `"${name}" nomli do'koningiz bor. Boshqa do'kon bo'lsa, nomini farqlab yoki telefonini yozing`);
+  const name = str(f.name, 120);
+  if (nameTaken(db, name)) fail('Bu nom allaqachon mavjud');
   return db.transaction(() => {
     // waiting for the panel: not active, so it is in no list and nothing can be done with it
     const wait = !!salesSettings(db).shop_approval;
@@ -366,6 +368,8 @@ export const approvedShops = (db, agentId) => db.prepare(`SELECT id, name, appro
 export function agentEditShop(db, agentId, id, b) {
   const cur = db.prepare('SELECT agent_id, active FROM customers WHERE id = ?').get(id);
   if (!cur || cur.agent_id !== agentId || !cur.active) fail("Bu do'kon sizga biriktirilmagan");
+  if (agentMay(db, agentId, 'shop_lock') && ['phone', 'lat', 'lng'].some((k) => b?.[k] !== undefined)) fail("Do'kon telefoni va joylashuvini o'zgartirishga ruxsatingiz yo'q");
+  if (b?.name !== undefined && nameTaken(db, b.name, id)) fail('Bu nom allaqachon mavjud');
   const phone = only(b, ['name', ...PHONE_KEYS]); const place = only(b, PLACE_KEYS);
   if (Object.keys(phone).length && !agentMay(db, agentId, 'shop_phone')) fail("Do'kon nomi, rasmi, egasi va telefonini o'zgartirishga ruxsatingiz yo'q");
   if (Object.keys(place).length && !agentMay(db, agentId, 'shop_place')) fail("Do'kon manzilini o'zgartirishga ruxsatingiz yo'q");

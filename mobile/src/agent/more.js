@@ -368,6 +368,8 @@ function ShopForm({ title, shop, mayPhone, mayPlace, label, onSave, children }) 
   const st = useAgent(); const nav = useNav(); const [busy, setBusy] = useState(false);
   const [v, set] = useState({ name: shop?.name ?? '', phone: tel(shop?.phone ?? ''), owner: shop?.owner ?? '', region: shop?.region ?? null, address: shop?.address ?? '', lat: shop?.lat ?? null, lng: shop?.lng ?? null, photo: undefined });
   const up = (p) => set((x) => ({ ...x, ...p })); const mustPhone = !!st.settings.shop_phone_required;
+  // konstruktor 51.18: the phone and the map point are only seen (a shop being added is not locked)
+  const lock = !!shop && !!st.perms.shop_lock; const telOk = mayPhone && !lock; const pinOk = mayPlace && !lock;
   const pic = v.photo === undefined ? null : v.photo;
   const photo = async () => {
     if (!mayPhone) return;
@@ -376,10 +378,12 @@ function ShopForm({ title, shop, mayPhone, mayPlace, label, onSave, children }) 
   const here = async () => { setBusy(true); const p = await getOnce(); setBusy(false); if (p) { up({ lat: p.lat, lng: p.lng }); toast('Joylashuv belgilandi: hozir turgan joyingiz'); } else toast("Joylashuvni olib bo'lmadi. Telefonda GPS yoqilganini tekshiring"); };
   const save = () => {
     if (!v.name.trim()) { toast("Do'kon nomini yozing"); return; }
+    const key = (x) => String(x ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+    if ([...st.shops, ...st.pending].some((x) => x.id !== shop?.id && key(x.name) === key(v.name))) { toast('Bu nom allaqachon mavjud'); return; }
     // the phone may be left empty unless the company asks for it; a half-written one never goes
     const d = digits(v.phone); const empty = !d || d === '998';
-    if (mayPhone && empty && mustPhone && (!shop || shop.phone)) { toast('Telefon raqamini yozing'); return; }
-    if (mayPhone && !empty && d.length < 12) { toast("Telefon raqamini to'liq yozing"); return; }
+    if (telOk && empty && mustPhone && (!shop || shop.phone)) { toast('Telefon raqamini yozing'); return; }
+    if (telOk && !empty && d.length < 12) { toast("Telefon raqamini to'liq yozing"); return; }
     onSave({ ...v, name: v.name.trim(), owner: v.owner.trim(), address: v.address.trim(), phone: empty ? '' : `+${d}` });
   };
   return (
@@ -392,12 +396,13 @@ function ShopForm({ title, shop, mayPhone, mayPlace, label, onSave, children }) 
         </Pressable>
         <View style={{ flex: 1 }}><Field label="Do'kon nomi" value={v.name} onChange={(x) => up({ name: x })} disabled={!mayPhone} /></View>
       </View>
-      <Field label={mustPhone ? 'Telefon raqami' : 'Telefon raqami (ixtiyoriy)'} icon="phone" fmt="tel" placeholder={mustPhone ? '+998 90 123 45 67' : 'Telefon (ixtiyoriy)'} value={v.phone} onChange={(x) => up({ phone: x })} disabled={!mayPhone} />
+      <Field label={mustPhone ? 'Telefon raqami' : 'Telefon raqami (ixtiyoriy)'} icon="phone" fmt="tel" placeholder={mustPhone ? '+998 90 123 45 67' : 'Telefon (ixtiyoriy)'} value={v.phone} onChange={(x) => up({ phone: x })} disabled={!telOk} />
       <Field label="Do'kon egasining ismi" icon="user" value={v.owner} onChange={(x) => up({ owner: x })} disabled={!mayPhone} />
       <Row icon="map-2" label={v.region ? raw(v.region) : 'Hududni tanlang'} sub={v.region ? 'Hudud' : null} onPress={mayPlace ? () => choose({ title: 'Hudud', empty: "Hududlar panelda yozilmagan", items: st.options.regions.map((r) => ({ key: r, label: r })), fn: (r) => up({ region: r }) }) : undefined} />
       <Field label="Manzil" icon="map-pin" placeholder="Ko'cha, uy, mo'ljal" value={v.address} onChange={(x) => up({ address: x })} disabled={!mayPlace} />
-      {mayPlace ? <Btn kind="ghost" icon="current-location" disabled={busy} label={busy ? 'Aniqlanmoqda…' : 'Turgan joyimni belgilash'} onPress={here} /> : null}
-      <Row icon="map-pin" tone={v.lat != null ? 'ok' : undefined} label={v.lat != null ? "Do'kon joyi belgilangan" : "Do'kon joyi belgilanmagan"} sub={mayPlace ? "Xaritada ko'rish yoki to'g'rilash (internet kerak)" : null} onPress={mayPlace ? () => nav.go('map', { lat: v.lat, lng: v.lng, name: v.name, onPick: up }) : undefined} />
+      {mayPlace ? <Btn kind="ghost" icon="current-location" disabled={busy || lock} label={busy ? 'Aniqlanmoqda…' : 'Turgan joyimni belgilash'} onPress={here} /> : null}
+      <Row icon="map-pin" tone={v.lat != null ? 'ok' : undefined} label={v.lat != null ? "Do'kon joyi belgilangan" : "Do'kon joyi belgilanmagan"} sub={pinOk ? "Xaritada ko'rish yoki to'g'rilash (internet kerak)" : null} onPress={pinOk ? () => nav.go('map', { lat: v.lat, lng: v.lng, name: v.name, onPick: up }) : undefined} />
+      {lock ? <Muted>Telefon va joylashuvni o'zgartirishga ruxsat berilmagan</Muted> : null}
       {v.lat != null ? <Btn kind="ghost" icon="navigation" label="Yo'l" onPress={() => wayTo(v)} /> : null}
       {children}
     </Screen>
@@ -417,8 +422,8 @@ export function ShopInfo({ shopId }) {
   if (!s) return <Screen title="Ma'lumotlar"><Empty icon="building-store" text="Bu do'kon ro'yxatda yo'q" /></Screen>;
   return <ShopForm title="Ma'lumotlar" shop={s} mayPhone={!!st.perms.shop_phone} mayPlace={!!st.perms.shop_place} label="Saqlash" onSave={(v) => {
     const body = {}; const same = (a, b) => (a ?? '') === (b ?? '');
-    if (st.perms.shop_phone) { if (!same(v.name, s.name)) body.name = v.name; if (digits(v.phone) !== digits(tel(s.phone))) body.phone = v.phone; if (!same(v.owner, s.owner)) body.owner = v.owner; if (v.photo !== undefined) body.photo = v.photo; }
-    if (st.perms.shop_place) { if (!same(v.address, s.address)) body.address = v.address; if (!same(v.region, s.region)) body.region = v.region; if (v.lat !== s.lat || v.lng !== s.lng) { body.lat = v.lat; body.lng = v.lng; } }
+    if (st.perms.shop_phone) { if (!same(v.name, s.name)) body.name = v.name; if (!st.perms.shop_lock && digits(v.phone) !== digits(tel(s.phone))) body.phone = v.phone; if (!same(v.owner, s.owner)) body.owner = v.owner; if (v.photo !== undefined) body.photo = v.photo; }
+    if (st.perms.shop_place) { if (!same(v.address, s.address)) body.address = v.address; if (!same(v.region, s.region)) body.region = v.region; if (!st.perms.shop_lock && (v.lat !== s.lat || v.lng !== s.lng)) { body.lat = v.lat; body.lng = v.lng; } }
     if (!Object.keys(body).length) { nav.back(); return; }
     enqueue({ kind: 'shopEdit', title: "Do'kon ma'lumoti", shopId: s.id, shop: v.name, method: 'PATCH', path: '/my/shops/:shop', body });
     toast("Do'kon ma'lumoti saqlandi"); nav.back();

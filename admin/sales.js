@@ -1086,7 +1086,7 @@ views.unvisited = async (v) => {
 const RULE_GROUPS = [['Marshrutdan tashqari amallar', ['sale', 'return', 'order', 'payment']], ['Buyurtma', ['order_date', 'order_early', 'order_edit', 'order_cancel', 'suggest_min', 'suggest_max']],
   ['Pul', ['expense', 'profit_take']],
   ['Bekor qilish (mahsulot omborga qaytarilguncha)', ['visit_cancel', 'sale_cancel', 'return_cancel', 'payment_cancel']],
-  ["Do'konlar", ['shop_add', 'shop_phone', 'shop_place', 'shop_price']]];
+  ["Do'konlar", ['shop_add', 'shop_phone', 'shop_place', 'shop_lock', 'shop_price']]];
 views['agent-perms'] = async (v) => {
   const [rows, rules] = await Promise.all([salesApi('GET', '/agent-settings'), salesApi('GET', '/agent-rules')]);
   const edit = can('sales.manage');

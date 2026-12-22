@@ -45,6 +45,8 @@ export function VisitSale({ shopId, day }) {
   const order = shop?.orders.find((o) => o.delivery_date === day && ['loaded', 'new'].includes(o.status));
   const ordered = useMemo(() => Object.fromEntries((order?.lines ?? []).map((l) => [l.product_id, l.qty])), [order]);
   const max = (id) => Math.max(0, saleMax(st, order, Number(id)));
+  // the storekeeper changed what the agent wrote (konstruktor 13)
+  const wrote = (id) => order?.changes?.find((c) => String(c.product_id) === String(id))?.was ?? null;
   const [q, setQ] = useState(() => d.sale ?? Object.fromEntries(Object.entries(ordered).map(([id, n]) => [id, Math.min(n, max(id))])));
   const ids = byMine([...new Set([...Object.keys(ordered), ...Object.keys(q)])], (id) => id);
   const more = byMine(st.products).filter((p) => !ids.includes(String(p.id)) && (st.free[p.id] ?? 0) > 0 && onSale(shop, p.id));
@@ -61,7 +63,7 @@ export function VisitSale({ shopId, day }) {
       <Goods>{ids.map((id) => {
         const p = st.product[id] ?? { id, name: order?.lines.find((l) => String(l.product_id) === id)?.product ?? `#${id}` };
         return <ProductInput view={settings().view} key={id} product={p} value={q[id] ?? null} max={max(id)} strike={!q[id]} onChange={(n) => setQ({ ...q, [id]: n ?? 0 })}
-          sub={`${ordered[id] ? `Buyurtma ${num(ordered[id])} · ` : ''}bo'sh ${num(st.free[id] ?? 0)} ${unitOf(p.unit)} · ${som(priceOf(shop, id))}`} />;
+          sub={`${ordered[id] ? `Buyurtma ${num(ordered[id])}${wrote(id) != null ? ` (siz ${num(wrote(id))} yozgansiz)` : ''} · ` : ''}bo'sh ${num(st.free[id] ?? 0)} ${unitOf(p.unit)} · ${som(priceOf(shop, id))}`} />;
       })}</Goods>
       <Btn kind="ghost" icon="plus" label="Mahsulot qo'shish" onPress={() => choose({ title: "Mashinadagi bo'sh mahsulot", empty: "Bo'sh mahsulot yo'q", fn: (id) => setQ({ ...q, [id]: 0 }),
         items: more.map((p) => ({ key: p.id, label: p.name, icon: 'milk', sub: `Bo'sh ${num(st.free[p.id])} ${unitOf(p.unit)} · ${som(priceOf(shop, p.id))}` })) })} />

@@ -152,6 +152,12 @@ export function Report() {
         <Stat label="Foyda foizi" value={pct(now.profit, net)} was="savdodan" /><Stat label="Qaytarish foizi" value={pct(now.returns, now.sale)} was="savdodan" />
         {!pid ? <Stat label="Tashriflar" value={num(now.visits)} now={now.visits} prev={prev.visits} was={p.was} /> : null}
         {free ? <Stat label="Hali olinmagan foyda" value={som(st.left)} was="Foydani olish" onPress={() => nav.go('profit')} /> : null}
+        {d?.orders ? <>
+          <Stat label="Buyurtmalar summasi" value={som(d.orders.sum)} now={d.orders.sum} prev={d.orders_prev?.sum ?? 0} was={`${num(d.orders.count)} ta · ${p.was}`} onPress={() => nav.go('orders')} />
+          <Stat label="Tasdiqlangan" value={pct(d.orders.confirmed, d.orders.total)} was="buyurtmalardan" />
+          <Stat label="Bekor qilganlarim" value={pct(d.orders.cancelled_after, d.orders.confirmed)} was="tasdiqlangandan keyin" />
+          {d.writeoffs != null ? <Stat label="Hisobdan chiqarish" value={som(d.writeoffs)} now={d.writeoffs} prev={d.writeoffs_prev ?? 0} was={p.was} bad onPress={() => nav.go('writeoff')} /> : null}
+        </> : null}
       </Grid>
       <Muted>Savdo, foyda, soni yoki qaytarishni bossangiz, pastdagi grafik va reytinglar shuni ko'rsatadi.</Muted>
       {d ? <>
