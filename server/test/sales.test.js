@@ -1694,6 +1694,9 @@ test('push: kinds found once, words and hours from the panel, off means none, th
   scan(db, at('21:59'));
   assert.ok(!(await bell()).some((x) => x.type === 'route_tomorrow'));
   scan(db, at('22:00')); scan(db, at('22:30'));
+  // no morning reminder in the evening: an hour's message goes only in the two hours after it
+  scan(db, at('19:38'));
+  assert.ok(!(await bell()).some((x) => x.type === 'no_load'));
   assert.deepEqual((await bell()).filter((x) => x.type === 'route_tomorrow').map((x) => x.text), ["Ertaga 1 ta do'kon uchun rejalashtirilgan tashrif bor. Iltimos do'konlarni va omborni ogohlantiring"]);
   // the leader's own message to the chosen agents, now
   await bad(call(app, 'POST', '/api/erp/sales/push/broadcasts', b, { title: 'E\'lon', text: '' }), /Matnni/);

@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Push xabarlar: soatli xabar faqat o'z vaqtida, 2026-12-22
+- Soatga bog'langan xabar (11:00 yuklama yo'q, 22:00 ertangi tashrif, 23:00 mashinada mahsulot, har kungi e'lon) faqat o'sha soatdan keyingi 2 soat ichida yuboriladi: server kechroq yongan bo'lsa ertalabki eslatma kechqurun ketmaydi.
+
 ## Yaya Agent 1.0.3 (4): push xabarlar, tungi rejim, Firebase, 2026-12-22
 - Yangi APK: qo'ng'iroqcha va Xabarlar, paneldagi bildirishnoma tovushi, tungi rejim, Marshrutda tasdiqlanmagan buyurtmalar, karta / bank to'lovining tasdiq holati.
 - Firebase ulandi (`mobile/google-services-agent.json`, loyiha yaya-e41eb): server kaliti Railway dagi FCM_SERVICE_ACCOUNT da bo'lsa, xabar ilova yopiq bo'lsa ham darhol keladi. Logotip o'zgarmadi (mobile/assets/agent-*.png).

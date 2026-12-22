@@ -14,6 +14,10 @@ import { StockError } from './stock.js';
 const som = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const hm = (ms = Date.now()) => new Date(ms + 5 * 3600e3).toISOString().slice(11, 16);
+// a message of an hour goes in the two hours after it, never later (a server started in the
+// evening does not send the morning's reminder)
+const mins = (x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3, 5));
+const inTime = (clock, at) => { const d = mins(clock) - mins(at); return d >= 0 && d < 120; };
 const fail = (msg) => { throw new StockError(msg); };
 
 // key, what the panel calls it, when it is sent, its words; {..} are filled in. at: the hour of a
@@ -162,7 +166,7 @@ export function scan(db, now = Date.now()) {
     GROUP BY agent_id, delivery_date HAVING SUM(confirmed_at IS NULL) = 0 AND julianday(MAX(confirmed_at)) >= julianday(@from)`,
   (r) => addPush(db, r.agent_id, { type: 'orders_confirmed', ref: `ord-${r.day}`, vars: { sana: r.day, N: r.n } }));
   // timed ones: once a day, from their hour to the end of the day
-  const due = (k) => cfg[k].on && clock >= cfg[k].at && Date.parse(from) <= now;
+  const due = (k) => cfg[k].on && inTime(clock, cfg[k].at) && Date.parse(from) <= now;
   if (due('route_tomorrow')) {
     each(`SELECT agent_id, COUNT(DISTINCT customer_id) n FROM sales_orders WHERE status <> 'cancelled' AND agent_id IS NOT NULL AND delivery_date = '${addDays(today, 1)}' GROUP BY agent_id`,
       (r) => addPush(db, r.agent_id, { type: 'route_tomorrow', ref: `rt-${today}`, vars: { N: r.n } }));
@@ -185,7 +189,7 @@ export function scan(db, now = Date.now()) {
   for (const b of db.prepare('SELECT id, repeat, at, send_at, created_at FROM push_broadcasts WHERE active = 1').all()) {
     // every day from its hour; made after today's hour — from tomorrow
     const made = Date.parse(b.created_at);
-    if (b.repeat === 'daily' && clock >= b.at && !(localDay(made) === today && hm(made) > b.at)) sendBroadcast(db, b.id, today);
+    if (b.repeat === 'daily' && inTime(clock, b.at) && !(localDay(made) === today && hm(made) > b.at)) sendBroadcast(db, b.id, today);
     if (b.repeat === 'once' && b.send_at && Date.parse(b.send_at) <= now && !db.prepare('SELECT sent_at FROM push_broadcasts WHERE id = ?').get(b.id).sent_at) sendBroadcast(db, b.id);
   }
 }
