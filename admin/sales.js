@@ -929,6 +929,8 @@ views['order-confirm'] = async (v) => {
   const num = (i) => Math.max(0, Number(i.value) || 0);
   const r3 = (n) => Math.round(n * 1000) / 1000;
   for (const r of rows) { const d = orderDrafts.get(r.o.id); if (d) for (const x of r.lines) if (d[x.l.product_id] != null) x.inp.value = d[x.l.product_id]; }
+  // Yangi (before ICHRT): the agent's alone, the company neither changes nor confirms it
+  for (const r of rows) if (r.o.state === 'new') r.lines.forEach((x) => { x.inp.disabled = true; });
   orderDrafts = new Map();
   const redraw = (done) => { orderDrafts = new Map(rows.filter((r) => r.dirty && !done.includes(r)).map((r) => [r.o.id, Object.fromEntries(r.lines.map((x) => [x.l.product_id, x.inp.value]))])); const y = window.scrollY; Promise.resolve(route()).then(() => window.scrollTo(0, y)); };
   const save = (r, confirm) => salesApi('PUT', '/orders', { uuid: r.o.uuid, customerId: r.o.customer_id, deliveryDate: r.o.delivery_date, confirm, lines: r.lines.map((x) => ({ productId: x.l.product_id, qty: num(x.inp) })).filter((x) => x.qty > 0) });
@@ -956,13 +958,13 @@ views['order-confirm'] = async (v) => {
       if (!r.o.confirmed && !r.short) for (const x of r.lines) left.set(x.l.product_id, r3(left.get(x.l.product_id) - num(x.inp)));
     }
     for (const r of rows) {
-      $('[data-s]', r.tr).innerHTML = r.o.confirmed ? `<span class="badge sent">Tasdiqlangan</span><div class="muted">${esc((r.o.confirmed_by ?? '').replace(/^user:/, ''))}</div>`
+      $('[data-s]', r.tr).innerHTML = r.o.state === 'new' ? `<span class="badge">Yangi</span><div class="muted">${esc(r.o.lock_at ?? '')} gacha agentniki</div>` : r.o.confirmed ? `<span class="badge sent">Tasdiqlangan</span><div class="muted">${esc((r.o.confirmed_by ?? '').replace(/^user:/, ''))}</div>`
         : r.short ? `<span class="badge error">Yetmaydi</span>${r.fits ? '<div class="muted">oldingi do\'konlardan keyin</div>' : ''}` : '<span class="badge pending">Kutishda</span>';
       const key = `${r.o.confirmed}${r.short}${r.fits}${r.dirty}${r.empty}`;
       if (r.key === key) continue; // keep the buttons as they are while typing
       r.key = key;
       const bt = (k, t, cls = '', off = false) => `<button type="button" class="small ${cls}" data-do="${k}" ${off ? 'disabled' : ''}>${t}</button>`;
-      $('[data-b]', r.tr).innerHTML = r.o.confirmed
+      $('[data-b]', r.tr).innerHTML = r.o.state === 'new' ? '' : r.o.confirmed
         ? `${r.dirty ? bt('save', 'Saqlash', '', r.short || r.empty) : ''}${bt('un', 'Tasdiqni olish', 'ghost')}`
         : `${bt('ok', r.dirty ? 'Saqlab tasdiqlash' : 'Tasdiqlash', r.short ? 'ghost' : '', !r.fits || r.empty)}${r.short ? bt('fit', "Borini qo'yish", 'ghost') : ''}${r.dirty ? bt('save', 'Faqat saqlash', 'ghost', r.empty) : ''}`;
     }
@@ -971,7 +973,7 @@ views['order-confirm'] = async (v) => {
       return `<tr><td>${esc(p.product)}</td><td class="num">${fmtNum(t.conf, 3)}</td><td class="num">${fmtNum(t.wait, 3)}</td><td class="num">${fmtNum(bosh, 3)}</td>
         <td class="num">${miss > 0 ? `<b class="err">${fmtNum(miss, 3)} ${esc(p.unit)}</b>` : '<span class="muted">yetadi</span>'}</td></tr>`;
     }).join('') || '<tr><td colspan="5" class="muted">Yo\'q</td></tr>';
-    const fit = rows.filter((r) => !r.o.confirmed && !r.short && !r.empty).length;
+    const fit = rows.filter((r) => r.o.state !== 'new' && !r.o.confirmed && !r.short && !r.empty).length;
     $('#all', v).textContent = fit ? `Yetadiganlarini tasdiqlash (${fit})` : 'Yetadiganlarini tasdiqlash';
     $('#all', v).disabled = !fit;
   };
@@ -996,8 +998,8 @@ views['order-confirm'] = async (v) => {
     });
   }
   $('#all', v).onclick = act(async () => {
-    const fit = rows.filter((r) => !r.o.confirmed && !r.short && !r.empty);
-    const left = rows.filter((r) => !r.o.confirmed).length - fit.length;
+    const fit = rows.filter((r) => r.o.state !== 'new' && !r.o.confirmed && !r.short && !r.empty);
+    const left = rows.filter((r) => r.o.state !== 'new' && !r.o.confirmed).length - fit.length;
     if (!confirm(`${fit.length} ta buyurtma tasdiqlansinmi?${left ? ` ${left} tasi yetmagani uchun kutishda qoladi.` : ''}`)) return;
     let done = 0; const bad = [];
     for (const r of fit) {

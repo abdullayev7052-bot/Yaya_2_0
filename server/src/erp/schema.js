@@ -1186,7 +1186,7 @@ export function setupErp(db, addColumn) {
   // (Balanslar → Xodimlar, payroll, "Kim bilan qildingiz"). Off for a shared login several
   // people use ("Foydalanuvchi" only): it signs in, but is nobody's balance.
   // agents' orders (2026-12-17): confirmed by the storekeeper / leader, the load it went with
-  for (const [c, d] of [['confirmed_at', 'TEXT'], ['confirmed_by', 'TEXT'], ['load_id', 'INTEGER']]) addColumn('sales_orders', c, d);
+  for (const [c, d] of [['confirmed_at', 'TEXT'], ['confirmed_by', 'TEXT'], ['load_id', 'INTEGER'], ['agent_lines', 'TEXT']]) addColumn('sales_orders', c, d);
   for (const [c, d] of [['next_order_id', 'INTEGER'], ['cancelled_at', 'TEXT'], ['cancelled_by', 'TEXT'], ['cancel_reason', 'TEXT']]) addColumn('sales_visits', c, d);
   addColumn('agent_settings', 'perms', 'TEXT');
   addColumn('users', 'is_staff', 'INTEGER NOT NULL DEFAULT 1');

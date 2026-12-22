@@ -21,7 +21,7 @@ import { agentStatement, agentWriteoff, cancelCash, cancelReturn, decideCash, de
 import { agentCashMoves, agentExpenseTypes, agentProfit, agentToday, cancelExpense, cancelProfitTake, decideExpense, expensesReport, heldCash, listExpenses, profitReport, sendExpense, takeProfit } from '../erp/agentexp.js';
 import { agentWork, reserveGoods } from '../erp/agentwork.js';
 import { AGENT_KINDS, agentTrade, changingPrice1 } from '../erp/agentacc.js';
-import { agentBoard, agentRoute, cancelOrder, confirmBoard, confirmOrders, listOrders, orderDetail, orderTotals, saveOrder, unconfirmOrder } from '../erp/orders.js';
+import { agentBoard, agentRoute, cancelOrder, confirmBoard, confirmOrders, listOrders, moveOrders, orderDetail, orderTotals, saveOrder, unconfirmOrder } from '../erp/orders.js';
 import {
   RECEIPT_ROWS, acceptLoad, agentLoads, cancelLoad, listLoads, loadDetail, loadingDay, loadingReceipt, loadingSheet, localDay, receiptSettings, rejectLoad, sampleReceipt,
   saveReceiptSettings, sendLoad,
@@ -207,6 +207,12 @@ export default async function salesRoutes(app, { db }) {
     const o = cancelOrder(db, Number(req.params.id), req.body?.reason, by(req));
     log(req, 'order.cancel', { id: o.id, number: o.number, shop: o.shop, day: o.delivery_date });
     return o;
+  }));
+  // Yangi orders to another day (the agent: Buyurtmalar / Marshrut)
+  app.post('/orders/move', need('sales.agent', 'sales.manage', 'sales.load'), async (req, reply) => run(reply, () => {
+    const r = moveOrders(db, req.body?.ids, req.body?.day, by(req));
+    log(req, 'order.move', { ids: r.map((o) => o.id), day: req.body?.day });
+    return r;
   }));
   // the agent's phone: my shops, their orders, what can be ordered
   app.get('/my', need('sales.agent'), async (req) => agentBoard(db, req.me.id));

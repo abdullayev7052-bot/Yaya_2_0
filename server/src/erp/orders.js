@@ -15,6 +15,11 @@
 //   made. A confirmed order keeps its goods in the warehouse (Band, band.js), so it is
 //   confirmed only in full; a short one stays waiting and its quantities are changed by
 //   hand. Only confirmed orders are loaded; once in a load nobody changes the order.
+// - States (2026-12-22): Yangi (before the lock = ICHRT: only the agent changes, moves or
+//   cancels it; the company can neither change nor confirm it), Tasdiqlanmagan (after the
+//   lock, not confirmed: only the storekeeper / leader changes and confirms it), Tasdiqlangan,
+//   Bekor qilingan. When the storekeeper / leader changes an agent's order, what the agent
+//   wrote is kept (agent_lines) and the agent sees what changed.
 import { randomUUID } from 'node:crypto';
 import { StockError, r2, r3 } from './stock.js';
 import { agentMay, agentSettings, priceFor, salesSettings, sellable } from './sales.js';
@@ -132,7 +137,12 @@ export function saveOrder(db, input, by) {
       }
       if (day > std && !rules.order_date) fail(`Buyurtma sanasini o'zgartirishga ruxsatingiz yo'q — standart sana ${std}`);
     }
-  } else if (b.confirm || cur?.confirmed_at) {
+  } else if (cur && cur.source === 'app' && !isLocked(db, cur.delivery_date) && !(cur.delivery_date === day && sameLines(linesOf(db, cur.id), lines))) {
+    fail(`Bu buyurtma hali Yangi: ${lockLocal(db, cur.delivery_date)} gacha uni faqat agent o'zgartiradi`);
+  } else if (b.confirm && !isLocked(db, day) && (cur?.source ?? 'panel') === 'app') {
+    fail(`Yangi buyurtmani tasdiqlab bo'lmaydi: ${lockLocal(db, day)} dan keyin`);
+  }
+  if (by.manager && (b.confirm || cur?.confirmed_at)) {
     const short = shortOf(db, lines.map((l) => ({ product_id: l.productId, q: l.qty })), freeStock(db, { except: cur ? [cur.id] : [] }));
     if (short.length) fail(`Omborda bo'sh mahsulot yetarli emas — ${short.map((l) => `${l.product}: bo'sh ${l.free}, kerak ${l.qty}`).join('; ')}`);
   }
@@ -141,6 +151,10 @@ export function saveOrder(db, input, by) {
     let id;
     if (cur) {
       id = cur.id;
+      // the storekeeper / leader changes an agent's order: keep what the agent wrote
+      if (by.manager && cur.source === 'app' && cur.agent_lines == null && !sameLines(linesOf(db, id), lines)) {
+        db.prepare('UPDATE sales_orders SET agent_lines = ? WHERE id = ?').run(JSON.stringify(Object.fromEntries(linesOf(db, id).map((l) => [l.product_id, l.q]))), id);
+      }
       db.prepare("UPDATE sales_orders SET delivery_date = ?, note = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?").run(day, note, by.name, id);
       db.prepare('DELETE FROM sales_order_lines WHERE order_id = ?').run(id);
     } else {
@@ -220,6 +234,7 @@ export function confirmOrders(db, f, by) {
     const confirmed = []; const short = [];
     for (const o of queue(db, { ...f, ids })) {
       if (o.confirmed_at) continue;
+      if (o.source === 'app' && !isLocked(db, o.delivery_date)) { short.push({ id: o.id, number: o.number, shop: o.shop, agent: o.agent, lines: [], early: lockLocal(db, o.delivery_date) }); continue; }
       const lack = shortOf(db, linesOf(db, o.id), freeStock(db));
       if (lack.length) { short.push({ id: o.id, number: o.number, shop: o.shop, agent: o.agent, lines: lack }); continue; }
       db.prepare("UPDATE sales_orders SET confirmed_at = datetime('now'), confirmed_by = ? WHERE id = ?").run(by.name, o.id);
@@ -248,8 +263,46 @@ const withLines = (db, o) => {
     const pr = pricesFor(db, { customerId: o.customer_id });
     for (const l of lines) { l.price = pr.get(l.product_id) ?? null; l.sum = l.price == null ? null : r2(l.price * l.qty); }
   }
-  return { ...o, confirmed: !!o.confirmed_at, lines, total_sum: open ? r2(lines.reduce((a, l) => a + (l.sum ?? 0), 0)) : null, total: r3(lines.reduce((a, l) => a + l.qty, 0)), production_day: productionDay(db, o.delivery_date), lock_at: lockLocal(db, o.delivery_date), locked: isLocked(db, o.delivery_date) };
+  const locked = isLocked(db, o.delivery_date);
+  return { ...o, agent_lines: undefined, confirmed: !!o.confirmed_at, lines, total_sum: open ? r2(lines.reduce((a, l) => a + (l.sum ?? 0), 0)) : null, total: r3(lines.reduce((a, l) => a + l.qty, 0)), production_day: productionDay(db, o.delivery_date), lock_at: lockLocal(db, o.delivery_date), locked,
+    state: stateOf(o, locked), changes: changesOf(db, o, lines) };
 };
+// Yangi / Tasdiqlanmagan / Tasdiqlangan / Bekor qilingan (closed: delivered or partly)
+export const stateOf = (o, locked) => (o.status === 'cancelled' ? 'cancelled' : o.status !== 'new' && o.status !== 'loaded' ? 'closed' : o.confirmed_at || o.status === 'loaded' ? 'confirmed' : locked ? 'plan' : 'new');
+// what the storekeeper / leader changed: per product, what the agent wrote and what it is now
+function changesOf(db, o, lines) {
+  if (!o.agent_lines) return null;
+  let was = {}; try { was = JSON.parse(o.agent_lines) ?? {}; } catch { return null; }
+  const now = Object.fromEntries(lines.map((l) => [l.product_id, l.qty]));
+  const ids = [...new Set([...Object.keys(was), ...Object.keys(now)].map(Number))];
+  const name = (id) => lines.find((l) => l.product_id === id)?.product ?? db.prepare('SELECT name FROM products WHERE id = ?').get(id)?.name ?? '';
+  const out = ids.map((id) => ({ product_id: id, product: name(id), was: r3(was[id] ?? 0), now: r3(now[id] ?? 0) })).filter((c) => Math.abs(c.was - c.now) > 0.0005);
+  return out.length ? out : null;
+}
+// The agent moves Yangi orders to another day (Buyurtmalar, Marshrut): every one must still be
+// Yangi and the new day must be before its own lock too; a shop with an order on that day stops it.
+export function moveOrders(db, ids, day, by) {
+  const list = (Array.isArray(ids) ? ids : [ids]).map(Number).filter(Boolean);
+  if (!list.length) fail('Buyurtmalarni tanlang');
+  if (!isDay(day)) fail("Sana noto'g'ri");
+  if (day <= localDay()) fail("Bugunga yoki o'tgan kunga o'tkazib bo'lmaydi");
+  if (isLocked(db, day)) fail(`${day} kuni buyurtmalari qulflangan (${lockLocal(db, day)} gacha edi)`);
+  return db.transaction(() => list.map((id) => {
+    const o = db.prepare('SELECT o.*, c.name shop FROM sales_orders o JOIN customers c ON c.id = o.customer_id WHERE o.id = ?').get(id);
+    if (!o) fail('Buyurtma topilmadi');
+    if (!by.manager) {
+      if (o.agent_id !== by.id) fail('Bu buyurtma sizniki emas');
+      if (!agentMay(db, by.id, 'order_edit')) fail("Buyurtmani o'zgartirishga ruxsatingiz yo'q");
+    }
+    if (o.status !== 'new' || o.confirmed_at || inLoad(db, id)) fail(`${o.shop}: buyurtma tasdiqlangan yoki yopilgan`);
+    if (isLocked(db, o.delivery_date)) fail(`${o.shop}: buyurtma endi Yangi emas, uni faqat ombor o'zgartiradi`);
+    if (o.delivery_date === day) return orderDetail(db, id);
+    if (db.prepare("SELECT 1 FROM sales_orders WHERE customer_id = ? AND delivery_date = ? AND status <> 'cancelled' AND id <> ?").get(o.customer_id, day, id)) fail(`${o.shop}: ${day} kuniga buyurtmasi bor`);
+    db.prepare("UPDATE sales_orders SET delivery_date = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?").run(day, by.name, id);
+    syncNextVisit(db, o.customer_id);
+    return orderDetail(db, id);
+  }))();
+}
 export function orderDetail(db, id) {
   const o = db.prepare(`${ORDER_SELECT} WHERE o.id = ?`).get(id);
   return o ? withLines(db, o) : null;
@@ -299,11 +352,12 @@ export function agentBoard(db, userId) {
       ROUND(c.opening_balance + COALESCE((SELECT SUM(amount) FROM party_entries p WHERE p.party_type = 'customer' AND p.party_id = c.id), 0), 2) AS balance
     FROM customers c LEFT JOIN customer_types t ON t.id = c.type_id WHERE c.agent_id = ? AND c.active = 1 ORDER BY c.next_visit IS NULL, c.next_visit, c.name`).all(userId);
   const open = db.prepare(`${ORDER_SELECT} WHERE o.agent_id = ? AND o.status <> 'cancelled' AND o.delivery_date >= ? ORDER BY o.delivery_date`).all(userId, today).map((o) => withLines(db, o));
+  const cancelled = db.prepare(`${ORDER_SELECT} WHERE o.agent_id = ? AND o.status = 'cancelled' AND o.delivery_date >= ? ORDER BY o.delivery_date`).all(userId, addDays(today, -7)).map((o) => withLines(db, o));
   const products = sellable(db).map((p) => ({ id: p.id, name: p.name, unit: p.unit, box: p.box, photo: p.photo ?? null }));
   const ad = agentDay(db, userId);
   const rules = agentSettings(db, userId);
   return {
-    today, settings: s, defaultDate: addDays(today, s.next_order_days), minDate: addDays(today, rules.perms.order_early ? 1 : s.next_order_days), products,
+    today, settings: s, cancelled, defaultDate: addDays(today, s.next_order_days), minDate: addDays(today, rules.perms.order_early ? 1 : s.next_order_days), products,
     perms: rules.perms, return_limit_off: rules.return_limit_off, open_visits: ad.open_visits,
     vehicle: ad.vehicle, skipReasons: ad.skipReasons, cash: ad.cash, returns: ad.returns, handovers: ad.handovers, crates: ad.crates,
     shops: shops.map((x) => ({ ...x, orders: open.filter((o) => o.customer_id === x.id),

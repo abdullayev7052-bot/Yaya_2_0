@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent: Buyurtmalar bo'limi, buyurtma holatlari, boshqa kunga o'tkazish, 2026-12-22
+- Ilova (konstruktor 1.15, 35, 36, 38): Asosiyda "Buyurtmalar" kartasi; **Buyurtmalar** bo'limi — jami summa va soni, filtr (Holati: Hammasi / Tasdiqlangan / Tasdiqlanmagan / Yangi / Bekor qilingan; Yetkazish sanasi: Bugun / Ertaga / Keyingi 3 kun / Keyingi 1 hafta / kalendarda; Ko'rinish: Buyurtmalar / Do'konlar bo'yicha / Mahsulotlar bo'yicha), filtr yoqilsa belgida to'q sariq nuqta; **Buyurtma** ekrani — holati, sanasi, mahsulotlari, omborchi o'zgartirgan bo'lsa qalamcha va "Siz yozgan | Tasdiqlangan"; Yangi buyurtmada O'zgartirish (faqat mahsulot va soni), Boshqa kunga o'tkazish, Bekor qilish.
+- Marshrut: holatlar Yangi / Rejada / Kutilmoqda / Jarayonda / Yakunlandi / Borilmadi; Yangi yoki Rejada do'kon buyurtmani ochadi; bosib ushlab turilsa tanlash rejimi — Hammasini tanlash, Tanlovni bekor qilish, Boshqa kunga o'tkazish (faqat Yangi).
+- Server: Yangi buyurtmani (ICHRT — yetkazishdan 2 kun oldin 22:00 gacha) faqat agent o'zgartiradi; omborchi / rahbar uni o'zgartira ham, tasdiqlay ham olmaydi (panel → Buyurtmalarni tasdiqlash: "Yangi … gacha agentniki", tugmasiz). Omborchi agentning buyurtmasini o'zgartirsa, agent yozgani saqlanadi va ilovada ko'rinadi. Yangi `POST /orders/move`. Test.
+
 ## Yaya Agent APK: runtime build fayllaridan qat'i nazar bir xil, 2026-12-22
 - Ilovaning runtime'i (avto yangilanish qaysi APK ga borishini belgilaydi) Gradle build paytida yozadigan vaqtinchalik papkalarni (build, .gradle, .cxx) hisobga olmaydi va build'dan oldin bir marta olinadi; APK ichidagi runtime server tayyorlagan yangilanishnikidan farq qilsa build to'xtaydi. 1.0.4 ning release nomi shu sababli noto'g'ri chiqqan edi (agent-a1-04849de2b3); qiymat o'zgarmadi (a1-56591acdb7).
 

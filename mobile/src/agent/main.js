@@ -9,6 +9,7 @@ import { Badge, Btn, DayBar, Figure, Grid, HeadBtn, Icon, Muted, Row, Screen, Se
 import { Empty, count, draftOf, toLines } from './forms';
 import { dayName, dayOf, digits, dm, found, hm, num, raw, settings, som, unitOf } from './t';
 import { appInfo, applyUpdate, onUpdate, updateReady } from './updates';
+import { allOrders, moveOrders, orderKey, stateOf } from './orders';
 
 export const call = (phone) => Linking.openURL(`tel:+${digits(phone).length === 9 ? '998' : ''}${digits(phone)}`).catch(() => toast("Qo'ng'iroq qilib bo'lmadi"));
 const red = (n) => (n > 0 ? C.err : C.text);
@@ -52,18 +53,32 @@ export function Home() {
       <Grid>{ordered(TILES, settings().tiles).map(([k, l, i]) => <Tile key={k} label={l} icon={i} badge={k === 'load' ? waiting || null : null} onPress={() => go(k)} />)}</Grid>
       <Row icon="route" label="Bugungi marshrut" sub={`${route.length ? `${route.length} ta do'kon · ${route.filter((x) => x.state !== 'open').length} tasi yopildi` : "Bugunga tashrif yo'q"}${unsure ? ` · ${unsure} ta tasdiqlanmagan` : ''}`} onPress={() => nav.tab('route')} />
       {late.length ? <Warn text={`Oldingi kundan ${late.length} ta tashrif ochiq`} onPress={() => nav.tab('route')} /> : null}
+      <OrdersCard st={st} nav={nav} />
     </Screen>
   );
 }
 
+// Asosiy → Buyurtmalar (konstruktor 1.15): how many orders of mine are there and in which state
+function OrdersCard({ st, nav }) {
+  const list = allOrders(st).filter((o) => o.state !== 'cancelled' && o.state !== 'closed');
+  const n = (k) => list.filter((o) => o.state === k).length;
+  const sub = list.length ? [[n('new'), 'yangi'], [n('plan'), 'tasdiqlanmagan'], [n('confirmed'), 'tasdiqlangan']].filter(([x]) => x).map(([x, w]) => `${x} ${w}`).join(' · ') : "Hozircha buyurtma yo'q";
+  return <Row icon="checklist" label={`Buyurtmalar${list.length ? ` (${list.length})` : ''}`} sub={`${sub}${list.length ? ` · ${som(sumOf(list.map((o) => ({ qty: 1, price: o.sum }))))} so'm` : ''}`} onPress={() => nav.go('orders')} />;
+}
+
 // ---------------------------------------------------------------- Marshrut
-const STATE = { done: ['Yakunlandi', 'ok'], skipped: ['Borilmadi', 'err'], planned: ['Rejada', 'info'], open: ['Kutmoqda', 'mute'], waiting: ['Tasdiqlanmagan', 'warn'], draft: ['Qoralama', 'warn'] };
-function Stop({ x, me, st, nav }) {
+// Yangi: before ICHRT, the agent's; Rejada: after ICHRT, not confirmed; Kutilmoqda: confirmed, to visit
+const STATE = { done: ['Yakunlandi', 'ok'], skipped: ['Borilmadi', 'err'], planned: ['Kutilmoqda', 'info'], open: ['Kutilmoqda', 'mute'], new: ['Yangi', 'info'], plan: ['Rejada', 'warn'], draft: ['Jarayonda', 'warn'] };
+function Stop({ x, me, st, nav, sel, onSel, picking }) {
   const d = st.drafts[draftKey(x.shop.id, x.day)];
-  const state = x.state === 'open' && d?.on ? 'draft' : x.state;
+  const state = x.state === 'waiting' ? (stateOf(st, x.order) === 'new' ? 'new' : 'plan') : x.state === 'open' && d?.on ? 'draft' : x.state;
   const m = distanceM(me, x.shop);
+  const open = () => (x.state === 'waiting' ? nav.go('orderView', { okey: orderKey(x.order) }) : nav.go('visit', { shopId: x.shop.id, day: x.day }));
+  const can = state === 'new' && x.order?.id != null;
   return (
-    <Pressable onPress={() => (x.state === 'waiting' ? nav.go('order', { shopId: x.shop.id, order: x.order }) : nav.go('visit', { shopId: x.shop.id, day: x.day }))} style={({ pressed }) => [box, { padding: 10, gap: 12, flexDirection: 'row', alignItems: 'center' }, pressed && { opacity: 0.65 }]}>
+    <Pressable onPress={() => (picking ? (can ? onSel() : toast('Faqat Yangi buyurtmani tanlash mumkin')) : open())} onLongPress={() => (can ? onSel() : null)} delayLongPress={450}
+      style={({ pressed }) => [box, { padding: 10, gap: 12, flexDirection: 'row', alignItems: 'center' }, sel && { borderColor: C.accent, backgroundColor: C.accentSoft }, pressed && { opacity: 0.65 }]}>
+      {picking ? <View style={{ width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: can ? C.accent : C.line, backgroundColor: sel ? C.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>{sel ? <Icon n="check" size={16} color="#fff" /> : null}</View> : null}
       <ShopPhoto shop={x.shop} size={52} />
       <View style={{ flex: 1, gap: 2 }}>
         <Tx bold="700" size={16}>{raw(x.shop.name)}</Tx>
@@ -88,12 +103,25 @@ export function Route({ day: first }) {
   const list = routeOf(st, d).filter((x) => found(`${x.shop.name} ${x.shop.address ?? ''}`, q))
     .map((x) => ({ ...x, m: distanceM(me, x.shop) ?? 1e12 })).sort((a, b) => rank(a) - rank(b) || a.m - b.m || a.shop.name.localeCompare(b.shop.name));
   const late = d === st.today ? lateOf(st) : [];
+  // long press: picking Yangi orders to move them to another day together
+  const [sel, setSel] = useState(null);
+  const yangi = list.filter((x) => x.state === 'waiting' && x.order?.id != null && stateOf(st, x.order) === 'new');
+  const flip = (x) => { const k = x.order.id; const s = new Set(sel ?? []); if (s.has(k)) s.delete(k); else s.add(k); setSel(s.size ? s : null); };
+  useEffect(() => { setSel(null); }, [d]);
   return (
     <Screen title="Marshrut" back={false}>
+      {sel ? <View style={{ gap: 8 }}>
+        <Tx bold="700">{`${sel.size} ta tanlandi`}</Tx>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Btn kind="ghost" half label="Hammasini tanlash" onPress={() => setSel(new Set(yangi.map((x) => x.order.id)))} />
+          <Btn kind="ghost" half label="Tanlovni bekor qilish" onPress={() => setSel(null)} />
+        </View>
+        <Btn icon="calendar" label="Boshqa kunga o'tkazish" onPress={() => moveOrders(st, allOrders(st).filter((o) => sel.has(o.id)), () => setSel(null))} />
+      </View> : null}
       <DayBar value={d} min={st.today} marks={marks} onChange={setDay} title="Marshrut kuni" />
       {late.length ? <><Warn text="Oldingi kundan yopilmagan tashrif bor. Uni yakunlang yoki bekor qiling." />{late.map((x) => <View key={`l${x.shop.id}${x.day}`} style={{ gap: 4 }}><Muted>{dayName(x.day)}</Muted><Stop x={x} me={me} st={st} nav={nav} /></View>)}<Title>Bugun</Title></> : null}
       <Search value={q} onChange={setQ} placeholder="Do'kon qidirish" />
-      {list.map((x) => <Stop key={x.shop.id} x={x} me={me} st={st} nav={nav} />)}
+      {list.map((x) => <Stop key={x.shop.id} x={x} me={me} st={st} nav={nav} picking={!!sel} sel={!!sel && x.order?.id != null && sel.has(x.order.id)} onSel={() => flip(x)} />)}
       {!list.length ? <Empty icon="route" text={q ? 'Topilmadi' : "Bu kunga buyurtma yo'q"} /> : null}
     </Screen>
   );

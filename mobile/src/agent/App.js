@@ -13,6 +13,7 @@ import { Hidden, Host, Icon, Nav, Tx, ask } from './kit';
 import { Car, Home, Kassa, Load, Me, Route, Shop, Shops, Trade, Visit, ordered } from './main';
 import { Inbox, Back, Cash, Profit, Detail, Expense, History, MapPick, MyPrices, MyStatement, Info, ProductOrder, Settings, ShopInfo, ShopNew, ShopPrices, ShopStatement, Sync } from './more';
 import { Report } from './report';
+import { OrderView, Orders, OrdersFilter } from './orders';
 import { startNotify } from './notify';
 import { startUpdates } from './updates';
 import { onSettings, settings } from './t';
@@ -20,7 +21,8 @@ import { onSettings, settings } from './t';
 const TABS = [['home', 'Asosiy', 'home'], ['route', 'Marshrut', 'route'], ['shops', "Do'konlar", 'building-store'], ['trade', 'Savdo', 'shopping-cart'], ['kassa', 'Kassa', 'wallet'], ['me', 'Profil', 'user-circle']];
 const SCREENS = { home: Home, route: Route, shops: Shops, trade: Trade, kassa: Kassa, me: Me, visit: Visit, visitSale: VisitSale, visitReturn: VisitReturn, visitOrder: VisitOrder, visitPay: VisitPay, sale: Sale, return: Return, order: Order, pay: Pay,
   shop: Shop, car: Car, load: Load, report: Report, history: History, detail: Detail, shopPrices: ShopPrices, prices: MyPrices, statement: MyStatement, shopStatement: ShopStatement, cash: Cash, profit: Profit, expense: Expense, back: Back,
-  shopNew: ShopNew, shopInfo: ShopInfo, map: MapPick, settings: Settings, prodOrder: ProductOrder, info: Info, sync: Sync, inbox: Inbox };
+  shopNew: ShopNew, shopInfo: ShopInfo, map: MapPick, settings: Settings, prodOrder: ProductOrder, info: Info, sync: Sync, inbox: Inbox,
+  orders: Orders, ordersFilter: OrdersFilter, orderView: OrderView };
 const isTab = (n) => TABS.some((x) => x[0] === n);
 
 class Guard extends Component {

@@ -149,14 +149,14 @@ const suggestWrong = (st, shop, q) => {
   }
   return null;
 };
-function OrderForm({ shop, head, day, setDay, min, max, canMove, q, setQ, label, save, copy, title, disabled }) {
+function OrderForm({ shop, head, day, setDay, min, max, canMove, q, setQ, label, save, copy, title, disabled, btn = 'Buyurtmani saqlash' }) {
   const st = useAgent(); const [find, setFind] = useState('');
   const at = shop ?? anyShop(st);
   const list = byMine(st.products.filter((p) => onSale(at, p.id) || q[p.id]));
   const sug = !disabled && shop?.suggested ? shop.suggested : null; const some = !!sug && list.some((p) => sug[p.id] != null);
   const go = () => { const bad = sug && suggestWrong(st, shop, q); if (bad) alertBox('Buyurtma tavsiyaga mos emas', bad); else save(); };
   return (
-    <Screen title={title} foot={<><Total icon="checklist" label={label} qty={count(q)} sum={sumOf(toLines(q, at))} /><Btn label="Buyurtmani saqlash" icon="check" disabled={disabled} onPress={go} /></>}>
+    <Screen title={title} foot={<><Total icon="checklist" label={label} qty={count(q)} sum={sumOf(toLines(q, at))} /><Btn label={btn} icon="check" disabled={disabled} onPress={go} /></>}>
       {head}
       <DayBar value={day} min={min} max={max} locked={!canMove} title="Yetkazish sanasi" onChange={setDay} />
       {copy}
@@ -190,7 +190,7 @@ export function VisitOrder({ shopId, day }) {
       copy={today && !closed ? <Btn kind="ghost" icon="copy" label="Bugungi buyurtmani qo'yish" onPress={() => setQ(fromLines(today))} /> : null} />
   );
 }
-export function Order({ shopId, order }) {
+export function Order({ shopId, order, fixed }) {
   const st = useAgent(); const nav = useNav();
   const [sid, setSid] = useState(shopId ?? null);
   const shop = sid == null ? null : st.shop(sid);
@@ -204,10 +204,10 @@ export function Order({ shopId, order }) {
     if (!shop) { toast("Do'konni tanlang"); return; }
     const lines = toLines(q, shop); if (!lines.length) { toast('Mahsulot va miqdor kiriting'); return; }
     enqueue({ kind: 'order', title: 'Buyurtma', sum: sumOf(lines), method: 'PUT', path: '/orders', body: { uuid: cur?.uuid, customerId: shop.id, deliveryDate: day, lines: lines.map(({ price, ...l }) => ({ ...l, suggested: shop.suggested?.[l.productId] })) } });
-    toast(`Buyurtma yozildi: ${dm(day)}`); nav.back();
+    toast(fixed ? "Buyurtma o'zgartirildi" : `Buyurtma yozildi: ${dm(day)}`); nav.back();
   };
   return (
-    <OrderForm title={order ? "Buyurtmani o'zgartirish" : 'Buyurtma'} shop={shop} day={day} setDay={(d) => setDay(can.ok(d) ? d : std)} min={can.min} max={can.max} canMove={can.may && !closed} q={q} setQ={setMine} label="Jami buyurtma" save={save} disabled={closed}
+    <OrderForm title={order ? "Buyurtmani o'zgartirish" : 'Buyurtma'} btn={fixed ? 'Saqlash' : undefined} shop={shop} day={day} setDay={(d) => setDay(can.ok(d) ? d : std)} min={can.min} max={can.max} canMove={can.may && !closed && !fixed} q={q} setQ={setMine} label="Jami buyurtma" save={save} disabled={closed}
       head={<>
         {order ? <Row left={<ShopPhoto shop={shop} size={40} />} label={raw(shop?.name)} /> : <ShopRow shop={shop} onPick={(id) => { setSid(id); setMine(null); }} />}
         {cur ? <Warn icon="clock" text={closed ? (cur.confirmed ? 'Bu kungi buyurtma tasdiqlangan. Endi uni ombor yoki rahbar o\'zgartiradi.' : "Bu kungi buyurtmani o'zgartirish muddati o'tgan yoki ruxsat yo'q.") : `Shu kunga buyurtma bor, o'zgartiryapsiz${cur.lock_at ? `. ${dm(cur.lock_at.slice(0, 10))} soat ${cur.lock_at.slice(11, 16)} gacha mumkin` : ''}`} /> : null}

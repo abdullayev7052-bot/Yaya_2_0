@@ -181,7 +181,19 @@ test('orders: agent rules, one order per shop and date, next visit, lock, cancel
   assert.equal(db.prepare('SELECT next_visit FROM customers WHERE id = ?').get(shop).next_visit, day);
   // re-send (offline) — same order; another device, same shop and date — replaces it
   await ok(put(T1, { uuid: 'o-1', customerId: shop, deliveryDate: day, lines: [{ productId: p1, qty: 10 }] }), 'resend');
-  await ok(put(b, { uuid: 'o-2', customerId: shop, deliveryDate: day, lines: [{ productId: p1, qty: 12 }] }), 'panel');
+  // Yangi (before the lock): only the agent changes it; after the lock the panel does, and the agent sees what changed
+  const early = await put(b, { uuid: 'o-2', customerId: shop, deliveryDate: day, lines: [{ productId: p1, qty: 12 }] });
+  assert.equal(early.status, 400); assert.match(early.body.error, /faqat agent/);
+  const notYet = await ok(call(app, 'POST', '/api/erp/sales/orders/confirm', b, { ids: [o.id] }), 'confirm a Yangi one');
+  assert.deepEqual([notYet.confirmed.length, !!notYet.short[0]?.early], [0, true]);
+  // the agent moves it to another day and back
+  const moved = await ok(call(app, 'POST', '/api/erp/sales/orders/move', T1, { ids: [o.id], day: new Date(Date.parse(day) + 864e5).toISOString().slice(0, 10) }), 'move');
+  assert.equal(moved[0].delivery_date, new Date(Date.parse(day) + 864e5).toISOString().slice(0, 10));
+  await ok(call(app, 'POST', '/api/erp/sales/orders/move', T1, { ids: [o.id], day }), 'move back');
+  await ok(call(app, 'PUT', '/api/erp/sales/settings', b, { order_lock_hours: 72 }), 'lock first');
+  const changed = await ok(put(b, { uuid: 'o-2', customerId: shop, deliveryDate: day, lines: [{ productId: p1, qty: 12 }] }), 'panel');
+  assert.equal(changed.state, 'plan');
+  assert.deepEqual(changed.changes.map((c) => [c.product_id, c.was, c.now]), [[p1, 10, 12]]);
   const list = await ok(call(app, 'GET', `/api/erp/sales/orders?from=${day}&to=${day}`, b), 'list');
   assert.equal(list.length, 1);
   assert.equal(list[0].lines[0].qty, 12);
@@ -1607,7 +1619,7 @@ test("the agent's report: shops, products, growth and filters; the suggestion as
   await rules({ suggest_min: true, suggest_max: true });
   await bad(put(6), /tavsiya 5, undan ko'p/); await bad(put(4, TA, { suggested: 5 }), /tavsiya 5, undan kam/);
   await ok(put(5), 'exactly'); await ok(put(7, TA, { suggested: 7 }), 'the suggestion seen when written');
-  await ok(put(3, b), 'the leader is free');
+  await bad(put(3, b), /faqat agent/); // a Yangi order is the agent's alone
   await ok(call(app, 'PUT', `${S}/settings`, b, { suggest_on: 0 }), 'off'); await ok(put(1), 'off: free');
 });
 

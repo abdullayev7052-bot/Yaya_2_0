@@ -71,6 +71,7 @@ function base(snap) {
     std: (snap?.prices?.products ?? []).map((p) => ({ ...p })), price1: Object.fromEntries((snap?.prices?.products ?? []).map((p) => [p.id, p.price1])),
     price1log: snap?.price1log ?? [],
     shops: (b?.shops ?? []).map((s) => ({ ...s, prices: { ...s.prices }, orders: [...(late[s.id] ?? []), ...s.orders.map((o) => ({ ...o }))] })),
+    cancelled: (b?.cancelled ?? []).map((o) => ({ ...o })),
     loads: (snap?.loads ?? []).map((l) => ({ ...l })), expenses: [...(snap?.expenses?.rows ?? [])], expenseTypes: snap?.expenses?.types ?? [],
     // shops of mine the company has not let in (yet): seen, never traded with
     pending: [...(snap?.pending_shops ?? [])],
@@ -162,9 +163,15 @@ const APPLY = {
   },
   order(st, b, item) { const shop = shopOf(st, b.customerId); if (shop) putOrder(st, shop, b, item); },
   orderCancel(st, b, item) {
-    for (const s of st.shops) s.orders = s.orders.filter((o) => o.id !== item.ref.id);
+    for (const s of st.shops) {
+      const o = s.orders.find((x) => x.id === item.ref.id);
+      if (o) st.cancelled = [...st.cancelled.filter((x) => x.id !== o.id), { ...o, status: 'cancelled', customer_id: s.id, shop: s.name }];
+      s.orders = s.orders.filter((x) => x.id !== item.ref.id);
+    }
     cancelled(st, `o${item.ref.id}`);
   },
+  // Yangi orders moved to another day (Buyurtmalar / Marshrut)
+  orderMove(st, b, item) { for (const s of st.shops) for (const o of s.orders) if (item.ref.ids.includes(o.id)) o.delivery_date = item.ref.day; },
   undo(st, b, item) { unbook(st, item.ref); },
   visitUndo(st, b, item) {
     for (const d of item.ref.docs ?? []) unbook(st, d);
