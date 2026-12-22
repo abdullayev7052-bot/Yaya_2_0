@@ -53,6 +53,17 @@ jobs:
         env:
           YAYA_API_URL: ${{ vars.YAYA_API_URL }}
 
+      # the runtime of this APK (app.config.js), taken before Gradle writes anything into the project
+      - name: Runtime of this build
+        run: |
+          RT=$(npx expo config --type public --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).runtimeVersion||''))")
+          echo "runtime: $RT"
+          # the APK carries the runtime prebuild wrote: it must be the same one the server builds
+          grep -q "<string name=\"expo_runtime_version\">$RT</string>" android/app/src/main/res/values/strings.xml || { echo "::error::runtime in the APK differs from $RT"; grep expo_runtime_version android/app/src/main/res/values/strings.xml; exit 1; }
+          echo "AGENT_RUNTIME=$RT" >> "$GITHUB_ENV"
+        env:
+          YAYA_API_URL: ${{ vars.YAYA_API_URL }}
+
       - name: Build release APK
         working-directory: mobile/android
         run: ./gradlew assembleRelease --no-daemon -Dorg.gradle.jvmargs=-Xmx4g
@@ -83,10 +94,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SIGNED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-          YAYA_API_URL: ${{ vars.YAYA_API_URL }}
         run: |
           if [ "$SIGNED" != "true" ]; then echo "not signed with the Yaya key: no release"; exit 0; fi
-          RT=$(npx expo config --type public --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).runtimeVersion||''))")
+          RT="$AGENT_RUNTIME"
           VER=$(node -p "require('./agent.json').version + ' (' + require('./agent.json').versionCode + ')'")
           if [ -z "$RT" ]; then echo "no runtime: no release"; exit 0; fi
           gh release view "agent-$RT" >/dev/null 2>&1 || gh release create "agent-$RT" --target "$GITHUB_SHA" --title "Yaya Agent $VER" --notes "Yaya Agent $VER, runtime $RT"

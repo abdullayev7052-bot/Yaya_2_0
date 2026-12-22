@@ -18,7 +18,10 @@ const BRAND_FG = './assets/brand-foreground.png';
 // APK is needed ("Yangi versiya bor"). It changes by itself when a native package, the local modules
 // or the Firebase file change; raise "runtime" in agent.json for any other native change (app.json
 // plugins, permissions). Line ends are left out, so Windows and Linux get the same value.
-const filesOf = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesOf(`${d}/${e.name}`) : [`${d}/${e.name}`])).sort();
+// the sources only: what Gradle writes there while building (build, .gradle, .cxx, .kotlin) never counts
+const SKIP = new Set(['build', '.gradle', '.cxx', '.kotlin', 'node_modules']);
+const filesOf = (d) => readdirSync(d, { withFileTypes: true }).filter((e) => !SKIP.has(e.name))
+  .flatMap((e) => (e.isDirectory() ? filesOf(`${d}/${e.name}`) : [`${d}/${e.name}`])).sort();
 const agentRuntime = (a) => {
   const h = createHash('sha256');
   const deps = { ...JSON.parse(readFileSync('./package.json', 'utf8')).dependencies };

@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent APK: runtime build fayllaridan qat'i nazar bir xil, 2026-12-22
+- Ilovaning runtime'i (avto yangilanish qaysi APK ga borishini belgilaydi) Gradle build paytida yozadigan vaqtinchalik papkalarni (build, .gradle, .cxx) hisobga olmaydi va build'dan oldin bir marta olinadi; APK ichidagi runtime server tayyorlagan yangilanishnikidan farq qilsa build to'xtaydi. 1.0.4 ning release nomi shu sababli noto'g'ri chiqqan edi (agent-a1-04849de2b3); qiymat o'zgarmadi (a1-56591acdb7).
+
 ## Push xabarlar: har bir xabar turiga alohida tovush, 2026-12-22
 - Admin panel → Agent → Push xabarlar → **Tovush**: umumiy tovush va har bir xabar turi (e'lonlar ham) uchun alohida mp3 yuklanadi, eshitib ko'riladi, almashtiriladi, o'chiriladi. O'z tovushi yo'q tur umumiy tovushni, u ham bo'lmasa telefonning odatiy tovushini chaladi.
 - Ilova har bir tovushni o'z kanaliga bir marta yuklab oladi; xabar o'z turining tovushi bilan keladi (Firebase orqali ham). Yaya Agent 1.0.4 dan; eski ilova faqat umumiy tovushni chaladi.
