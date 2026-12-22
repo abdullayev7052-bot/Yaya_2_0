@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent 1.0.5 (6) APK, 2026-12-22
+- Bugungi hamma o'zgarishlar APK ning o'zida: agentlarga tarqatilganda yangilanish kutilmaydi. Runtime o'zgarmadi (a1-56591acdb7), 1.0.4 telefonlar ham avto yangilanishni olishda davom etadi.
+
 ## Yaya Agent: Katalog oynasida o'z raqam klaviaturasi, 2026-12-22
 - Katalog ko'rinishida mahsulot oynasi telefon klaviaturasini ochmaydi: 1–9, 0, ⌫ (o'chirish) va "Saqlash" tugmalari oynaning o'zida. Dona yoki yashik katagi bosib tanlanadi; birinchi bosilgan raqam eskisining o'rniga yoziladi. Kg / litr kabi birliklarda vergul tugmasi ham chiqadi. "Olib tashlash" qizil yozuv bo'lib qoldi.
 
