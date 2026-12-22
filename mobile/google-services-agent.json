@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "159904631380",
+    "project_id": "yaya-e41eb",
+    "storage_bucket": "yaya-e41eb.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:159904631380:android:ec0e0aaef1c9ab1b263bc1",
+        "android_client_info": {
+          "package_name": "uz.yaya2.agent"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCwptIebQcF9BjOMbM-lDkccLZDZAX1Xjs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

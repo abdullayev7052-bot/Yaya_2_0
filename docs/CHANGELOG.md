@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent 1.0.3 (4): push xabarlar, tungi rejim, Firebase, 2026-12-22
+- Yangi APK: qo'ng'iroqcha va Xabarlar, paneldagi bildirishnoma tovushi, tungi rejim, Marshrutda tasdiqlanmagan buyurtmalar, karta / bank to'lovining tasdiq holati.
+- Firebase ulandi (`mobile/google-services-agent.json`, loyiha yaya-e41eb): server kaliti Railway dagi FCM_SERVICE_ACCOUNT da bo'lsa, xabar ilova yopiq bo'lsa ham darhol keladi. Logotip o'zgarmadi (mobile/assets/agent-*.png).
+
 ## Push xabarlar va naqdsiz to'lov tasdig'i, 2026-12-22
 - **Admin panel → Agent → Push xabarlar**: 11 ta xabar turi (yuklama jo'natildi / 1 soatda qabul qilinmadi, qaytarish / to'lov / xarajat / onlayn to'lov qabul qilindi, boshqa qurilmadan kirish, ertangi tashrif 22:00 da, bugungi buyurtmalar tasdiqlandi, 11:00 gacha yuklama yo'q, 23:00 da mashinada qaytarilmagan mahsulot) va avvalgi rad etish xabarlari: har birining sababi, sarlavhasi, matni, soati, yoqish / o'chirish. Bildirishnoma tovushi (mp3). Barcha yoki tanlangan agentlarga e'lon: hozir, belgilangan vaqtda yoki har kuni. Yuborilganlar ro'yxati (o'qilganmi). Hammasi ilovani qayta yig'masdan o'zgaradi.
 - **Yaya Agent**: Asosiy ekranda qo'ng'iroqcha va Xabarlar oynasi ("Hammasini o'qidim"); yangi xabar ilova ochilganda avval qalqib chiqadi; bildirishnoma paneldagi tovush bilan; Firebase ulansa xabar ilova yopiq bo'lsa ham darhol keladi (docs/FIREBASE.md). Bular yangi APK (1.0.3) bilan.
