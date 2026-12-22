@@ -26,10 +26,11 @@ export function Home() {
   const st = useAgent(); const nav = useNav();
   const all = routeOf(st, st.today); const route = all.filter((x) => x.state !== 'waiting'); const unsure = all.length - route.length; const late = lateOf(st);
   const waiting = st.loads.filter((l) => l.status === 'sent').length;
-  if (!st.hasData) return <Screen title="Asosiy" back={false}><Empty icon="cloud-upload" text={st.net.online ? (st.net.error ?? "Ma'lumotlar yuklanmoqda…") : "Internet yo'q. Birinchi marta ochilganda internet kerak."} /></Screen>;
-  const go = (k) => (TABS.includes(k) ? nav.tab(k) : nav.go(k));
+  // the hooks come before the first-run screen: the first data must not change their order
   const [upd, setUpd] = useState(updateReady());
   useEffect(() => onUpdate(setUpd), []);
+  if (!st.hasData) return <Screen title="Asosiy" back={false}><Empty icon="cloud-upload" text={st.net.online ? (st.net.error ?? "Ma'lumotlar yuklanmoqda…") : "Internet yo'q. Birinchi marta ochilganda internet kerak."} /></Screen>;
+  const go = (k) => (TABS.includes(k) ? nav.tab(k) : nav.go(k));
   const me = appInfo(); const apk = me.on && st.app?.url && st.app.runtime !== me.runtime ? st.app : null;
   const bell = (
     <Pressable onPress={() => nav.go('inbox')} accessibilityLabel="Xabarlar" style={(p) => [{ width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.accentSoft }, p.pressed && { opacity: 0.6 }]}>

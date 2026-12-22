@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent 1.0.6 (7) APK, 2026-12-22
+- Birinchi kirishda (telefonda hali ma'lumot yo'q paytda) Asosiy ekran "Bu oynada xato chiqdi" derdi: ekran hook'lari birinchi ma'lumot kelguncha bo'lgan ekrandan oldinga olindi. 1.0.4 dan beri bor edi; video darslar chati topdi. Agentlarga 1.0.5 emas, shu APK tarqatiladi. Runtime o'sha (a1-56591acdb7).
+
 ## Yaya Agent 1.0.5 (6) APK, 2026-12-22
 - Bugungi hamma o'zgarishlar APK ning o'zida: agentlarga tarqatilganda yangilanish kutilmaydi. Runtime o'zgarmadi (a1-56591acdb7), 1.0.4 telefonlar ham avto yangilanishni olishda davom etadi.
 
