@@ -818,6 +818,28 @@ CREATE TABLE IF NOT EXISTS agent_profit_takes (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_agent_profit_takes ON agent_profit_takes(agent_id, day);
+-- the agent's own write-offs of goods and crates (agentwo.js)
+CREATE TABLE IF NOT EXISTS agent_writeoffs (
+  id INTEGER PRIMARY KEY,
+  uuid TEXT NOT NULL UNIQUE,
+  number INTEGER NOT NULL,
+  agent_id INTEGER NOT NULL REFERENCES users(id),
+  day TEXT NOT NULL,
+  at TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  note TEXT,
+  doc_id INTEGER REFERENCES docs(id),
+  crates INTEGER NOT NULL DEFAULT 0,
+  crate_price REAL NOT NULL DEFAULT 0,
+  goods_sum REAL NOT NULL DEFAULT 0,
+  crate_sum REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'done',
+  cancelled_by TEXT,
+  cancelled_at TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_agent_writeoffs ON agent_writeoffs(agent_id, day);
 CREATE TABLE IF NOT EXISTS sales_load_lines (
   id INTEGER PRIMARY KEY,
   load_id INTEGER NOT NULL REFERENCES sales_loads(id) ON DELETE CASCADE,

@@ -30,6 +30,7 @@ export const SALES_SETTINGS = {
   min_visit_days: { def: 3, min: 1, max: 30, label: "Tashriflar orasi kamida (kun)" },
   orders_to_plan: { def: 1, min: 0, max: 1, label: 'Buyurtmalar ishlab chiqarish rejasiga aylansin' },
   plan_offset_days: { def: 1, min: 0, max: 7, label: 'Reja yetkazishdan necha kun oldin (kun)' },
+  crate_price: { def: 0, min: 0, max: 10000000, label: "Savat narxi (faqat agent savatni hisobdan chiqarganda qarziga qo'shiladi)" },
   order_lock_hours: { def: 2, min: 0, max: 72, label: "Buyurtmani ishlab chiqarish kunidan necha soat oldingacha o'zgartirish mumkin" },
   // the next order's suggestion: pale numbers in the agent app; off until the panel switches it on
   suggest_on: { def: 0, min: 0, max: 1, label: "Buyurtma tavsiyasi: agent buyurtma yozayotganda xira raqam bo'lib ko'rinsin" },

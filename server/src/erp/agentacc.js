@@ -22,7 +22,7 @@ export const AGENT_KINDS = {
   load: 'Yuklama (1-narxda)', load_return: 'Omborga qaytarish (1-narxda)', return_undo: 'Qaytarish bekor qilindi', cash: 'Naqd topshirildi',
   expense: "Xarajat (kompaniya hisobiga)",
   shop_payment: "Do'kon kompaniyaga to'ladi (karta / bank)", cash_back: "Bekor qilingan to'lov: pul agentga qaytdi", cash_in: "Kassaga to'lov", cash_out: 'Kassadan berildi',
-  writeoff: 'Hisobdan chiqarish (kompaniya hisobiga)', balance_set: "Balans o'rnatildi", reversal: 'Bekor qilindi',
+  writeoff: 'Hisobdan chiqarish (kompaniya hisobiga)', crate_writeoff: 'Savat hisobdan chiqarildi', balance_set: "Balans o'rnatildi", reversal: 'Bekor qilindi',
 };
 // rows of the account that carry goods
 export const AGENT_GOODS = ['load', 'load_return', 'return_undo', 'writeoff'];

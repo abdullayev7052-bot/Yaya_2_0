@@ -41,7 +41,9 @@ function crateRows(db, agentId = null) {
 const sum = (rows, kind, status) => rows.filter((r) => r.kind === kind && status.includes(r.status)).reduce((a, r) => a + r.qty, 0);
 
 // An agent holds the crates of accepted loads less those of accepted returns.
-export const agentCrates = (db, agentId) => { const r = crateRows(db, Number(agentId)); return sum(r, 'load', ['accepted']) - sum(r, 'return', ['accepted']); };
+// Crates the agent wrote off (agentwo.js) are no longer theirs, nor the company's.
+const writtenOff = (db, agentId) => { try { return db.prepare("SELECT COALESCE(SUM(crates), 0) c FROM agent_writeoffs WHERE agent_id = ? AND status = 'done'").get(Number(agentId)).c; } catch { return 0; } };
+export const agentCrates = (db, agentId) => { const r = crateRows(db, Number(agentId)); return sum(r, 'load', ['accepted']) - sum(r, 'return', ['accepted']) - writtenOff(db, agentId); };
 
 // The crate section: the company's total, the warehouse, on the way, every agent.
 export function crateSummary(db) {
@@ -52,7 +54,7 @@ export function crateSummary(db) {
   const warehouse = moves - toAgents - sum(rows, 'load', ['accepted']) + sum(rows, 'return', ['accepted']);
   const agents = [...new Set(rows.map((r) => r.agent_id))].map((id) => {
     const mine = rows.filter((r) => r.agent_id === id);
-    return { id, name: mine[0].agent, crates: sum(mine, 'load', ['accepted']) - sum(mine, 'return', ['accepted']),
+    return { id, name: mine[0].agent, crates: sum(mine, 'load', ['accepted']) - sum(mine, 'return', ['accepted']) - writtenOff(db, id),
       coming: sum(mine, 'load', ['sent']), returning: sum(mine, 'return', ['sent']) };
   }).filter((a) => a.crates || a.coming || a.returning).sort((x, y) => String(x.name).localeCompare(String(y.name)));
   const atAgents = agents.reduce((a, x) => a + x.crates, 0);

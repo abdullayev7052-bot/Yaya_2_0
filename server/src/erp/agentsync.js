@@ -2,6 +2,7 @@
 // answer (a weak mobile connection carries one request better than ten), and the notices the
 // phone shows as notifications. The app has no Google push: it asks for /my/notices by itself,
 // in the background too.
+import { listWriteoffs, woReasons } from './agentwo.js';
 import { actionHistory } from './shopops.js';
 import { agentBoard, agentRoute } from './orders.js';
 import { agentExpenseTypes, agentToday, heldCash, listExpenses, listProfitTakes, profitState } from './agentexp.js';
@@ -9,7 +10,7 @@ import { agentLoads, listLoads, localDay } from './loads.js';
 import { price1Log } from './agentacc.js';
 import { agentStdList, hideRange } from './prices.js';
 import { eveningSheet, listHandovers, listReturns } from './evening.js';
-import { approvedShops, listShopTypes, pendingShops, shopRegions } from './sales.js';
+import { approvedShops, listShopTypes, pendingShops, salesSettings, shopRegions } from './sales.js';
 
 const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const iso = (t) => (t ? new Date(`${String(t).replace(' ', 'T')}${/Z$/.test(t) ? '' : 'Z'}`).toISOString() : null);
@@ -34,6 +35,7 @@ export function agentSync(db, me, actor) {
     history: actionHistory(db, { agentId: id }, { id, name: actor, manager: false }),
     notices: agentNotices(db, id),
     pending_shops: pendingShops(db, id),
+    wo: { reasons: woReasons(db), crate_price: Number(salesSettings(db).crate_price) || 0, rows: listWriteoffs(db, { agentId: id, limit: 60 }) },
   };
 }
 

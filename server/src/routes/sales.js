@@ -17,6 +17,7 @@ import { actionHistory, cancelAction, saveDirect, unvisitedShops } from '../erp/
 import { cancelPosDoc, editPosDoc, listPersons, listPosDocs, personDetail, posDoc, posPreviewReceipt, posProducts, posReceipt, posReturn, posSale, posView, posViewProducts, savePerson, savePosView } from '../erp/pos.js';
 import { orderVsSale, returnsReport, salesReport, shopAnalytics, shopDebts, shopStatement } from '../erp/salesReports.js';
 import { agentDash } from '../erp/agentdash.js';
+import { agentWriteoffNew, cancelWriteoff, listWriteoffs, saveWoReasons, woReasons } from '../erp/agentwo.js';
 import { agentStatement, agentWriteoff, cancelCash, cancelReturn, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
 import { agentCashMoves, agentExpenseTypes, agentProfit, agentToday, cancelExpense, cancelProfitTake, decideExpense, expensesReport, heldCash, listExpenses, profitReport, sendExpense, takeProfit } from '../erp/agentexp.js';
 import { agentWork, reserveGoods } from '../erp/agentwork.js';
@@ -353,6 +354,25 @@ export default async function salesRoutes(app, { db }) {
     log(req, 'agent.writeoff', { id: d.id, number: d.number, reasonId: d.reason_id });
     return d;
   }));
+  // Yaya Agent: Hisobdan chiqarish (goods and crates, the agent's own list of reasons)
+  app.post('/my/wo', need('sales.agent'), async (req, reply) => run(reply, () => {
+    const w = agentWriteoffNew(db, req.body ?? {}, { actor: req.actor, userId: req.me.id });
+    log(req, 'agent.wo', { id: w.id, number: w.number, reason: w.reason, sum: w.sum });
+    return w;
+  }));
+  app.post('/my/wo/:id/cancel', need('sales.agent'), async (req, reply) => run(reply, () => {
+    const w = cancelWriteoff(db, Number(req.params.id), { actor: req.actor, userId: req.me.id });
+    log(req, 'agent.wo_cancel', { id: w.id, number: w.number });
+    return w;
+  }));
+  app.get('/writeoffs', need(...VIEW), async (req) => listWriteoffs(db, { agentId: req.query.agentId, from: req.query.from, to: req.query.to }));
+  app.post('/writeoffs/:id/cancel', need('sales.manage'), async (req, reply) => run(reply, () => {
+    const w = cancelWriteoff(db, Number(req.params.id), { actor: req.actor, manager: true });
+    log(req, 'agent.wo_cancel', { id: w.id, number: w.number });
+    return w;
+  }));
+  app.get('/wo-reasons', need(...VIEW), async () => woReasons(db));
+  app.put('/wo-reasons', need('sales.manage'), async (req, reply) => run(reply, () => { const r = saveWoReasons(db, req.body?.list); log(req, 'agent.wo_reasons', { list: r }); return r; }));
   app.get('/my/reasons', need('sales.agent'), async () => db.prepare("SELECT id, name, charge FROM stock_reasons WHERE active = 1 AND section = 'warehouse' ORDER BY sort, id").all());
   // the storekeeper: accept / reject a return; the cashier: accept / reject cash
   app.get('/returns', need(...EVENING), async (req) => listReturns(db, { day: req.query.day, agentId: req.query.agentId, status: req.query.status }));

@@ -330,7 +330,7 @@ export const alertBox = (title, text) => ask({ title, text, opts: [{ t: 'Tushuna
 // items: [{ key, label, sub, right, left, raw }]; fn(key)
 export const choose = (o) => openSheet({ ...o, kind: 'list' });
 // a reason: quick answers or the agent's own words
-export const askReason = (title, text, reasons, fn) => openSheet({ kind: 'reason', title, text, reasons, fn });
+export const askReason = (title, text, reasons, fn, field = 'Boshqa sabab') => openSheet({ kind: 'reason', title, text, reasons, fn, field });
 
 function ReasonBody({ o, close }) {
   const [v, set] = useState('');
@@ -338,7 +338,7 @@ function ReasonBody({ o, close }) {
     <View style={{ gap: 8 }}>
       {o.text ? <Tx color={C.muted}>{o.text}</Tx> : null}
       {o.reasons.map((r) => <Row key={r} label={r} onPress={() => { close(); o.fn(r); }} />)}
-      <Field label="Boshqa sabab" value={v} onChange={set} icon="message" />
+      <Field label={o.field ?? 'Boshqa sabab'} value={v} onChange={set} icon="message" />
       <Btn label="Yuborish" disabled={!v.trim()} onPress={() => { close(); o.fn(v.trim()); }} />
     </View>
   );

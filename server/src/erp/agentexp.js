@@ -135,7 +135,9 @@ export function earnedProfit(db, agentId, { from = '0000-00-00', to = '9999-12-3
       UNION ALL SELECT id, CASE type WHEN 'sale' THEN 1 ELSE -1 END FROM docs WHERE source = 'direct' AND status = 'posted' AND type IN ('sale', 'return')
         AND json_extract(meta, '$.agentId') = @a AND json_extract(meta, '$.day') BETWEEN @f AND @t)
     SELECT COALESCE(SUM(d.k * (ROUND(l.qty * COALESCE(l.price, 0), 2) - ROUND(l.qty * COALESCE(l.price1, 0), 2))), 0) p FROM d JOIN doc_lines l ON l.doc_id = d.id`)
-    .get({ a: Number(agentId), f: from, t: to }).p);
+    .get({ a: Number(agentId), f: from, t: to }).p
+    // the agent's own write-offs (goods at the 1-narx, crates at the crate price)
+    - db.prepare("SELECT COALESCE(SUM(goods_sum + crate_sum), 0) s FROM agent_writeoffs WHERE agent_id = ? AND status = 'done' AND day BETWEEN ? AND ?").get(Number(agentId), from, to).s);
 }
 const takenProfit = (db, agentId) => r2(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM agent_profit_takes WHERE agent_id = ? AND status = 'done'").get(agentId).a);
 const TAKE = 'SELECT t.*, COALESCE(u.name, u.login) AS agent FROM agent_profit_takes t JOIN users u ON u.id = t.agent_id';

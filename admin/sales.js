@@ -1255,8 +1255,8 @@ views['agent-updates'] = async (v) => {
 };
 
 views['sales-settings'] = async (v) => {
-  const [types, s, regions, pc] = await Promise.all([salesApi('GET', '/shop-types'), salesApi('GET', '/settings'), salesApi('GET', '/regions?all=1'),
-    api('GET', '/pos-cashbox', null, '/api/erp/finance').catch(() => null)]);
+  const [types, s, regions, pc, woR] = await Promise.all([salesApi('GET', '/shop-types'), salesApi('GET', '/settings'), salesApi('GET', '/regions?all=1'),
+    api('GET', '/pos-cashbox', null, '/api/erp/finance').catch(() => null), salesApi('GET', '/wo-reasons').catch(() => [])]);
   const manage = can('sales.manage');
   v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2>Do'kon turlari</h2>${manage ? '<button id="addT">+ Tur</button>' : ''}</div>
       <p class="muted">Do'konlarni turkumlash uchun (ro'yxatda va hisobotlarda saralash). Narxga ta'sir qilmaydi: do'kon narxi — agentining 2-narxi.</p>
@@ -1282,6 +1282,11 @@ views['sales-settings'] = async (v) => {
           "2 soat oldingacha" — ishlab chiqarish kuni 00:00 dan 2 soat oldin, ya'ni oldingi kun soat 22:00 gacha buyurtmani o'zgartirish mumkin.
 </p>
         ${manage ? '<div><button>Saqlash</button></div>' : ''}</form></div>
+    <div class="card"><h2>Agent: hisobdan chiqarish sabablari</h2>
+      <p class="muted">Yaya Agent ilovasida mahsulot yoki savatni hisobdan chiqarganda agent shu ro'yxatdan sabab tanlaydi. Mahsulotning 1-narxi agentning foydasidan ayriladi, qarzi o'zgarmaydi;
+        savat uchun yuqoridagi <b>Savat narxi</b> agentning qarziga qo'shiladi va foydasidan ayriladi. Rahbar tasdig'i kerak emas, bekor qilinsa hammasi qaytadi.</p>
+      <label>Har qatorda bitta sabab<textarea id="woR" rows="5" ${manage ? '' : 'disabled'}>${esc(woR.join('\n'))}</textarea></label>
+      ${manage ? '<div><button id="woSave">Saqlash</button></div>' : ''}</div>
     <div class="card"><h2>📦 Quti (yashik) turi bilan ishlash</h2>
       <p class="muted">Yoqilsa, mahsulot kartasida <b>Yashikdagi soni</b> kiritilgan mahsulotlarda miqdor <b>yashik + dona</b> bilan kiritiladi:
         Sotuv oynasi (monoblok, telefon), Yuklama va Buyurtmalarda. Masalan yashikda 11 ta bo'lsa: 5 yashik → 55, 5 yashik + 3 → 58. Cheklarda "5 yashik + 3 (58)" yoziladi.
@@ -1298,6 +1303,7 @@ views['sales-settings'] = async (v) => {
     <div class="card" id="rcpt"></div>`;
   posViewCard($('#posView', v), manage);
   receiptCard($('#rcpt', v), manage);
+  $('#woSave', v)?.addEventListener('click', act(async () => { await salesApi('PUT', '/wo-reasons', { list: $('#woR', v).value.split('\n') }); flash('Sabablar saqlandi'); route(); }));
   $('#boxMode', v)?.addEventListener('change', act(async (e) => { await salesApi('PUT', '/settings', { box_mode: Number(e.target.checked) }); flash(e.target.checked ? 'Quti turi bilan ishlash yoqildi' : "Quti turi bilan ishlash o'chirildi"); route(); }));
   $('#posBox', v)?.addEventListener('change', act(async (e) => { await api('PUT', '/pos-cashbox', { cashboxId: Number(e.target.value) }, '/api/erp/finance'); flash('Oddiy savdo kassasi saqlandi'); }));
   $('#defBox', v)?.addEventListener('change', act(async (e) => { await api('PUT', '/default-cashbox', { cashboxId: Number(e.target.value) }, '/api/erp/finance'); flash("Kirim va to'lovlar kassasi saqlandi"); }));

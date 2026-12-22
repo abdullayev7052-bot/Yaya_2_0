@@ -276,6 +276,7 @@ export function Car() {
       <Table title="Do'konlardan qaytgan" head={['Mahsulot', "Muddati o'tgan"]} empty="Qaytgan mahsulot yo'q" rows={exp.map((id) => [nameOf(st, id), num(st.expired[id])])} />
       <Row icon="truck-delivery" label="Yuklamani qabul qilish" onPress={() => nav.go('load')} />
       <Figure wide icon="basket" label="Savat" value={`${num(st.crates)} ta`} />
+      <Row icon="trash" label="Hisobdan chiqarish" sub="Shikastlangan, yo'qolgan yoki o'zim olgan mahsulot va savat" onPress={() => nav.go('writeoff')} />
     </Screen>
   );
 }
@@ -338,7 +339,7 @@ export function Kassa() {
 export function Me() {
   const st = useAgent(); const nav = useNav();
   const n = st.unsent.length; const wait = st.loads.filter((l) => l.status === 'sent').length;
-  const rows = [['report', 'Hisobotlar', 'chart-bar'], ['load', "Jo'natmani tasdiqlash", 'truck-delivery', wait ? <Badge text={`${wait} ta`} tone="warn" /> : null], ['back', 'Omborga qaytarish', 'truck-return'], ['cash', 'Kassa topshirish', 'send'], ['statement', 'Akt sverka', 'file-invoice'], ['prices', 'Narxlar', 'tags'], ['cash', "To'lovlar tarixi", 'history'],
+  const rows = [['report', 'Hisobotlar', 'chart-bar'], ['load', "Jo'natmani tasdiqlash", 'truck-delivery', wait ? <Badge text={`${wait} ta`} tone="warn" /> : null], ['back', 'Omborga qaytarish', 'truck-return'], ['cash', 'Kassa topshirish', 'send'], ['statement', 'Akt sverka', 'file-invoice'], ['prices', 'Narxlar', 'tags'], ['writeoff', 'Hisobdan chiqarish', 'trash'], ['cash', "To'lovlar tarixi", 'history'],
     ['sync', 'Sinxronlash', 'cloud-upload', n ? <Badge text={`${n} ta`} tone={st.bad ? 'err' : 'warn'} /> : null]];
   return (
     <Screen title="Profil" back={false} right={<HeadBtn icon="settings" label="Sozlama" onPress={() => nav.go('settings')} />}>

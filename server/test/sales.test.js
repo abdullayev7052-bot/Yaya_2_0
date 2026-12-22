@@ -1748,3 +1748,33 @@ test('push: kinds found once, words and hours from the panel, off means none, th
   assert.equal(panel.types.find((x) => x.key === 'load_sent').text, 'Yuklama №{raqam} keldi');
   assert.equal(panel.fcm.on, false);
 });
+
+test('Hisobdan chiqarish: free goods and crates off the vehicle, the 1-narx off the profit, crates on the debt, cancel puts it all back', async () => {
+  const { app, b, db, ok, bad, TA, TK, p, a1 } = await world(50);
+  const S = '/api/erp/sales';
+  await ok(call(app, 'PUT', `${S}/settings`, b, { crate_price: 15000 }), 'crate price');
+  const l = await ok(call(app, 'POST', `${S}/loads`, TK, { agentId: a1, crates: 4, lines: [{ productId: p[0], orderQty: 0, reserveQty: 10 }] }), 'load');
+  await ok(call(app, 'POST', `${S}/loads/${l.id}/accept`, TA, {}), 'accept');
+  const owes = () => db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'agent' AND party_id = ?").get(a1).a;
+  const sync = () => ok(call(app, 'GET', `${S}/my/sync`, TA), 'sync');
+  const before = await sync(); const debt = owes();
+  assert.deepEqual(before.wo.reasons, ['Shikastlangan', "Yo'qolgan", "O'zim oldim"]);
+  await bad(call(app, 'POST', `${S}/my/wo`, TA, { reason: 'Shikastlangan', lines: [{ productId: p[0], qty: 11 }] }), /mashinada yangi 10/);
+  await bad(call(app, 'POST', `${S}/my/wo`, TA, { reason: 'Shikastlangan', crates: 5 }), /4 ta savat/);
+  await bad(call(app, 'POST', `${S}/my/wo`, TA, { lines: [{ productId: p[0], qty: 1 }] }), /Sabab/);
+  const w = await ok(call(app, 'POST', `${S}/my/wo`, TA, { uuid: 'wo-1', reason: 'Shikastlangan', note: 'yorilgan', lines: [{ productId: p[0], qty: 2, place: 'clean' }], crates: 1 }), 'wo');
+  assert.deepEqual([w.goods_sum, w.crate_sum, w.sum, w.crates, w.lines.length], [14000, 15000, 29000, 1, 1]);
+  const after = await sync();
+  assert.equal(after.profit.left, before.profit.left - 29000);
+  assert.equal(owes(), debt + 15000);
+  assert.equal(after.board.crates, before.board.crates - 1);
+  assert.equal(after.wo.rows[0].id, w.id);
+  // the leader's list of reasons
+  await ok(call(app, 'PUT', `${S}/wo-reasons`, b, { list: ['Singan', ' Singan ', 'Yo\'qoldi'] }), 'reasons');
+  assert.deepEqual((await sync()).wo.reasons, ['Singan', "Yo'qoldi"]);
+  // cancel: everything back
+  await ok(call(app, 'POST', `${S}/my/wo/${w.id}/cancel`, TA, {}), 'cancel');
+  const back = await sync();
+  assert.deepEqual([back.profit.left, owes(), back.board.crates], [before.profit.left, debt, before.board.crates]);
+  assert.equal(back.wo.rows[0].status, 'cancelled');
+});

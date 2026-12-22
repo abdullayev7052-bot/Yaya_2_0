@@ -72,6 +72,7 @@ function base(snap) {
     price1log: snap?.price1log ?? [],
     shops: (b?.shops ?? []).map((s) => ({ ...s, prices: { ...s.prices }, orders: [...(late[s.id] ?? []), ...s.orders.map((o) => ({ ...o }))] })),
     cancelled: (b?.cancelled ?? []).map((o) => ({ ...o })),
+    wo: { reasons: snap?.wo?.reasons ?? [], crate_price: snap?.wo?.crate_price ?? 0, rows: (snap?.wo?.rows ?? []).map((w) => ({ ...w })) },
     loads: (snap?.loads ?? []).map((l) => ({ ...l })), expenses: [...(snap?.expenses?.rows ?? [])], expenseTypes: snap?.expenses?.types ?? [],
     // shops of mine the company has not let in (yet): seen, never traded with
     pending: [...(snap?.pending_shops ?? [])],
@@ -169,6 +170,20 @@ const APPLY = {
       s.orders = s.orders.filter((x) => x.id !== item.ref.id);
     }
     cancelled(st, `o${item.ref.id}`);
+  },
+  // Hisobdan chiqarish: goods and crates leave, the profit is less (crates: the debt more)
+  wo(st, b, item) {
+    let goods = 0;
+    for (const l of b.lines ?? []) { const m = l.place === 'expired' ? st.expired : st.stock; m[l.productId] = r3((m[l.productId] ?? 0) - l.qty); goods += l.qty * (st.price1[l.productId] ?? 0); }
+    const cr = (b.crates ?? 0) * (st.wo.crate_price || 0);
+    st.crates -= b.crates ?? 0; st.left = r2(st.left - goods - cr); st.owe = r2(st.owe + cr);
+    st.wo.rows.unshift({ id: null, item: item.id, number: '…', reason: b.reason, note: b.note, day: dayOf(Date.parse(item.at)), at: item.at, status: 'done', crates: b.crates ?? 0, crate_price: st.wo.crate_price, crate_sum: cr, goods_sum: r2(goods), sum: r2(goods + cr),
+      lines: (b.lines ?? []).map((l) => ({ product_id: l.productId, product: st.product[l.productId]?.name ?? '', qty: l.qty, price1: st.price1[l.productId] ?? 0, place: l.place })) });
+  },
+  woUndo(st, b, item) {
+    const w = st.wo.rows.find((x) => x.id === item.ref.id); if (!w || w.status !== 'done') return;
+    for (const l of w.lines) { const m = l.place === 'expired' ? st.expired : st.stock; m[l.product_id] = r3((m[l.product_id] ?? 0) + l.qty); }
+    st.crates += w.crates; st.left = r2(st.left + w.sum); st.owe = r2(st.owe - w.crate_sum); w.status = 'cancelled';
   },
   // Yangi orders moved to another day (Buyurtmalar / Marshrut)
   orderMove(st, b, item) { for (const s of st.shops) for (const o of s.orders) if (item.ref.ids.includes(o.id)) o.delivery_date = item.ref.day; },
