@@ -149,10 +149,14 @@ const suggestWrong = (st, shop, q) => {
   }
   return null;
 };
-function OrderForm({ shop, head, day, setDay, min, max, canMove, q, setQ, label, save, copy, title, disabled, btn = 'Buyurtmani saqlash' }) {
+function OrderForm({ shop, head, day, setDay, min, max, canMove, q, setQ, label, save, copy, title, disabled, btn = 'Buyurtmani saqlash', only }) {
   const st = useAgent(); const [find, setFind] = useState('');
   const at = shop ?? anyShop(st);
-  const list = byMine(st.products.filter((p) => onSale(at, p.id) || q[p.id]));
+  // only: the order's own products (konstruktor 38), others are added one by one
+  const [extra, setExtra] = useState([]);
+  const all = byMine(st.products.filter((p) => onSale(at, p.id) || q[p.id]));
+  const list = only ? all.filter((p) => q[p.id] != null || only.includes(p.id) || extra.includes(p.id)) : all;
+  const add = () => choose({ title: "Mahsulot qo'shish", items: all.filter((p) => !list.includes(p)).map((p) => ({ key: p.id, label: raw(p.name), icon: 'milk' })), fn: (k) => setExtra([...extra, k]) });
   const sug = !disabled && shop?.suggested ? shop.suggested : null; const some = !!sug && list.some((p) => sug[p.id] != null);
   const go = () => { const bad = sug && suggestWrong(st, shop, q); if (bad) alertBox('Buyurtma tavsiyaga mos emas', bad); else save(); };
   return (
@@ -165,6 +169,7 @@ function OrderForm({ shop, head, day, setDay, min, max, canMove, q, setQ, label,
         <Muted>{`Xira raqam: tavsiya. Yozganingiz yashil bo'lsa tavsiyadek, ko'k bo'lsa ko'p, to'q sariq bo'lsa kam.${st.perms.suggest_min || st.perms.suggest_max ? ` Tavsiyadan ${st.perms.suggest_min && st.perms.suggest_max ? "kam ham, ko'p ham" : st.perms.suggest_min ? 'kam' : "ko'p"} yozib bo'lmaydi.` : ''}`}</Muted>
       </> : null}
       {list.length > 7 ? <Search value={find} onChange={setFind} placeholder="Mahsulot qidirish" /> : null}
+      {only && !disabled ? <Btn kind="ghost" icon="plus" label="Mahsulot qo'shish" onPress={add} /> : null}
       <Goods>{list.filter((p) => found(p.name, find)).map((p) => <ProductInput view={settings().view} key={p.id} product={p} value={q[p.id] ?? null} suggest={sug?.[p.id]} disabled={disabled} onChange={(n) => setQ({ ...q, [p.id]: n })} sub={priceOf(at, p.id) == null ? null : som(priceOf(at, p.id))} />)}</Goods>
     </Screen>
   );
@@ -207,7 +212,7 @@ export function Order({ shopId, order, fixed }) {
     toast(fixed ? "Buyurtma o'zgartirildi" : `Buyurtma yozildi: ${dm(day)}`); nav.back();
   };
   return (
-    <OrderForm title={order ? "Buyurtmani o'zgartirish" : 'Buyurtma'} btn={fixed ? 'Saqlash' : undefined} shop={shop} day={day} setDay={(d) => setDay(can.ok(d) ? d : std)} min={can.min} max={can.max} canMove={can.may && !closed && !fixed} q={q} setQ={setMine} label="Jami buyurtma" save={save} disabled={closed}
+    <OrderForm title={order ? "Buyurtmani o'zgartirish" : 'Buyurtma'} btn={fixed ? 'Saqlash' : undefined} only={fixed ? (order?.lines ?? []).map((l) => l.product_id) : undefined} shop={shop} day={day} setDay={(d) => setDay(can.ok(d) ? d : std)} min={can.min} max={can.max} canMove={can.may && !closed && !fixed} q={q} setQ={setMine} label="Jami buyurtma" save={save} disabled={closed}
       head={<>
         {order ? <Row left={<ShopPhoto shop={shop} size={40} />} label={raw(shop?.name)} /> : <ShopRow shop={shop} onPick={(id) => { setSid(id); setMine(null); }} />}
         {cur ? <Warn icon="clock" text={closed ? (cur.confirmed ? 'Bu kungi buyurtma tasdiqlangan. Endi uni ombor yoki rahbar o\'zgartiradi.' : "Bu kungi buyurtmani o'zgartirish muddati o'tgan yoki ruxsat yo'q.") : `Shu kunga buyurtma bor, o'zgartiryapsiz${cur.lock_at ? `. ${dm(cur.lock_at.slice(0, 10))} soat ${cur.lock_at.slice(11, 16)} gacha mumkin` : ''}`} /> : null}

@@ -49,18 +49,18 @@ export function moveOrders(st, list, done) {
 // ---------------------------------------------------------------- the filter
 const DEF = { state: 'all', when: 'all', from: null, to: null, view: 'orders' };
 const filterOf = () => ({ ...DEF, ...get('ordersFilter', {}) });
-const WHEN = [['all', 'Hammasi'], ['today', 'Bugun'], ['tomorrow', 'Ertaga'], ['3', 'Keyingi 3 kun'], ['7', 'Keyingi 1 hafta'], ['range', 'Kalendarda']];
+const WHEN = [['today', 'Bugun'], ['tomorrow', 'Ertaga'], ['3', 'Keyingi 3 kun'], ['7', 'Keyingi 1 hafta'], ['range', 'Davrni tanlash']];
 const STATE_F = [['all', 'Hammasi'], ['confirmed', 'Tasdiqlangan'], ['plan', 'Tasdiqlanmagan'], ['new', 'Yangi'], ['cancelled', 'Bekor qilingan']];
 const VIEW = [['orders', 'Buyurtmalar'], ['shops', "Do'konlar bo'yicha"], ['products', "Mahsulotlar bo'yicha"]];
 const span = (st, f) => {
   const t = st.today;
-  return { all: [null, null], today: [t, t], tomorrow: [addDays(t, 1), addDays(t, 1)], 3: [addDays(t, 1), addDays(t, 3)], 7: [addDays(t, 1), addDays(t, 7)], range: [f.from, f.to] }[f.when] ?? [null, null];
+  return { all: [null, null], today: [t, t], tomorrow: [addDays(t, 1), addDays(t, 1)], 3: [t, addDays(t, 2)], 7: [t, addDays(t, 6)], range: [f.from, f.to] }[f.when] ?? [null, null];
 };
 const isOn = (f) => f.state !== 'all' || f.when !== 'all';
 const said = (st, f) => {
   const [a, b] = span(st, f);
   const when = f.when === 'range' && a ? (a === b ? dm(a) : `${dm(a)} – ${dm(b)}`) : WHEN.find((x) => x[0] === f.when)?.[1];
-  return [f.state !== 'all' ? STATE_F.find((x) => x[0] === f.state)[1] : 'Barcha holatlar', f.when !== 'all' ? when : 'barcha sanalar', VIEW.find((x) => x[0] === f.view)[1]].join(' · ');
+  return [STATE_F.find((x) => x[0] === f.state)[1], f.when !== 'all' ? when : 'Barcha sanalar', VIEW.find((x) => x[0] === f.view)[1]].join(' · ');
 };
 
 export function OrdersFilter() {
@@ -73,13 +73,13 @@ export function OrdersFilter() {
   } });
   return (
     <Screen title="Filtr" foot={<View style={{ flexDirection: 'row', gap: 8 }}>
-      <Btn kind="ghost" half label="Tozalash" onPress={() => setF({ ...DEF, view: f.view })} />
-      <Btn half label="Qo'llash" icon="check" onPress={() => { put('ordersFilter', f); nav.back(); }} />
+      <Btn kind="ghost" half label="Tozalash" onPress={() => setF({ ...DEF })} />
+      <Btn half label="Ko'rsatish" icon="check" onPress={() => { put('ordersFilter', f); nav.back(); }} />
     </View>}>
       <Tx bold="800">Holati</Tx>
       <Chips options={STATE_F} value={f.state} onChange={(k) => set({ state: k })} />
       <Tx bold="800">Yetkazish sanasi</Tx>
-      <Chips options={WHEN} value={f.when} onChange={(k) => (k === 'range' ? pick('from') : set({ when: k, from: null, to: null }))} />
+      <Chips options={WHEN} value={f.when} onChange={(k) => (k === f.when ? set({ when: 'all', from: null, to: null }) : k === 'range' ? pick('from') : set({ when: k, from: null, to: null }))} />
       {f.when === 'range' ? <View style={{ flexDirection: 'row', gap: 8 }}>
         <View style={{ flex: 1 }}><Row icon="calendar" label={a ? dm(a) : '—'} sub="Qaysi kundan" onPress={() => pick('from')} /></View>
         <View style={{ flex: 1 }}><Row icon="calendar" label={b ? dm(b) : '—'} sub="Qaysi kungacha" onPress={() => pick('to')} /></View>
@@ -95,7 +95,7 @@ const Pencil = () => <View accessibilityLabel="Ombor o'zgartirgan" style={{ widt
 export function OrderRow({ o, onPress, sel }) {
   const [t, tone] = STATES[o.state];
   return (
-    <Row left={<ShopPhoto shop={o.shop} size={42} />} label={raw(o.shop.name)} sub={`${dayName(o.delivery_date)} · ${som(o.sum)} so'm`} onPress={onPress}
+    <Row left={<ShopPhoto shop={o.shop} size={42} />} label={raw(o.shop.name)} sub={`${dayName(o.delivery_date)} · ${o.lines.length} xil mahsulot`} right={som(o.sum)} onPress={onPress}
       tone={sel ? 'ok' : undefined}
       badge={<View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>{o.changes ? <Pencil /> : null}<Badge text={t} tone={tone} /></View>} />
   );
@@ -164,8 +164,8 @@ export function OrderView({ okey }) {
       </Grid>
       {o.state === 'new' ? <Muted>{`${lockText(st, o.delivery_date)} gacha o'zgartirish mumkin. Keyin buyurtmani faqat ombor o'zgartiradi va tasdiqlaydi.`}</Muted> : null}
       {o.state === 'plan' ? <Warn icon="clock" text="O'zgartirish muddati o'tgan. Endi buyurtmani faqat ombor o'zgartiradi va tasdiqlaydi." /> : null}
-      {ch ? <Warn icon="pencil" text={`Omborchi o'zgartirdi: ${ch.map((c) => `${raw(c.product)} ${num(c.was)} → ${num(c.now)}`).join(', ')}`} /> : null}
-      <Table title="Mahsulotlar" head={ch ? ['Mahsulot', 'Siz yozgan', 'Tasdiqlangan', 'Summa'] : ['Mahsulot', 'Soni', 'Summa']} rows={rows} />
+      {ch ? <Warn icon="pencil" text={`Omborchi o'zgartir${o.state === 'confirmed' ? 'ib tasdiqla' : ''}di: ${ch.map((c) => `${raw(c.product)} ${num(c.was)} → ${num(c.now)}`).join(', ')}`} /> : null}
+      <Table title="Mahsulotlar" head={ch ? ['Mahsulot', 'Siz', 'Tasdiq', 'Summa'] : ['Mahsulot', 'Soni', 'Summa']} rows={rows} />
       <Total icon="checklist" label="Jami buyurtma" qty={r3(o.lines.reduce((x, l) => x + l.qty, 0))} sum={o.sum} />
       {o.state === 'new' ? <>
         {st.perms.order_edit ? <Btn kind="ghost" icon="pencil" label="O'zgartirish" onPress={() => nav.go('order', { shopId: o.shop.id, order: o, fixed: true })} /> : null}

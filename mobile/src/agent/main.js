@@ -122,7 +122,7 @@ export function Route({ day: first }) {
       {late.length ? <><Warn text="Oldingi kundan yopilmagan tashrif bor. Uni yakunlang yoki bekor qiling." />{late.map((x) => <View key={`l${x.shop.id}${x.day}`} style={{ gap: 4 }}><Muted>{dayName(x.day)}</Muted><Stop x={x} me={me} st={st} nav={nav} /></View>)}<Title>Bugun</Title></> : null}
       <Search value={q} onChange={setQ} placeholder="Do'kon qidirish" />
       {list.map((x) => <Stop key={x.shop.id} x={x} me={me} st={st} nav={nav} picking={!!sel} sel={!!sel && x.order?.id != null && sel.has(x.order.id)} onSel={() => flip(x)} />)}
-      {!list.length ? <Empty icon="route" text={q ? 'Topilmadi' : "Bu kunga buyurtma yo'q"} /> : null}
+      {!list.length ? <Empty icon="route" text={q ? 'Topilmadi' : "Bu kunga buyurtmalar yo'q"} /> : null}
     </Screen>
   );
 }

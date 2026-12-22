@@ -22,7 +22,7 @@ const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const localDay = (ms = Date.now()) => new Date(ms + 5 * 3600e3).toISOString().slice(0, 10);
 const vehicleOf = (db, agentId) => db.prepare('SELECT * FROM vehicles WHERE agent_id = ? AND active = 1').get(agentId);
 
-export const WO_REASONS = ['Shikastlangan', "Yo'qolgan", "O'zim oldim"];
+export const WO_REASONS = ["O'zim uchun", 'Shikastlandi', "Yo'qoldi", 'Boshqa'];
 export function woReasons(db) {
   try { const v = JSON.parse(getSetting(db, 'agent_wo_reasons') ?? 'null'); if (Array.isArray(v)) return v; } catch { /* default */ }
   return WO_REASONS;

@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent: konstruktorga moslash, 2026-12-22
+- Buyurtmalar filtri: "Davrni tanlash", Keyingi 3 kun / 1 hafta bugundan boshlab, tanlangan sana yana bosilsa o'chadi, "Ko'rsatish" tugmasi, Tozalash ko'rinishni ham qaytaradi. Qatorda "N xil mahsulot" va summa o'ngda.
+- Buyurtmani o'zgartirish: faqat shu buyurtmaning mahsulotlari va "Mahsulot qo'shish". Tafsilotda "Siz | Tasdiq | Summa", ogohlantirish "Omborchi o'zgartirib tasdiqladi" (tasdiqlanmagan bo'lsa "o'zgartirdi").
+- Hisobdan chiqarish sabablari: O'zim uchun / Shikastlandi / Yo'qoldi / Boshqa. Marshrut: "Bu kunga buyurtmalar yo'q".
+
 ## Yaya Agent: Hisobdan chiqarish (mahsulot va savat), 2026-12-22
 - Ilova (konstruktor 37): Mashinadagi qoldiq va Profil → **Hisobdan chiqarish**. Mashinadagi bo'sh (Yangi) yoki Muddati o'tgan mahsulot (Band chiqmaydi) va savat; ogohlantirish, sabab, izoh (majburiy emas). Mahsulotning 1-narxi agentning foydasidan ayriladi, qarzi o'zgarmaydi; savat narxi qarziga qo'shiladi va foydasidan ayriladi. Rahbar tasdig'i kerak emas. Pastda "Hisobdan chiqarganlarim": bosilsa tafsiloti, u yerda bekor qilinsa hammasi qaytadi.
 - Panel: Savdo sozlamalari → **Savat narxi** va **Agent: hisobdan chiqarish sabablari** (har qatorda bitta). Server: `agent_writeoffs`, `POST /my/wo`, `/my/wo/:id/cancel`, `/writeoffs`, `/wo-reasons`; Yaya 2.0 ilovasining eski hisobdan chiqarishi o'zgarmadi. Test.

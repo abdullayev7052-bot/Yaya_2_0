@@ -1758,7 +1758,7 @@ test('Hisobdan chiqarish: free goods and crates off the vehicle, the 1-narx off 
   const owes = () => db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'agent' AND party_id = ?").get(a1).a;
   const sync = () => ok(call(app, 'GET', `${S}/my/sync`, TA), 'sync');
   const before = await sync(); const debt = owes();
-  assert.deepEqual(before.wo.reasons, ['Shikastlangan', "Yo'qolgan", "O'zim oldim"]);
+  assert.deepEqual(before.wo.reasons, ["O'zim uchun", 'Shikastlandi', "Yo'qoldi", 'Boshqa']);
   await bad(call(app, 'POST', `${S}/my/wo`, TA, { reason: 'Shikastlangan', lines: [{ productId: p[0], qty: 11 }] }), /mashinada yangi 10/);
   await bad(call(app, 'POST', `${S}/my/wo`, TA, { reason: 'Shikastlangan', crates: 5 }), /4 ta savat/);
   await bad(call(app, 'POST', `${S}/my/wo`, TA, { lines: [{ productId: p[0], qty: 1 }] }), /Sabab/);
