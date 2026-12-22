@@ -840,6 +840,33 @@ CREATE TABLE IF NOT EXISTS agent_writeoffs (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_agent_writeoffs ON agent_writeoffs(agent_id, day);
+-- Inventar (shopinv.js): the company's things in shops; the price is for information only
+CREATE TABLE IF NOT EXISTS inv_types (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  price REAL,
+  active INTEGER NOT NULL DEFAULT 1,
+  sort INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+-- the agent's requests to put / take one (waiting → approved / rejected / cancelled) and the
+-- admin's direct changes (approved at once, agent_id NULL)
+CREATE TABLE IF NOT EXISTS inv_requests (
+  id INTEGER PRIMARY KEY,
+  uuid TEXT UNIQUE,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  agent_id INTEGER REFERENCES users(id),
+  kind TEXT NOT NULL CHECK (kind IN ('put','take')),
+  type_id INTEGER REFERENCES inv_types(id),
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'waiting',
+  reject_reason TEXT,
+  created_at TEXT NOT NULL,
+  created_by TEXT,
+  decided_at TEXT,
+  decided_by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_inv_requests ON inv_requests(customer_id, status);
 CREATE TABLE IF NOT EXISTS sales_load_lines (
   id INTEGER PRIMARY KEY,
   load_id INTEGER NOT NULL REFERENCES sales_loads(id) ON DELETE CASCADE,
@@ -1096,6 +1123,8 @@ export function setupErp(db, addColumn) {
   addColumn('cash_types', 'agent', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('customers', 'app_uuid', 'TEXT'); // a shop added in the agent app: a re-sent request is the same shop
   addColumn('customers', 'photo', 'TEXT'); // the shop's photo (images.js)
+  addColumn('customers', 'inv_type_id', 'INTEGER'); // Inventar standing in the shop (shopinv.js)
+  addColumn('customers', 'inv_at', 'TEXT');
   // a shop an agent added while "do'kon tasdiqlanadi" is on: 'waiting' / 'rejected' (and not active) until the panel decides
   for (const [c, d] of [['approval', 'TEXT'], ['approval_note', 'TEXT'], ['approval_at', 'TEXT'], ['approval_by', 'TEXT']]) addColumn('customers', c, d);
   addColumn('sales_loads', 'crates', 'INTEGER NOT NULL DEFAULT 0');

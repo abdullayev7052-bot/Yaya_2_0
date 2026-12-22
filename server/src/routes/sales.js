@@ -35,6 +35,7 @@ import { PRICE_TARGETS, agentPriceList, agentStdList, deletePriceType, hideRange
 import { balanceSet, createBalanceSet, listBalanceSets } from '../erp/balances.js';
 import { deleteCashType, listCashTypes, saveCashType } from '../erp/cash.js';
 import { saveSafety } from '../backup.js';
+import { agentInvRequest, cancelInvRequest, decideInv, deleteInvType, invReport, invShops, listInvRequests, listInvTypes, saveInvType, setShopInv } from '../erp/shopinv.js';
 import { addRole, counterpartyCard, counterpartyStatement, createCounterparty, listCounterparties, mergeCounterparties, mergePreview, updateCounterparty } from '../erp/counterparties.js';
 
 export default async function salesRoutes(app, { db }) {
@@ -98,7 +99,7 @@ export default async function salesRoutes(app, { db }) {
 
   // ---------------------------------------------------------------- shops
   app.get('/shops', need(...VIEW, 'reports.view'), async (req) => ({
-    shops: listShops(db, { q: req.query.q, agentId: req.query.agentId, typeId: req.query.typeId, region: req.query.region, all: req.query.all === '1' }),
+    shops: listShops(db, { q: req.query.q, agentId: req.query.agentId, typeId: req.query.typeId, region: req.query.region, all: req.query.all === '1', inv: req.query.inv || null }), invTypes: listInvTypes(db),
     regions: shopRegions(db), waiting: listShops(db, { waiting: true }),
   }));
   app.get('/shops/:id', need(...VIEW), async (req, reply) => {
@@ -372,6 +373,17 @@ export default async function salesRoutes(app, { db }) {
     return w;
   }));
   app.get('/wo-reasons', need(...VIEW), async () => woReasons(db));
+  // Inventar (konstruktor 55 / 56)
+  app.get('/inv', need(...VIEW), async () => ({ types: listInvTypes(db, { all: true }), waiting: listInvRequests(db, { status: 'waiting' }), shops: invShops(db), history: listInvRequests(db, { limit: 100 }) }));
+  app.post('/inv/types', need('sales.manage'), async (req, reply) => run(reply, () => { const id = saveInvType(db, null, req.body ?? {}); log(req, 'inv.type', { id, ...req.body }); return { id }; }));
+  app.put('/inv/types/:id', need('sales.manage'), async (req, reply) => run(reply, () => { saveInvType(db, Number(req.params.id), req.body ?? {}); log(req, 'inv.type', { id: Number(req.params.id), ...req.body }); return { ok: true }; }));
+  app.delete('/inv/types/:id', need('sales.manage'), async (req, reply) => run(reply, () => { const r = deleteInvType(db, Number(req.params.id)); log(req, 'inv.type_delete', { id: Number(req.params.id), ...r }); return r; }));
+  app.post('/inv/requests/:id/approve', need('sales.manage'), async (req, reply) => run(reply, () => { const r = decideInv(db, Number(req.params.id), true, null, req.actor); log(req, 'inv.approve', { id: r.id, shop: r.shop, kind: r.kind, type: r.type }); return r; }));
+  app.post('/inv/requests/:id/reject', need('sales.manage'), async (req, reply) => run(reply, () => { const r = decideInv(db, Number(req.params.id), false, req.body?.reason, req.actor); log(req, 'inv.reject', { id: r.id, shop: r.shop, reason: r.reject_reason }); return r; }));
+  app.put('/inv/shops/:id', need('sales.manage'), async (req, reply) => run(reply, () => { const r = setShopInv(db, Number(req.params.id), req.body?.typeId || null, req.actor); log(req, 'inv.set', { shop: Number(req.params.id), typeId: req.body?.typeId || null }); return r; }));
+  app.get('/inv/report', need(...VIEW, 'reports.view'), async (req) => invReport(db, { from: req.query.from, to: req.query.to, typeId: req.query.typeId || null }));
+  app.post('/my/inv', need('sales.agent'), async (req, reply) => run(reply, () => { const r = agentInvRequest(db, req.me.id, req.body ?? {}); log(req, 'inv.request', { id: r.id, shop: r.shop, kind: r.kind, type: r.type }); return r; }));
+  app.post('/my/inv/:id/cancel', need('sales.agent'), async (req, reply) => run(reply, () => cancelInvRequest(db, req.me.id, Number(req.params.id))));
   app.put('/wo-reasons', need('sales.manage'), async (req, reply) => run(reply, () => { const r = saveWoReasons(db, req.body?.list); log(req, 'agent.wo_reasons', { list: r }); return r; }));
   app.get('/my/reasons', need('sales.agent'), async () => db.prepare("SELECT id, name, charge FROM stock_reasons WHERE active = 1 AND section = 'warehouse' ORDER BY sort, id").all());
   // the storekeeper: accept / reject a return; the cashier: accept / reject cash

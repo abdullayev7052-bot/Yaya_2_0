@@ -2,6 +2,14 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Inventar (do'konlardagi kompaniya mulki), 2026-12-22
+- Panel → Agent → **Inventar** (konstruktor 55): turlar (nomi, narxi faqat ma'lumot uchun), tasdiq kutayotgan so'rovlar (Tasdiqlash / Rad etish), "Do'konga inventar qo'yish / olish" (tasdiqsiz), inventarli do'konlar va tarix.
+- Ilova: do'kon → Ma'lumotlar → **Inventar**: "Qo'yish" (turini tanlaydi) yoki "Yechib olish" so'rovi, rahbar tasdiqlaguncha "Tasdiq kutilmoqda" va "So'rovni bekor qilish"; shu do'konning so'rovlar tarixi pastida. Tasdiq / rad etish xabari keladi.
+- Ilova Do'konlar: tablar o'rniga tepadagi filtr (Qarz: Hammasi / Qarzdor; Inventar: Hammasi / Inventarli / Inventarsiz / turi bo'yicha), qatorda inventar turi.
+- Panel Do'konlar: Inventar filtri va belgisi; Excel eksport / importda "Inventar" ustuni (yechish uchun "Yo'q").
+- Panel → Agent → Hisobotlar → **Inventarli do'konlar** (konstruktor 56): savdo (2-narxda, qaytarish ayirilgan) va kompaniya foydasi, inventarsiz do'konlarning o'rtachasi bilan.
+- Marshrutda belgilash uchun bosib turish 1 soniya. Test.
+
 ## Yaya Agent: konstruktorga moslash, 2026-12-22
 - Buyurtmalar filtri: "Davrni tanlash", Keyingi 3 kun / 1 hafta bugundan boshlab, tanlangan sana yana bosilsa o'chadi, "Ko'rsatish" tugmasi, Tozalash ko'rinishni ham qaytaradi. Qatorda "N xil mahsulot" va summa o'ngda.
 - Buyurtmani o'zgartirish: faqat shu buyurtmaning mahsulotlari va "Mahsulot qo'shish". Tafsilotda "Siz | Tasdiq | Summa", ogohlantirish "Omborchi o'zgartirib tasdiqladi" (tasdiqlanmagan bo'lsa "o'zgartirdi").

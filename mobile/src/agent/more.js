@@ -1,5 +1,6 @@
 // The inner screens: report, history and the details of an action, prices, statements, money and
 // goods handed to the company, a shop's data, settings, synchronisation.
+import { InvBlock } from './inv';
 import { createElement, useEffect, useState } from 'react';
 import { Image, Platform, Pressable, View } from 'react-native';
 import Constants from 'expo-constants';
@@ -363,7 +364,7 @@ export function MapPick({ lat, lng, name, onPick }) {
     </Screen>
   );
 }
-function ShopForm({ title, shop, mayPhone, mayPlace, label, onSave }) {
+function ShopForm({ title, shop, mayPhone, mayPlace, label, onSave, children }) {
   const st = useAgent(); const nav = useNav(); const [busy, setBusy] = useState(false);
   const [v, set] = useState({ name: shop?.name ?? '', phone: tel(shop?.phone ?? ''), owner: shop?.owner ?? '', region: shop?.region ?? null, address: shop?.address ?? '', lat: shop?.lat ?? null, lng: shop?.lng ?? null, photo: undefined });
   const up = (p) => set((x) => ({ ...x, ...p })); const mustPhone = !!st.settings.shop_phone_required;
@@ -398,6 +399,7 @@ function ShopForm({ title, shop, mayPhone, mayPlace, label, onSave }) {
       {mayPlace ? <Btn kind="ghost" icon="current-location" disabled={busy} label={busy ? 'Aniqlanmoqda…' : 'Turgan joyimni belgilash'} onPress={here} /> : null}
       <Row icon="map-pin" tone={v.lat != null ? 'ok' : undefined} label={v.lat != null ? "Do'kon joyi belgilangan" : "Do'kon joyi belgilanmagan"} sub={mayPlace ? "Xaritada ko'rish yoki to'g'rilash (internet kerak)" : null} onPress={mayPlace ? () => nav.go('map', { lat: v.lat, lng: v.lng, name: v.name, onPick: up }) : undefined} />
       {v.lat != null ? <Btn kind="ghost" icon="navigation" label="Yo'l" onPress={() => wayTo(v)} /> : null}
+      {children}
     </Screen>
   );
 }
@@ -420,7 +422,7 @@ export function ShopInfo({ shopId }) {
     if (!Object.keys(body).length) { nav.back(); return; }
     enqueue({ kind: 'shopEdit', title: "Do'kon ma'lumoti", shopId: s.id, shop: v.name, method: 'PATCH', path: '/my/shops/:shop', body });
     toast("Do'kon ma'lumoti saqlandi"); nav.back();
-  }} />;
+  }}><InvBlock shop={s} /></ShopForm>;
 }
 
 // ---------------------------------------------------------------- Sozlama

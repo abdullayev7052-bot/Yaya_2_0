@@ -72,6 +72,7 @@ function base(snap) {
     price1log: snap?.price1log ?? [],
     shops: (b?.shops ?? []).map((s) => ({ ...s, prices: { ...s.prices }, orders: [...(late[s.id] ?? []), ...s.orders.map((o) => ({ ...o }))] })),
     cancelled: (b?.cancelled ?? []).map((o) => ({ ...o })),
+    inv: { types: snap?.inv?.types ?? [], rows: (snap?.inv?.rows ?? []).map((r) => ({ ...r })) },
     wo: { reasons: snap?.wo?.reasons ?? [], crate_price: snap?.wo?.crate_price ?? 0, rows: (snap?.wo?.rows ?? []).map((w) => ({ ...w })) },
     loads: (snap?.loads ?? []).map((l) => ({ ...l })), expenses: [...(snap?.expenses?.rows ?? [])], expenseTypes: snap?.expenses?.types ?? [],
     // shops of mine the company has not let in (yet): seen, never traded with
@@ -186,6 +187,9 @@ const APPLY = {
     st.crates += w.crates; st.left = r2(st.left + w.sum); st.owe = r2(st.owe - w.crate_sum); w.status = 'cancelled';
   },
   // Yangi orders moved to another day (Buyurtmalar / Marshrut)
+  // Inventar requests wait for the leader; nothing changes in the shop until then
+  invAsk(st, b, item) { st.inv.rows.unshift({ id: null, item: item.id, customer_id: b.shopId, kind: b.kind, type_id: b.typeId, type: item.ref?.type ?? '', status: 'waiting', created_at: item.at }); },
+  invUndo(st, b, item) { const r = st.inv.rows.find((x) => x.id === item.ref.id); if (r) r.status = 'cancelled'; },
   orderMove(st, b, item) { for (const s of st.shops) for (const o of s.orders) if (item.ref.ids.includes(o.id)) o.delivery_date = item.ref.day; },
   undo(st, b, item) { unbook(st, item.ref); },
   visitUndo(st, b, item) {

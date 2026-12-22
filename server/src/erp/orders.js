@@ -348,7 +348,7 @@ export function agentRoute(db, userId, day) {
 export function agentBoard(db, userId) {
   const s = salesSettings(db);
   const today = localDay();
-  const shops = db.prepare(`SELECT c.id, c.name, c.code, c.owner, c.phone, c.address, c.region, c.lat, c.lng, c.photo, c.next_visit, c.credit_limit, t.name AS type_name,
+  const shops = db.prepare(`SELECT c.id, c.name, c.code, c.owner, c.phone, c.address, c.region, c.lat, c.lng, c.photo, c.next_visit, c.credit_limit, t.name AS type_name, c.inv_type_id, (SELECT name FROM inv_types i WHERE i.id = c.inv_type_id) AS inv_type,
       ROUND(c.opening_balance + COALESCE((SELECT SUM(amount) FROM party_entries p WHERE p.party_type = 'customer' AND p.party_id = c.id), 0), 2) AS balance
     FROM customers c LEFT JOIN customer_types t ON t.id = c.type_id WHERE c.agent_id = ? AND c.active = 1 ORDER BY c.next_visit IS NULL, c.next_visit, c.name`).all(userId);
   const open = db.prepare(`${ORDER_SELECT} WHERE o.agent_id = ? AND o.status <> 'cancelled' AND o.delivery_date >= ? ORDER BY o.delivery_date`).all(userId, today).map((o) => withLines(db, o));

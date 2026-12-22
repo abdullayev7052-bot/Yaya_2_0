@@ -11,6 +11,8 @@ import { changingShopAgent, dropPriceTarget, pricesFor } from './prices.js';
 import { agentOverall } from './counterparties.js';
 import { vehicleHolds } from './agentacc.js';
 import { ImageError, checkPhoto, setPhoto } from '../images.js';
+import { invTypeByName, saveInvType, setShopInv } from './shopinv.js';
+
 
 const str = (v, max = 200) => (v == null ? null : String(v).trim().slice(0, max) || null);
 const numOrNull = (v) => (v === '' || v == null ? null : Number.isFinite(Number(v)) ? Number(v) : NaN);
@@ -240,8 +242,10 @@ const ensureRegion = (db, name) => {
 };
 export const shopBalance = (db, id) => r2((db.prepare('SELECT opening_balance FROM customers WHERE id = ?').get(id)?.opening_balance ?? 0)
   + db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'customer' AND party_id = ?").get(id).a);
-export function listShops(db, { q, agentId, typeId, region, all, waiting } = {}) {
+export function listShops(db, { q, agentId, typeId, region, all, waiting, inv } = {}) {
   const where = []; const args = [];
+  // inventory: 'yes' / 'no' / a type's id
+  if (inv === 'yes') where.push('c.inv_type_id IS NOT NULL'); else if (inv === 'no') where.push('c.inv_type_id IS NULL'); else if (Number(inv)) { where.push('c.inv_type_id = ?'); args.push(Number(inv)); }
   if (waiting) where.push("c.approval = 'waiting'");
   else if (!all) where.push('c.active = 1');
   if (agentId === 'none') where.push('c.agent_id IS NULL');
@@ -249,7 +253,7 @@ export function listShops(db, { q, agentId, typeId, region, all, waiting } = {})
   if (typeId) { where.push('c.type_id = ?'); args.push(Number(typeId)); }
   if (region) { where.push('c.region = ?'); args.push(region); }
   if (q) { where.push("(c.name LIKE ? OR c.owner LIKE ? OR c.phone LIKE ? OR c.address LIKE ? OR c.code LIKE ?)"); args.push(...Array(5).fill(`%${q}%`)); }
-  return db.prepare(`SELECT c.*, t.name AS type_name, COALESCE(u.name, u.login) AS agent_name,
+  return db.prepare(`SELECT c.*, t.name AS type_name, COALESCE(u.name, u.login) AS agent_name, (SELECT name FROM inv_types i WHERE i.id = c.inv_type_id) AS inv_type,
       ROUND(c.opening_balance + COALESCE((SELECT SUM(amount) FROM party_entries p WHERE p.party_type = 'customer' AND p.party_id = c.id), 0), 2) AS balance
     FROM customers c LEFT JOIN customer_types t ON t.id = c.type_id LEFT JOIN users u ON u.id = c.agent_id
     ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY c.active DESC, c.name`).all(...args);
@@ -408,6 +412,7 @@ export const SHOP_COLUMNS = [
   { key: 'debt', header: "Do'kon balansi (so'm: qarzi musbat, haqi minus)", width: 24 },
   { key: 'lat', header: 'Kenglik (lat)', width: 12 },
   { key: 'lng', header: 'Uzunlik (lng)', width: 12 },
+  { key: 'inv', header: "Inventar (turi; yechish uchun: Yo'q)", width: 18 },
   { key: 'note', header: 'Izoh', width: 20 },
 ];
 const headerRow = (ws, cols) => {
@@ -424,7 +429,7 @@ export async function shopsXlsx(db, { empty = false } = {}) {
   if (!empty) {
     for (const s of listShops(db, { all: true })) {
       ws.addRow({ name: s.name, code: s.code, owner: s.owner, phone: s.phone, address: s.address, region: s.region, type: s.type_name,
-        agent: s.agent_name, nextVisit: s.next_visit, creditLimit: s.credit_limit, debt: s.balance, lat: s.lat, lng: s.lng, note: s.note });
+        agent: s.agent_name, nextVisit: s.next_visit, creditLimit: s.credit_limit, debt: s.balance, lat: s.lat, lng: s.lng, inv: s.inv_type ?? '', note: s.note });
     }
   } else {
     ws.addRow({ name: 'Namuna do\'kon', code: 'D001', owner: 'Aliyev Vali', phone: '901234567', address: "Navoiy ko'chasi 5", region: 'Markaz', type: 'Oddiy',
@@ -441,6 +446,7 @@ export async function shopsXlsx(db, { empty = false } = {}) {
     "Balansi 0 bo'lmagan do'konga agent yozish shart. Balansi bor do'konning agentini import bilan ham almashtirib bo'lmaydi: avval balans 0 bo'lsin.",
     "Narx yozilmaydi: do'kon narxi — biriktirilgan agentning 2-narxi (standart). Shuning uchun importdan oldin panelda Agent → Narxlar sahifasida agentlarning narxlarini kiriting. Keyin agent o'z ilovasida do'konga alohida narx qo'yishi mumkin.",
     "Telefon — 901234567 yoki +998901234567 ko'rinishida. Majburiy emas.",
+    "Inventar — do'konga qo'yilgan kompaniya mulki turi (Xolodilnik, Vitrina…): yo'q bo'lsa o'zi yaratiladi. Bo'sh katak — o'zgarmaydi; olib qo'yish uchun \"Yo'q\" deb yozing.",
     "Kenglik / uzunlik — xaritadagi nuqta (masalan 41.311081 va 69.240562). Keyin paneldan xaritada belgilash ham mumkin.",
   ].forEach((t) => help.addRow([t]));
   return wb.xlsx.writeBuffer();
@@ -525,6 +531,13 @@ export async function importShops(db, buf, { dryRun = true, actor = null } = {})
           if (Math.abs(debt) >= 0.01 && !agentId) fail("Balans yozilgan — agentini ham yozing (qarz shu agentga)");
           const diff = debt - shopBalance(db, id);
           if (Math.abs(diff) > 0.005) { db.prepare('UPDATE customers SET opening_balance = opening_balance + ? WHERE id = ?').run(diff, id); out.actions.push(`balansi: ${debt}`); }
+        }
+        if (r.inv) {
+          const none = /^(yo'?q|-|—)$/i.test(r.inv.replace(/[‘’`ʻʼ]/g, "'"));
+          let t = none ? null : invTypeByName(db, r.inv);
+          if (!none && !t) { t = { id: saveInvType(db, null, { name: r.inv }) }; out.actions.push(`yangi inventar turi: ${r.inv}`); }
+          const had = db.prepare('SELECT inv_type_id FROM customers WHERE id = ?').get(id).inv_type_id ?? null;
+          if ((t?.id ?? null) !== had) { setShopInv(db, id, t?.id ?? null, actor ?? 'import'); out.actions.push(t ? `inventar: ${r.inv}` : 'inventar olindi'); }
         }
         if (agentId && (!cur || cur.agent_id !== agentId)) { const n = pricesFor(db, { customerId: id }).size; out.actions.push(n ? `narxi: agent standarti (${n} ta mahsulot)` : "DIQQAT: agentning 2-narxlari hali kiritilmagan"); }
         out.actions.unshift(cur ? 'yangilanadi' : 'yangi');

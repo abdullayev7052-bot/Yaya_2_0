@@ -5,6 +5,7 @@ import { Linking, Pressable, View } from 'react-native';
 import { distanceM, fmtDistance, openRoute, startLocation, useMyLocation } from '../geo';
 import { C } from '../ui';
 import { draftKey, enqueue, lateOf, nextOrderOf, openVisits, priceOf, r2, routeOf, saleMax, saveDraft, sumOf, useAgent } from './core';
+import { ShopsFilterBtn, shopPass, shopsFilter, shopsFilterOn } from './inv';
 import { Badge, Btn, DayBar, Figure, Grid, HeadBtn, Icon, Muted, Row, Screen, Search, ShopPhoto, Table, Tile, Title, Tx, Warn, ask, askReason, box, choose, toast, useNav } from './kit';
 import { Empty, count, draftOf, toLines } from './forms';
 import { dayName, dayOf, digits, dm, found, hm, num, raw, settings, som, unitOf } from './t';
@@ -76,7 +77,7 @@ function Stop({ x, me, st, nav, sel, onSel, picking }) {
   const open = () => (x.state === 'waiting' ? nav.go('orderView', { okey: orderKey(x.order) }) : nav.go('visit', { shopId: x.shop.id, day: x.day }));
   const can = state === 'new' && x.order?.id != null;
   return (
-    <Pressable onPress={() => (picking ? (can ? onSel() : toast('Faqat Yangi buyurtmani tanlash mumkin')) : open())} onLongPress={() => (can ? onSel() : null)} delayLongPress={450}
+    <Pressable onPress={() => (picking ? (can ? onSel() : toast('Faqat Yangi buyurtmani tanlash mumkin')) : open())} onLongPress={() => (can ? onSel() : null)} delayLongPress={1000}
       style={({ pressed }) => [box, { padding: 10, gap: 12, flexDirection: 'row', alignItems: 'center' }, sel && { borderColor: C.accent, backgroundColor: C.accentSoft }, pressed && { opacity: 0.65 }]}>
       {picking ? <View style={{ width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: can ? C.accent : C.line, backgroundColor: sel ? C.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>{sel ? <Icon n="check" size={16} color="#fff" /> : null}</View> : null}
       <ShopPhoto shop={x.shop} size={52} />
@@ -211,19 +212,18 @@ export function Visit({ shopId, day }) {
 // ---------------------------------------------------------------- Do'konlar
 export function Shops() {
   const st = useAgent(); const nav = useNav();
-  const [q, setQ] = useState(''); const [debt, setDebt] = useState(false); const [n, setN] = useState(40);
-  const list = st.shops.filter((s) => (!debt || s.balance > 0) && found(`${s.name} ${s.address ?? ''} ${s.owner ?? ''} ${digits(s.phone)}`, q)).sort((a, b) => (debt ? b.balance - a.balance : 0) || a.name.localeCompare(b.name));
+  const [q, setQ] = useState(''); const [n, setN] = useState(40);
+  const f = shopsFilter(); const debt = f.debt === 'debt';
+  const list = st.shops.filter((s) => shopPass(f, s) && found(`${s.name} ${s.address ?? ''} ${s.owner ?? ''} ${digits(s.phone)}`, q)).sort((a, b) => (debt ? b.balance - a.balance : 0) || a.name.localeCompare(b.name));
   return (
-    <Screen title="Do'konlar" back={false} right={st.perms.shop_add ? <HeadBtn icon="plus" fill label="Yangi do'kon" onPress={() => nav.go('shopNew')} /> : null}>
+    <Screen title="Do'konlar" back={false} right={<View style={{ flexDirection: 'row', gap: 8 }}><ShopsFilterBtn />{st.perms.shop_add ? <HeadBtn icon="plus" fill label="Yangi do'kon" onPress={() => nav.go('shopNew')} /> : null}</View>}>
       <Search value={q} onChange={setQ} placeholder="Do'kon qidirish" />
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        {[[false, `Hammasi (${st.shops.length})`], [true, `Qarzdor (${st.shops.filter((s) => s.balance > 0).length})`]].map(([k, l]) => <Pressable key={l} onPress={() => setDebt(k)} style={{ flex: 1, minHeight: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: debt === k ? C.accent : C.accentSoft }}><Tx bold="700" color={debt === k ? '#fff' : C.accent} grow={0.4}>{l}</Tx></Pressable>)}
-      </View>
-      {debt ? <Figure wide label="Jami qarz" value={som(st.shopsDebt)} color={C.err} /> : null}
-      {!debt ? st.pending.filter((s) => found(s.name, q)).map((s) => <Row key={`p${s.id}`} icon={s.approval === 'rejected' ? 'x' : 'clock'} label={raw(s.name)} sub={s.approval === 'rejected' ? `Tasdiqlanmadi: ${raw(s.approval_note ?? '')}` : `Rahbar tasdig'ini kutmoqda${s.item ? ' · sinxronlanmagan' : ''}`} />) : null}
-      {list.slice(0, n).map((s) => <Row key={s.id} left={<ShopPhoto shop={s} />} label={raw(s.name)} sub={raw(s.address ?? s.region ?? '')} right={som(s.balance)} rightColor={s.balance > 0 ? C.err : s.balance < 0 ? C.ok : C.muted} onPress={() => nav.go('shop', { shopId: s.id })} />)}
+      {shopsFilterOn(f) ? <Muted>{`${debt ? 'Qarzdor' : 'Hammasi'} · ${f.inv === 'all' ? 'Inventar: hammasi' : f.inv === 'yes' ? 'Inventarli' : f.inv === 'no' ? 'Inventarsiz' : raw(st.inv.types.find((t) => String(t.id) === String(f.inv))?.name ?? '')} · ${list.length} ta`}</Muted> : null}
+      {debt ? <Figure wide label="Jami qarz" value={som(list.reduce((a, s) => a + Math.max(0, s.balance), 0))} color={C.err} /> : null}
+      {!shopsFilterOn(f) ? st.pending.filter((s) => found(s.name, q)).map((s) => <Row key={`p${s.id}`} icon={s.approval === 'rejected' ? 'x' : 'clock'} label={raw(s.name)} sub={s.approval === 'rejected' ? `Tasdiqlanmadi: ${raw(s.approval_note ?? '')}` : `Rahbar tasdig'ini kutmoqda${s.item ? ' · sinxronlanmagan' : ''}`} />) : null}
+      {list.slice(0, n).map((s) => <Row key={s.id} left={<ShopPhoto shop={s} />} label={raw(s.name)} sub={[raw(s.address ?? s.region ?? ''), s.inv_type ? raw(s.inv_type) : null].filter(Boolean).join(' · ')} right={som(s.balance)} rightColor={s.balance > 0 ? C.err : s.balance < 0 ? C.ok : C.muted} onPress={() => nav.go('shop', { shopId: s.id })} />)}
       {list.length > n ? <Btn kind="ghost" label={`Yana ${list.length - n} ta`} onPress={() => setN(n + 60)} /> : null}
-      {!list.length ? <Empty icon="building-store" text={q || debt ? 'Topilmadi' : "Sizga hali do'kon biriktirilmagan"} /> : null}
+      {!list.length ? <Empty icon="building-store" text={q || shopsFilterOn(f) ? 'Topilmadi' : "Sizga hali do'kon biriktirilmagan"} /> : null}
     </Screen>
   );
 }

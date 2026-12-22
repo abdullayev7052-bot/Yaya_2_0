@@ -1778,3 +1778,51 @@ test('Hisobdan chiqarish: free goods and crates off the vehicle, the 1-narx off 
   assert.deepEqual([back.profit.left, owes(), back.board.crates], [before.profit.left, debt, before.board.crates]);
   assert.equal(back.wo.rows[0].status, 'cancelled');
 });
+
+test('Inventar: the agent asks to put / take one, the leader approves or rejects, the admin sets it directly; filter, report', async () => {
+  const { app, b, ok, bad, TA, shops, today } = await world(50);
+  const S = '/api/erp/sales';
+  const fr = await ok(call(app, 'POST', `${S}/inv/types`, b, { name: 'Xolodilnik', price: 4500000 }), 'type');
+  const vi = await ok(call(app, 'POST', `${S}/inv/types`, b, { name: 'Vitrina' }), 'type2');
+  await bad(call(app, 'POST', `${S}/inv/types`, b, { name: ' xolodilnik ' }), /allaqachon/);
+  const sync = () => ok(call(app, 'GET', `${S}/my/sync`, TA), 'sync');
+  let s = await sync();
+  assert.deepEqual(s.inv.types.map((t) => t.name), ['Vitrina', 'Xolodilnik']);
+  assert.equal(JSON.stringify(s.inv).includes('4500000'), false); // the price never reaches the app
+  assert.equal(s.board.shops.find((x) => x.id === shops[0]).inv_type, null);
+  await bad(call(app, 'POST', `${S}/my/inv`, TA, { shopId: shops[0], kind: 'take' }), /inventar yo'q/);
+  const r1 = await ok(call(app, 'POST', `${S}/my/inv`, TA, { uuid: 'i1', shopId: shops[0], kind: 'put', typeId: fr.id }), 'ask');
+  assert.equal((await ok(call(app, 'POST', `${S}/my/inv`, TA, { uuid: 'i1', shopId: shops[0], kind: 'put', typeId: fr.id }), 'again')).id, r1.id);
+  await bad(call(app, 'POST', `${S}/my/inv`, TA, { shopId: shops[0], kind: 'put', typeId: vi.id }), /tasdiq kutmoqda/);
+  s = await sync();
+  assert.equal(s.board.shops.find((x) => x.id === shops[0]).inv_type, null); // not yet
+  assert.equal(s.inv.rows[0].status, 'waiting');
+  // rejected: nothing changes; then asked again and approved
+  await bad(call(app, 'POST', `${S}/inv/requests/${r1.id}/reject`, b, {}), /sababini/);
+  await ok(call(app, 'POST', `${S}/inv/requests/${r1.id}/reject`, b, { reason: 'Joy yo\'q' }), 'reject');
+  s = await sync();
+  assert.equal(s.board.shops.find((x) => x.id === shops[0]).inv_type, null);
+  assert.ok(s.notices.some((n) => n.title === 'Inventar rad etildi'));
+  const r2 = await ok(call(app, 'POST', `${S}/my/inv`, TA, { shopId: shops[0], kind: 'put', typeId: fr.id }), 'ask2');
+  await ok(call(app, 'POST', `${S}/inv/requests/${r2.id}/approve`, b, {}), 'approve');
+  s = await sync();
+  assert.equal(s.board.shops.find((x) => x.id === shops[0]).inv_type, 'Xolodilnik');
+  // the agent may cancel a waiting request
+  const r3 = await ok(call(app, 'POST', `${S}/my/inv`, TA, { shopId: shops[0], kind: 'take' }), 'take');
+  await ok(call(app, 'POST', `${S}/my/inv/${r3.id}/cancel`, TA, {}), 'cancel');
+  // the admin directly: a Vitrina in the second shop
+  await ok(call(app, 'PUT', `${S}/inv/shops/${shops[1]}`, b, { typeId: vi.id }), 'set');
+  const inv = await ok(call(app, 'GET', `${S}/inv`, b), 'inv');
+  assert.deepEqual(inv.shops.map((x) => [x.name, x.type]).sort(), [['A', 'Xolodilnik'], ['B', 'Vitrina']]);
+  assert.equal(inv.types.find((t) => t.name === 'Xolodilnik').shops, 1);
+  assert.deepEqual((await ok(call(app, 'GET', `${S}/shops?inv=yes`, b), 'f')).shops.map((x) => x.name).sort(), ['A', 'B']);
+  assert.deepEqual((await ok(call(app, 'GET', `${S}/shops?inv=no`, b), 'f')).shops.map((x) => x.name), ['C']);
+  assert.deepEqual((await ok(call(app, 'GET', `${S}/shops?inv=${vi.id}`, b), 'f')).shops.map((x) => x.name), ['B']);
+  // a type in use is only switched off
+  assert.deepEqual(await ok(call(app, 'DELETE', `${S}/inv/types/${vi.id}`, b), 'del'), { off: true });
+  const rep = await ok(call(app, 'GET', `${S}/inv/report?from=${today}&to=${today}`, b), 'report');
+  assert.equal(rep.shops.length, 2); assert.equal(rep.average.shops, 1);
+  // removed by the admin
+  await ok(call(app, 'PUT', `${S}/inv/shops/${shops[1]}`, b, { typeId: null }), 'remove');
+  assert.deepEqual((await ok(call(app, 'GET', `${S}/shops?inv=yes`, b), 'f')).shops.map((x) => x.name), ['A']);
+});
