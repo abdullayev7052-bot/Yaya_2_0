@@ -1,8 +1,8 @@
 // The inner screens: report, history and the details of an action, prices, statements, money and
 // goods handed to the company, a shop's data, settings, synchronisation.
 import { InvBlock } from './inv';
-import { createElement, useEffect, useState } from 'react';
-import { Image, Platform, Pressable, View } from 'react-native';
+import { createElement, useEffect, useRef, useState } from 'react';
+import { Image, PanResponder, Platform, Pressable, View } from 'react-native';
 import Constants from 'expo-constants';
 import * as api from '../api';
 import { getOnce, mapPickerUrl } from '../geo';
@@ -442,26 +442,54 @@ function Sorter({ list, onChange }) {
   ))}</View>;
 }
 // the agent's own order of the products: in every list where a quantity or a price is written
+// konstruktor 39: a row held for 1 second lifts and goes where the finger takes it; the arrows work, too
 export function ProductOrder() {
   const st = useAgent(); const [q, setQ] = useState(''); const list = byMine(st.std); const n = list.length;
-  const to = (i, k) => { const a = list.map((p) => p.id); const [x] = a.splice(i, 1); a.splice(k, 0, x); setSettings({ prod: a }); };
+  const to = (i, k) => { const a = list.map((p) => p.id); const [x] = a.splice(i, 1); a.splice(Math.max(0, Math.min(n - 1, k)), 0, x); setSettings({ prod: a }); };
   const b = (icon, label, off, fn) => <Pressable disabled={off} onPress={fn} accessibilityLabel={label} style={{ padding: 10, opacity: off ? 0.2 : 1 }}><Icon n={icon} /></Pressable>;
+  const [drag, setDrag] = useState(null); // { i, dy }
+  const ref = useRef({ drag: null, h: 58, to });
+  ref.current.drag = drag; ref.current.to = to;
+  const pan = useRef(PanResponder.create({
+    onStartShouldSetPanResponderCapture: () => !!ref.current.drag,
+    onMoveShouldSetPanResponderCapture: () => !!ref.current.drag,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: (e) => { ref.current.moving = true; if (ref.current.drag) ref.current.y0 = e.nativeEvent.pageY - ref.current.drag.dy; },
+    onPanResponderMove: (e) => { const d = ref.current.drag; if (d) { if (ref.current.y0 == null) ref.current.y0 = e.nativeEvent.pageY; setDrag({ ...d, dy: e.nativeEvent.pageY - ref.current.y0 }); } },
+    onPanResponderRelease: () => { const d = ref.current.drag; ref.current.y0 = null; ref.current.moving = false; if (d) { const k = d.i + Math.round(d.dy / ref.current.h); if (k !== d.i) ref.current.to(d.i, k); } setDrag(null); },
+    onPanResponderTerminate: () => { ref.current.y0 = null; ref.current.moving = false; setDrag(null); },
+  })).current;
+  const shift = (i) => {
+    if (!drag || i === drag.i) return 0;
+    const k = drag.i + Math.round(drag.dy / ref.current.h);
+    if (drag.i < i && i <= k) return -ref.current.h;
+    if (k <= i && i < drag.i) return ref.current.h;
+    return 0;
+  };
   return (
-    <Screen title="Mahsulotlar tartibi">
+    <Screen title="Mahsulotlar tartibi" scroll={!drag}>
       <Muted>Sotuv, qaytarish, buyurtma va narxlarda mahsulotlar shu tartibda chiqadi. Yangi mahsulot oxiriga qo'shiladi.</Muted>
+      <Muted>Mahsulotni 1 soniya bosib turing va yuqoriga yoki pastga suring. Strelkalar ham ishlaydi.</Muted>
       {n > 7 ? <Search value={q} onChange={setQ} placeholder="Mahsulot qidirish" /> : null}
+      <View {...pan.panHandlers} style={{ gap: 8 }}>
       {list.map((p, i) => (found(p.name, q) ? (
-        <View key={p.id} style={[box, { flexDirection: 'row', alignItems: 'center', paddingLeft: 12, minHeight: 50, gap: 6 }]}>
+        <Pressable key={p.id} delayLongPress={1000} disabled={!!q} onLongPress={() => { ref.current.y0 = null; setDrag({ i, dy: 0 }); }} onPressOut={() => setTimeout(() => { if (ref.current.drag && !ref.current.moving) setDrag(null); }, 30)}
+          onLayout={(e) => { if (!i) ref.current.h = e.nativeEvent.layout.height + 8; }}
+          style={[box, { flexDirection: 'row', alignItems: 'center', paddingLeft: 12, minHeight: 50, gap: 6, transform: [{ translateY: drag?.i === i ? drag.dy : shift(i) }] },
+            drag?.i === i && { zIndex: 5, borderColor: C.accent, borderWidth: 2, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 8, elevation: 6 }]}>
+          <Icon n="grip-vertical" size={18} color={C.placeholder} />
           <Tx bold="800" color={C.muted} grow={0.4} style={{ minWidth: 24 }}>{`${i + 1}`}</Tx><Tx bold="600" style={{ flex: 1 }} grow={0.5}>{raw(p.name)}</Tx>
           {b('arrow-bar-to-up', 'Eng tepaga', !i, () => to(i, 0))}{b('chevron-up', 'Tepaga', !i, () => to(i, i - 1))}{b('chevron-down', 'Pastga', i === n - 1, () => to(i, i + 1))}
-        </View>
+        </Pressable>
       ) : null))}
+      </View>
       {!n ? <Empty icon="milk" text="Sotuvdagi mahsulot yo'q" /> : null}
       {settings().prod ? <Btn kind="ghost" icon="rotate" label="Standart tartibga qaytarish" onPress={() => setSettings({ prod: null })} /> : null}
     </Screen>
   );
 }
-const VIEWS = [['row', 'Oddiy'], ['compact', 'Ixcham'], ['step', '+ / − tugmali'], ['grid', 'Rasmli plitka']];
+const VIEWS = [['row', 'Oddiy'], ['compact', 'Ixcham'], ['step', '+ / − tugmali'], ['grid', 'Rasmli plitka'], ['cat', 'Katalog']];
+const CATS = [['list', "Ro'yxat"], ['big', 'Katta rasm'], ['tile', 'Plitka']];
 // the version of the app and its last update (Avto yangilanish)
 function AppVersion() {
   const me = appInfo(); const [busy, setBusy] = useState(false); const [ready, setReady] = useState(false);
@@ -494,7 +522,8 @@ export function Settings({ tabs }) {
       <Title>Mahsulotlar ko'rinishi</Title>
       <Muted>Sotuv, qaytarish va buyurtma yozayotganda. Namuna:</Muted>
       <Chips options={VIEWS} value={c.view} onChange={(x) => setSettings({ view: x })} />
-      {(() => { const two = byMine(st.std).slice(0, 2).map((p, i) => <ProductInput key={p.id} view={c.view} product={p} sub={som(p.standard)} value={try1[i ? 'b' : 'a'] ?? null} onChange={(n) => setTry({ ...try1, [i ? 'b' : 'a']: n })} />); return c.view === 'grid' ? <Grid>{two}</Grid> : two; })()}
+      {c.view === 'cat' ? <><Muted>Katalog ko'rinishi: kartochkani bosganda pastdan oyna chiqadi, sonini o'sha yerda yozasiz.</Muted><Chips options={CATS} value={c.cat ?? 'list'} onChange={(x) => setSettings({ cat: x })} /></> : null}
+      {(() => { const two = byMine(st.std).slice(0, 2).map((p, i) => <ProductInput key={p.id} view={c.view} product={p} price={p.standard} ordered={i ? null : 12} sub={som(p.standard)} value={try1[i ? 'b' : 'a'] ?? null} onChange={(n) => setTry({ ...try1, [i ? 'b' : 'a']: n })} />); return c.view === 'grid' || (c.view === 'cat' && c.cat === 'tile') ? <Grid>{two}</Grid> : two; })()}
       <Row icon="milk" label="Mahsulotlar tartibi" sub={c.prod ? "O'zim belgilagan tartib" : 'Standart tartib'} onPress={() => nav.go('prodOrder')} />
       <Title>Pastki bo'limlar tartibi</Title>
       <Sorter list={ordered(tabs, c.nav)} onChange={(x) => setSettings({ nav: x })} />

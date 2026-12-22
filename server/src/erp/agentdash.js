@@ -25,8 +25,8 @@ export function growthRanges(today) {
   ];
 }
 
-const zero = () => ({ sale: 0, returns: 0, qty: 0, profit: 0 });
-const put = (o, r) => { o.sale = r2(o.sale + r.sale); o.returns = r2(o.returns + r.ret); o.qty = r3(o.qty + r.sq - r.rq); o.profit = r2(o.profit + r.profit); return o; };
+const zero = () => ({ sale: 0, returns: 0, qty: 0, profit: 0, orders: 0 });
+const put = (o, r) => { o.sale = r2(o.sale + r.sale); o.returns = r2(o.returns + r.ret); o.qty = r3(o.qty + r.sq - r.rq); o.profit = r2(o.profit + r.profit); o.orders = r2(o.orders + (r.ord ?? 0)); return o; };
 
 export function agentDash(db, agentId, f = {}) {
   const today = localDay();
@@ -49,6 +49,14 @@ export function agentDash(db, agentId, f = {}) {
       SUM(d.k * (ROUND(l.qty * COALESCE(l.price, 0), 2) - ROUND(l.qty * COALESCE(l.price1, 0), 2))) AS profit
     FROM d JOIN doc_lines l ON l.doc_id = d.id WHERE (@shop IS NULL OR d.shop = @shop) AND (@product IS NULL OR l.product_id = @product) GROUP BY d.day, d.shop, l.product_id`)
     .all({ agent: Number(agentId), a, z, shop, product });
+  // konstruktor 7.10: the orders written (not cancelled) by their delivery day, at the shop's price —
+  // one more figure the chart, the growth and the rankings can follow
+  const ordPrice = new Map(); const ordAt = (s, p) => { const k = `${s}:${p}`; if (!ordPrice.has(k)) ordPrice.set(k, priceFor(db, p, { customerId: s })?.price ?? 0); return ordPrice.get(k); };
+  for (const o of db.prepare(`SELECT o.delivery_date AS day, o.customer_id AS shop, l.product_id AS pid, SUM(l.qty) AS q FROM sales_orders o JOIN sales_order_lines l ON l.order_id = o.id
+      WHERE o.agent_id = @agent AND o.status <> 'cancelled' AND o.delivery_date BETWEEN @a AND @z AND (@shop IS NULL OR o.customer_id = @shop) AND (@product IS NULL OR l.product_id = @product)
+      GROUP BY o.delivery_date, o.customer_id, l.product_id`).all({ agent: Number(agentId), a, z, shop, product })) {
+    rows.push({ day: o.day, shop: o.shop, pid: o.pid, sq: 0, rq: 0, sale: 0, ret: 0, profit: 0, ord: r2(o.q * ordAt(o.shop, o.pid)) });
+  }
   const visitsOf = (x, y) => db.prepare("SELECT COUNT(*) n FROM sales_visits WHERE agent_id = ? AND status = 'done' AND day BETWEEN ? AND ? AND (? IS NULL OR customer_id = ?)").get(Number(agentId), x, y, shop, shop).n;
   const sumOf = (x, y) => rows.reduce((o, r) => (r.day >= x && r.day <= y ? put(o, r) : o), zero());
 

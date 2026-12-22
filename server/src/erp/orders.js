@@ -353,7 +353,7 @@ export function agentBoard(db, userId) {
     FROM customers c LEFT JOIN customer_types t ON t.id = c.type_id WHERE c.agent_id = ? AND c.active = 1 ORDER BY c.next_visit IS NULL, c.next_visit, c.name`).all(userId);
   const open = db.prepare(`${ORDER_SELECT} WHERE o.agent_id = ? AND o.status <> 'cancelled' AND o.delivery_date >= ? ORDER BY o.delivery_date`).all(userId, today).map((o) => withLines(db, o));
   const cancelled = db.prepare(`${ORDER_SELECT} WHERE o.agent_id = ? AND o.status = 'cancelled' AND o.delivery_date >= ? ORDER BY o.delivery_date`).all(userId, addDays(today, -7)).map((o) => withLines(db, o));
-  const products = sellable(db).map((p) => ({ id: p.id, name: p.name, unit: p.unit, box: p.box, photo: p.photo ?? null }));
+  const products = sellable(db).map((p) => ({ id: p.id, name: p.name, unit: p.unit, box: p.box, photo: p.photo ?? null, category: p.category ?? null }));
   const ad = agentDay(db, userId);
   const rules = agentSettings(db, userId);
   return {

@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent: Katalog ko'rinishi, surib tartiblash, Turkum, sotuv eslatmasi, Buyurtmalar ko'rsatkichi, 2026-12-22
+- Sozlama → Mahsulotlar ko'rinishi → Katalog (konstruktor 30.14 / 30.21): Ro'yxat, Katta rasm, Plitka. Kartochkada to'q sariq belgida tashrifdagi buyurtma soni, ko'k belgida yozilgan son, ramka. Bosilsa pastdan oyna: rasm, nom, narx, "Buyurtma: N ta" va "Buyurtmadagicha", dona katagi, mahsulotda yashik soni bo'lsa va panelda "Quti turi bilan ishlash" yoqilgan bo'lsa "yashik (N tadan)" katagi, bo'sh qoldiq, jami, "Olib tashlash", "Saqlash".
+- Mahsulotlar tartibi (39): qatorni 1 soniya bosib turib surish; strelkalar ham qoladi.
+- Oddiy Sotuv (16): marshrutda buyurtmasi bor do'konga "Siz marshrutdan tashqari sotuv amalga oshirdingiz…" eslatmasi, "Mayli" / "Orqaga".
+- Buyurtma yozishda Turkum filtri (14.3), panelda mahsulot kartasidagi turkumdan.
+- Hisobotlar (7.10): "Buyurtmalar summasi" plitasini bossa o'sish, grafik va reytinglar buyurtma bo'yicha (yetkazish kuni, do'kon narxida).
+
 ## Yaya Agent: marshrut ogohlantirishi, hisobot ko'rsatkichlari, do'kon nomi va telefoni, 2026-12-22
 - Oddiy Buyurtma / Qaytarish (konstruktor 17, 18, 9.7, 9.8): do'konning marshrutda ochiq buyurtmasi bo'lsa mahsulotlar o'rniga "Bu do'kon uchun allaqachon marshrut ochilgan…" va "Ko'rish" (aynan o'sha buyurtma); do'kon kartasidan bosilganda darhol.
 - Tashrif sotuvi: omborchi o'zgartirgan qatorda "Buyurtma 9 (siz 12 yozgansiz)".

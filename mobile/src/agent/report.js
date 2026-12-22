@@ -24,7 +24,8 @@ function ranges(k, t, own) {
   if (k === 'c') { const n = span(own[0], own[1]) + 1; return { from: own[0], to: own[1], prevFrom: addDays(own[0], -n), prevTo: addDays(own[0], -1), was: `oldingi ${n} kun` }; }
   return { from: t, to: t, prevFrom: addDays(t, -1), prevTo: addDays(t, -1), was: 'kecha' };
 }
-const METRIC = { sale: 'Savdo', profit: 'Foyda', qty: 'Soni', returns: 'Qaytarish' };
+const METRIC = { sale: 'Savdo', profit: 'Foyda', qty: 'Soni', returns: 'Qaytarish', orders: 'Buyurtmalar' };
+const MAIN = ['sale', 'profit', 'qty', 'returns'];
 const show = (m, v) => (m === 'qty' ? num(v) : som(v));
 
 // growth in percent, with its sign and arrow; a fall of returns is the good one
@@ -134,7 +135,7 @@ export function Report() {
   const pct = (a, b) => (b > 0 ? `${num(Math.round((a / b) * 1000) / 10)}%` : '—');
   const names = Object.fromEntries([...(d?.shops ?? []).map((x) => [`s${x.id}`, x.name]), ...(d?.products ?? []).map((x) => [`p${x.id}`, x.name])]);
   const best = (key, id) => (d?.cells ?? []).filter((c) => c[key] === id && c[m] > 0).sort((a, b) => b[m] - a[m])[0];
-  const word = { sale: 'savdo', profit: 'foyda', qty: 'soni', returns: 'qaytarish' }[m];
+  const word = { sale: 'savdo', profit: 'foyda', qty: 'soni', returns: 'qaytarish', orders: 'buyurtmalar' }[m];
   const goods = [...new Map([...st.std, ...(d?.products ?? [])].map((x) => [x.id, x])).values()];
   const pname = pid ? goods.find((x) => x.id === pid)?.name ?? st.product[pid]?.name ?? `#${pid}` : null;
   const sname = shopId ? shop?.name ?? names[`s${shopId}`] ?? `#${shopId}` : null;
@@ -148,18 +149,18 @@ export function Report() {
       {r.old ? <Warn icon="wifi-off" text={OLD} /> : null}{r.err ? <Warn tone="err" text={r.err} /> : null}
       {st.unsent.length ? <Muted>{here ? `${st.unsent.length} ta sinxronlanmagan amal yuqoridagi savdo, foyda va qaytarishga kirgan, grafik va reytingga hali kirmagan.` : `${st.unsent.length} ta sinxronlanmagan amal bu hisobga hali kirmagan.`}</Muted> : null}
       <Grid>
-        {Object.keys(METRIC).map((x) => <Stat key={x} label={{ sale: 'Savdo hajmi', profit: 'Sof foyda', qty: 'Sotilgan soni', returns: 'Qaytarish' }[x]} value={d || (here && x !== 'qty') ? show(x, now[x]) : '…'} now={now[x]} prev={d ? prev[x] : 0} was={p.was} bad={x === 'returns'} on={m === x} onPress={() => setM(x)} />)}
+        {MAIN.map((x) => <Stat key={x} label={{ sale: 'Savdo hajmi', profit: 'Sof foyda', qty: 'Sotilgan soni', returns: 'Qaytarish' }[x]} value={d || (here && x !== 'qty') ? show(x, now[x]) : '…'} now={now[x]} prev={d ? prev[x] : 0} was={p.was} bad={x === 'returns'} on={m === x} onPress={() => setM(x)} />)}
         <Stat label="Foyda foizi" value={pct(now.profit, net)} was="savdodan" /><Stat label="Qaytarish foizi" value={pct(now.returns, now.sale)} was="savdodan" />
         {!pid ? <Stat label="Tashriflar" value={num(now.visits)} now={now.visits} prev={prev.visits} was={p.was} /> : null}
         {free ? <Stat label="Hali olinmagan foyda" value={som(st.left)} was="Foydani olish" onPress={() => nav.go('profit')} /> : null}
         {d?.orders ? <>
-          <Stat label="Buyurtmalar summasi" value={som(d.orders.sum)} now={d.orders.sum} prev={d.orders_prev?.sum ?? 0} was={`${num(d.orders.count)} ta · ${p.was}`} onPress={() => nav.go('orders')} />
+          <Stat label="Buyurtmalar summasi" value={som(d.orders.sum)} now={d.orders.sum} prev={d.orders_prev?.sum ?? 0} was={`${num(d.orders.count)} ta · ${p.was}`} on={m === 'orders'} onPress={() => setM('orders')} />
           <Stat label="Tasdiqlangan" value={pct(d.orders.confirmed, d.orders.total)} was="buyurtmalardan" />
           <Stat label="Bekor qilganlarim" value={pct(d.orders.cancelled_after, d.orders.confirmed)} was="tasdiqlangandan keyin" />
           {d.writeoffs != null ? <Stat label="Hisobdan chiqarish" value={som(d.writeoffs)} now={d.writeoffs} prev={d.writeoffs_prev ?? 0} was={p.was} bad onPress={() => nav.go('writeoff')} /> : null}
         </> : null}
       </Grid>
-      <Muted>Savdo, foyda, soni yoki qaytarishni bossangiz, pastdagi grafik va reytinglar shuni ko'rsatadi.</Muted>
+      <Muted>Savdo, foyda, soni, qaytarish yoki buyurtmalarni bossangiz, pastdagi o'sish, grafik va reytinglar shuni ko'rsatadi.</Muted>
       {d ? <>
         <View style={[box, { padding: 12, gap: 4 }]}>
           <Tx bold="800" size={16}>{`O'sish: ${word}`}</Tx>
@@ -173,9 +174,9 @@ export function Report() {
           <Muted>Hafta va oy bir xil kunlar soni bilan solishtiriladi: dushanbadan yoki oy boshidan shu kungacha.</Muted>
         </View>
         <Columns days={d.days} m={m} from={d.from} to={d.to} />
-        {!shopId ? <Rank key={`s${m}${pid}`} m={m} rows={d.shops} title={{ sale: "Yaxshi sotayotgan do'konlar", profit: "Ko'p foyda keltirgan do'konlar", qty: "Ko'p mahsulot olgan do'konlar", returns: "Ko'p qaytargan do'konlar" }[m]} empty="Bu davrda savdo yo'q"
+        {!shopId ? <Rank key={`s${m}${pid}`} m={m} rows={d.shops} title={{ sale: "Yaxshi sotayotgan do'konlar", profit: "Ko'p foyda keltirgan do'konlar", qty: "Ko'p mahsulot olgan do'konlar", returns: "Ko'p qaytargan do'konlar", orders: "Ko'p buyurtma bergan do'konlar" }[m]} empty="Bu davrda savdo yo'q"
           note={(x) => { const c = !pid && best('shop', x.id); return c ? `Birinchi: ${raw(names[`p${c.product}`])}, ${show(m, c[m])}` : null; }} onPick={(x) => setShop(x.id)} /> : null}
-        {!pid ? <Rank key={`p${m}${shopId}`} m={m} rows={d.products} title={{ sale: shopId ? "Bu do'konda yaxshi ketayotganlar" : 'Yaxshi ketayotgan mahsulotlar', profit: "Ko'p foyda keltirgan mahsulotlar", qty: "Ko'p sotilgan mahsulotlar", returns: "Ko'p qaytgan mahsulotlar" }[m]} empty="Bu davrda savdo yo'q"
+        {!pid ? <Rank key={`p${m}${shopId}`} m={m} rows={d.products} title={{ sale: shopId ? "Bu do'konda yaxshi ketayotganlar" : 'Yaxshi ketayotgan mahsulotlar', profit: "Ko'p foyda keltirgan mahsulotlar", qty: "Ko'p sotilgan mahsulotlar", returns: "Ko'p qaytgan mahsulotlar", orders: "Ko'p buyurtma qilingan mahsulotlar" }[m]} empty="Bu davrda savdo yo'q"
           note={(x) => { const c = !shopId && best('product', x.id); return c ? `Birinchi: ${raw(names[`s${c.shop}`])}, ${show(m, c[m])}` : null; }} onPick={(x) => setPid(x.id)} /> : null}
         {shop ? <Row icon="building-store" label="Do'kon kartasini ochish" onPress={() => nav.go('shop', { shopId: shop.id })} /> : null}
       </> : r.busy ? <Muted>Yuklanmoqda…</Muted> : null}

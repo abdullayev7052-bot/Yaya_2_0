@@ -9,7 +9,7 @@ import { useBack } from '../back';
 import { C } from '../ui';
 import { ICONS } from './icons';
 import { sync, useAgent } from './core';
-import { MONTHS, addDays, dayName, dayOf, digits, dm, found, num, raw, som, t, tel, unitOf, zoom } from './t';
+import { MONTHS, addDays, dayName, dayOf, digits, dm, found, num, raw, settings, som, t, tel, unitOf, zoom } from './t';
 
 export const Nav = createContext(null);
 export const useNav = () => useContext(Nav);
@@ -134,11 +134,12 @@ export function Field({ label, value, onChange, icon, fmt, placeholder, disabled
 // A product with a number to write. max: never more than that. fmt 'sum' = a price.
 // view: 'row' | 'compact' (small, no photo) | 'grid' (two in a row, big photo) | 'step' (− number +).
 // suggest: the pale number; what is typed is green when equal, blue when more, orange when less (apart for colour-blind eyes, too).
-export function ProductInput({ product, sub, value, onChange, max, hint, fmt, icon = 'milk', disabled, strike, view = 'row', suggest }) {
+export function ProductInput({ product, sub, value, onChange, max, hint, fmt, icon = 'milk', disabled, strike, view = 'row', suggest, ordered, price }) {
   const wide = useWidth();
   const unit = product.unit ?? 'dona';
   const whole = unit === 'dona' || fmt === 'sum';
   const [text, setText] = useState(null); // while typing "1," is kept as typed
+  if (view === 'cat' && fmt !== 'sum') return <CatCard {...{ product, sub, value, onChange, max, icon, disabled, strike, price }} ordered={ordered ?? suggest ?? null} wide={wide} />;
   const show = text ?? (value === null || value === undefined || value === '' ? '' : fmt === 'sum' ? som(value) : num(value));
   const set = (x) => {
     if (fmt === 'sum') { onChange(digits(x) ? Number(digits(x).slice(0, 9)) : null); return; }
@@ -201,6 +202,84 @@ export function ProductInput({ product, sub, value, onChange, max, hint, fmt, ic
       <TextInput value={show} onChangeText={set} onBlur={() => setText(null)} editable={!disabled} selectTextOnFocus placeholder={hint != null ? num(hint) : '0'} placeholderTextColor={C.placeholder}
         keyboardType={whole ? 'number-pad' : 'decimal-pad'} accessibilityLabel={product.name} maxLength={12}
         style={[{ width: (fmt === 'sum' ? 92 : 74) * z, height: 44 * z, borderRadius: 10, borderWidth: 1.5, borderColor: on ? C.accent : C.line, backgroundColor: disabled ? C.bg : C.card, color: ink, textAlign: 'center', fontSize: (fmt === 'sum' ? 16 : 19) * z, fontWeight: '800', padding: 0 }, noOutline]} />
+    </View>
+  );
+}
+// konstruktor 30.14 / 30.21 "Katalog": a card (Ro'yxat / Katta rasm / Plitka); the visit's order on an
+// orange mark, what is written on a blue one; a tap opens the sheet where the number is written
+const Mark = ({ n, bg }) => <View style={{ backgroundColor: bg, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 1, alignSelf: 'flex-start' }}><Tx size={13} bold="800" color="#fff" grow={0.4}>{num(n)}</Tx></View>;
+function CatCard({ product, sub, value, onChange, max, icon, disabled, strike, price, ordered, wide }) {
+  const kind = settings().cat ?? 'list';
+  const on = value != null && value !== '' && value > 0;
+  const open = () => { if (!disabled) openSheet({ kind: 'node', title: raw(product.name), render: (close) => <CatSheet {...{ product, sub, value, onChange, max, icon, price, ordered, close }} /> }); };
+  const title = (lines) => (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+      {ordered != null && ordered > 0 ? <Mark n={ordered} bg={C.less} /> : null}
+      <Tx bold="700" numberOfLines={lines} style={[{ flexShrink: 1 }, strike && { textDecorationLine: 'line-through', color: C.muted }]}>{raw(product.name)}</Tx>
+    </View>
+  );
+  const frame = [box, on && { borderColor: C.accent, borderWidth: 2 }];
+  const press = (style, body) => <Pressable onPress={open} disabled={disabled} accessibilityRole="button" accessibilityLabel={`${product.name}${on ? `: ${num(value)}` : ''}`} style={(p) => [...frame, style, down(p)]}>{body}</Pressable>;
+  if (kind === 'big') {
+    return press({ padding: 10, gap: 8 }, <>
+      <Photo photo={product.photo} size={Math.min(wide - 54, 260)} radius={12}><Icon n={icon} size={64} /></Photo>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}><View style={{ flex: 1 }}>{title(2)}{sub ? <Tx size={13} color={C.muted}>{sub}</Tx> : null}</View>{on ? <Mark n={value} bg={C.more} /> : null}</View>
+    </>);
+  }
+  if (kind === 'tile') {
+    const w = half(wide);
+    return press({ width: w, padding: 8, gap: 6 }, <>
+      <View style={{ alignItems: 'center' }}><Photo photo={product.photo} size={Math.min(w - 20, 130)} radius={10}><Icon n={icon} size={44} /></Photo></View>
+      {title(2)}{sub ? <Tx size={12} color={C.muted} grow={0.6}>{sub}</Tx> : null}
+      {on ? <Mark n={value} bg={C.more} /> : null}
+    </>);
+  }
+  return press({ padding: 8, paddingRight: 12, gap: 10, flexDirection: 'row', alignItems: 'center' }, <>
+    <Photo photo={product.photo} size={52} radius={10}><Icon n={icon} /></Photo>
+    <View style={{ flex: 1 }}>{title(2)}{sub ? <Tx size={12.5} color={C.muted}>{sub}</Tx> : null}</View>
+    {on ? <Mark n={value} bg={C.more} /> : <Icon n="chevron-right" size={18} color={C.placeholder} />}
+  </>);
+}
+function CatSheet({ product, sub, value, onChange, max, icon, price, ordered, close }) {
+  const unit = product.unit ?? 'dona'; const whole = unit === 'dona'; const bx = product.box > 1 ? product.box : null;
+  const split = (n) => (bx && n ? { b: Math.floor(n / bx + 1e-9), d: Math.round((n - Math.floor(n / bx + 1e-9) * bx) * 1000) / 1000 } : { b: 0, d: n ?? 0 });
+  const [v, setV] = useState(() => split(value > 0 ? value : 0));
+  const total = Math.round(((v.b || 0) * (bx ?? 0) + (v.d || 0)) * 1000) / 1000;
+  const field = (label, k) => {
+    const s = v[k] ? num(v[k]) : '';
+    return (
+      <View style={{ flex: 1, gap: 4 }}>
+        <Tx size={13} color={C.muted}>{label}</Tx>
+        <TextInput value={s} selectTextOnFocus keyboardType={whole || k === 'b' ? 'number-pad' : 'decimal-pad'} placeholder="0" placeholderTextColor={C.placeholder} accessibilityLabel={label}
+          onChangeText={(x) => { const t1 = x.replace('.', ',').replace(whole || k === 'b' ? /\D/g : /[^\d,]/g, ''); const n = Number(t1.replace(',', '.')); setV({ ...v, [k]: Number.isFinite(n) ? n : 0 }); }}
+          style={[{ borderRadius: 10, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.card, color: C.text, textAlign: 'center', fontSize: 22, height: 50, fontWeight: '800', padding: 0 }, noOutline]} />
+      </View>
+    );
+  };
+  const save = () => {
+    if (max != null && total > max + 0.0005) { toast(`Ko'pi bilan ${num(max)} ${unitOf(unit)}`); return; }
+    onChange(total > 0 ? total : null); close();
+  };
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+        <Photo photo={product.photo} size={88} radius={12}><Icon n={icon} size={40} /></Photo>
+        <View style={{ flex: 1, gap: 2 }}><Tx bold="800" size={17}>{raw(product.name)}</Tx>{price != null ? <Tx color={C.muted}>{`${som(price)} so'm / ${unitOf(unit)}`}</Tx> : sub ? <Tx size={13} color={C.muted}>{sub}</Tx> : null}</View>
+      </View>
+      {ordered != null && ordered > 0 ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Tx bold="700" style={{ flex: 1 }}>{`Buyurtma: ${num(ordered)} ta`}</Tx>
+          <Btn kind="ghost" label="Buyurtmadagicha" onPress={() => setV(split(max != null ? Math.min(ordered, max) : ordered))} />
+        </View>
+      ) : null}
+      <View style={{ flexDirection: 'row', gap: 10 }}>{field(unitOf(unit), 'd')}{bx ? field(`yashik (${num(bx)} tadan)`, 'b') : null}</View>
+      {max != null ? <Tx color={C.muted}>{`Bo'sh qoldiq: ${num(max)} ${unitOf(unit)}`}</Tx> : null}
+      {price != null ? <View style={{ flexDirection: 'row' }}><Tx bold="700" style={{ flex: 1 }}>{`Jami: ${num(total)} ${unitOf(unit)}`}</Tx><Tx bold="800">{`${som(total * price)} so'm`}</Tx></View>
+        : <Tx bold="700">{`Jami: ${num(total)} ${unitOf(unit)}`}</Tx>}
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <View style={{ flex: 1 }}><Btn kind="ghost" label="Olib tashlash" disabled={!(value > 0)} onPress={() => { onChange(null); close(); }} /></View>
+        <View style={{ flex: 1 }}><Btn label="Saqlash" icon="check" onPress={save} /></View>
+      </View>
     </View>
   );
 }
@@ -383,6 +462,7 @@ export function Host() {
               ) : null}
               {o?.kind === 'reason' ? <ScrollView keyboardShouldPersistTaps="handled"><ReasonBody o={o} close={close} /></ScrollView> : null}
               {o?.kind === 'list' ? <ListBody o={o} close={close} /> : null}
+              {o?.kind === 'node' ? <ScrollView keyboardShouldPersistTaps="handled">{o.render(close)}</ScrollView> : null}
               {o?.kind === 'date' ? <>
                 <Calendar {...o} onPick={(d) => { close(); o.onPick(d); }} />
                 {o.empty ? <Btn kind="ghost" label={o.empty} onPress={() => { close(); o.onPick(null); }} /> : null}
@@ -401,7 +481,7 @@ export function Host() {
 }
 
 // ---------------------------------------------------------------- the frame of a screen
-export function Screen({ title, rawTitle, back = true, right, children, pad = true, foot }) {
+export function Screen({ title, rawTitle, back = true, right, children, pad = true, foot, scroll = true }) {
   const nav = useNav(); const st = useAgent();
   const hidden = useContext(Hidden);
   useBack(nav.back, nav.canBack && !hidden);
@@ -423,7 +503,7 @@ export function Screen({ title, rawTitle, back = true, right, children, pad = tr
       </View>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         {pad ? (
-          <ScrollView refreshControl={Platform.OS === 'web' ? undefined : ctl} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 12, paddingTop: 4, paddingBottom: 28, gap: 8, width: '100%', maxWidth: 560, alignSelf: 'center' }}>{children}</ScrollView>
+          <ScrollView scrollEnabled={scroll} refreshControl={Platform.OS === 'web' ? undefined : ctl} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 12, paddingTop: 4, paddingBottom: 28, gap: 8, width: '100%', maxWidth: 560, alignSelf: 'center' }}>{children}</ScrollView>
         ) : children}
         {foot ? <View style={{ padding: 12, paddingTop: 8, gap: 8, width: '100%', maxWidth: 560, alignSelf: 'center', borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.bg }}>{foot}</View> : null}
       </KeyboardAvoidingView>

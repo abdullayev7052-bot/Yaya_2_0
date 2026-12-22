@@ -38,7 +38,7 @@ const J = (v) => { try { return JSON.parse(v); } catch { return []; } };
 // Products a price can be set for: finished ones, or any other marked "Sotuvda mavjud".
 const SELLABLE = "(p.kind = 'finished' OR p.for_sale = 1)";
 // box: the Yashikdagi soni to offer (null when "Quti turi bilan ishlash" is off or none is set)
-export const priceableProducts = (db) => { const bx = boxOf(db); return db.prepare(`SELECT id, name, unit, kind, photo, box_qty FROM products p
+export const priceableProducts = (db) => { const bx = boxOf(db); return db.prepare(`SELECT id, name, unit, kind, photo, box_qty, category FROM products p
   WHERE active = 1 AND kind <> 'milk' AND has_variants = 0 AND ${SELLABLE} ORDER BY name`).all()
   .map(({ box_qty, ...p }) => ({ ...p, box: bx(box_qty) })); };
 

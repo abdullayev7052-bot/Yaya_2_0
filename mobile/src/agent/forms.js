@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { C } from '../ui';
 import { draftKey, enqueue, newId, nextOrderOf, openVisits, priceOf, r2, saleMax, saveDraft, sumOf, useAgent } from './core';
-import { Btn, Chips, DayBar, Field, Figure, Grid, HeadBtn, Icon, Muted, askReason, ProductInput, Row, Screen, Search, ShopPhoto, Title, Total, Warn, alertBox, choose, toast, useNav } from './kit';
+import { Btn, Chips, DayBar, Field, Figure, Grid, HeadBtn, Icon, Muted, askReason, ProductInput, Row, Screen, Search, ShopPhoto, Title, Total, Warn, alertBox, ask, choose, toast, useNav } from './kit';
 import { BLOCK_TEXT, blockingOrder, orderKey } from './orders';
 import { addDays, byMine, dayName, dm, found, num, raw, settings, som, unitOf } from './t';
 
@@ -15,7 +15,7 @@ const anyShop = (st) => ({ prices: Object.fromEntries(st.std.map((p) => [p.id, p
 // on sale to this shop now; a product taken off sale keeps its last price only for returns
 const onSale = (shop, id) => shop?.prices?.[id] != null;
 // the products side by side when the agent chose the tiles
-const Goods = ({ children }) => (settings().view === 'grid' ? <Grid>{children}</Grid> : children);
+const Goods = ({ children }) => (settings().view === 'grid' || (settings().view === 'cat' && settings().cat === 'tile') ? <Grid>{children}</Grid> : children);
 const count = (q) => Object.values(q).reduce((a, n) => a + (Number(n) || 0), 0);
 export const draftOf = (st, shopId, day) => st.drafts[draftKey(shopId, day)] ?? {};
 
@@ -62,7 +62,7 @@ export function VisitSale({ shopId, day }) {
       <Title>{ids.length ? 'Bugungi buyurtma' : "Buyurtmada mahsulot yo'q"}</Title>
       <Goods>{ids.map((id) => {
         const p = st.product[id] ?? { id, name: order?.lines.find((l) => String(l.product_id) === id)?.product ?? `#${id}` };
-        return <ProductInput view={settings().view} key={id} product={p} value={q[id] ?? null} max={max(id)} strike={!q[id]} onChange={(n) => setQ({ ...q, [id]: n ?? 0 })}
+        return <ProductInput view={settings().view} price={priceOf(shop, id)} ordered={ordered[id] ?? null} key={id} product={p} value={q[id] ?? null} max={max(id)} strike={!q[id]} onChange={(n) => setQ({ ...q, [id]: n ?? 0 })}
           sub={`${ordered[id] ? `Buyurtma ${num(ordered[id])}${wrote(id) != null ? ` (siz ${num(wrote(id))} yozgansiz)` : ''} · ` : ''}bo'sh ${num(st.free[id] ?? 0)} ${unitOf(p.unit)} · ${som(priceOf(shop, id))}`} />;
       })}</Goods>
       <Btn kind="ghost" icon="plus" label="Mahsulot qo'shish" onPress={() => choose({ title: "Mashinadagi bo'sh mahsulot", empty: "Bo'sh mahsulot yo'q", fn: (id) => setQ({ ...q, [id]: 0 }),
@@ -83,15 +83,17 @@ export function Sale({ shopId }) {
     const lines = toLines(q, shop); if (!lines.length) { toast('Mahsulot va miqdor kiriting'); return; }
     const bad = lines.find((l) => l.qty > (st.free[l.productId] ?? 0) + 0.0005);
     if (bad) { alertBox("Bo'sh mahsulot yetarli emas", `${raw(st.product[bad.productId]?.name)}: ko'pi bilan ${num(st.free[bad.productId] ?? 0)}`); return; }
-    enqueue({ kind: 'action', title: 'Sotuv', sum: sumOf(lines), method: 'POST', path: '/actions', body: { kind: 'sale', customerId: shop.id, lines } });
-    toast('Sotuv yozildi'); nav.back();
+    const go = () => { enqueue({ kind: 'action', title: 'Sotuv', sum: sumOf(lines), method: 'POST', path: '/actions', body: { kind: 'sale', customerId: shop.id, lines } }); toast('Sotuv yozildi'); nav.back(); };
+    // konstruktor 16: the shop has an order on the route — a reminder, it does not stop the sale
+    if (blockingOrder(st, shop.id)) { ask({ title: 'Eslatma', text: "Siz marshrutdan tashqari sotuv amalga oshirdingiz, bu mahsulotlarni qaytarish imkoniyati bo'lmaydi", opts: [{ t: 'Mayli', kind: 'main', fn: go }, { t: 'Orqaga' }] }); return; }
+    go();
   };
   return (
     <Screen title="Sotuv" foot={<><Total label="Jami sotuv" qty={count(q)} sum={sumOf(toLines(q, at))} /><Btn label="Sotish" icon="check" onPress={save} /></>}>
       <ShopRow shop={shop} onPick={setSid} />
       {list.length > 7 ? <Search value={find} onChange={setFind} placeholder="Mahsulot qidirish" /> : null}
       {!list.length ? <Warn text="Mashinada mahsulot yo'q" icon="truck" /> : null}
-      <Goods>{list.filter((p) => found(p.name, find)).map((p) => <ProductInput view={settings().view} key={p.id} product={p} value={q[p.id] ?? null} max={st.free[p.id] ?? 0} onChange={(n) => setQ({ ...q, [p.id]: n })}
+      <Goods>{list.filter((p) => found(p.name, find)).map((p) => <ProductInput view={settings().view} price={priceOf(at, p.id)} key={p.id} product={p} value={q[p.id] ?? null} max={st.free[p.id] ?? 0} onChange={(n) => setQ({ ...q, [p.id]: n })}
         sub={`Bo'sh ${num(st.free[p.id] ?? 0)} ${unitOf(p.unit)} · ${som(priceOf(at, p.id))}`} />)}</Goods>
     </Screen>
   );
@@ -113,7 +115,7 @@ export function VisitReturn({ shopId, day }) {
       {st.noLimit && list.length ? <Muted>Qaytarish limiti o'chiq: istagan mahsulotni istagan miqdorda yozasiz.</Muted> : null}
       {list.length > 7 ? <Search value={find} onChange={setFind} placeholder="Mahsulot qidirish" /> : null}
       {!list.length ? <Muted>O'tgan tashrifda sotuv bo'lmagan, shuning uchun qaytarib olinadigan mahsulot yo'q. Saqlashni bossangiz, qaytarish yo'q deb yoziladi.</Muted> : null}
-      <Goods>{list.filter((p) => found(p.name, find)).map((p) => <ProductInput view={settings().view} key={p.id} product={p} value={q[p.id] ?? null} hint={last[p.id]?.qty} max={st.noLimit ? undefined : last[p.id]?.qty ?? 0} onChange={(n) => setQ({ ...q, [p.id]: n })}
+      <Goods>{list.filter((p) => found(p.name, find)).map((p) => <ProductInput view={settings().view} price={priceOf(shop, p.id)} key={p.id} product={p} value={q[p.id] ?? null} hint={last[p.id]?.qty} max={st.noLimit ? undefined : last[p.id]?.qty ?? 0} onChange={(n) => setQ({ ...q, [p.id]: n })}
         sub={`${last[p.id] ? `O'tgan safar ${num(last[p.id].qty)} ${unitOf(p.unit)} · ` : ''}${som(priceOf(shop, p.id))}`} />)}</Goods>
     </Screen>
   );
@@ -138,7 +140,7 @@ export function Return({ shopId }) {
       <ShopRow shop={shop} onPick={setSid} />
       {open ? <Warn text={`Bu do'konda ochiq tashrif bor (${dm(open.day)}). Qaytarishni shu tashrifda qiling.`} onPress={() => nav.go('visit', { shopId: shop.id, day: open.day })} /> : <>
         {list.length > 7 ? <Search value={find} onChange={setFind} placeholder="Mahsulot qidirish" /> : null}
-        <Goods>{list.filter((p) => found(p.name, find)).map((p) => <ProductInput view={settings().view} key={p.id} product={p} value={q[p.id] ?? null} onChange={(n) => setQ({ ...q, [p.id]: n })} sub={som(priceOf(at, p.id))} />)}</Goods>
+        <Goods>{list.filter((p) => found(p.name, find)).map((p) => <ProductInput view={settings().view} price={priceOf(at, p.id)} key={p.id} product={p} value={q[p.id] ?? null} onChange={(n) => setQ({ ...q, [p.id]: n })} sub={som(priceOf(at, p.id))} />)}</Goods>
       </>}
     </Screen>
   );
@@ -166,13 +168,15 @@ const suggestWrong = (st, shop, q) => {
   return null;
 };
 function OrderForm({ shop, head, day, setDay, min, max, canMove, q, setQ, label, save, copy, title, disabled, btn = 'Buyurtmani saqlash', only, right }) {
-  const st = useAgent(); const [find, setFind] = useState('');
+  const st = useAgent(); const [find, setFind] = useState(''); const [cat, setCat] = useState('');
   const at = shop ?? anyShop(st);
   // only: the order's own products (konstruktor 38), others are added one by one
   const [extra, setExtra] = useState([]);
   const all = byMine(st.products.filter((p) => onSale(at, p.id) || q[p.id]));
   const list = only ? all.filter((p) => q[p.id] != null || only.includes(p.id) || extra.includes(p.id)) : all;
   const add = () => choose({ title: "Mahsulot qo'shish", items: all.filter((p) => !list.includes(p)).map((p) => ({ key: p.id, label: raw(p.name), icon: 'milk' })), fn: (k) => setExtra([...extra, k]) });
+  // konstruktor 14.3 Turkum: the products' own categories (from the panel's product card)
+  const cats = [...new Set(list.map((p) => st.product[p.id]?.category ?? p.category).filter(Boolean))].sort();
   const sug = !disabled && shop?.suggested ? shop.suggested : null; const some = !!sug && list.some((p) => sug[p.id] != null);
   const go = () => { const bad = sug && suggestWrong(st, shop, q); if (bad) alertBox('Buyurtma tavsiyaga mos emas', bad); else save(); };
   return (
@@ -185,8 +189,9 @@ function OrderForm({ shop, head, day, setDay, min, max, canMove, q, setQ, label,
         <Muted>{`Xira raqam: tavsiya. Yozganingiz yashil bo'lsa tavsiyadek, ko'k bo'lsa ko'p, to'q sariq bo'lsa kam.${st.perms.suggest_min || st.perms.suggest_max ? ` Tavsiyadan ${st.perms.suggest_min && st.perms.suggest_max ? "kam ham, ko'p ham" : st.perms.suggest_min ? 'kam' : "ko'p"} yozib bo'lmaydi.` : ''}`}</Muted>
       </> : null}
       {list.length > 7 ? <Search value={find} onChange={setFind} placeholder="Mahsulot qidirish" /> : null}
+      {cats.length > 1 ? <Chips options={[['', 'Hammasi'], ...cats.map((c) => [c, raw(c)])]} value={cat} onChange={setCat} /> : null}
       {only && !disabled ? <Btn kind="ghost" icon="plus" label="Mahsulot qo'shish" onPress={add} /> : null}
-      <Goods>{list.filter((p) => found(p.name, find)).map((p) => <ProductInput view={settings().view} key={p.id} product={p} value={q[p.id] ?? null} suggest={sug?.[p.id]} disabled={disabled} onChange={(n) => setQ({ ...q, [p.id]: n })} sub={priceOf(at, p.id) == null ? null : som(priceOf(at, p.id))} />)}</Goods>
+      <Goods>{list.filter((p) => found(p.name, find) && (!cat || (st.product[p.id]?.category ?? p.category) === cat)).map((p) => <ProductInput view={settings().view} price={priceOf(at, p.id)} key={p.id} product={p} value={q[p.id] ?? null} suggest={sug?.[p.id]} disabled={disabled} onChange={(n) => setQ({ ...q, [p.id]: n })} sub={priceOf(at, p.id) == null ? null : som(priceOf(at, p.id))} />)}</Goods>
     </Screen>
   );
 }
