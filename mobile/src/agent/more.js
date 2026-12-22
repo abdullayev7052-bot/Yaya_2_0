@@ -6,7 +6,7 @@ import Constants from 'expo-constants';
 import * as api from '../api';
 import { getOnce, mapPickerUrl } from '../geo';
 import { C } from '../ui';
-import { clearSent, draftKey, enqueue, flat, heldBy, lateOf, newId, openVisits, removeOp, retryOp, routeOf, sumOf, sync, useAgent, useRemote } from './core';
+import { clearSent, draftKey, pushClear, pushRead, enqueue, flat, heldBy, lateOf, newId, openVisits, removeOp, retryOp, routeOf, sumOf, sync, useAgent, useRemote } from './core';
 import { Badge, Btn, Chips, DayBar, Field, Figure, Grid, HeadBtn, Icon, Muted, Period, ProductInput, Row, Screen, Search, ShopPhoto, Table, Title, Total, Tx, Warn, alertBox, ask, askReason, box, choose, toast, useNav } from './kit';
 import { Empty, pickShop } from './forms';
 import { HAND, TILES, atOf, call, nameOf, ordered, wayTo, whenOf } from './main';
@@ -99,6 +99,8 @@ export function Detail({ id, row }) {
       <Row left={<ShopPhoto shop={shop} size={42} />} label={raw(h.shop)} sub={`${dayName(h.kind === 'order' ? dayOf(Date.parse(h.at)) : h.day)}, soat ${hm(h.at)}${h.number ? ` · №${h.number}` : ''}`} onPress={shop ? () => nav.go('shop', { shopId: shop.id }) : undefined} badge={<Mark h={h} st={st} />} />
       {h.kind === 'order' ? <Warn tone="info" icon="calendar" text={`Yetkazish kuni: ${dayName(h.day)}`} /> : null}
       {h.skip_reason ? <Warn tone="err" text={`Sababi: ${h.skip_reason}`} /> : null}
+      {pay && pay.card + pay.bank > 0 && h.status !== 'cancelled' && (pay.wait || pay.done === false) ? <Warn icon="clock" text="Karta / bank to'lovi rahbar tasdig'ini kutmoqda: tasdiqlangach do'kon qarzidan va sizning qarzingizdan ayiriladi" /> : null}
+      {pay?.rejected ? <Warn tone="err" text={`Onlayn to'lov (${som(pay.rejected.card + pay.rejected.bank)} so'm) qabul qilinmadi: ${raw(pay.rejected.reason)}`} /> : null}
       {h.lines?.length ? <Table title="Mahsulotlar" head={['Mahsulot', 'Soni', 'Narxi', 'Summa']} rows={h.lines.map((l) => { const p = l.price ?? shop?.prices[l.product_id]; return [raw(l.product), `${num(l.qty)}${l.unit && l.unit !== 'dona' ? ` ${l.unit}` : ''}`, p == null ? '—' : som(p), p == null ? '—' : som(l.qty * p)]; })} /> : null}
       {docs.map((d) => <Row key={d.key} icon={KIND[d.kind][1]} label={KIND[d.kind][0]} right={som(d.sum)} onPress={() => nav.go('detail', { key: d.key, row: d })} />)}
       {h.kind !== 'visit' || h.status !== 'skipped' ? (
@@ -474,6 +476,8 @@ export function Settings({ tabs }) {
       <Sorter list={ordered(tabs, c.nav)} onChange={(x) => setSettings({ nav: x })} />
       <Title>Asosiy plitalari tartibi</Title>
       <Sorter list={ordered(TILES, c.tiles)} onChange={(x) => setSettings({ tiles: x })} />
+      <Title>Tungi rejim</Title>
+      <Chips options={[[false, 'Kunduzgi'], [true, 'Tungi']]} value={!!c.dark} onChange={(x) => setSettings({ dark: x })} />
       <Btn kind="ghost" icon="rotate" label="Standart holatga qaytarish" onPress={() => { resetSettings(); toast('Sozlamalar standart holatga qaytdi'); }} />
       <Title>Hisob</Title>
       {!ok ? <Warn icon="bell" text="Bildirishnomalar o'chirilgan. Telefon sozlamalarida Yaya Agent uchun yoqing." /> : null}
@@ -485,6 +489,31 @@ export function Settings({ tabs }) {
 
 // ---------------------------------------------------------------- Sinxronlash
 const SY = { wait: ['Sinxronlanmagan', 'warn'], hold: ['Sinxronlanmagan', 'warn'], send: ['Yuborilmoqda', 'info'], err: ['Rad etildi', 'err'], ok: ['Sinxronlangan', 'ok'] };
+// ---------------------------------------------------------------- Xabarlar (the bell of Asosiy)
+// The push messages of the company. Seen here = read; "Hammasini o'qidim" empties the list.
+const TABS_GO = ['home', 'route', 'shops', 'trade', 'kassa', 'me'];
+export function Inbox() {
+  const st = useAgent(); const nav = useNav();
+  const ids = st.unread.map((x) => x.id).join();
+  useEffect(() => { if (ids) pushRead(ids.split(',').map(Number)); }, [ids]);
+  const open = (x) => { if (!x.go) return; if (TABS_GO.includes(x.go)) nav.tab(x.go); else nav.go(x.go); };
+  return (
+    <Screen title="Xabarlar" foot={st.push.length ? <Btn kind="ghost" icon="checks" label="Hammasini o'qidim" onPress={() => { pushClear(); toast("Xabarlar tozalandi"); nav.back(); }} /> : null}>
+      {!st.push.length ? <Empty icon="bell" text="Yangi xabar yo'q" /> : st.push.map((x) => (
+        <Pressable key={x.id} onPress={x.go ? () => open(x) : undefined} style={[box, { padding: 12, gap: 4 }, !x.read && { borderColor: C.accent }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {!x.read ? <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: C.accent }} /> : null}
+            <Tx bold="800" style={{ flex: 1 }}>{x.title}</Tx>
+            <Muted>{`${dm(dayOf(Date.parse(x.at)))}, ${hm(x.at)}`}</Muted>
+          </View>
+          <Tx>{x.text}</Tx>
+          {x.go ? <Tx size={13} color={C.accent} bold="700">Ochish ›</Tx> : null}
+        </Pressable>
+      ))}
+    </Screen>
+  );
+}
+
 export function Sync() {
   const st = useAgent(); const nav = useNav(); const n = st.unsent.length;
   const drafts = [...lateOf(st), ...routeOf(st, st.today)].filter((x) => x.state === 'open' && st.drafts[draftKey(x.shop.id, x.day)]);

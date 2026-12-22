@@ -1,0 +1,4 @@
+{
+  "platforms": ["android"],
+  "android": { "modules": ["uz.yaya2.sound.YayaSoundModule"] }
+}

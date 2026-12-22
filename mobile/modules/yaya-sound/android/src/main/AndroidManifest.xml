@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Android 9 and older: the system reads the sound through this provider (newer ones: MediaStore) -->
+    <provider
+      android:name="uz.yaya2.sound.YayaSoundProvider"
+      android:authorities="${applicationId}.yayasound"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/yaya_sound_paths" />
+    </provider>
+  </application>
+</manifest>

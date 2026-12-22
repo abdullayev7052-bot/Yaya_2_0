@@ -56,7 +56,7 @@ export function buildApp({ db, jwtSecret, logger = false, rateLimit = true }) {
     if (req.url.startsWith('/admin')) {
       // Map tiles (OpenStreetMap) and address lookup (Nominatim) are the only
       // third-party hosts; Leaflet itself is served from our own origin.
-      reply.header('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob: https://*.tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://nominatim.openstreetmap.org; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'");
+      reply.header('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob: https://*.tile.openstreetmap.org; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://nominatim.openstreetmap.org; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'");
     }
     if (req.url.startsWith('/demo')) {
       // no 'self' in connect-src: the browser itself keeps the sample away from the live API

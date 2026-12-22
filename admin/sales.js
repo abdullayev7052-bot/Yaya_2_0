@@ -1101,6 +1101,112 @@ views['agent-perms'] = async (v) => {
   });
 };
 
+// Agent → Push xabarlar (2026-12-22): every kind with its reason, words, hour and on / off; the
+// sound of the notification; the leader's own messages; what went out. All of it reaches the
+// phones without a new build of the app.
+views['agent-push'] = async (v) => {
+  const q = hashParams(); const tab = q.get('tab') || 'types';
+  const r = await salesApi('GET', '/push');
+  const edit = can('sales.manage');
+  const tabs = [['types', 'Xabar turlari'], ['send', "E'lon yuborish"], ['sound', 'Tovush'], ['log', 'Yuborilganlar']];
+  const ta = (name, val, rows = 2) => `<textarea data-f="${name}" rows="${rows}" style="width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text)" ${edit ? '' : 'disabled'}>${esc(val ?? '')}</textarea>`;
+  v.innerHTML = `<div class="card"><h2>Push xabarlar</h2>
+      <p class="muted">Agent ilovasiga keladigan xabarlar. Har biri telefonga bildirishnoma bo'lib keladi, agent ilovani ochganda avval qalqib chiqadi va Asosiy ekrandagi
+        qo'ng'iroqchada saqlanadi ("Hammasini o'qidim" bosilsa tozalanadi). Matn, soat, yoqish / o'chirish, tovush va e'lonlar ilovani qayta o'rnatmasdan ishlaydi.</p>
+      <p>${r.fcm.on ? `<span class="ok">● Firebase ulangan</span> <span class="muted">(${esc(r.fcm.project)}): xabar ilova yopiq bo'lsa ham darhol keladi.</span>`
+    : `<span class="warn">● Firebase ulanmagan</span> <span class="muted">— xabar ilova ochiq bo'lsa 30 soniyada, yopiq bo'lsa telefon o'zi tekshirganda (taxminan 15 daqiqada bir) keladi.</span>`}</p>
+      <div class="row">${tabs.map(([k, t]) => `<button class="${k === tab ? '' : 'ghost'} small" data-tab="${k}">${t}</button>`).join('')}</div></div><div id="pb"></div>`;
+  $$('[data-tab]', v).forEach((b) => { b.onclick = () => setHash('agent-push', { tab: b.dataset.tab }); });
+  const box = $('#pb', v);
+  if (tab === 'types') {
+    box.innerHTML = r.types.map((t) => `<div class="card" data-k="${t.key}" style="${t.on ? '' : 'opacity:.65'}">
+      <div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(t.name)}</h3>
+        <label style="display:flex;flex-direction:row;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" data-f="on" ${t.on ? 'checked' : ''} ${edit ? '' : 'disabled'} style="width:20px;height:20px"> Yoqilgan</label></div>
+      <p class="muted" style="margin:6px 0"><b>Qachon:</b> ${esc(t.when)}</p>
+      <div class="grid2"><label>Sarlavha<input data-f="title" value="${esc(t.title)}" maxlength="80" ${edit ? '' : 'disabled'}></label>
+        ${t.at ? `<label>Soat<input data-f="at" type="time" value="${esc(t.at)}" ${edit ? '' : 'disabled'}></label>` : t.minutes ? `<label>Necha daqiqadan keyin<input data-f="minutes" type="number" min="5" max="1440" value="${t.minutes}" ${edit ? '' : 'disabled'}></label>` : '<div></div>'}</div>
+      <label style="margin-top:8px">Matn${ta('text', t.text)}</label>
+      ${t.vars.length ? `<p class="muted" style="margin:4px 0">Matnga qo'yish mumkin: ${t.vars.map((x) => `<code>{${x}}</code>`).join(' ')} — o'rniga ${t.vars.map((x) => ({ raqam: 'hujjat raqami', summa: 'summa', turi: 'xarajat turi', dokon: "do'kon nomi", sabab: 'rad etish sababi', qurilma: 'qurilma nomi', N: "do'konlar soni", sana: 'sana' }[x])).join(', ')} yoziladi.</p>` : ''}
+      ${edit ? `<div class="row" style="margin-top:8px"><button class="small" data-save disabled>Saqlash</button>${t.title !== t.def.title || t.text !== t.def.text || t.at !== t.def.at || t.minutes !== t.def.minutes ? '<button class="ghost small" data-reset>Standart matnga qaytarish</button>' : ''}</div>` : ''}</div>`).join('');
+    $$('[data-k]', box).forEach((c) => {
+      const key = c.dataset.k; const b = $('[data-save]', c);
+      const val = (f) => $(`[data-f="${f}"]`, c);
+      $('[data-f=on]', c).onchange = act(async (e) => { await salesApi('PUT', `/push/types/${key}`, { on: e.target.checked }); flash(e.target.checked ? 'Yoqildi' : "O'chirildi"); route(); });
+      if (!b) return;
+      c.oninput = (e) => { if (e.target.dataset.f !== 'on') b.disabled = false; };
+      b.onclick = act(async () => {
+        await salesApi('PUT', `/push/types/${key}`, { title: val('title').value, text: val('text').value, ...(val('at') ? { at: val('at').value } : {}), ...(val('minutes') ? { minutes: val('minutes').value } : {}) });
+        flash('Saqlandi'); route();
+      });
+      const rs = $('[data-reset]', c);
+      if (rs) rs.onclick = act(async () => { if (!confirm("Standart matn va soatga qaytarilsinmi?")) return; await salesApi('PUT', `/push/types/${key}`, { reset: true }); flash('Standartga qaytdi'); route(); });
+    });
+  }
+  if (tab === 'send') {
+    box.innerHTML = `${edit ? `<div class="card"><h2>Yangi e'lon</h2>
+      <div class="grid2"><label>Sarlavha<input id="bT" maxlength="80" placeholder="Masalan: E'lon"></label>
+        <label>Kimga<select id="bTo"><option value="all">Barcha agentlarga</option><option value="some">Tanlangan agentlarga</option></select></label></div>
+      <div id="bAg" class="checks" style="display:none;margin-top:8px">${r.agents.map((a) => `<label><input type="checkbox" value="${a.id}"> ${esc(a.name)}</label>`).join('') || '<span class="muted">Agent yo\'q</span>'}</div>
+      <label style="margin-top:8px">Matn${ta('bx', '', 3).replace('data-f="bx"', 'id="bX"')}</label>
+      <div class="grid2" style="margin-top:8px"><label>Qachon<select id="bW"><option value="now">Hozir</option><option value="at">Belgilangan vaqtda (bir marta)</option><option value="daily">Har kuni belgilangan soatda</option></select></label>
+        <label id="bWhen" style="display:none">Vaqt<input id="bAt" type="datetime-local"></label><label id="bHour" style="display:none">Soat<input id="bH" type="time" value="09:00"></label></div>
+      <div class="row" style="margin-top:10px"><button id="bGo">Yuborish</button></div></div>` : ''}
+      <div class="card"><h2>E'lonlar</h2><div class="table-wrap"><table><thead><tr><th>Sarlavha va matn</th><th>Kimga</th><th>Qachon</th><th class="num">Yuborildi</th><th></th></tr></thead><tbody>
+      ${r.broadcasts.map((b) => `<tr class="${b.active ? '' : 'muted'}"><td><b>${esc(b.title)}</b><div>${esc(b.text)}</div><div class="muted">${esc((b.created_by ?? '').replace(/^user:/, ''))} · ${fmtDate(b.created_at)}</div></td>
+        <td>${b.agents ? esc(b.agents.map((id) => r.agents.find((a) => a.id === id)?.name ?? `#${id}`).join(', ')) : 'Barcha agentlar'}</td>
+        <td>${b.repeat === 'daily' ? `Har kuni ${esc(b.at)}` : b.send_at ? fmtDate(b.send_at) : 'Darhol'}${b.active ? '' : ' (to\'xtatilgan)'}</td><td class="num">${b.sent}${b.sent_at ? `<div class="muted">${fmtDate(b.sent_at)}</div>` : ''}</td>
+        <td>${edit && b.active && (b.repeat === 'daily' || !b.sent_at) ? `<button class="ghost small" data-stop="${b.id}">To'xtatish</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">E\'lon yo\'q</td></tr>'}</tbody></table></div></div>`;
+    if (edit) {
+      $('#bTo', box).onchange = (e) => { $('#bAg', box).style.display = e.target.value === 'some' ? '' : 'none'; };
+      $('#bW', box).onchange = (e) => { $('#bWhen', box).style.display = e.target.value === 'at' ? '' : 'none'; $('#bHour', box).style.display = e.target.value === 'daily' ? '' : 'none'; };
+      $('#bGo', box).onclick = act(async () => {
+        const w = $('#bW', box).value; const some = $('#bTo', box).value === 'some';
+        const agents = some ? $$('#bAg input:checked', box).map((x) => Number(x.value)) : null;
+        if (some && !agents.length) { flash('Agentlarni tanlang', 'err'); return; }
+        const body = { title: $('#bT', box).value, text: $('#bX', box).value, agents, repeat: w === 'daily' ? 'daily' : 'once', at: $('#bH', box).value,
+          sendAt: w === 'at' && $('#bAt', box).value ? new Date($('#bAt', box).value).toISOString() : null };
+        if (w === 'at' && !body.sendAt) { flash('Vaqtni tanlang', 'err'); return; }
+        const b = await salesApi('POST', '/push/broadcasts', body);
+        flash(w === 'now' ? `Yuborildi: ${b.sent} ta agentga` : 'Saqlandi — belgilangan vaqtda yuboriladi'); route();
+      });
+      $$('[data-stop]', box).forEach((b) => { b.onclick = act(async () => { await salesApi('POST', `/push/broadcasts/${b.dataset.stop}/stop`); flash("To'xtatildi"); route(); }); });
+    }
+  }
+  if (tab === 'sound') {
+    box.innerHTML = `<div class="card"><h2>Bildirishnoma tovushi</h2>
+      <p class="muted">Push xabar kelganda telefonda shu tovush chalinadi. Faqat mp3, 1 MB gacha (bir necha soniyalik qisqa tovush). Yangi tovush agent ilovasiga o'zi yuklanadi
+        (ilova keyingi ochilishida yoki sinxronlashda); yuklanmagan bo'lsa telefonning odatiy tovushi chalinadi.</p>
+      ${r.sound ? `<p>Hozirgi tovush: <b>${esc(r.sound.name ?? 'tovush.mp3')}</b> <span class="muted">(${fmtNum(Math.round(r.sound.size / 1024))} KB, ${fmtDate(r.sound.at)})</span></p>
+        <audio id="sPlay" controls style="width:100%;max-width:420px"></audio>` : '<p class="muted">Tovush yuklanmagan — telefonning odatiy bildirishnoma tovushi.</p>'}
+      ${edit ? `<div class="row" style="margin-top:10px"><input type="file" id="sFile" accept="audio/mpeg,.mp3">${r.sound ? '<button class="ghost" id="sDel">Odatiy tovushga qaytarish</button>' : ''}</div>` : ''}</div>`;
+    if (r.sound) {
+      const res = await fetch('/api/erp/sales/push/sound', { headers: { authorization: `Bearer ${token}` } });
+      if (res.ok) $('#sPlay', box).src = URL.createObjectURL(await res.blob());
+    }
+    if (edit) {
+      $('#sFile', box).onchange = act(async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        if (f.size > 1024 * 1024) { flash("Fayl 1 MB dan katta", 'err'); return; }
+        await salesApi('PUT', '/push/sound', { file: await fileToBase64(f), name: f.name });
+        flash('Tovush saqlandi'); route();
+      });
+      const d = $('#sDel', box);
+      if (d) d.onclick = act(async () => { if (!confirm("Odatiy tovushga qaytarilsinmi?")) return; await salesApi('DELETE', '/push/sound'); flash('Odatiy tovush'); route(); });
+    }
+  }
+  if (tab === 'log') {
+    const agentId = q.get('agentId') || '';
+    const rows = await salesApi('GET', `/push/log${agentId ? `?agentId=${agentId}` : ''}`);
+    const kind = Object.fromEntries(r.types.map((t) => [t.key, t.name]));
+    box.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Yuborilganlar</h2>
+      <label>Agent<select id="lA"><option value="">Hammasi</option>${r.agents.map((a) => `<option value="${a.id}" ${String(a.id) === agentId ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label></div>
+      <div class="table-wrap"><table><thead><tr><th>Vaqt</th><th>Agent</th><th>Turi</th><th>Xabar</th><th>Holati</th></tr></thead><tbody>
+      ${rows.map((x) => `<tr><td>${fmtDate(x.at)}</td><td>${esc(x.agent ?? '')}</td><td>${esc(x.type === 'news' ? "E'lon" : kind[x.type] ?? x.type)}</td><td><b>${esc(x.title)}</b><div>${esc(x.text)}</div></td>
+        <td>${x.read_at ? `<span class="ok">O'qildi</span> <span class="muted">${fmtDate(x.read_at)}</span>` : '<span class="warn">O\'qilmagan</span>'}${x.fcm_at ? '<div class="muted">Firebase orqali</div>' : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Hali xabar yo\'q</td></tr>'}</tbody></table></div></div>`;
+    $('#lA', box).onchange = (e) => setHash('agent-push', { tab: 'log', agentId: e.target.value });
+  }
+};
+
 views['sales-settings'] = async (v) => {
   const [types, s, regions, pc] = await Promise.all([salesApi('GET', '/shop-types'), salesApi('GET', '/settings'), salesApi('GET', '/regions?all=1'),
     api('GET', '/pos-cashbox', null, '/api/erp/finance').catch(() => null)]);
@@ -1402,6 +1508,7 @@ views.closing = async (v) => {
   const agentId = q.get('agentId') || '';
   const { agents } = await salesApi('GET', `/evening?day=${day}`);
   const sh = agentId ? await salesApi('GET', `/evening/${agentId}?day=${day}`) : null;
+  const nc = await salesApi('GET', '/noncash?status=sent');
   const canReturn = can('sales.load') || can('sales.manage');
   const canCash = can('sales.cash') || can('sales.manage');
   v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2>Kunlik yopilish</h2><label>Kun<input type="date" id="day" value="${day}"></label></div>
@@ -1415,8 +1522,20 @@ views.closing = async (v) => {
         <td class="num"><b>${fmtMoney(a.cash_now)}</b>${a.expense || a.expense_pending ? `<div class="muted">xarajat ${fmtMoney(a.expense)}${a.expense_pending ? ` · <span class="warn">kutilmoqda ${fmtMoney(a.expense_pending)}</span>` : ''}</div>` : ''}${a.profit_taken ? `<div class="muted">foydasini oldi ${fmtMoney(a.profit_taken)}</div>` : ''}</td>
         <td class="num">${a.left_clean || a.left_expired ? `${fmtNum(a.left_clean, 3)} + <span class="warn">${fmtNum(a.left_expired, 3)}</span>` : '<span class="muted">bo\'sh</span>'}</td>
         <td class="num">${fmtNum(a.crates)}</td><td>${a.return_status ? evBadge(a.return_status) : ''}</td></tr>`).join('') || '<tr><td colspan="11" class="muted">Agent yo\'q</td></tr>'}
-      </tbody></table></div></div><div id="ev"></div>`;
+      </tbody></table></div></div>
+    ${nc.length ? `<div class="card"><h2>Naqdsiz to'lovlar — tasdiq kutmoqda <span class="warn">(${nc.length})</span></h2>
+      <p class="muted">Do'kondan karta yoki bank orqali olingan to'lov. Pul hisobga tushganini tekshirib qabul qiling: shundan keyin do'kon qarzidan va agent qarzidan ayiriladi,
+        asosiy kassaga tushadi. Rad etilsa do'kon qarzi o'zgarmaydi.</p>
+      <div class="table-wrap"><table><thead><tr><th>Vaqt</th><th>Agent</th><th>Do'kon</th><th class="num">Karta</th><th class="num">Bank</th><th>Izoh</th><th></th></tr></thead><tbody>
+      ${nc.map((x) => `<tr><td>${fmtDate(x.at)}</td><td>${esc(x.agent ?? '')}</td><td>${esc(x.shop ?? '')}</td><td class="num">${x.card ? fmtMoney(x.card) : ''}</td><td class="num">${x.bank ? fmtMoney(x.bank) : ''}</td>
+        <td class="muted">${esc(x.note ?? '')}</td><td class="row">${can('sales.manage') ? `<button class="small" data-nacc="${x.id}">Qabul qilish</button><button class="ghost small" data-nrej="${x.id}">Rad etish</button>` : '<span class="muted">rahbar tasdiqlaydi</span>'}</td></tr>`).join('')}
+      </tbody></table></div></div>` : ''}<div id="ev"></div>`;
   $('#day', v).onchange = (e) => setHash('closing', { day: e.target.value, agentId });
+  $$('[data-nacc]', v).forEach((b) => { b.onclick = act(async () => { await salesApi('POST', `/noncash/${b.dataset.nacc}/accept`, {}); flash("Qabul qilindi — do'kon va agent qarzidan ayirildi"); route(); }); });
+  $$('[data-nrej]', v).forEach((b) => { b.onclick = act(async () => {
+    const reason = prompt('Rad etish sababi (agent ko\'radi):'); if (!reason?.trim()) return;
+    await salesApi('POST', `/noncash/${b.dataset.nrej}/reject`, { reason }); flash("Rad etildi — do'kon qarzi o'zgarmadi"); route();
+  }); });
   if (!sh) return;
   const box = $('#ev', v);
   const waiting = sh.returns.find((r) => r.status === 'sent');
@@ -1656,7 +1775,7 @@ PAGES.push(
   ['order-confirm', 'Buyurtmalarni tasdiqlash', ['sales.load', 'sales.manage'], 'agent'],
   ['loading', 'Agentga sotuv', [...SALES_VIEW, 'sales.load'], 'agent'], ['closing', "Agentdan qaytarish va to'lov", [...SALES_VIEW, 'sales.load', 'sales.cash'], 'agent'],
   ['crates', 'Savatlar', [...SALES_VIEW, 'sales.load'], 'agent'],
-  ['agent-stock', 'Ombor va kassa', SALES_VIEW, 'agent'], ['agent-prices', 'Narxlar (1-narx, 2-narx)', SALES_VIEW, 'agent'], ['agent-expense-types', 'Xarajat turlari', SALES_VIEW, 'agent'], ['agent-perms', 'Agent ruxsatlari', SALES_VIEW, 'agent'],
+  ['agent-stock', 'Ombor va kassa', SALES_VIEW, 'agent'], ['agent-prices', 'Narxlar (1-narx, 2-narx)', SALES_VIEW, 'agent'], ['agent-expense-types', 'Xarajat turlari', SALES_VIEW, 'agent'], ['agent-perms', 'Agent ruxsatlari', SALES_VIEW, 'agent'], ['agent-push', 'Push xabarlar', SALES_VIEW, 'agent'],
   ['agent-history', 'Amallar tarixi', SALES_VIEW, 'agent'], ['unvisited', "Borilmagan do'konlar", [...SALES_VIEW, 'reports.view'], 'agent'],
   ['vehicles', 'Mashinalar', SALES_VIEW, 'agent'], ['sales-reports', 'Hisobotlar', [...SALES_VIEW, 'reports.view'], 'agent'], ['sales-settings', 'Sozlamalar', SALES_VIEW, 'agent'],
 );

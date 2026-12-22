@@ -5,6 +5,7 @@ import { jwtSecret } from './settings.js';
 import { pruneSafety } from './backup.js';
 import { startBots } from './integrations.js';
 import { runChecks } from './erp/watch.js';
+import { runPush } from './erp/push.js';
 
 const {
   PORT = '3000',
@@ -41,6 +42,8 @@ const app = buildApp({ db, jwtSecret: jwtSecret(db, JWT_SECRET), logger: true })
 setInterval(() => pruneSafety(db), 6 * 3600e3).unref();
 // Incubator dwell time and late production tasks: checked every minute.
 setInterval(() => runChecks(db), 60e3).unref();
+// Push xabarlar of the agent app: found and sent every minute.
+setInterval(() => runPush(db), 60e3).unref();
 // Start the Telegram bots (household + backup). No-op until tokens are configured.
 startBots(db);
 

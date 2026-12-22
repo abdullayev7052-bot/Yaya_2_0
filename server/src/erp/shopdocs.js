@@ -134,16 +134,54 @@ export function postSale(db, c, uuid, sale, prices) {
   party(db, c, 'sale', sum, d.id, 'Sotuv');
   return finish(db, c, d.id, { sum });
 }
-// cash → the agent's cashbox; card / bank → the main cashbox, and off the agent's own debt
+// cash → the agent's cashbox at once; card / bank (2026-12-22) wait for the leader (shop_noncash):
+// accepted, they go to the main cashbox, off the shop's debt and off the agent's own debt
+const putCash = (db, docId, box, amount, m, note, at) => { if (amount > 0) db.prepare("INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at) VALUES (?, ?, ?, ?, 'shop_payment', ?, ?)").run(box, amount, methodId(db, m), docId, note, at); };
+const payNote = (note) => (note ? `To'lov · ${note}` : "To'lov");
 export function postPayment(db, c, uuid, pay) {
   const d = newDoc(db, c, { uuid, type: 'payment', note: `To'lov: ${c.shop.name}` });
-  const put = (box, amount, m) => { if (amount > 0) db.prepare("INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at) VALUES (?, ?, ?, ?, 'shop_payment', ?, ?)").run(box, amount, methodId(db, m), d.id, c.shop.name, c.at); };
-  put(ensureAgentCashbox(db, c.agentId), pay.cash, 'Naqd');
-  put(mainBox(db), pay.card, 'Karta');
-  put(mainBox(db), pay.bank, "O'tkazma");
-  party(db, c, 'payment', -pay.sum, d.id, pay.note ? `To'lov · ${pay.note}` : "To'lov");
-  agentParty(db, c.agentId, -(pay.card + pay.bank), 'shop_payment', d.id, c.shop.name, c.at);
-  return finish(db, c, d.id, pay);
+  putCash(db, d.id, ensureAgentCashbox(db, c.agentId), pay.cash, 'Naqd', c.shop.name, c.at);
+  if (pay.cash > 0) party(db, c, 'payment', -pay.cash, d.id, payNote(pay.note));
+  const wait = r2(pay.card + pay.bank) > 0;
+  if (wait) db.prepare('INSERT INTO shop_noncash (doc_id, agent_id, customer_id, card, bank, at) VALUES (?, ?, ?, ?, ?, ?)').run(d.id, c.agentId, c.shop.id, pay.card, pay.bank, c.at);
+  return finish(db, c, d.id, wait ? { ...pay, wait: true } : pay);
+}
+const ncRow = (db, r) => (r ? { ...r, sum: r2(r.card + r.bank), shop: db.prepare('SELECT name FROM customers WHERE id = ?').get(r.customer_id)?.name ?? null,
+  agent: db.prepare('SELECT name FROM users WHERE id = ?').get(r.agent_id)?.name ?? null, number: getDoc(db, r.doc_id)?.number ?? null, note: JSON.parse(getDoc(db, r.doc_id)?.meta || '{}').note ?? null } : null);
+export function listNoncash(db, { status, agentId, from, to } = {}) {
+  const w = []; const a = [];
+  if (status) { w.push('status = ?'); a.push(status); }
+  if (agentId) { w.push('agent_id = ?'); a.push(Number(agentId)); }
+  if (from) { w.push('at >= ?'); a.push(from); }
+  if (to) { w.push('at < ?'); a.push(`${to}T99`); }
+  return db.prepare(`SELECT * FROM shop_noncash ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY id DESC LIMIT 300`).all(...a).map((r) => ncRow(db, r));
+}
+// the leader accepts (the money is in the account) or rejects (the shop's debt stays) a card / bank payment
+export function decideNoncash(db, id, ok, reason, { actor }) {
+  return db.transaction(() => {
+    const r = db.prepare('SELECT * FROM shop_noncash WHERE id = ?').get(id);
+    if (!r) fail("To'lov topilmadi");
+    if (r.status !== 'sent') fail(r.status === 'accepted' ? 'Allaqachon qabul qilingan' : r.status === 'rejected' ? 'Allaqachon rad etilgan' : "To'lov bekor qilingan");
+    const d = getDoc(db, r.doc_id);
+    if (d?.status !== 'posted') fail("To'lov bekor qilingan");
+    const now = nowIso(); const m = JSON.parse(d.meta || '{}'); const sum = r2(r.card + r.bank);
+    if (ok) {
+      const shop = db.prepare('SELECT id, name FROM customers WHERE id = ?').get(r.customer_id);
+      putCash(db, d.id, mainBox(db), r.card, 'Karta', shop.name, now);
+      putCash(db, d.id, mainBox(db), r.bank, "O'tkazma", shop.name, now);
+      party(db, { shop, at: r.at }, 'payment', -sum, d.id, `${payNote(m.note)} (naqdsiz)`);
+      agentParty(db, r.agent_id, -sum, 'shop_payment', d.id, shop.name, r.at);
+      m.wait = false;
+    } else {
+      const why = String(reason ?? '').trim();
+      if (!why) fail('Rad etish sababini yozing');
+      m.rejected = { card: m.card, bank: m.bank, reason: why.slice(0, 300) }; m.card = 0; m.bank = 0; m.sum = r2(m.cash ?? 0); m.wait = false;
+      db.prepare('UPDATE shop_noncash SET reject_reason = ? WHERE id = ?').run(why.slice(0, 300), id);
+    }
+    db.prepare('UPDATE docs SET meta = ? WHERE id = ?').run(JSON.stringify(m), d.id);
+    db.prepare('UPDATE shop_noncash SET status = ?, decided_by = ?, decided_at = ? WHERE id = ?').run(ok ? 'accepted' : 'rejected', actor, now, id);
+    return ncRow(db, db.prepare('SELECT * FROM shop_noncash WHERE id = ?').get(id));
+  })();
 }
 
 // ---------------------------------------------------------------- cancelling
@@ -164,7 +202,10 @@ export function cancelShopDoc(db, d, { agentId, actor, reason, leader }) {
   if (d.type === 'payment') {
     const m = JSON.parse(d.meta || '{}');
     const naqd = methodId(db, 'Naqd'); const box = ensureAgentCashbox(db, agentId); const main = mainBox(db);
-    for (const [k, name] of [['card', 'Karta'], ['bank', "O'tkazma"]]) if (m[k] > 0) needCash(db, main, methodId(db, name), m[k], " — to'lovni bekor qilib bo'lmaydi");
+    const nc = db.prepare('SELECT * FROM shop_noncash WHERE doc_id = ?').get(d.id);
+    // card / bank not accepted yet: never in the main cashbox, nothing to take back
+    if (!nc || nc.status === 'accepted') for (const [k, name] of [['card', 'Karta'], ['bank', "O'tkazma"]]) if (m[k] > 0) needCash(db, main, methodId(db, name), m[k], " — to'lovni bekor qilib bo'lmaydi");
+    if (nc?.status === 'sent') db.prepare("UPDATE shop_noncash SET status = 'cancelled', decided_by = ?, decided_at = ? WHERE id = ?").run(actor, at, nc.id);
     const left = r2(db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ?').get(box).a - heldCash(db, agentId));
     const short = r2((m.cash ?? 0) - Math.max(0, left));
     if (m.cash > 0 && short > 0.005) {

@@ -16,10 +16,13 @@ const agentApp = (config) => {
   const a = JSON.parse(readFileSync('./agent.json', 'utf8'));
   const here = "Marshrutdagi do'konlargacha masofani ko'rsatish va do'kon joyini belgilash uchun joylashuv kerak.";
   const native = existsSync('./node_modules/expo-notifications');
+  // Firebase (push messages that reach a closed app at once): mobile/google-services-agent.json,
+  // downloaded from the Firebase console (docs/FIREBASE.md). Without it the app asks the server itself.
+  const google = existsSync('./google-services-agent.json') ? { googleServicesFile: './google-services-agent.json' } : {};
   return {
     ...config, name: 'Yaya Agent', slug: 'yaya-agent', version: a.version,
     ios: { ...config.ios, bundleIdentifier: 'uz.yaya2.agent', infoPlist: { NSLocationWhenInUseUsageDescription: here } },
-    android: { ...config.android, package: 'uz.yaya2.agent', versionCode: a.versionCode,
+    android: { ...config.android, ...google, package: 'uz.yaya2.agent', versionCode: a.versionCode,
       adaptiveIcon: { foregroundImage: './assets/agent-foreground.png', backgroundColor: '#000000' } },
     // its own logo (black and gold), whatever the admin panel's logo is
     icon: './assets/agent-icon.png', web: { ...config.web, favicon: './assets/agent-logo.png' },

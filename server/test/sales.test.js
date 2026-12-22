@@ -323,7 +323,7 @@ test('visits: returns limited by the last sale, sale only from order + reserve, 
   assert.match(r.body.error, /ko'pi bilan 15/);
   const va = await ok(visit({ uuid: 'v-a', customerId: sA, sale: [{ productId: p1, qty: 15 }], payment: { cash: 50000, card: 30000 } }), 'visit A');
   assert.equal(va.sale_sum, 135000);
-  assert.equal(va.debt_after, 55000);
+  assert.equal(va.debt_after, 85000, 'the card part waits for the leader');
   assert.equal((await ok(visit({ uuid: 'v-a', customerId: sA, sale: [{ productId: p1, qty: 15 }] }), 'resend')).id, va.id, 'a re-send is the same visit');
   assert.equal((await visit({ uuid: 'v-a2', customerId: sA, sale: [{ productId: p1, qty: 1 }] })).status, 400, 'one visit per shop and day');
   assert.equal(db.prepare('SELECT status FROM sales_orders WHERE customer_id = ?').get(sA).status, 'delivered');
@@ -331,7 +331,15 @@ test('visits: returns limited by the last sale, sale only from order + reserve, 
   const agentBox = db.prepare("SELECT id FROM cashboxes WHERE kind = 'agent' AND user_id = ?").get(a1).id;
   const bal = (id) => db.prepare('SELECT COALESCE(SUM(amount), 0) a FROM cash_entries WHERE cashbox_id = ?').get(id).a;
   assert.equal(bal(agentBox), 50000);
-  assert.equal(bal(db.prepare('SELECT id FROM cashboxes WHERE is_main = 1').get().id), 30000);
+  const main = db.prepare('SELECT id FROM cashboxes WHERE is_main = 1').get().id;
+  assert.equal(bal(main), 0, 'card money is not in the main cashbox before the leader accepts it');
+  const nc = await ok(call(app, 'GET', '/api/erp/sales/noncash?status=sent', b), 'waiting');
+  assert.deepEqual(nc.map((x) => [x.shop, x.card, x.bank, x.agent]), [['A', 30000, 0, 'Ali']]);
+  assert.equal((await call(app, 'POST', `/api/erp/sales/noncash/${nc[0].id}/accept`, TA, {})).status, 403, 'not the agent');
+  await ok(call(app, 'POST', `/api/erp/sales/noncash/${nc[0].id}/accept`, b, {}), 'leader accepts');
+  assert.equal(bal(main), 30000);
+  assert.equal(db.prepare("SELECT COALESCE(SUM(amount), 0) a FROM party_entries WHERE party_type = 'customer' AND party_id = ?").get(sA).a, 55000);
+  assert.match((await call(app, 'POST', `/api/erp/sales/noncash/${nc[0].id}/accept`, b, {})).body.error, /Allaqachon/);
   // a visit is neither finished nor cancelled without the next order
   for (const body of [{ sale: [{ productId: p1, qty: 12 }] }, { skip: true, skipReason: "Do'kon yopiq" }]) {
     r = await visit({ uuid: 'v-n', customerId: sB, nextOrder: undefined, ...body });
@@ -790,6 +798,9 @@ test('1-narx: the company sells to the agent; it is fixed while goods are in the
   // what the agent sells at does not matter to the company; card money pays the agent's debt
   await ok(act({ kind: 'sale', customerId: shops[0], lines: [{ productId: p[0], qty: 10 }] }), 'sale');
   const pay = await ok(act({ kind: 'payment', customerId: shops[0], payment: { cash: 40000, card: 30000 } }), 'payment');
+  assert.equal(await debtA(), 140000, 'card money waits for the leader');
+  const nc = (await ok(call(app, 'GET', '/api/erp/sales/noncash?status=sent', b), 'waiting'))[0];
+  await ok(call(app, 'POST', `/api/erp/sales/noncash/${nc.id}/accept`, b, {}), 'card accepted');
   assert.deepEqual([await debtA(), pl('sales_revenue'), pl('cogs')], [110000, 140000, 100000]);
   const ds = dashSales(db, { from: today, to: today });
   assert.deepEqual(ds.lines.map((x) => [x.t, x.customer_type, x.customer, x.sum, x.profit]), [['sale', 'Agent', 'Ali', 140000, 40000]]);
@@ -1636,4 +1647,77 @@ test("a leader undoes an agent's day: the accepted load becomes an ordinary sale
   assert.deepEqual(pnl(), before);
   assert.deepEqual(db.prepare('SELECT DISTINCT at FROM pnl_entries WHERE id > ?').all(n).map((x) => x.at), [at]);
   await bad(call(app, 'POST', `${S}/loads/${sent.id}/to-sale`, b, { reason: 'x' }), /qabul qilgan/);
+});
+
+test('push: kinds found once, words and hours from the panel, off means none, the bell is cleared, own messages, another device, the sound', async () => {
+  const { app, db, b, ok, bad, TK, TA, a1, p, shops, today, order, act, load } = await world();
+  const { scan } = await import('../src/erp/push.js');
+  const { setSetting } = await import('../src/settings.js');
+  setSetting(db, 'push_since', new Date(Date.now() - 60e3).toISOString());
+  const bell = async (t = TA) => (await ok(call(app, 'GET', '/api/erp/sales/my/sync', t), 'sync')).push.items;
+  // the words are changed in the panel; {raqam} is filled in
+  await ok(call(app, 'PUT', '/api/erp/sales/push/types/load_sent', b, { text: 'Yuklama №{raqam} keldi' }), 'words');
+  await bad(call(app, 'PUT', '/api/erp/sales/push/types/route_tomorrow', b, { at: '25:00' }), /SS:DD/);
+  assert.equal((await call(app, 'PUT', '/api/erp/sales/push/types/load_sent', TA, { on: false })).status, 403, 'not the agent');
+  await ok(order(shops[0], 5), 'order');
+  await ok(call(app, 'POST', '/api/erp/sales/orders/confirm', TK, { to: today }), 'confirm');
+  const l = await ok(call(app, 'POST', '/api/erp/sales/loads', TK, { agentId: a1, crates: 0, lines: [{ productId: p[0], orderQty: 5, reserveQty: 10 }] }), 'load');
+  scan(db); scan(db);
+  let items = await bell();
+  assert.deepEqual(items.map((x) => [x.type, x.text, x.go, x.read]).sort(), [['load_sent', `Yuklama №${l.number} keldi`, 'load', false], ['orders_confirmed', "Bugungi barcha buyurtmalaringiz tasdiqlandi, o'zgarishlarni ko'rish uchun \"Buyurtmalar\" bo'limiga kiring", 'route', false]].sort(), 'each once');
+  // an hour after the load it is still not accepted
+  db.prepare("UPDATE sales_loads SET created_at = datetime('now', '-61 minutes') WHERE id = ?").run(l.id);
+  scan(db);
+  assert.ok((await bell()).some((x) => x.type === 'load_wait' && x.text === 'Iltimos Yuklamani qabul qiling'));
+  db.prepare("UPDATE sales_loads SET created_at = datetime('now') WHERE id = ?").run(l.id);
+  await ok(call(app, 'POST', `/api/erp/sales/loads/${l.id}/accept`, TA, {}), 'accept');
+  // "Hammasini o'qidim"
+  await ok(call(app, 'POST', '/api/erp/sales/my/push/read', TA, { ids: [items[0].id] }), 'read');
+  assert.equal((await bell()).find((x) => x.id === items[0].id).read, true);
+  await ok(call(app, 'POST', '/api/erp/sales/my/push/clear', TA, {}), 'clear');
+  assert.equal((await bell()).length, 0);
+  // a kind turned off sends nothing; cash accepted sends "To'lov qabul qilindi"
+  await ok(call(app, 'PUT', '/api/erp/sales/push/types/cash_ok', b, { on: false }), 'off');
+  await ok(act({ kind: 'sale', customerId: shops[1], lines: [{ productId: p[0], qty: 5 }] }), 'sale');
+  await ok(act({ kind: 'payment', customerId: shops[1], payment: { cash: 20000, bank: 10000 } }), 'pay');
+  const h = await ok(call(app, 'POST', '/api/erp/sales/my/cash', TA, { amount: 20000 }), 'hand over');
+  await ok(call(app, 'POST', `/api/erp/sales/handovers/${h.id}/accept`, b, {}), 'cash accepted');
+  const nc = (await ok(call(app, 'GET', '/api/erp/sales/noncash?status=sent', b), 'nc'))[0];
+  await bad(call(app, 'POST', `/api/erp/sales/noncash/${nc.id}/reject`, b, {}), /sababini/);
+  await ok(call(app, 'POST', `/api/erp/sales/noncash/${nc.id}/reject`, b, { reason: 'Pul kelmadi' }), 'rejected');
+  scan(db);
+  assert.deepEqual((await bell()).map((x) => [x.type, x.text]), [['noncash_no', "B: 10 000 so'm onlayn to'lov qabul qilinmadi: Pul kelmadi"]]);
+  await ok(call(app, 'PUT', '/api/erp/sales/push/types/cash_ok', b, { reset: true }), 'back to default');
+  // timed: tomorrow's route at 22:00 (Tashkent), not before
+  await ok(call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: shops[2], deliveryDate: plusDays(today, 1), lines: [{ productId: p[0], qty: 3 }] }), 'tomorrow');
+  const at = (h2) => Date.parse(`${today}T${h2}:00+05:00`);
+  scan(db, at('21:59'));
+  assert.ok(!(await bell()).some((x) => x.type === 'route_tomorrow'));
+  scan(db, at('22:00')); scan(db, at('22:30'));
+  assert.deepEqual((await bell()).filter((x) => x.type === 'route_tomorrow').map((x) => x.text), ["Ertaga 1 ta do'kon uchun rejalashtirilgan tashrif bor. Iltimos do'konlarni va omborni ogohlantiring"]);
+  // the leader's own message to the chosen agents, now
+  await bad(call(app, 'POST', '/api/erp/sales/push/broadcasts', b, { title: 'E\'lon', text: '' }), /Matnni/);
+  const br = await ok(call(app, 'POST', '/api/erp/sales/push/broadcasts', b, { title: "E'lon", text: 'Ertaga yig\'ilish', agents: [a1] }), 'broadcast');
+  assert.equal(br.sent, 1);
+  assert.ok((await bell()).some((x) => x.type === 'news' && x.text === "Ertaga yig'ilish"));
+  // every day at its hour; made after today's hour, it starts tomorrow
+  await ok(call(app, 'POST', '/api/erp/sales/push/broadcasts', b, { title: 'Har kuni', text: 'Kunlik eslatma', agents: [a1], repeat: 'daily', at: '00:00' }), 'daily');
+  scan(db);
+  assert.ok(!(await bell()).some((x) => x.text === 'Kunlik eslatma'));
+  scan(db, Date.parse(`${plusDays(today, 1)}T00:01:00+05:00`));
+  assert.equal((await bell()).filter((x) => x.text === 'Kunlik eslatma').length, 1);
+  // another device: the message goes to the other one, not to the new one
+  db.prepare('INSERT INTO devices (user_id, name) VALUES (?, ?)').run(a1, 'Qurilma 2');
+  const T2 = await login(app, 'ag1', 'pass1234', { device: 'device-new' });
+  assert.ok((await bell()).some((x) => x.type === 'login_other'));
+  assert.ok(!(await bell(T2)).some((x) => x.type === 'login_other'));
+  // the sound: mp3 only
+  await bad(call(app, 'PUT', '/api/erp/sales/push/sound', b, { file: Buffer.from('hello').toString('base64'), name: 'a.mp3' }), /mp3/);
+  const mp3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(200, 1)]);
+  const s = await ok(call(app, 'PUT', '/api/erp/sales/push/sound', b, { file: mp3.toString('base64'), name: 'yaya.mp3' }), 'sound');
+  const sync = await ok(call(app, 'GET', '/api/erp/sales/my/sync', TA), 'sync');
+  assert.deepEqual([sync.push.sound, sync.push.channel], [s.v, `yaya-${s.v}`]);
+  const panel = await ok(call(app, 'GET', '/api/erp/sales/push', b), 'panel');
+  assert.equal(panel.types.find((x) => x.key === 'load_sent').text, 'Yuklama №{raqam} keldi');
+  assert.equal(panel.fcm.on, false);
 });

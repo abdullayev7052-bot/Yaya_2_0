@@ -27,6 +27,8 @@ import {
   saveReceiptSettings, sendLoad,
 } from '../erp/loads.js';
 import { loadToSale } from '../erp/loadtosale.js';
+import { decideNoncash, listNoncash } from '../erp/shopdocs.js';
+import { agentPushList, clearPush, dropPushSound, fcmState, listBroadcasts, pushChannel, pushConfig, pushLog, pushSound, readPush, saveBroadcast, savePushConfig, savePushSound, savePushToken, stopBroadcast } from '../erp/push.js';
 import { PRICE_TARGETS, agentPriceList, agentStdList, deletePriceType, hideRange, listPriceTypes, priceTargetOptions, priceTypeDetail, saveAgentPrices, saveAgentStd, saveShopPrices, shopPriceList, savePriceType } from '../erp/prices.js';
 import { balanceSet, createBalanceSet, listBalanceSets } from '../erp/balances.js';
 import { deleteCashType, listCashTypes, saveCashType } from '../erp/cash.js';
@@ -208,8 +210,16 @@ export default async function salesRoutes(app, { db }) {
   // the agent's phone: my shops, their orders, what can be ordered
   app.get('/my', need('sales.agent'), async (req) => agentBoard(db, req.me.id));
   // the Yaya Agent app: all its screens in one answer; the notices for the phone's notifications
-  app.get('/my/sync', need('sales.agent'), async (req) => agentSync(db, req.me, req.actor));
-  app.get('/my/notices', need('sales.agent'), async (req) => ({ notices: agentNotices(db, req.me.id) }));
+  app.get('/my/sync', need('sales.agent'), async (req) => ({ ...agentSync(db, req.me, req.actor),
+    push: { items: agentPushList(db, req.me.id, req.user?.did), sound: pushSound(db)?.v ?? null, channel: pushChannel(db), fcm: fcmState().on } }));
+  // Push xabarlar: the bell of the app; "Hammasini o'qidim" clears it
+  app.post('/my/push/read', need('sales.agent'), async (req) => readPush(db, req.me.id, req.body?.ids));
+  app.post('/my/push/clear', need('sales.agent'), async (req) => clearPush(db, req.me.id));
+  app.post('/my/push/token', need('sales.agent'), async (req, reply) => run(reply, () => savePushToken(db, req.me.id, req.user?.did, req.body?.token)));
+  app.get('/my/push/sound', need('sales.agent'), async (req, reply) => sendSound(reply));
+  // the light question of the open app; push: the newest message, so a new one asks for the whole state
+  app.get('/my/notices', need('sales.agent'), async (req) => ({ notices: agentNotices(db, req.me.id),
+    push: db.prepare('SELECT MAX(id) m FROM agent_push WHERE agent_id = ?').get(req.me.id).m ?? 0 }));
   // an action the agent removes on the phone before it was seen to arrive
   app.post('/my/ops/void', need('sales.agent'), async (req, reply) => run(reply, () => {
     const r = ops.voidOp(req.me.id, req.body?.id);
@@ -362,6 +372,46 @@ export default async function salesRoutes(app, { db }) {
     const h = decideCash(db, Number(req.params.id), false, req.body?.reason, { actor: req.actor, userId: req.me.id });
     log(req, 'cash.reject', { id: h.id, reason: req.body?.reason });
     return h;
+  }));
+  // Agent → Push xabarlar (the panel): kinds, their words and hours, on / off, the sound, own messages
+  const sendSound = (reply) => {
+    const f = db.prepare("SELECT mime, data FROM files WHERE key = 'push_sound'").get();
+    if (!f) return reply.code(404).send({ error: "Tovush yuklanmagan" });
+    reply.header('Content-Type', f.mime); reply.header('Cache-Control', 'no-cache');
+    return f.data;
+  };
+  app.get('/push', need(...VIEW), async () => ({ types: pushConfig(db), sound: pushSound(db), fcm: fcmState(), broadcasts: listBroadcasts(db),
+    agents: listAgents(db).map((a) => ({ id: a.id, name: a.name })) }));
+  app.put('/push/types/:key', need('sales.manage'), async (req, reply) => run(reply, () => {
+    const t = savePushConfig(db, req.params.key, req.body ?? {});
+    log(req, 'push.type', { key: t.key, on: t.on, at: t.at, minutes: t.minutes, reset: !!req.body?.reset });
+    return t;
+  }));
+  app.get('/push/sound', need(...VIEW), async (req, reply) => sendSound(reply));
+  app.put('/push/sound', { ...need('sales.manage'), bodyLimit: 3 * 1024 * 1024 }, async (req, reply) => run(reply, () => {
+    const s = savePushSound(db, fileOf(req), req.body?.name);
+    log(req, 'push.sound', { name: s.name, bytes: s.size });
+    return s;
+  }));
+  app.delete('/push/sound', need('sales.manage'), async (req) => { log(req, 'push.sound_remove'); return dropPushSound(db); });
+  app.post('/push/broadcasts', need('sales.manage'), async (req, reply) => run(reply, () => {
+    const b = saveBroadcast(db, req.body ?? {}, req.actor);
+    log(req, 'push.broadcast', { id: b.id, title: b.title, agents: b.agents, repeat: b.repeat });
+    return b;
+  }));
+  app.post('/push/broadcasts/:id/stop', need('sales.manage'), async (req) => { log(req, 'push.broadcast_stop', { id: Number(req.params.id) }); return stopBroadcast(db, Number(req.params.id)); });
+  app.get('/push/log', need(...VIEW), async (req) => pushLog(db, { agentId: req.query.agentId }));
+  // shops' card / bank payments taken by agents: the leader accepts them like cash handed over
+  app.get('/noncash', need(...EVENING), async (req) => listNoncash(db, { status: req.query.status, agentId: req.query.agentId, from: req.query.from, to: req.query.to }));
+  app.post('/noncash/:id/accept', need('sales.manage'), async (req, reply) => run(reply, () => {
+    const r = decideNoncash(db, Number(req.params.id), true, null, { actor: req.actor });
+    log(req, 'noncash.accept', { id: r.id, shop: r.shop, sum: r.sum });
+    return r;
+  }));
+  app.post('/noncash/:id/reject', need('sales.manage'), async (req, reply) => run(reply, () => {
+    const r = decideNoncash(db, Number(req.params.id), false, req.body?.reason, { actor: req.actor });
+    log(req, 'noncash.reject', { id: r.id, shop: r.shop, sum: r.sum, reason: req.body?.reason });
+    return r;
   }));
   // the agent's expenses: written by the agent, accepted or rejected by the cashier
   app.get('/my/expenses', need('sales.agent'), async (req) => ({ types: agentExpenseTypes(db), held: heldCash(db, req.me.id),

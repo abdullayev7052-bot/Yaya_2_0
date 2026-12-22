@@ -153,12 +153,12 @@ export function loadSafety(db, id) {
 // Every table is in one of the two lists (a test checks it), so a table added
 // later has to be put in one of them on purpose.
 export const HISTORY_TABLES = [
-  'prod_shift_milk', 'prod_batch_log', 'prod_batch_steps', 'prod_batches', 'neg_links', 'alert_seen', 'alerts', 'cash_entries', 'lot_sources', 'stock_moves', 'pnl_entries', 'party_entries',
+  'shop_noncash', 'agent_push', 'push_broadcasts', 'prod_shift_milk', 'prod_batch_log', 'prod_batch_steps', 'prod_batches', 'neg_links', 'alert_seen', 'alerts', 'cash_entries', 'lot_sources', 'stock_moves', 'pnl_entries', 'party_entries',
   'price_log', 'agent_std_log', 'crate_moves', 'prod_tasks', 'prod_shifts', 'doc_lines', 'lots', 'docs', 'plan_lines', 'plans', 'sales_order_lines', 'sales_orders', 'sales_load_lines', 'sales_loads', 'sales_visits', 'sales_evenings', 'sales_handovers', 'agent_expenses', 'agent_profit_takes', 'agent_ops',
   'shift_accepts', 'collections', 'shifts', 'deleted_shifts', 'payments', 'adjustments', 'applied_ops', 'events',
 ];
 export const KEEP_TABLES = [
-  'roles', 'users', 'devices', 'settings', 'files', 'audit_log', 'backups',
+  'roles', 'users', 'devices', 'push_tokens', 'settings', 'files', 'audit_log', 'backups',
   'suppliers', 'supplier_products', 'employee_suppliers', 'employee_hidden_suppliers', 'tg_households',
   'products', 'units', 'warehouses', 'warehouse_keepers', 'warehouse_types', 'product_stages', 'stock_reasons', 'wage_types',
   'recipes', 'recipe_lines', 'recipe_alts', 'recipe_outputs', 'recipe_rates', 'recipe_limits',

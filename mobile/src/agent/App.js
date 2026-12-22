@@ -6,12 +6,12 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as api from '../api';
 import Login from '../screens/Login';
-import { C, s } from '../ui';
-import { start, useAgent } from './core';
+import { C, isDark, s, setTheme } from '../ui';
+import { pushRead, start, useAgent } from './core';
 import { Order, Pay, Return, Sale, VisitOrder, VisitPay, VisitReturn, VisitSale } from './forms';
-import { Hidden, Host, Icon, Nav, Tx } from './kit';
+import { Hidden, Host, Icon, Nav, Tx, ask } from './kit';
 import { Car, Home, Kassa, Load, Me, Route, Shop, Shops, Trade, Visit, ordered } from './main';
-import { Back, Cash, Profit, Detail, Expense, History, MapPick, MyPrices, MyStatement, Info, ProductOrder, Settings, ShopInfo, ShopNew, ShopPrices, ShopStatement, Sync } from './more';
+import { Inbox, Back, Cash, Profit, Detail, Expense, History, MapPick, MyPrices, MyStatement, Info, ProductOrder, Settings, ShopInfo, ShopNew, ShopPrices, ShopStatement, Sync } from './more';
 import { Report } from './report';
 import { startNotify } from './notify';
 import { onSettings, settings } from './t';
@@ -19,7 +19,7 @@ import { onSettings, settings } from './t';
 const TABS = [['home', 'Asosiy', 'home'], ['route', 'Marshrut', 'route'], ['shops', "Do'konlar", 'building-store'], ['trade', 'Savdo', 'shopping-cart'], ['kassa', 'Kassa', 'wallet'], ['me', 'Profil', 'user-circle']];
 const SCREENS = { home: Home, route: Route, shops: Shops, trade: Trade, kassa: Kassa, me: Me, visit: Visit, visitSale: VisitSale, visitReturn: VisitReturn, visitOrder: VisitOrder, visitPay: VisitPay, sale: Sale, return: Return, order: Order, pay: Pay,
   shop: Shop, car: Car, load: Load, report: Report, history: History, detail: Detail, shopPrices: ShopPrices, prices: MyPrices, statement: MyStatement, shopStatement: ShopStatement, cash: Cash, profit: Profit, expense: Expense, back: Back,
-  shopNew: ShopNew, shopInfo: ShopInfo, map: MapPick, settings: Settings, prodOrder: ProductOrder, info: Info, sync: Sync };
+  shopNew: ShopNew, shopInfo: ShopInfo, map: MapPick, settings: Settings, prodOrder: ProductOrder, info: Info, sync: Sync, inbox: Inbox };
 const isTab = (n) => TABS.some((x) => x[0] === n);
 
 class Guard extends Component {
@@ -50,6 +50,24 @@ function Main() {
   const replace = useCallback((n, p) => setStack((x) => [...x.slice(0, -1), make(n, p)]), []);
   useEffect(() => { start(); let off = null; startNotify((n) => setStack((x) => [x[0], make(n)])).then((f) => { off = f; }); return () => off?.(); }, []);
   const top = stack[stack.length - 1];
+  // a new message pops up first: on entry, and later on a main section (never over a form being filled)
+  const popped = useRef(new Set());
+  const fresh = st.unread.filter((x) => !popped.current.has(x.id));
+  useEffect(() => {
+    if (!fresh.length || !isTab(top.n)) return;
+    const list = fresh.slice(0, 5); list.forEach((x) => popped.current.add(x.id));
+    const one = list.length === 1 ? list[0] : null;
+    const goTo = (g) => (g ? setStack((x) => [x[0], make(g)]) : null);
+    ask({
+      title: one ? one.title : `Yangi xabarlar (${fresh.length})`,
+      text: one ? one.text : list.map((x) => `• ${x.title}: ${x.text}`).join('\n\n'),
+      opts: [
+        ...(one?.go ? [{ t: 'Ochish', kind: 'main', fn: () => { pushRead([one.id]); goTo(one.go); } }] : []),
+        ...(!one ? [{ t: "Barcha xabarlar", kind: 'main', fn: () => goTo('inbox') }] : []),
+        { t: 'Tushunarli', kind: one?.go ? 'ghost' : !one ? 'ghost' : 'main', fn: () => pushRead(list.map((x) => x.id)) },
+      ],
+    });
+  }, [fresh.map((x) => x.id).join(), top.n]);
   const first = ordered(TABS, settings().nav)[0][0];
   const nav = useMemo(() => ({ go, back, tab, replace, name: top.n, canBack: stack.length > 1 || top.n !== first }), [go, back, tab, replace, top.n, stack.length, first]);
   // the screens under the top one stay as they are: what was typed there is not lost
@@ -102,12 +120,19 @@ function Root() {
   return <Main key={session.user.id} />;
 }
 
+// night mode is the agent's own setting (Sozlama): the colours in C change in place and every screen draws again
+const theme = () => { const d = !!settings().dark; if (d !== isDark()) setTheme(d ? 'dark' : 'light'); return d; };
 export default function App() {
+  const [, tick] = useState(0);
   useEffect(() => { if (Platform.OS === 'web') document.title = 'Yaya Agent'; }, []);
+  useEffect(() => onSettings(() => tick((x) => x + 1)), []);
+  useEffect(() => api.onSession(() => tick((x) => x + 1)), []);
+  const dark = theme();
+  useEffect(() => { if (Platform.OS === 'web') { document.body.style.backgroundColor = C.bg; document.documentElement.style.colorScheme = dark ? 'dark' : 'light'; } }, [dark]);
   return (
     <SafeAreaProvider>
       <SafeAreaView style={s.screen} edges={['top', 'bottom']}>
-        <StatusBar style="dark" />
+        <StatusBar style={dark ? 'light' : 'dark'} />
         <Guard><Root /></Guard>
       </SafeAreaView>
     </SafeAreaProvider>

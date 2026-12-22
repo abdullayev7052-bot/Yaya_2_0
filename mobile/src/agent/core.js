@@ -92,15 +92,17 @@ export function flat(rows) {
 const shopOf = (st, id) => st.shops.find((s) => s.id === id || (s.id === realId(id)));
 const nameLines = (st, lines) => (lines ?? []).filter((l) => l.qty > 0).map((l) => ({
   product_id: l.productId, product: st.product[l.productId]?.name ?? '', unit: st.product[l.productId]?.unit ?? 'dona', qty: l.qty, price: l.price, sum: l.price == null ? null : r2(l.qty * l.price) }));
-const payOf = (p) => ({ cash: Number(p?.cash) || 0, card: Number(p?.card) || 0, bank: Number(p?.bank) || 0 });
+// done: the card / bank part is accepted by the leader (2026-12-22); until then it changes no debt
+const payOf = (p, done = false) => ({ cash: Number(p?.cash) || 0, card: Number(p?.card) || 0, bank: Number(p?.bank) || 0, done });
 const paySum = (p) => r2(p.cash + p.card + p.bank);
 
 // one sale / return / payment into (k = 1) or out of (k = −1) every account it changes
 function book(st, shop, kind, d, k = 1) {
   if (kind === 'payment') {
-    if (shop) shop.balance = r2(shop.balance - k * paySum(d.payment));
+    const nc = d.payment.done ? d.payment.card + d.payment.bank : 0;
+    if (shop) shop.balance = r2(shop.balance - k * (d.payment.cash + nc));
     st.cash = r2(st.cash + k * d.payment.cash);
-    st.owe = r2(st.owe - k * (d.payment.card + d.payment.bank));
+    st.owe = r2(st.owe - k * nc);
     return;
   }
   const sum = sumOf(d.lines); const cost = d.lines.reduce((a, l) => a + l.qty * (st.price1[l.product_id] ?? 0), 0);
@@ -117,7 +119,7 @@ const keep = (st, o, k) => { if (o.status === 'loaded') for (const l of o.lines)
 const cancelled = (st, key) => { const i = st.history.findIndex((x) => x.key === key); if (i >= 0) st.history[i] = { ...st.history[i], status: 'cancelled', block: 'Bekor qilingan' }; };
 function unbook(st, d) {
   if (st.history.find((x) => x.key === `d${d.id}`)?.status === 'cancelled') return;
-  book(st, shopOf(st, d.customer_id), d.kind, { day: d.day, payment: payOf(d.payment), lines: d.lines ?? [] }, -1);
+  book(st, shopOf(st, d.customer_id), d.kind, { day: d.day, payment: payOf(d.payment, !d.payment?.wait), lines: d.lines ?? [] }, -1);
   cancelled(st, `d${d.id}`);
 }
 function putOrder(st, shop, o, item) {
@@ -243,6 +245,10 @@ export function state() {
   const st = build(queue);
   st.queue = queue; st.unsent = queue.filter((x) => x.st !== 'ok'); st.bad = queue.some((x) => x.st === 'err');
   st.drafts = get('drafts', {}); st.net = { ...net };
+  // the push messages of the bell: what the phone read or cleared shows at once, also before it is sent
+  const ack = get('pushAck', { read: [], clear: 0 }); const rd = new Set(ack.read);
+  st.push = (st.snap?.push?.items ?? []).filter((x) => x.id > ack.clear).map((x) => (rd.has(x.id) ? { ...x, read: true } : x));
+  st.unread = st.push.filter((x) => !x.read);
   const by = new Map(st.shops.map((s) => [s.id, s]));
   st.shop = (id) => by.get(id) ?? by.get(realId(id)) ?? null;
   memo = st; memoOf = uid();
@@ -313,6 +319,22 @@ async function send(o) {
   return api.request(o.method, S + o.path.replace(':shop', sid), body, { timeoutMs: 25000, headers: { 'X-Op-Id': o.id } });
 }
 
+// read / "Hammasini o'qidim": kept on the phone and sent with the next sync
+export function pushRead(ids) {
+  const a = get('pushAck', { read: [], clear: 0 });
+  put('pushAck', { ...a, read: [...new Set([...a.read, ...ids])].slice(-300) }); changed(); sync({ refresh: false });
+}
+export function pushClear() {
+  const a = get('pushAck', { read: [], clear: 0 }); const top = Math.max(a.clear, ...state().push.map((x) => x.id));
+  put('pushAck', { ...a, clear: top, clearSent: false }); changed(); sync({ refresh: false });
+}
+async function sendAck() {
+  const a = get('pushAck', null); if (!a) return;
+  const todo = a.read.filter((id) => !(a.sent ?? []).includes(id));
+  if (todo.length) { await api.request('POST', `${S}/my/push/read`, { ids: todo }, { timeoutMs: 15000 }); put('pushAck', { ...get('pushAck', a), sent: [...(a.sent ?? []), ...todo].slice(-300) }); }
+  if (a.clear && !a.clearSent) { await api.request('POST', `${S}/my/push/clear`, {}, { timeoutMs: 15000 }); put('pushAck', { ...get('pushAck', a), clearSent: true }); }
+}
+
 const noticeSubs = new Set();
 export const onNotices = (fn) => { noticeSubs.add(fn); return () => noticeSubs.delete(fn); };
 let running = null; let again = false;
@@ -343,6 +365,7 @@ export function sync({ refresh = true } = {}) {
           else patchItem(o.id, { st: 'err', err: e.message });
         }
       }
+      try { await sendAck(); } catch (e) { if (e.offline) throw e; }
       if (!refresh && !getQueue().some((x) => x.st === 'ok' && !x.settled)) return;
       const snap = await api.request('GET', `${S}/my/sync`, null, { timeoutMs: 30000 });
       if (!same() || !snap?.board) return;
@@ -351,7 +374,7 @@ export function sync({ refresh = true } = {}) {
       const old = new Date(Date.now() - 2 * 864e5).toISOString();
       putQueue(getQueue().map((x) => (x.st === 'ok' && !x.settled ? { ...x, settled: true } : x)).filter((x) => x.st !== 'ok' || x.okAt > old));
       setNet({ online: true, error: null });
-      noticeSubs.forEach((f) => f(snap.notices ?? []));
+      noticeSubs.forEach((f) => f(snap));
     } catch (e) {
       setNet(e.offline ? { online: false } : { error: e.message });
     }
@@ -364,8 +387,8 @@ export async function poll() {
   if (!api.getSession()) return;
   if (!net.online || getQueue().some((x) => ['wait', 'send'].includes(x.st) && !heldBy(getQueue(), x))) { sync(); return; }
   try {
-    const { notices } = await api.request('GET', `${S}/my/notices`, null, { timeoutMs: 15000 });
-    const k = notices.map((x) => x.id).join();
+    const { notices, push } = await api.request('GET', `${S}/my/notices`, null, { timeoutMs: 15000 });
+    const k = `${notices.map((x) => x.id).join()}|${push ?? ''}`;
     if (k !== lastNotice) { lastNotice = k; sync(); }
   } catch (e) { if (e.offline) setNet({ online: false }); }
 }

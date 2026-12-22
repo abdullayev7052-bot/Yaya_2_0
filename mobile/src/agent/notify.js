@@ -1,30 +1,62 @@
-// Notifications with no Google push: the phone itself asks the server for the news — every half
-// a minute while the app is open, and about every 15 minutes in the background (Android's own
-// WorkManager decides the moment, and may put it off to save the battery). The same background
-// moment sends the actions that wait for the internet.
+// Notifications. With Firebase (FCM) connected on the server, Google brings each push message at
+// once, even to a closed app. Without it (or when Google did not take it) the phone itself asks the
+// server for the news — every half a minute while the app is open, and about every 15 minutes in
+// the background (Android's WorkManager decides the moment) — and shows what came. The same
+// background moment sends the actions that wait for the internet.
+// The sound is the one the leader chose in the panel (Agent → Push xabarlar): downloaded once into
+// its own notification channel by modules/yaya-sound (a channel's sound never changes).
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
-import { getSession } from '../api';
+import { requireOptionalNativeModule } from 'expo-modules-core';
+import { getServerUrl, getSession, request } from '../api';
 import { get, onNotices, put, sync } from './core';
 import { t } from './t';
 
 const TASK = 'yaya-agent-news';
+const Sound = requireOptionalNativeModule('YayaSound');
 Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }) });
 
-// each notice once; on the first sign-in only what still waits for an answer
-async function show(list) {
+// the channel of the chosen sound; the ordinary one ('news') until it is downloaded
+async function channelOf(push) {
+  const ch = push?.channel;
+  if (Platform.OS !== 'android' || !ch || ch === 'news' || !Sound) return 'news';
+  try {
+    if (Sound.has(ch)) return ch;
+    await Sound.install(ch, 'Yaya Agent', `${getServerUrl()}/api/erp/sales/my/push/sound`, `Bearer ${getSession()?.token ?? ''}`);
+    return ch;
+  } catch { return 'news'; }
+}
+// the phone's Google address, so the server can send to it (only when the server has Firebase)
+async function register(push) {
+  if (Platform.OS !== 'android' || !push?.fcm) return;
+  try {
+    const { data } = await Notifications.getDevicePushTokenAsync();
+    if (!data || get('fcmToken', null) === data) return;
+    await request('POST', '/api/erp/sales/my/push/token', { token: data }, { timeoutMs: 15000 });
+    put('fcmToken', data);
+  } catch { /* no Google services in this build or on this phone: the phone asks the server itself */ }
+}
+
+// each message once; on the first sign-in only the fresh unread ones (old app answer: notices)
+async function show(snap) {
   if (!getSession()) return;
+  const push = snap?.push ?? null;
+  const ch = await channelOf(push);
+  register(push);
   const seen = get('seen', null);
-  const fresh = list.filter((n) => (seen ? !seen.includes(n.id) : n.go === 'load'));
-  put('seen', [...list.map((n) => n.id), ...(seen ?? [])].filter((x, i, a) => a.indexOf(x) === i).slice(0, 200));
-  for (const n of fresh.slice(0, 5).reverse()) {
-    try { await Notifications.scheduleNotificationAsync({ identifier: n.id, content: { title: t(n.title), body: t(n.text), data: { go: n.go }, sound: true }, trigger: Platform.OS === 'android' ? { channelId: 'news' } : null }); } catch { /* not allowed */ }
+  const list = push ? push.items.filter((n) => !n.read).map((n) => ({ ...n, id: `p${n.id}` })) : (snap?.notices ?? []);
+  const day = Date.now() - 864e5;
+  const fresh = list.filter((n) => (seen ? !seen.includes(n.id) : push ? Date.parse(n.at) > day : n.go === 'load'));
+  put('seen', [...list.map((n) => n.id), ...(seen ?? [])].filter((x, i, a) => a.indexOf(x) === i).slice(0, 300));
+  // what Google already brought is not shown twice
+  for (const n of fresh.filter((x) => !(x.fcm && get('fcmToken', null))).slice(0, 5).reverse()) {
+    try { await Notifications.scheduleNotificationAsync({ identifier: n.id, content: { title: t(n.title), body: t(n.text), data: { go: n.go }, sound: true }, trigger: Platform.OS === 'android' ? { channelId: ch } : null }); } catch { /* not allowed */ }
   }
 }
 let shown = Promise.resolve();
-onNotices((list) => { shown = shown.then(() => show(list)).catch(() => {}); });
+onNotices((snap) => { shown = shown.then(() => show(snap)).catch(() => {}); });
 
 TaskManager.defineTask(TASK, async () => {
   try { await sync(); await shown; return BackgroundTask.BackgroundTaskResult.Success; } catch { return BackgroundTask.BackgroundTaskResult.Failed; }

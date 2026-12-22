@@ -25,8 +25,15 @@ export function Home() {
   const waiting = st.loads.filter((l) => l.status === 'sent').length;
   if (!st.hasData) return <Screen title="Asosiy" back={false}><Empty icon="cloud-upload" text={st.net.online ? (st.net.error ?? "Ma'lumotlar yuklanmoqda…") : "Internet yo'q. Birinchi marta ochilganda internet kerak."} /></Screen>;
   const go = (k) => (TABS.includes(k) ? nav.tab(k) : nav.go(k));
+  const bell = (
+    <Pressable onPress={() => nav.go('inbox')} accessibilityLabel="Xabarlar" style={(p) => [{ width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.accentSoft }, p.pressed && { opacity: 0.6 }]}>
+      <Icon n="bell" color={C.accent} />
+      {st.unread.length ? <View style={{ position: 'absolute', top: 3, right: 3, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: C.err, alignItems: 'center', justifyContent: 'center' }}>
+        <Tx size={11} bold="800" color="#fff" grow={0}>{st.unread.length > 99 ? '99+' : st.unread.length}</Tx></View> : null}
+    </Pressable>
+  );
   return (
-    <Screen title="Asosiy" back={false}>
+    <Screen title="Asosiy" back={false} right={bell}>
       {waiting ? <Warn icon="truck-delivery" text="Ombordan yangi yuklama keldi" onPress={() => nav.go('load')} /> : null}
       <Grid>
         <Figure label="Savdo, bugun" value={som(st.sale)} onPress={() => nav.go('report')} />

@@ -5,8 +5,8 @@ import * as store from '../db';
 import { getSession } from '../api';
 
 const key = () => `ag:${getSession()?.user?.id ?? 0}:set`;
-// view: how the products look while writing a sale / return / order; prod: the agent's own order of them
-const DEF = { cyr: false, size: 0, nav: null, tiles: null, view: 'row', prod: null };
+// view: how the products look while writing a sale / return / order; prod: the agent's own order of them; dark: night mode
+const DEF = { cyr: false, size: 0, nav: null, tiles: null, view: 'row', prod: null, dark: false };
 let cache = null; let cacheKey = null;
 export const settings = () => { const k = key(); if (!cache || cacheKey !== k) { cache = { ...DEF, ...store.getKv(k, {}) }; cacheKey = k; } return cache; };
 const subs = new Set();

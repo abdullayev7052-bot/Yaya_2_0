@@ -196,6 +196,15 @@ o'rnatilgan balans) — panel → Kontragentlar bilan bir xil son (`agentOverall
 ### Hisobotlar (2026-12-19)
 `GET /my/dash?from&to&prevFrom&prevTo&shopId&productId` (`server/src/erp/agentdash.js`): `total` / `prev`, `growth` (bugun, hafta, oy va oldingisining xuddi shuncha kuni), `days` (kamida 7 kun), `shops`, `products`, `cells` (do'kon × mahsulot). Faqat agentning o'zi; tannarx chiqmaydi. `GET /my/profit` eski ilovalar uchun qoladi.
 
+### Push xabarlar (2026-12-22)
+- Asosiy ekran o'ng tepasida qo'ng'iroqcha (o'qilmaganlar soni). Xabar telefonga bildirishnoma bo'lib keladi, ilova ochilganda avval qalqib chiqadi va qo'ng'iroqchada saqlanadi; ko'rilsa o'qilgan, "Hammasini o'qidim" ro'yxatni tozalaydi.
+- Admin panel → Agent → **Push xabarlar**: har bir tur (qachon yuboriladi, sarlavha, matn `{raqam}` kabi belgilar bilan, soat / daqiqa, yoqish / o'chirish); bildirishnoma tovushi (mp3, 1 MB gacha); barcha yoki tanlangan agentlarga e'lon (hozir, belgilangan vaqtda yoki har kuni); yuborilganlar va o'qilganmi. Bularning hammasi ilovani qayta yig'masdan ishlaydi.
+- Turlari: yuklama jo'natildi; yuklama 1 soatda qabul qilinmadi; qaytarish / to'lov / xarajat / onlayn to'lov qabul qilindi (va rad etildi); boshqa qurilmadan kirish; ertangi tashrif (22:00); bugungi buyurtmalar tasdiqlandi; yuklama yo'q (11:00); mashinada qaytarilmagan mahsulot (23:00).
+- Yetkazish: Firebase ulangan bo'lsa darhol (docs/FIREBASE.md), aks holda telefon o'zi so'raydi (ochiq — 30 soniya, yopiq — ~15 daqiqa). Tovush Android kanaliga yuklanadi (mobile/modules/yaya-sound).
+
+### Do'kondan karta / bank to'lovi (2026-12-22)
+- To'g'ridan-to'g'ri qabul qilinmaydi: rahbar Kunlik yopilish sahifasidagi "Naqdsiz to'lovlar — tasdiq kutmoqda" ro'yxatida pul tushganini tekshirib **Qabul qiladi** (shunda do'kon qarzidan va agent qarzidan ayiriladi, asosiy kassaga tushadi) yoki sabab bilan **Rad etadi** (qarz o'zgarmaydi, agentga sababi bilan xabar boradi).
+
 ### Ilova sozlamalari (2026-12-19)
 Telefonda saqlanadi: `view` (row, compact, step, grid) va `prod` (mahsulotlar tartibi) — `mobile/src/agent/t.js`. Logotip fayllari: `mobile/assets/agent-logo.png`, `agent-icon.png`, `agent-foreground.png`.
 

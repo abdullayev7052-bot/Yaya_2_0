@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { audit, ensureDeviceSlots } from './db/index.js';
 import { createLoginGuard } from './ratelimit.js';
 import { permsOf } from './permissions.js';
+import { dropPushTokens, pushOnLogin } from './erp/push.js';
 
 // One sign-in for everybody. Who you are (and so what you see) is decided by
 // the account, not by a "collector/manager" switch on the login screen.
@@ -145,6 +146,7 @@ export default async function authRoutes(app, { db }) {
     }
     guard.reset(key);
     audit(db, `user:${u.login}`, 'auth.login', { client, device: label });
+    pushOnLogin(db, u, deviceId, label);
     const token = app.jwt.sign({ uid: u.id, did: deviceId, aud: client }, { expiresIn: client === 'panel' ? PANEL_TOKEN_TTL : APP_TOKEN_TTL });
     return { token, user: publicUser(u) };
   });
@@ -162,6 +164,7 @@ export default async function authRoutes(app, { db }) {
         audit(db, req.actor, 'device.logout', { slot: slot.name });
       }
     }
+    if (did) dropPushTokens(db, req.me.id, did);
     return { ok: true };
   });
 

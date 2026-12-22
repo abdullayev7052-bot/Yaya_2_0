@@ -1,0 +1,6 @@
+{
+  "name": "yaya-sound",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Yaya Agent: the notification sound chosen in the panel (Agent → Push xabarlar) becomes the sound of an Android notification channel"
+}

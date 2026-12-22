@@ -2,6 +2,14 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Push xabarlar va naqdsiz to'lov tasdig'i, 2026-12-22
+- **Admin panel → Agent → Push xabarlar**: 11 ta xabar turi (yuklama jo'natildi / 1 soatda qabul qilinmadi, qaytarish / to'lov / xarajat / onlayn to'lov qabul qilindi, boshqa qurilmadan kirish, ertangi tashrif 22:00 da, bugungi buyurtmalar tasdiqlandi, 11:00 gacha yuklama yo'q, 23:00 da mashinada qaytarilmagan mahsulot) va avvalgi rad etish xabarlari: har birining sababi, sarlavhasi, matni, soati, yoqish / o'chirish. Bildirishnoma tovushi (mp3). Barcha yoki tanlangan agentlarga e'lon: hozir, belgilangan vaqtda yoki har kuni. Yuborilganlar ro'yxati (o'qilganmi). Hammasi ilovani qayta yig'masdan o'zgaradi.
+- **Yaya Agent**: Asosiy ekranda qo'ng'iroqcha va Xabarlar oynasi ("Hammasini o'qidim"); yangi xabar ilova ochilganda avval qalqib chiqadi; bildirishnoma paneldagi tovush bilan; Firebase ulansa xabar ilova yopiq bo'lsa ham darhol keladi (docs/FIREBASE.md). Bular yangi APK (1.0.3) bilan.
+- **Do'kondan karta / bank to'lovi** endi rahbar tasdig'ini kutadi (Kunlik yopilish → Naqdsiz to'lovlar): qabul qilingach do'kon va agent qarzidan ayiriladi, rad etilsa sababi agentga boradi. Ilovada to'lov tafsilotida "tasdiq kutmoqda" / "qabul qilinmadi" ko'rinadi.
+
+## Yaya Agent: tungi rejim, 2026-12-22
+- Sozlama → "Tungi rejim": Kunduzgi / Tungi. Har bir agent o'zi tanlaydi, telefonda saqlanadi, "Standart holatga qaytarish" kunduzgiga qaytaradi. Ranglar Yaya 2.0 ning tungi rejimidagidek. Telefonlarga Yaya Agent 1.0.3 (4) bilan keladi.
+
 ## Quyish / Qadoqlash: ombordan olingan yarim tayyor bosqichni manfiyga tushirmaydi, 2026-12-21
 - Texnologdan o'tmaydigan yarim tayyor mahsulot (Do'lta KG, Mayizli tvorog KG...) quyilsa yoki qadoqlansa, umumiy qoldiqdan ayiriladi; yetmasa minus ham umumiy qoldiqda "Yarim tayyor" bo'lib ko'rinadi, bosqichda emas.
 - Bosqichlarda turgan eski minuslar server yonganda umumiy qoldiqqa ko'chadi: miqdor, tannarx va Foyda-zarar o'zgarmaydi, qoldiqda bor mahsulot bilan minus yopishadi.

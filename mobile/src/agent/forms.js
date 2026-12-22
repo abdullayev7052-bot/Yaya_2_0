@@ -2,6 +2,7 @@
 // (sent as one action). Builder screens 12–15 and 16–19.
 import { useMemo, useState } from 'react';
 import { View } from 'react-native';
+import { C } from '../ui';
 import { draftKey, enqueue, newId, nextOrderOf, openVisits, priceOf, r2, saleMax, saveDraft, sumOf, useAgent } from './core';
 import { Btn, Chips, DayBar, Field, Figure, Grid, Icon, Muted, ProductInput, Row, Screen, Search, ShopPhoto, Title, Total, Warn, alertBox, choose, toast, useNav } from './kit';
 import { addDays, byMine, dayName, dm, found, num, raw, settings, som, unitOf } from './t';
@@ -18,11 +19,11 @@ const count = (q) => Object.values(q).reduce((a, n) => a + (Number(n) || 0), 0);
 export const draftOf = (st, shopId, day) => st.drafts[draftKey(shopId, day)] ?? {};
 
 export function pickShop(st, fn, { title = "Do'konni tanlang", only = () => true } = {}) {
-  choose({ title, items: st.shops.filter(only).sort((a, b) => a.name.localeCompare(b.name)).map((s) => ({ key: s.id, label: s.name, sub: raw(s.address ?? s.region ?? ''), right: s.balance ? som(s.balance) : null, rightColor: s.balance > 0 ? '#B42318' : '#0F7B4F', left: <ShopPhoto shop={s} size={40} /> })), fn, empty: "Do'kon yo'q" });
+  choose({ title, items: st.shops.filter(only).sort((a, b) => a.name.localeCompare(b.name)).map((s) => ({ key: s.id, label: s.name, sub: raw(s.address ?? s.region ?? ''), right: s.balance ? som(s.balance) : null, rightColor: s.balance > 0 ? C.err : '#0F7B4F', left: <ShopPhoto shop={s} size={40} /> })), fn, empty: "Do'kon yo'q" });
 }
 function ShopRow({ shop, onPick }) {
   const st = useAgent();
-  return <Row left={<ShopPhoto shop={shop} size={40} />} label={shop ? raw(shop.name) : "Do'konni tanlang"} sub={shop ? raw(shop.address ?? shop.region ?? '') : null} right={shop?.balance ? som(shop.balance) : null} rightColor={shop?.balance > 0 ? '#B42318' : '#0F7B4F'} onPress={() => pickShop(st, onPick)} />;
+  return <Row left={<ShopPhoto shop={shop} size={40} />} label={shop ? raw(shop.name) : "Do'konni tanlang"} sub={shop ? raw(shop.address ?? shop.region ?? '') : null} right={shop?.balance ? som(shop.balance) : null} rightColor={shop?.balance > 0 ? C.err : '#0F7B4F'} onPress={() => pickShop(st, onPick)} />;
 }
 
 // ---------------------------------------------------------------- sale
@@ -219,7 +220,7 @@ const WAY = [['cash', 'Naqd', 'cash'], ['card', 'Karta', 'credit-card'], ['bank'
 function PayFields({ way, setWay, sum, setSum, note, setNote, fills }) {
   return <>
     <Chips options={WAY.map(([k, l]) => [k, l])} value={way} onChange={setWay} />
-    <Muted>{way === 'cash' ? 'Naqd pul sizning kassangizga tushadi.' : "Pul to'g'ridan-to'g'ri kompaniyaga o'tadi va kompaniyaga qarzingizni kamaytiradi."}</Muted>
+    <Muted>{way === 'cash' ? 'Naqd pul sizning kassangizga tushadi.' : "Pul to'g'ridan-to'g'ri kompaniyaga o'tadi. Rahbar pul tushganini tekshirib tasdiqlagach, do'kon qarzidan va sizning kompaniyaga qarzingizdan ayiriladi."}</Muted>
     <Field label="Summani yozing" icon={WAY.find((w) => w[0] === way)[2]} fmt="sum" value={sum} onChange={setSum} />
     <Field label="Izoh (majburiy emas)" icon="message" value={note} onChange={setNote} />
     {fills.filter(([, v]) => v > 0).map(([l, v]) => <Btn key={l} kind="ghost" label={`${l}: ${som(v)}`} onPress={() => setSum(Math.round(v))} />)}
@@ -234,7 +235,7 @@ export function VisitPay({ shopId, day }) {
   const save = () => { saveDraft(draftKey(shopId, day), { pay: sum > 0 ? { [way]: sum, note: note.trim() } : null, payDone: true }); toast(sum > 0 ? "To'lov yozildi" : "To'lov yo'q deb yozildi"); nav.back(); };
   return (
     <Screen title="To'lov" foot={<Btn label="Saqlash" icon="check" onPress={save} />}>
-      <Grid><Figure label="Do'kon qarzi" value={som(debt)} color={debt > 0 ? '#B42318' : undefined} /><Figure label="Bugungi sotuv" value={som(sale)} /></Grid>
+      <Grid><Figure label="Do'kon qarzi" value={som(debt)} color={debt > 0 ? C.err : undefined} /><Figure label="Bugungi sotuv" value={som(sale)} /></Grid>
       <PayFields {...{ way, setWay, sum, setSum, note, setNote }} fills={[['Butun qarz', debt], ['Bugungi sotuv', sale]]} />
     </Screen>
   );
@@ -252,7 +253,7 @@ export function Pay({ shopId }) {
   return (
     <Screen title="To'lov" foot={<Btn label="To'lovni olish" icon="check" onPress={save} />}>
       <ShopRow shop={shop} onPick={setSid} />
-      {shop ? <Figure wide label="Do'kon qarzi" value={som(shop.balance)} color={shop.balance > 0 ? '#B42318' : undefined} /> : null}
+      {shop ? <Figure wide label="Do'kon qarzi" value={som(shop.balance)} color={shop.balance > 0 ? C.err : undefined} /> : null}
       <PayFields {...{ way, setWay, sum, setSum, note, setNote }} fills={[['Butun qarz', shop?.balance ?? 0]]} />
     </Screen>
   );

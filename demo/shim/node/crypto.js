@@ -6,5 +6,5 @@ export const randomUUID = () => { const h = fill(16); h[6] = (h[6] & 15) | 64; h
 export const randomInt = (a, b) => { if (b === undefined) { b = a; a = 0; } return a + Math.floor(Math.random() * (b - a)); };
 export const createHash = () => { let t = ''; return { update(x) { t += x; return this; }, digest: () => { let a = 5381; let b = 52711; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = (a * 33) ^ c; b = (b * 33) ^ c; } return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0'); } }; };
 const no = () => { throw new Error("Namunada zaxira nusxa ishlamaydi"); };
-export const createCipheriv = no; export const createDecipheriv = no; export const scryptSync = no;
+export const createCipheriv = no; export const createSign = no; export const createDecipheriv = no; export const scryptSync = no;
 export default { randomBytes, randomUUID, randomInt, createHash };

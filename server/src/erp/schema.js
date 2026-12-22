@@ -727,6 +727,61 @@ CREATE TABLE IF NOT EXISTS agent_expenses (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_agent_expenses ON agent_expenses(agent_id, day);
+-- A shop's card / bank payment taken by an agent (2026-12-22): waits for the leader like cash
+-- handed over. Until accepted it is off the shop's debt and the main cashbox; accepted, it is
+-- booked at the payment's moment (shopdocs.js decideNoncash).
+CREATE TABLE IF NOT EXISTS shop_noncash (
+  id INTEGER PRIMARY KEY,
+  doc_id INTEGER NOT NULL UNIQUE REFERENCES docs(id),
+  agent_id INTEGER NOT NULL REFERENCES users(id),
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  card REAL NOT NULL DEFAULT 0,
+  bank REAL NOT NULL DEFAULT 0,
+  at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'sent',
+  reject_reason TEXT,
+  decided_by TEXT,
+  decided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_shop_noncash ON shop_noncash(status, agent_id);
+-- Push xabarlar (push.js): one row a message to one agent; ref = once only
+CREATE TABLE IF NOT EXISTS agent_push (
+  id INTEGER PRIMARY KEY,
+  agent_id INTEGER NOT NULL REFERENCES users(id),
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  text TEXT NOT NULL,
+  go TEXT,
+  ref TEXT NOT NULL,
+  skip_device TEXT,
+  at TEXT NOT NULL,
+  read_at TEXT,
+  cleared_at TEXT,
+  fcm_at TEXT,
+  UNIQUE (agent_id, ref)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_push ON agent_push(agent_id, cleared_at);
+CREATE TABLE IF NOT EXISTS push_broadcasts (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL,
+  text TEXT NOT NULL,
+  agents TEXT,
+  repeat TEXT NOT NULL DEFAULT 'once',
+  at TEXT,
+  send_at TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  sent INTEGER NOT NULL DEFAULT 0,
+  sent_at TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS push_tokens (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  device_id TEXT,
+  updated_at TEXT NOT NULL
+);
 -- "Foydani olish" (agentexp.js): the agent's own profit taken out of their own cashbox.
 CREATE TABLE IF NOT EXISTS agent_profit_takes (
   id INTEGER PRIMARY KEY,
