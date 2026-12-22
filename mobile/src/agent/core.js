@@ -72,6 +72,7 @@ function base(snap) {
     price1log: snap?.price1log ?? [],
     shops: (b?.shops ?? []).map((s) => ({ ...s, prices: { ...s.prices }, orders: [...(late[s.id] ?? []), ...s.orders.map((o) => ({ ...o }))] })),
     cancelled: (b?.cancelled ?? []).map((o) => ({ ...o })),
+    stops: { reasons: snap?.stops?.reasons ?? [], rows: [...(snap?.stops?.rows ?? [])] },
     inv: { types: snap?.inv?.types ?? [], rows: (snap?.inv?.rows ?? []).map((r) => ({ ...r })) },
     wo: { reasons: snap?.wo?.reasons ?? [], crate_price: snap?.wo?.crate_price ?? 0, rows: (snap?.wo?.rows ?? []).map((w) => ({ ...w })) },
     loads: (snap?.loads ?? []).map((l) => ({ ...l })), expenses: [...(snap?.expenses?.rows ?? [])], expenseTypes: snap?.expenses?.types ?? [],

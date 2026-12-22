@@ -145,7 +145,7 @@ export function Visit({ shopId, day }) {
   const docs = rec ? st.history.filter((h) => h.visitKey === rec.key) : [];
   const ret = toLines(d.ret ?? {}, shop); const sale = toLines(d.sale ?? {}, shop); const pay = d.pay ?? {};
   const paid = r2((pay.cash ?? 0) + (pay.card ?? 0) + (pay.bank ?? 0));
-  const next = d.order ? { day: d.order.day } : nextOrderOf(shop, day) && { day: nextOrderOf(shop, day).delivery_date };
+  const next = d.stop ? { stop: d.stop } : d.order ? { day: d.order.day } : nextOrderOf(shop, day) && { day: nextOrderOf(shop, day).delivery_date };
   const sums = open ? [shop.balance, sumOf(ret), sumOf(sale), paid] : [rec?.debt_before ?? null, rec?.returns_sum ?? 0, rec?.sale_sum ?? 0, rec?.paid ?? 0];
   const after = open ? r2(sums[0] - sums[1] + sums[2] - sums[3]) : rec?.debt_after ?? null;
   const guard = (screen) => () => {
@@ -153,10 +153,10 @@ export function Visit({ shopId, day }) {
     if (!on && screen !== 'visitOrder') { toast('Avval "Keldim" ni bosing'); return; }
     nav.go(screen, { shopId, day });
   };
-  const nextOrder = () => (d.order ? { uuid: d.order.uuid, deliveryDate: d.order.day, lines: Object.entries(d.order.q).map(([id, qty]) => ({ productId: Number(id), qty, price: priceOf(shop, id) ?? undefined, suggested: d.order.sug?.[id] })) } : undefined);
+  const nextOrder = () => (d.stop ? undefined : d.order ? { uuid: d.order.uuid, deliveryDate: d.order.day, lines: Object.entries(d.order.q).map(([id, qty]) => ({ productId: Number(id), qty, price: priceOf(shop, id) ?? undefined, suggested: d.order.sug?.[id] })) } : undefined);
   const sentDay = day; // the visit belongs to the day of its order
   const push = (body, title, sum) => {
-    enqueue({ kind: 'visit', title, sum, method: 'POST', path: '/visits', body: { customerId: shop.id, day: sentDay, nextOrder: nextOrder(), ...body }, undo: { key, draft: d } });
+    enqueue({ kind: 'visit', title, sum, method: 'POST', path: '/visits', body: { customerId: shop.id, day: sentDay, nextOrder: nextOrder(), ...(d.stop ? { stop: { reason: d.stop } } : {}), ...body }, undo: { key, draft: d } });
     saveDraft(key, null);
   };
   const needNext = () => ask({ title: 'Keyingi buyurtma yozilmagan', text: "Keyingi tashrif uchun buyurtma yozilmasa, tashrifni yopib bo'lmaydi.", opts: [{ t: 'Buyurtma yozish', kind: 'main', fn: () => nav.go('visitOrder', { shopId, day }) }, { t: 'Yopish' }] });
@@ -166,7 +166,7 @@ export function Visit({ shopId, day }) {
     if (bad) { ask({ title: 'Mashinada yetarli emas', text: `${raw(st.product[bad.productId]?.name)}: ko'pi bilan ${num(Math.max(0, saleMax(st, stop.order, bad.productId)))}`, opts: [{ t: "Sotuvni ochish", kind: 'main', fn: () => nav.go('visitSale', { shopId, day }) }] }); return; }
     const miss = [!sale.length && 'sotuv', !ret.length && !d.retDone && 'qaytarish', !paid && !d.payDone && "to'lov"].filter(Boolean);
     const send = () => { push({ returns: ret, sale, payment: paid ? pay : undefined, confirmed: true }, 'Tashrif yakunlandi', sumOf(sale)); toast('Tashrif yakunlandi'); nav.back(); };
-    ask({ title: 'Tashrif yakunlansinmi?', text: `${miss.length ? `Yozilmagan: ${miss.join(', ')}. ` : ''}Sotuv ${som(sumOf(sale))}, qaytarish ${som(sumOf(ret))}, to'lov ${som(paid)}. Keyingi balans: ${som(after)}. Keyingi tashrif: ${dm(next.day)}.`, opts: [{ t: 'Yakunlash', kind: 'main', fn: send }, { t: 'Davom etish' }] });
+    ask({ title: 'Tashrif yakunlansinmi?', text: `${miss.length ? `Yozilmagan: ${miss.join(', ')}. ` : ''}Sotuv ${som(sumOf(sale))}, qaytarish ${som(sumOf(ret))}, to'lov ${som(paid)}. Keyingi balans: ${som(after)}. ${next.stop ? `Ish to'xtatiladi: ${next.stop} (rahbar tasdig'iga)` : `Keyingi tashrif: ${dm(next.day)}`}.`, opts: [{ t: 'Yakunlash', kind: 'main', fn: send }, { t: 'Davom etish' }] });
   };
   const skip = () => {
     if (!next) { needNext(); return; }
@@ -195,7 +195,7 @@ export function Visit({ shopId, day }) {
       {stop.state === 'done' ? <Warn tone="ok" icon="check" text="Tashrif yakunlandi" onPress={rec ? () => nav.go('detail', { key: rec.key }) : undefined} /> : null}
       {line('return', 'Qaytarish', 'receipt-refund', 'visitReturn', !!d.retDone, sumOf(ret))}
       {line('sale', 'Sotuv', 'shopping-cart', 'visitSale', !!d.saleDone, sumOf(sale))}
-      <Row icon="checklist" label="Buyurtma" {...mark(!!next, next ? dm(next.day) : null)} onPress={guard('visitOrder')} />
+      <Row icon={next?.stop ? 'ban' : 'checklist'} label={next?.stop ? `Buyurtma: ish to'xtatildi (${raw(next.stop)})` : 'Buyurtma'} {...mark(!!next, next?.day ? dm(next.day) : null)} onPress={guard('visitOrder')} />
       {line('payment', "To'lov", 'coin', 'visitPay', !!d.payDone, paid)}
       <View style={[box, { padding: 12, gap: 8 }]}>
         {[['Avvalgi balans', sums[0]], ['Qaytarish', -sums[1]], ['Sotuv', sums[2]], ["To'lov", -sums[3]], ['Keyingi balans', after]].map(([l, v], i) => (
@@ -221,7 +221,7 @@ export function Shops() {
       {shopsFilterOn(f) ? <Muted>{`${debt ? 'Qarzdor' : 'Hammasi'} · ${f.inv === 'all' ? 'Inventar: hammasi' : f.inv === 'yes' ? 'Inventarli' : f.inv === 'no' ? 'Inventarsiz' : raw(st.inv.types.find((t) => String(t.id) === String(f.inv))?.name ?? '')} · ${list.length} ta`}</Muted> : null}
       {debt ? <Figure wide label="Jami qarz" value={som(list.reduce((a, s) => a + Math.max(0, s.balance), 0))} color={C.err} /> : null}
       {!shopsFilterOn(f) ? st.pending.filter((s) => found(s.name, q)).map((s) => <Row key={`p${s.id}`} icon={s.approval === 'rejected' ? 'x' : 'clock'} label={raw(s.name)} sub={s.approval === 'rejected' ? `Tasdiqlanmadi: ${raw(s.approval_note ?? '')}` : `Rahbar tasdig'ini kutmoqda${s.item ? ' · sinxronlanmagan' : ''}`} />) : null}
-      {list.slice(0, n).map((s) => <Row key={s.id} left={<ShopPhoto shop={s} />} label={raw(s.name)} sub={[raw(s.address ?? s.region ?? ''), s.inv_type ? raw(s.inv_type) : null].filter(Boolean).join(' · ')} right={som(s.balance)} rightColor={s.balance > 0 ? C.err : s.balance < 0 ? C.ok : C.muted} onPress={() => nav.go('shop', { shopId: s.id })} />)}
+      {list.slice(0, n).map((s) => <Row key={s.id} left={<ShopPhoto shop={s} />} label={raw(s.name)} sub={[s.stopped_at ? "Ish to'xtatilgan" : null, raw(s.address ?? s.region ?? ''), s.inv_type ? raw(s.inv_type) : null].filter(Boolean).join(' · ')} right={som(s.balance)} rightColor={s.balance > 0 ? C.err : s.balance < 0 ? C.ok : C.muted} onPress={() => nav.go('shop', { shopId: s.id })} />)}
       {list.length > n ? <Btn kind="ghost" label={`Yana ${list.length - n} ta`} onPress={() => setN(n + 60)} /> : null}
       {!list.length ? <Empty icon="building-store" text={q || shopsFilterOn(f) ? 'Topilmadi' : "Sizga hali do'kon biriktirilmagan"} /> : null}
     </Screen>
@@ -236,6 +236,8 @@ export function Shop({ shopId }) {
   return (
     <Screen rawTitle={s.name} right={s.phone ? <HeadBtn icon="phone" label="Qo'ng'iroq" onPress={() => call(s.phone)} /> : null}>
       <Figure wide label={s.balance < 0 ? "Do'konning haqi (oldindan to'lagan)" : "Do'kon qarzi"} value={som(Math.abs(s.balance))} color={s.balance > 0 ? C.err : undefined} onPress={() => nav.go('shopStatement', { shopId })} />
+      {s.stopped_at ? <Warn tone="err" icon="ban" text={`Bu do'kon bilan ish to'xtatilgan${s.stop_reason ? `: ${raw(s.stop_reason)}` : ''}`} /> : null}
+      {!s.stopped_at && st.stops.rows.some((r) => r.customer_id === s.id && r.status === 'waiting') ? <Warn icon="clock" text="Ishni to'xtatish rahbar tasdig'ini kutmoqda" /> : null}
       {open ? <Warn icon="route" text={`Ochiq tashrif bor: ${dayName(open.day)}`} onPress={() => nav.go('visit', { shopId: s.id, day: open.day })} /> : null}
       <Grid>{acts.map(([k, l, i, kind, go]) => <Btn key={k} half kind={kind} icon={i} label={l} onPress={() => nav.go(go ?? k, { shopId: s.id })} />)}</Grid>
       {next ? <Row icon="calendar" label={`Keyingi buyurtma: ${dm(next.delivery_date)}`} sub={`${next.confirmed ? 'Tasdiqlangan' : 'Tasdiqlanmagan'} · ${som(sumOf(next.lines.map((l) => ({ qty: l.qty, price: priceOf(s, l.product_id) }))))} so'm`} onPress={() => nav.go('order', { shopId: s.id, order: next })} /> : null}

@@ -867,6 +867,22 @@ CREATE TABLE IF NOT EXISTS inv_requests (
   decided_by TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_inv_requests ON inv_requests(customer_id, status);
+-- Ishni to'xtatish (konstruktor 14): the agent stops working with a shop at a visit (no next
+-- order); the leader approves (the shop is marked stopped) or rejects
+CREATE TABLE IF NOT EXISTS shop_stops (
+  id INTEGER PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  agent_id INTEGER REFERENCES users(id),
+  visit_id INTEGER REFERENCES sales_visits(id),
+  day TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'waiting',
+  reject_reason TEXT,
+  created_at TEXT NOT NULL,
+  decided_at TEXT,
+  decided_by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_shop_stops ON shop_stops(customer_id, status);
 CREATE TABLE IF NOT EXISTS sales_load_lines (
   id INTEGER PRIMARY KEY,
   load_id INTEGER NOT NULL REFERENCES sales_loads(id) ON DELETE CASCADE,
@@ -1125,6 +1141,8 @@ export function setupErp(db, addColumn) {
   addColumn('customers', 'photo', 'TEXT'); // the shop's photo (images.js)
   addColumn('customers', 'inv_type_id', 'INTEGER'); // Inventar standing in the shop (shopinv.js)
   addColumn('customers', 'inv_at', 'TEXT');
+  addColumn('customers', 'stopped_at', 'TEXT'); // Ishni to'xtatish approved (shop_stops)
+  addColumn('customers', 'stop_reason', 'TEXT');
   // a shop an agent added while "do'kon tasdiqlanadi" is on: 'waiting' / 'rejected' (and not active) until the panel decides
   for (const [c, d] of [['approval', 'TEXT'], ['approval_note', 'TEXT'], ['approval_at', 'TEXT'], ['approval_by', 'TEXT']]) addColumn('customers', c, d);
   addColumn('sales_loads', 'crates', 'INTEGER NOT NULL DEFAULT 0');

@@ -35,6 +35,7 @@ import { PRICE_TARGETS, agentPriceList, agentStdList, deletePriceType, hideRange
 import { balanceSet, createBalanceSet, listBalanceSets } from '../erp/balances.js';
 import { deleteCashType, listCashTypes, saveCashType } from '../erp/cash.js';
 import { saveSafety } from '../backup.js';
+import { STOP_REASONS, decideStop, listStops, resumeShop } from '../erp/shopstop.js';
 import { agentInvRequest, cancelInvRequest, decideInv, deleteInvType, invReport, invShops, listInvRequests, listInvTypes, saveInvType, setShopInv } from '../erp/shopinv.js';
 import { addRole, counterpartyCard, counterpartyStatement, createCounterparty, listCounterparties, mergeCounterparties, mergePreview, updateCounterparty } from '../erp/counterparties.js';
 
@@ -382,6 +383,11 @@ export default async function salesRoutes(app, { db }) {
   app.post('/inv/requests/:id/reject', need('sales.manage'), async (req, reply) => run(reply, () => { const r = decideInv(db, Number(req.params.id), false, req.body?.reason, req.actor); log(req, 'inv.reject', { id: r.id, shop: r.shop, reason: r.reject_reason }); return r; }));
   app.put('/inv/shops/:id', need('sales.manage'), async (req, reply) => run(reply, () => { const r = setShopInv(db, Number(req.params.id), req.body?.typeId || null, req.actor); log(req, 'inv.set', { shop: Number(req.params.id), typeId: req.body?.typeId || null }); return r; }));
   app.get('/inv/report', need(...VIEW, 'reports.view'), async (req) => invReport(db, { from: req.query.from, to: req.query.to, typeId: req.query.typeId || null }));
+  // Ishni to'xtatish (konstruktor 14)
+  app.get('/stops', need(...VIEW), async (req) => listStops(db, { status: req.query.status || null }));
+  app.post('/stops/:id/approve', need('sales.manage'), async (req, reply) => run(reply, () => { const r = decideStop(db, Number(req.params.id), true, null, req.actor); log(req, 'shop.stop_approve', { id: r.id, shop: r.shop, reason: r.reason }); return r; }));
+  app.post('/stops/:id/reject', need('sales.manage'), async (req, reply) => run(reply, () => { const r = decideStop(db, Number(req.params.id), false, req.body?.reason, req.actor); log(req, 'shop.stop_reject', { id: r.id, shop: r.shop, reason: r.reject_reason }); return r; }));
+  app.post('/shops/:id/resume', need('sales.manage'), async (req, reply) => run(reply, () => { const r = resumeShop(db, req.params.id); log(req, 'shop.resume', { id: Number(req.params.id) }); return r; }));
   app.post('/my/inv', need('sales.agent'), async (req, reply) => run(reply, () => { const r = agentInvRequest(db, req.me.id, req.body ?? {}); log(req, 'inv.request', { id: r.id, shop: r.shop, kind: r.kind, type: r.type }); return r; }));
   app.post('/my/inv/:id/cancel', need('sales.agent'), async (req, reply) => run(reply, () => cancelInvRequest(db, req.me.id, Number(req.params.id))));
   app.put('/wo-reasons', need('sales.manage'), async (req, reply) => run(reply, () => { const r = saveWoReasons(db, req.body?.list); log(req, 'agent.wo_reasons', { list: r }); return r; }));

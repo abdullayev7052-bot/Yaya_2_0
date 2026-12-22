@@ -38,8 +38,8 @@ function salesImport(box, { title, path, help, describe }) {
 views.shops = async (v) => {
   const q = hashParams();
   const f = { q: q.get('q') || '', agentId: q.get('agentId') || '', typeId: q.get('typeId') || '', region: q.get('region') || '', inv: q.get('inv') || '', all: q.get('all') || '' };
-  const [{ shops, regions, waiting, invTypes = [] }, types, agents] = await Promise.all([
-    salesApi('GET', `/shops?${new URLSearchParams(Object.entries(f).filter(([, x]) => x))}`), salesApi('GET', '/shop-types'), salesApi('GET', '/agents')]);
+  const [{ shops, regions, waiting, invTypes = [] }, types, agents, stops] = await Promise.all([
+    salesApi('GET', `/shops?${new URLSearchParams(Object.entries(f).filter(([, x]) => x))}`), salesApi('GET', '/shop-types'), salesApi('GET', '/agents'), salesApi('GET', '/stops?status=waiting')]);
   const manage = can('sales.manage');
   const agentOpts = [['', '— biriktirilmagan —'], ...agents.map((a) => [a.id, a.name])];
   const typeOpts = [['', '— tanlanmagan —'], ...types.filter((t) => t.active).map((t) => [t.id, t.name])];
@@ -64,11 +64,17 @@ views.shops = async (v) => {
         <td>${s.lat != null ? `<a href="https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lng}" target="_blank" rel="noopener">📍</a>` : '<span class="muted">—</span>'}</td>
         <td class="row">${manage ? `<button class="small" data-yes="${s.id}">Tasdiqlash</button><button class="ghost small" data-edit="${s.id}">Tahrirlash</button><button class="ghost small danger" data-no="${s.id}">Rad etish</button>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : ''}
+    ${stops.length ? `<div class="card table-wrap"><h2>Ishni to'xtatish so'rovlari <span class="badge pending">${stops.length}</span></h2>
+      <p class="muted">Agent tashrifda do'kon bilan ishni to'xtatdi: keyingi buyurtma yozilmadi. Tasdiqlansa do'kon "Ish to'xtatilgan" bo'ladi (qarzi va tarixi qoladi, keyin "Davom ettirish" mumkin). Rad etilsa agentga xabar boradi.</p>
+      <table><thead><tr><th>Vaqt</th><th>Do'kon</th><th>Sababi</th><th>Agent</th><th></th></tr></thead><tbody>
+      ${stops.map((x) => `<tr><td>${fmtDate(x.created_at)}</td><td><b>${esc(x.shop)}</b></td><td>${esc(x.reason)}</td><td>${esc(x.agent ?? '')}</td>
+        <td class="row">${manage ? `<button class="small" data-sok="${x.id}">Tasdiqlash</button><button class="ghost small danger" data-sno="${x.id}">Rad etish</button>` : '<span class="muted">rahbar tasdiqlaydi</span>'}</td></tr>`).join('')}
+      </tbody></table></div>` : ''}
     ${manage ? `<div class="card row" id="bulk" hidden><span id="bulkN"></span><label>Agentga biriktirish <select id="bulkAgent" data-plain>${opt(agentOpts, '')}</select></label><button id="bulkGo">Biriktirish</button></div>` : ''}
     <div class="card table-wrap"><table><thead><tr>${manage ? '<th><input type="checkbox" id="chkAll"></th>' : ''}<th>Do'kon</th><th>Telefon</th><th>Manzil</th><th>Turi</th><th>Agent</th>
       <th>Keyingi tashrif</th><th class="num">Qarz limiti</th><th class="num" title="Musbat — do'kon agentga qarz, minus — agent do'konga qarz">Balansi</th><th>Xarita</th><th></th></tr></thead><tbody>
       ${shops.map((s) => `<tr ${s.active ? '' : 'class="muted"'}>${manage ? `<td><input type="checkbox" data-chk="${s.id}"></td>` : ''}
-        <td>${s.photo ? `<img src="${photoUrl(s.photo)}" alt="" style="width:36px;height:36px;border-radius:9px;object-fit:cover;float:left;margin-right:8px">` : ''}<b>${esc(s.name)}</b>${s.code ? ` <code>${esc(s.code)}</code>` : ''}${s.active ? '' : ' (nofaol)'}<div class="muted">${esc(s.owner ?? '')}</div></td>
+        <td>${s.photo ? `<img src="${photoUrl(s.photo)}" alt="" style="width:36px;height:36px;border-radius:9px;object-fit:cover;float:left;margin-right:8px">` : ''}<b>${esc(s.name)}</b>${s.code ? ` <code>${esc(s.code)}</code>` : ''}${s.active ? '' : ' (nofaol)'}${s.stopped_at ? ` <span class="badge error" title="${esc(s.stop_reason ?? '')}">Ish to'xtatilgan</span>${manage ? ` <button class="ghost small" data-resume="${s.id}">Davom ettirish</button>` : ''}` : ''}<div class="muted">${esc(s.owner ?? '')}</div></td>
         <td>${esc(s.phone ?? '')}</td><td>${esc(s.address ?? '')}<div class="muted">${esc(s.region ?? '')}</div></td><td>${esc(s.type_name ?? '—')}${s.inv_type ? `<div><span class="badge">${esc(s.inv_type)}</span></div>` : ''}</td>
         <td>${s.agent_name ? esc(s.agent_name) : '<span class="warn">yo\'q</span>'}</td><td>${esc(s.next_visit ?? '')}</td>
         <td class="num">${s.credit_limit != null ? fmtMoney(s.credit_limit) : '—'}</td><td class="num"><b>${fmtMoney(s.balance)}</b></td>
@@ -83,6 +89,9 @@ views.shops = async (v) => {
   $('#fType', v).onchange = (e) => go({ typeId: e.target.value });
   $('#fRegion', v).onchange = (e) => go({ region: e.target.value });
   $('#fInv', v).onchange = (e) => go({ inv: e.target.value });
+  $$('[data-sok]', v).forEach((b) => { b.onclick = act(async () => { await salesApi('POST', `/stops/${b.dataset.sok}/approve`, {}); flash("Tasdiqlandi — do'kon bilan ish to'xtatildi"); route(); }); });
+  $$('[data-sno]', v).forEach((b) => { b.onclick = act(async () => { const reason = prompt("Rad etish sababi (agent ko'radi):"); if (!reason?.trim()) return; await salesApi('POST', `/stops/${b.dataset.sno}/reject`, { reason }); flash('Rad etildi'); route(); }); });
+  $$('[data-resume]', v).forEach((b) => { b.onclick = act(async () => { if (!confirm("Bu do'kon bilan ish davom ettirilsinmi?")) return; await salesApi('POST', `/shops/${b.dataset.resume}/resume`, {}); flash('Davom ettirildi'); route(); }); });
   $('#fAll', v).onchange = (e) => go({ all: e.target.checked ? '1' : '' });
   $('#exp', v).onclick = act(() => download('GET', '/api/erp/sales/shops-export.xlsx', `yaya_dokonlar_${todayLocal()}.xlsx`));
   if (!manage) return;

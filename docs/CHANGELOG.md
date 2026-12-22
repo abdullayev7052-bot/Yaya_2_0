@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent: Ishni to'xtatish, 2026-12-22
+- Tashrifdagi Buyurtma ekrani (konstruktor 14) → tepadagi uch nuqta → **Ishni to'xtatish**: sabab (Do'kon yopildi / Boshqa brendlar bilan ishlayapti / Qarzdorlik ko'payib ketdi / boshqa). Buyurtma qadami "ish to'xtatildi (sabab)" bo'ladi, keyingi buyurtmasiz yakunlanadi (yoki bekor qilinadi); uch nuqtada "To'xtatishni bekor qilish". Do'konning keyingi kunlardagi buyurtmalari bekor bo'ladi.
+- Tashrif yuborilganda so'rov rahbarga boradi: panel → Agent → Do'konlar → **Ishni to'xtatish so'rovlari** (Tasdiqlash / Rad etish). Tasdiqlansa do'kon "Ish to'xtatilgan" (qarzi va tarixi qoladi, "Davom ettirish" bilan qaytadi). Agentga xabar boradi; tashrif bekor qilinsa so'rov ham bekor. Test.
+
 ## Inventar (do'konlardagi kompaniya mulki), 2026-12-22
 - Panel → Agent → **Inventar** (konstruktor 55): turlar (nomi, narxi faqat ma'lumot uchun), tasdiq kutayotgan so'rovlar (Tasdiqlash / Rad etish), "Do'konga inventar qo'yish / olish" (tasdiqsiz), inventarli do'konlar va tarix.
 - Ilova: do'kon → Ma'lumotlar → **Inventar**: "Qo'yish" (turini tanlaydi) yoki "Yechib olish" so'rovi, rahbar tasdiqlaguncha "Tasdiq kutilmoqda" va "So'rovni bekor qilish"; shu do'konning so'rovlar tarixi pastida. Tasdiq / rad etish xabari keladi.

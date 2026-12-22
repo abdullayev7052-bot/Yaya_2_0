@@ -58,7 +58,16 @@ export function saveVisit(db, input, { actor, userId, manager = false }) {
   const stale = db.prepare("SELECT id FROM sales_orders WHERE customer_id = ? AND status = 'new' AND confirmed_at IS NULL AND delivery_date <= ?").all(shop.id, day);
   const closeOlder = () => { for (const o of [...due, ...stale]) cancelOrderRow.run(actor, 'Keyingi tashrif bilan yopildi', o.id); };
   // the next order: written with the visit, or already there
+  // Ishni to'xtatish: no next order, the leader is asked (shop_stops)
+  const stopWhy = b.stop ? String(b.stop.reason ?? b.stop ?? '').trim().slice(0, 200) : '';
+  if (b.stop && !stopWhy) fail("Ishni to'xtatish sababini tanlang");
+  const askStop = (visitId) => db.prepare("INSERT INTO shop_stops (customer_id, agent_id, visit_id, day, reason, status, created_at) VALUES (?, ?, ?, ?, ?, 'waiting', ?)").run(shop.id, agentId, visitId, day, stopWhy, at);
   const nextOrder = () => {
+    if (stopWhy) {
+      // the shop's orders after this visit go: work with it stops
+      db.prepare("UPDATE sales_orders SET status = 'cancelled', cancelled_by = ?, cancelled_at = datetime('now'), cancel_reason = ? WHERE customer_id = ? AND status = 'new' AND delivery_date > ?").run(actor, `Ish to'xtatildi: ${stopWhy}`.slice(0, 200), shop.id, day);
+      return null;
+    }
     if (b.nextOrder) {
       saveOrder(db, { ...b.nextOrder, customerId: shop.id, deliveryDate: b.nextOrder.deliveryDate ?? addDays(day, salesSettings(db).next_order_days) },
         { id: agentId, name: actor, manager, visit: { day, at } });
@@ -78,6 +87,7 @@ export function saveVisit(db, input, { actor, userId, manager = false }) {
       if (order) cancelOrderRow.run(actor, `Tashrif bo'lmadi: ${reason}`.slice(0, 200), order.id);
       const id = Number(db.prepare(`INSERT INTO sales_visits (uuid, number, day, customer_id, agent_id, vehicle_id, order_id, next_order_id, status, skip_reason, debt_before, debt_after, at, created_by)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'skipped', ?, ?, ?, ?, ?)`).run(uuid, nextVisitNumber(db), day, shop.id, agentId, v.id, order?.id ?? null, next, reason, debtBefore, debtBefore, at, actor).lastInsertRowid);
+      if (stopWhy) askStop(id);
       return visitDetail(db, id);
     })();
   }
@@ -119,6 +129,7 @@ export function saveVisit(db, input, { actor, userId, manager = false }) {
         returns_sum, sale_sum, paid_cash, paid_card, paid_bank, debt_before, debt_after, note, at, created_by)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'done', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(uuid, nextVisitNumber(db), day, shop.id, agentId, v.id, order?.id ?? null, next, ret?.id ?? null, sold?.id ?? null, paid?.id ?? null,
       ret?.sum ?? 0, sold?.sum ?? 0, pay.cash, pay.card, pay.bank, debtBefore, shopBalance(db, shop.id), b.note ? String(b.note).slice(0, 300) : null, at, actor).lastInsertRowid);
+    if (stopWhy) askStop(id);
     return visitDetail(db, id);
   })();
 }
@@ -148,6 +159,7 @@ export function cancelVisit(db, id, reason, by) {
   return db.transaction(() => {
     for (const d of [v.pay_doc, v.sale_doc, v.return_doc].filter(Boolean)) cancelShopDoc(db, getDoc(db, d), { agentId: v.agent_id, actor: by.name, reason: why, leader: by.manager });
     db.prepare("UPDATE sales_visits SET status = 'cancelled', cancelled_at = datetime('now'), cancelled_by = ?, cancel_reason = ? WHERE id = ?").run(by.name, why, id);
+    db.prepare("UPDATE shop_stops SET status = 'cancelled', decided_at = ? WHERE visit_id = ? AND status = 'waiting'").run(new Date().toISOString(), id);
     const o = v.order_id && db.prepare('SELECT * FROM sales_orders WHERE id = ?').get(v.order_id);
     if (o) {
       // the shop is to be visited again today while the goods are still with the agent;

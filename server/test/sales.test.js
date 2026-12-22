@@ -1826,3 +1826,31 @@ test('Inventar: the agent asks to put / take one, the leader approves or rejects
   await ok(call(app, 'PUT', `${S}/inv/shops/${shops[1]}`, b, { typeId: null }), 'remove');
   assert.deepEqual((await ok(call(app, 'GET', `${S}/shops?inv=yes`, b), 'f')).shops.map((x) => x.name), ['A']);
 });
+
+test("Ishni to'xtatish: the visit closes without a next order, the leader approves (the shop is stopped) or rejects", async () => {
+  const { app, b, ok, bad, TA, p, shops, today, order, load, visit } = await world(30);
+  const S = '/api/erp/sales';
+  await ok(order(shops[0], 2, b, { confirm: true }), 'o1'); await ok(order(shops[1], 2, b, { confirm: true }), 'o2');
+  await load(4);
+  // a later order of the first shop goes with the stop
+  await ok(call(app, 'PUT', `${S}/orders`, b, { customerId: shops[0], deliveryDate: plusDays(today, 5), lines: [{ productId: p[0], qty: 1 }] }), 'later');
+  await bad(visit({ customerId: shops[0], sale: [{ productId: p[0], qty: 2 }], nextOrder: undefined, stop: { reason: ' ' } }), /sababini/);
+  await ok(visit({ customerId: shops[0], sale: [{ productId: p[0], qty: 2 }], nextOrder: undefined, stop: { reason: "Do'kon yopildi" } }), 'stop');
+  await ok(visit({ customerId: shops[1], skip: true, skipReason: 'Yopiq', nextOrder: undefined, stop: { reason: 'Boshqa' } }), 'skip + stop');
+  let s = await ok(call(app, 'GET', `${S}/my/sync`, TA), 'sync');
+  assert.deepEqual(s.stops.rows.map((r) => r.status), ['waiting', 'waiting']);
+  assert.equal(s.board.shops.find((x) => x.id === shops[0]).orders.filter((o) => o.delivery_date > today).length, 0); // the later order went
+  const w = await ok(call(app, 'GET', `${S}/stops?status=waiting`, b), 'list');
+  const a = w.find((x) => x.customer_id === shops[0]); const c = w.find((x) => x.customer_id === shops[1]);
+  await ok(call(app, 'POST', `${S}/stops/${a.id}/approve`, b, {}), 'approve');
+  await bad(call(app, 'POST', `${S}/stops/${c.id}/reject`, b, {}), /sababini/);
+  await ok(call(app, 'POST', `${S}/stops/${c.id}/reject`, b, { reason: 'Davom eting' }), 'reject');
+  s = await ok(call(app, 'GET', `${S}/my/sync`, TA), 'sync');
+  assert.ok(s.board.shops.find((x) => x.id === shops[0]).stopped_at);
+  assert.equal(s.board.shops.find((x) => x.id === shops[1]).stopped_at, null);
+  assert.ok(s.notices.some((n) => n.title === "Ishni to'xtatish tasdiqlandi"));
+  assert.ok(s.notices.some((n) => n.title === "Ishni to'xtatish rad etildi"));
+  await ok(call(app, 'POST', `${S}/shops/${shops[0]}/resume`, b, {}), 'resume');
+  s = await ok(call(app, 'GET', `${S}/my/sync`, TA), 'sync');
+  assert.equal(s.board.shops.find((x) => x.id === shops[0]).stopped_at, null);
+});

@@ -4,6 +4,7 @@
 // in the background too.
 import { listWriteoffs, woReasons } from './agentwo.js';
 import { listInvRequests, listInvTypes } from './shopinv.js';
+import { STOP_REASONS, listStops } from './shopstop.js';
 import { actionHistory } from './shopops.js';
 import { agentBoard, agentRoute } from './orders.js';
 import { agentExpenseTypes, agentToday, heldCash, listExpenses, listProfitTakes, profitState } from './agentexp.js';
@@ -36,6 +37,7 @@ export function agentSync(db, me, actor) {
     history: actionHistory(db, { agentId: id }, { id, name: actor, manager: false }),
     notices: agentNotices(db, id),
     pending_shops: pendingShops(db, id),
+    stops: { reasons: STOP_REASONS, rows: listStops(db, { agentId: id, limit: 60 }).map(({ decided_by, ...r }) => r) },
     inv: { types: listInvTypes(db).map((t) => ({ id: t.id, name: t.name })), rows: listInvRequests(db, { agentId: id, limit: 100 }).map(({ decided_by, created_by, ...r }) => r) },
     wo: { reasons: woReasons(db), crate_price: Number(salesSettings(db).crate_price) || 0, rows: listWriteoffs(db, { agentId: id, limit: 60 }) },
   };
@@ -59,6 +61,10 @@ export function agentNotices(db, agentId) {
   decided(listReturns(db, { agentId }), 'return', 'back', 'Ombor qaytarishni qabul qildi', 'Ombor qaytarishni rad etdi', (r) => `№${r.number}`);
   for (const s of approvedShops(db, agentId)) put(`shop-${s.id}-ok`, s.approval_at, "Do'kon tasdiqlandi", s.name, 'shops');
   for (const s of pendingShops(db, agentId)) if (s.approval === 'rejected') put(`shop-${s.id}-no`, s.approval_at, "Do'kon tasdiqlanmadi", `${s.name}: ${s.approval_note}`, 'shops');
+  for (const r of listStops(db, { agentId, limit: 30 })) {
+    if (r.status === 'approved') put(`stop-${r.id}-ok`, r.decided_at, "Ishni to'xtatish tasdiqlandi", `${r.shop}: ${r.reason}`, 'shops');
+    if (r.status === 'rejected') put(`stop-${r.id}-no`, r.decided_at, "Ishni to'xtatish rad etildi", `${r.shop}${r.reject_reason ? `: ${r.reject_reason}` : ''}`, 'shops');
+  }
   for (const r of listInvRequests(db, { agentId, limit: 30 })) {
     const what = `${r.shop}: ${r.type ?? ''} ${r.kind === 'put' ? "qo'yish" : 'yechib olish'}`;
     if (r.status === 'approved') put(`inv-${r.id}-ok`, r.decided_at, 'Inventar tasdiqlandi', what, 'shops');

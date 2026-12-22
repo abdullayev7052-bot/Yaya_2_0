@@ -254,6 +254,7 @@ export function listShops(db, { q, agentId, typeId, region, all, waiting, inv } 
   if (region) { where.push('c.region = ?'); args.push(region); }
   if (q) { where.push("(c.name LIKE ? OR c.owner LIKE ? OR c.phone LIKE ? OR c.address LIKE ? OR c.code LIKE ?)"); args.push(...Array(5).fill(`%${q}%`)); }
   return db.prepare(`SELECT c.*, t.name AS type_name, COALESCE(u.name, u.login) AS agent_name, (SELECT name FROM inv_types i WHERE i.id = c.inv_type_id) AS inv_type,
+      (SELECT COUNT(*) FROM shop_stops s WHERE s.customer_id = c.id AND s.status = 'waiting') AS stop_waiting,
       ROUND(c.opening_balance + COALESCE((SELECT SUM(amount) FROM party_entries p WHERE p.party_type = 'customer' AND p.party_id = c.id), 0), 2) AS balance
     FROM customers c LEFT JOIN customer_types t ON t.id = c.type_id LEFT JOIN users u ON u.id = c.agent_id
     ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY c.active DESC, c.name`).all(...args);

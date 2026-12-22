@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { C } from '../ui';
 import { draftKey, enqueue, newId, nextOrderOf, openVisits, priceOf, r2, saleMax, saveDraft, sumOf, useAgent } from './core';
-import { Btn, Chips, DayBar, Field, Figure, Grid, Icon, Muted, ProductInput, Row, Screen, Search, ShopPhoto, Title, Total, Warn, alertBox, choose, toast, useNav } from './kit';
+import { Btn, Chips, DayBar, Field, Figure, Grid, HeadBtn, Icon, Muted, askReason, ProductInput, Row, Screen, Search, ShopPhoto, Title, Total, Warn, alertBox, choose, toast, useNav } from './kit';
 import { addDays, byMine, dayName, dm, found, num, raw, settings, som, unitOf } from './t';
 
 // { pid: qty } → lines with the price the agent sees now
@@ -149,7 +149,7 @@ const suggestWrong = (st, shop, q) => {
   }
   return null;
 };
-function OrderForm({ shop, head, day, setDay, min, max, canMove, q, setQ, label, save, copy, title, disabled, btn = 'Buyurtmani saqlash', only }) {
+function OrderForm({ shop, head, day, setDay, min, max, canMove, q, setQ, label, save, copy, title, disabled, btn = 'Buyurtmani saqlash', only, right }) {
   const st = useAgent(); const [find, setFind] = useState('');
   const at = shop ?? anyShop(st);
   // only: the order's own products (konstruktor 38), others are added one by one
@@ -160,7 +160,7 @@ function OrderForm({ shop, head, day, setDay, min, max, canMove, q, setQ, label,
   const sug = !disabled && shop?.suggested ? shop.suggested : null; const some = !!sug && list.some((p) => sug[p.id] != null);
   const go = () => { const bad = sug && suggestWrong(st, shop, q); if (bad) alertBox('Buyurtma tavsiyaga mos emas', bad); else save(); };
   return (
-    <Screen title={title} foot={<><Total icon="checklist" label={label} qty={count(q)} sum={sumOf(toLines(q, at))} /><Btn label={btn} icon="check" disabled={disabled} onPress={go} /></>}>
+    <Screen title={title} right={right} foot={<><Total icon="checklist" label={label} qty={count(q)} sum={sumOf(toLines(q, at))} /><Btn label={btn} icon="check" disabled={disabled} onPress={go} /></>}>
       {head}
       <DayBar value={day} min={min} max={max} locked={!canMove} title="Yetkazish sanasi" onChange={setDay} />
       {copy}
@@ -184,13 +184,25 @@ export function VisitOrder({ shopId, day }) {
   const [q, setQ] = useState(() => d.order?.q ?? fromLines(ready));
   const today = shop?.orders.find((o) => o.delivery_date === day);
   const closed = !!ready && (!!ready.confirmed || !!ready.locked || !st.perms.order_edit);
+  // Ishni to'xtatish (konstruktor 14): no next order, the leader is asked when the visit is sent
+  const stopIt = () => askReason("Ishni to'xtatish", "Siz bu do'kon bilan ishni to'xtatyapsiz, iltimos sababni tanlang", (st.stops.reasons ?? []).filter((r) => r !== 'Boshqa'), (why) => {
+    saveDraft(key, { stop: why, order: null }); toast("Ish to'xtatildi: tashrifni buyurtmasiz yakunlash mumkin"); nav.back();
+  });
+  const menu = <HeadBtn icon="dots-vertical" label="Menyu" onPress={() => choose({ title: 'Buyurtma', items: d.stop ? [{ key: 'undo', label: "To'xtatishni bekor qilish", icon: 'x' }] : [{ key: 'stop', label: "Ishni to'xtatish", icon: 'ban' }],
+    fn: (k) => (k === 'stop' ? stopIt() : (saveDraft(key, { stop: null }), toast("To'xtatish bekor qilindi: keyingi buyurtmani yozing"))) })} />;
+  if (d.stop) return (
+    <Screen title="Buyurtma" right={menu}>
+      <Warn tone="err" icon="ban" text={`Ish to'xtatildi: ${raw(d.stop)}`} />
+      <Muted>Keyingi buyurtma yozilmaydi, tashrif buyurtmasiz yakunlanadi. Tashrif yuborilganda rahbarga tasdiqqa boradi. Bekor qilish uchun tepadagi uch nuqta.</Muted>
+    </Screen>
+  );
   const save = () => {
     if (!count(q)) { toast('Kamida bitta mahsulot va miqdor kiriting'); return; }
     saveDraft(key, { order: { uuid: ready?.uuid ?? d.order?.uuid ?? newId(), day: when, sug: shop?.suggested ?? null, q: Object.fromEntries(Object.entries(q).filter(([, n]) => n > 0)) } });
     toast(`Buyurtma yozildi: ${dm(when)}`); nav.back();
   };
   return (
-    <OrderForm title="Buyurtma" shop={shop} day={when} setDay={setWhen} min={can.min} max={can.max} canMove={can.may && !closed} q={q} setQ={setQ} label="Keyingi buyurtma" save={save} disabled={closed}
+    <OrderForm title="Buyurtma" right={menu} shop={shop} day={when} setDay={setWhen} min={can.min} max={can.max} canMove={can.may && !closed} q={q} setQ={setQ} label="Keyingi buyurtma" save={save} disabled={closed}
       head={closed ? <Warn tone="ok" icon="check" text={`Keyingi buyurtma bor: ${dayName(ready.delivery_date)}. Uni endi o'zgartirib bo'lmaydi.`} /> : <Muted>Keyingi tashrif uchun buyurtma. Usiz tashrif yakunlanmaydi.</Muted>}
       copy={today && !closed ? <Btn kind="ghost" icon="copy" label="Bugungi buyurtmani qo'yish" onPress={() => setQ(fromLines(today))} /> : null} />
   );
