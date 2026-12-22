@@ -1720,6 +1720,18 @@ test('push: kinds found once, words and hours from the panel, off means none, th
   const s = await ok(call(app, 'PUT', '/api/erp/sales/push/sound', b, { file: mp3.toString('base64'), name: 'yaya.mp3' }), 'sound');
   const sync = await ok(call(app, 'GET', '/api/erp/sales/my/sync', TA), 'sync');
   assert.deepEqual([sync.push.sound, sync.push.channel], [s.v, `yaya-${s.v}`]);
+  // a sound of its own for one kind; the others keep the general one
+  const mp3b = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(300, 2)]);
+  await bad(call(app, 'PUT', '/api/erp/sales/push/sound', b, { file: mp3b.toString('base64'), name: 'x.mp3', type: 'nope' }), /turi/);
+  const own = await ok(call(app, 'PUT', '/api/erp/sales/push/sound', b, { file: mp3b.toString('base64'), name: 'yuklama.mp3', type: 'load_sent' }), 'own sound');
+  const sync2 = await ok(call(app, 'GET', '/api/erp/sales/my/sync', TA), 'sync2');
+  assert.deepEqual(sync2.push.channels.map((c) => [c.channel, c.type]).sort(), [[`yaya-${s.v}`, ''], [`yaya-${own.v}`, 'load_sent']].sort());
+  assert.ok(sync2.push.items.filter((x) => x.type === 'load_sent').every((x) => x.channel === `yaya-${own.v}`));
+  assert.ok(sync2.push.items.filter((x) => x.type !== 'load_sent').every((x) => x.channel === `yaya-${s.v}`));
+  const got = await call(app, 'GET', '/api/erp/sales/my/push/sound?type=load_sent', TA);
+  assert.equal(got.status, 200); assert.equal(Buffer.from(got.raw.rawPayload).length, mp3b.length);
+  await ok(call(app, 'DELETE', '/api/erp/sales/push/sound?type=load_sent', b), 'drop own');
+  assert.deepEqual((await ok(call(app, 'GET', '/api/erp/sales/my/sync', TA), 'sync3')).push.channels.map((c) => c.channel), [`yaya-${s.v}`]);
   const panel = await ok(call(app, 'GET', '/api/erp/sales/push', b), 'panel');
   assert.equal(panel.types.find((x) => x.key === 'load_sent').text, 'Yuklama №{raqam} keldi');
   assert.equal(panel.fcm.on, false);

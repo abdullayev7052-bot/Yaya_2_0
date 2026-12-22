@@ -1173,26 +1173,41 @@ views['agent-push'] = async (v) => {
     }
   }
   if (tab === 'sound') {
-    box.innerHTML = `<div class="card"><h2>Bildirishnoma tovushi</h2>
-      <p class="muted">Push xabar kelganda telefonda shu tovush chalinadi. Faqat mp3, 1 MB gacha (bir necha soniyalik qisqa tovush). Yangi tovush agent ilovasiga o'zi yuklanadi
-        (ilova keyingi ochilishida yoki sinxronlashda); yuklanmagan bo'lsa telefonning odatiy tovushi chalinadi.</p>
-      ${r.sound ? `<p>Hozirgi tovush: <b>${esc(r.sound.name ?? 'tovush.mp3')}</b> <span class="muted">(${fmtNum(Math.round(r.sound.size / 1024))} KB, ${fmtDate(r.sound.at)})</span></p>
-        <audio id="sPlay" controls style="width:100%;max-width:420px"></audio>` : '<p class="muted">Tovush yuklanmagan — telefonning odatiy bildirishnoma tovushi.</p>'}
-      ${edit ? `<div class="row" style="margin-top:10px"><input type="file" id="sFile" accept="audio/mpeg,.mp3">${r.sound ? '<button class="ghost" id="sDel">Odatiy tovushga qaytarish</button>' : ''}</div>` : ''}</div>`;
-    if (r.sound) {
-      const res = await fetch('/api/erp/sales/push/sound', { headers: { authorization: `Bearer ${token}` } });
-      if (res.ok) $('#sPlay', box).src = URL.createObjectURL(await res.blob());
-    }
-    if (edit) {
-      $('#sFile', box).onchange = act(async (e) => {
+    // one general sound and an own one for any kind; a kind with none plays the general one
+    const own = Object.fromEntries((r.sounds ?? []).map((s) => [s.type, s]));
+    const kinds = [['', 'Umumiy tovush', "O'z tovushi yuklanmagan barcha xabarlar uchun"], ...r.types.map((t) => [t.key, t.name, t.when]), ['news', "E'lonlar", "Panel orqali yuborilgan e'lonlar"]];
+    const row = ([k, name, when]) => {
+      const s = own[k];
+      return `<tr data-t="${k}"><td><b>${esc(name)}</b><div class="muted">${esc(when)}</div></td>
+        <td>${s ? `${esc(s.name ?? 'tovush.mp3')} <span class="muted">(${fmtNum(Math.round(s.size / 1024))} KB)</span>` : `<span class="muted">${k ? (own[''] ? 'Umumiy tovush' : 'Telefonning odatiy tovushi') : 'Telefonning odatiy tovushi'}</span>`}</td>
+        <td class="row">${s ? '<button class="ghost small" data-play>▶ Eshitish</button>' : ''}
+          ${edit ? `<label class="ghost small btnlike" style="cursor:pointer">${s ? 'Almashtirish' : 'Yuklash'}<input type="file" accept="audio/mpeg,.mp3" data-up hidden></label>${s ? '<button class="ghost small" data-del>O\'chirish</button>' : ''}` : ''}</td></tr>`;
+    };
+    box.innerHTML = `<div class="card"><h2>Bildirishnoma tovushlari</h2>
+      <p class="muted">Har bir xabar turiga alohida tovush qo'yish mumkin (kompyuterdan mp3, 1 MB gacha, bir necha soniyalik). O'z tovushi yo'q turlar umumiy tovushni chaladi,
+        umumiy tovush ham bo'lmasa telefonning odatiy tovushi. Yangi tovush agent ilovasiga o'zi yuklanadi (ilova ochilganda yoki sinxronlashda). Faqat Yaya Agent 1.0.4 va keyingi versiyalarda
+        har turning o'z tovushi ishlaydi; eski ilova faqat umumiy tovushni chaladi.</p>
+      <audio id="sPlay" style="display:none"></audio>
+      <div class="table-wrap"><table><thead><tr><th>Xabar turi</th><th>Tovush</th><th></th></tr></thead><tbody>${kinds.map(row).join('')}</tbody></table></div></div>`;
+    const player = $('#sPlay', box);
+    $$('[data-t]', box).forEach((tr) => {
+      const type = tr.dataset.t; const q = type ? `?type=${encodeURIComponent(type)}` : '';
+      const p = $('[data-play]', tr);
+      if (p) p.onclick = act(async () => {
+        const res = await fetch(`/api/erp/sales/push/sound${q}`, { headers: { authorization: `Bearer ${token}` } });
+        if (!res.ok) { flash("Tovushni ochib bo'lmadi", 'err'); return; }
+        player.src = URL.createObjectURL(await res.blob()); await player.play();
+      });
+      const up = $('[data-up]', tr);
+      if (up) up.onchange = act(async (e) => {
         const f = e.target.files[0]; if (!f) return;
-        if (f.size > 1024 * 1024) { flash("Fayl 1 MB dan katta", 'err'); return; }
-        await salesApi('PUT', '/push/sound', { file: await fileToBase64(f), name: f.name });
+        if (f.size > 1024 * 1024) { flash('Fayl 1 MB dan katta', 'err'); return; }
+        await salesApi('PUT', '/push/sound', { file: await fileToBase64(f), name: f.name, type });
         flash('Tovush saqlandi'); route();
       });
-      const d = $('#sDel', box);
-      if (d) d.onclick = act(async () => { if (!confirm("Odatiy tovushga qaytarilsinmi?")) return; await salesApi('DELETE', '/push/sound'); flash('Odatiy tovush'); route(); });
-    }
+      const d = $('[data-del]', tr);
+      if (d) d.onclick = act(async () => { if (!confirm("Bu tovush o'chirilsinmi?")) return; await salesApi('DELETE', `/push/sound${q}`); flash("Tovush o'chirildi"); route(); });
+    });
   }
   if (tab === 'log') {
     const agentId = q.get('agentId') || '';

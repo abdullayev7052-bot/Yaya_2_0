@@ -17,11 +17,13 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-// The sound of the push messages (Yaya Agent, 2026-12-22). The leader uploads an mp3 in the panel;
-// the app downloads it and makes a notification channel that plays it. A channel's sound never
-// changes, so every sound has its own channel ("yaya-<version>") and the old ones are removed.
+// The sounds of the push messages (Yaya Agent, 2026-12-22). The leader uploads mp3s in the panel:
+// a general one and, if wanted, one for any kind of message. The app downloads each and makes a
+// notification channel that plays it. A channel's sound never changes, so every sound has its own
+// channel ("yaya-<hash>"); the ones no longer used are removed by prune().
 class YayaSoundModule : Module() {
   private val ctx: Context get() = appContext.reactContext ?: throw IllegalStateException("No context")
+  private val dir = Environment.DIRECTORY_NOTIFICATIONS + "/Yaya Agent/"
 
   override fun definition() = ModuleDefinition {
     Name("YayaSound")
@@ -36,13 +38,36 @@ class YayaSoundModule : Module() {
       val uri = save(channelId, bytes)
       if (Build.VERSION.SDK_INT >= 26) {
         val nm = manager()
-        nm.notificationChannels.filter { it.id.startsWith("yaya-") && it.id != channelId }.forEach { nm.deleteNotificationChannel(it.id) }
+        nm.deleteNotificationChannel(channelId)
         val ch = NotificationChannel(channelId, name, NotificationManager.IMPORTANCE_HIGH)
         ch.setSound(uri, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
         ch.enableVibration(true)
         ch.vibrationPattern = longArrayOf(0, 250, 150, 250)
         nm.createNotificationChannel(ch)
       }
+      true
+    }
+
+    // the channels (and their sound files) of sounds the panel no longer has
+    Function("prune") { keep: List<String> ->
+      if (Build.VERSION.SDK_INT >= 26) {
+        val nm = manager()
+        nm.notificationChannels.filter { it.id.startsWith("yaya-") && it.id !in keep }.forEach { nm.deleteNotificationChannel(it.id) }
+      }
+      val names = keep.map { "$it.mp3" }
+      try {
+        if (Build.VERSION.SDK_INT >= 29) {
+          val r = ctx.contentResolver
+          val col = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+          r.query(col, arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME), "${MediaStore.Audio.Media.RELATIVE_PATH} = ?", arrayOf(dir), null)?.use { c ->
+            while (c.moveToNext()) {
+              if (c.getString(1) !in names) r.delete(Uri.withAppendedPath(col, c.getLong(0).toString()), null, null)
+            }
+          }
+        } else {
+          File(ctx.filesDir, "yaya-sounds").listFiles()?.filter { it.name !in names }?.forEach { it.delete() }
+        }
+      } catch (e: Exception) { /* a file of an earlier install: left */ }
       true
     }
   }
@@ -65,11 +90,10 @@ class YayaSoundModule : Module() {
   private fun save(channelId: String, bytes: ByteArray): Uri {
     val name = "$channelId.mp3"
     if (Build.VERSION.SDK_INT >= 29) {
-      // the system plays sounds of MediaStore; the app's own older sounds are removed first
+      // the system plays sounds of MediaStore; an older copy of the same sound is replaced
       val r = ctx.contentResolver
       val col = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-      val dir = Environment.DIRECTORY_NOTIFICATIONS + "/Yaya Agent/"
-      try { r.delete(col, "${MediaStore.Audio.Media.RELATIVE_PATH} = ?", arrayOf(dir)) } catch (e: Exception) { /* a file of an earlier install: left */ }
+      try { r.delete(col, "${MediaStore.Audio.Media.RELATIVE_PATH} = ? AND ${MediaStore.Audio.Media.DISPLAY_NAME} = ?", arrayOf(dir, name)) } catch (e: Exception) { /* not ours: left */ }
       val v = ContentValues().apply {
         put(MediaStore.Audio.Media.DISPLAY_NAME, name)
         put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
@@ -84,10 +108,9 @@ class YayaSoundModule : Module() {
       r.update(uri, v, null, null)
       return uri
     }
-    val dir = File(ctx.filesDir, "yaya-sounds")
-    dir.mkdirs()
-    dir.listFiles()?.forEach { it.delete() }
-    val f = File(dir, name)
+    val d = File(ctx.filesDir, "yaya-sounds")
+    d.mkdirs()
+    val f = File(d, name)
     f.writeBytes(bytes)
     val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.yayasound", f)
     ctx.grantUriPermission("com.android.systemui", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)

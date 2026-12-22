@@ -86,7 +86,7 @@ export function addPush(db, agentId, { type, title, text, go = null, ref, skipDe
 // what the phone keeps: the latest not cleared (the bell), newest first
 export function agentPushList(db, agentId, deviceId) {
   return db.prepare(`SELECT id, type, title, text, go, at, read_at, fcm_at FROM agent_push WHERE agent_id = ? AND cleared_at IS NULL AND (skip_device IS NULL OR skip_device IS NOT ?)
-    ORDER BY id DESC LIMIT 100`).all(agentId, deviceId ?? null).map(({ fcm_at: f, ...r }) => ({ ...r, read: !!r.read_at, fcm: !!f }));
+    ORDER BY id DESC LIMIT 100`).all(agentId, deviceId ?? null).map(({ fcm_at: f, ...r }) => ({ ...r, read: !!r.read_at, fcm: !!f, channel: pushChannel(db, r.type) }));
 }
 export function readPush(db, agentId, ids) {
   const now = new Date().toISOString();
@@ -209,30 +209,55 @@ export function pushLog(db, { agentId, limit = 200 } = {}) {
     LEFT JOIN users u ON u.id = p.agent_id ${agentId ? 'WHERE p.agent_id = ?' : ''} ORDER BY p.id DESC LIMIT ${Math.min(500, Number(limit) || 200)}`).all(...(agentId ? [Number(agentId)] : []));
 }
 
-// ---------------------------------------------------------------- the sound
-export function pushSound(db) {
-  const f = db.prepare("SELECT mime, length(data) size, updated_at FROM files WHERE key = 'push_sound'").get();
-  return f ? { v: getSetting(db, 'push_sound_v'), mime: f.mime, size: f.size, name: getSetting(db, 'push_sound_name'), at: f.updated_at } : null;
+// ---------------------------------------------------------------- the sounds
+// One general sound and, if the leader wants, an own one for any kind ('news': the leader's own
+// messages). A kind with no own sound plays the general one; none at all: the phone's own sound.
+// Android: a channel per sound ("yaya-<hash>"), since a channel's sound never changes.
+const soundKinds = () => [...PUSH_TYPES.map((t) => t.key), 'news'];
+const kindOf = (type) => { const t = String(type ?? ''); if (t && !soundKinds().includes(t)) fail("Xabar turi noto'g'ri"); return t; };
+const fileKey = (t) => (t ? `push_sound:${t}` : 'push_sound');
+const setKey = (k, t) => (t ? `${k}:${t}` : k);
+export function pushSound(db, type = '') {
+  const t = kindOf(type);
+  const f = db.prepare('SELECT mime, length(data) size, updated_at FROM files WHERE key = ?').get(fileKey(t));
+  return f ? { type: t, v: getSetting(db, setKey('push_sound_v', t)), mime: f.mime, size: f.size, name: getSetting(db, setKey('push_sound_name', t)), at: f.updated_at } : null;
 }
-export function savePushSound(db, buf, name, mime) {
+// every sound there is: '' (general) and the kinds that have their own
+export function pushSounds(db) {
+  return ['', ...soundKinds()].map((t) => pushSound(db, t)).filter(Boolean);
+}
+export const pushSoundFile = (db, type = '') => db.prepare('SELECT mime, data FROM files WHERE key = ?').get(fileKey(kindOf(type)));
+export function savePushSound(db, buf, name, type = '') {
+  const t = kindOf(type);
   if (!buf?.length) fail('Fayl bo\'sh');
   if (buf.length > 1024 * 1024) fail('Tovush fayli 1 MB dan kichik bo\'lsin (bildirishnoma tovushi bir necha soniya)');
   const head = buf.subarray(0, 4).toString('latin1');
   const mp3 = head.startsWith('ID3') || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0);
   if (!mp3) fail('Faqat mp3 fayl');
-  db.prepare(`INSERT INTO files (key, mime, data, updated_at) VALUES ('push_sound', 'audio/mpeg', ?, datetime('now'))
-    ON CONFLICT(key) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at`).run(buf);
-  setSetting(db, 'push_sound_v', createHash('sha256').update(buf).digest('hex').slice(0, 10));
-  setSetting(db, 'push_sound_name', String(name ?? 'tovush.mp3').slice(0, 120));
-  return pushSound(db);
+  db.prepare(`INSERT INTO files (key, mime, data, updated_at) VALUES (?, 'audio/mpeg', ?, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at`).run(fileKey(t), buf);
+  setSetting(db, setKey('push_sound_v', t), createHash('sha256').update(buf).digest('hex').slice(0, 10));
+  setSetting(db, setKey('push_sound_name', t), String(name ?? 'tovush.mp3').slice(0, 120));
+  return pushSound(db, t);
 }
-export function dropPushSound(db) {
-  db.prepare("DELETE FROM files WHERE key = 'push_sound'").run();
-  setSetting(db, 'push_sound_v', null); setSetting(db, 'push_sound_name', null);
+export function dropPushSound(db, type = '') {
+  const t = kindOf(type);
+  db.prepare('DELETE FROM files WHERE key = ?').run(fileKey(t));
+  setSetting(db, setKey('push_sound_v', t), null); setSetting(db, setKey('push_sound_name', t), null);
   return { ok: true };
 }
-// the Android channel a message plays on: one per sound (a channel's sound never changes)
-export const pushChannel = (db) => { const v = getSetting(db, 'push_sound_v'); return v ? `yaya-${v}` : 'news'; };
+// the sound a kind plays: its own, else the general one, else none
+export function soundOf(db, type) {
+  const t = type && soundKinds().includes(type) ? type : '';
+  return (t && getSetting(db, setKey('push_sound_v', t)) ? t : getSetting(db, 'push_sound_v') ? '' : null);
+}
+export const pushChannel = (db, type = '') => { const s = soundOf(db, type); const v = s == null ? null : getSetting(db, setKey('push_sound_v', s)); return v ? `yaya-${v}` : 'news'; };
+// what the phone needs: every channel with the sound to download for it
+export function pushChannels(db) {
+  const out = new Map();
+  for (const s of pushSounds(db)) if (s.v && !out.has(`yaya-${s.v}`)) out.set(`yaya-${s.v}`, { channel: `yaya-${s.v}`, type: s.type, name: s.name });
+  return [...out.values()];
+}
 
 // ---------------------------------------------------------------- Firebase (FCM HTTP v1)
 export function savePushToken(db, userId, deviceId, token) {
@@ -278,7 +303,7 @@ async function sendFcm(db, id) {
   for (const token of tokens) {
     const r = await fetch(`https://fcm.googleapis.com/v1/projects/${a.project_id}/messages:send`, { method: 'POST', headers: { authorization: `Bearer ${auth}`, 'content-type': 'application/json' },
       body: JSON.stringify({ message: { token, notification: { title: p.title, body: p.text }, data: { id: String(p.id), go: p.go ?? '' },
-        android: { priority: 'high', notification: { channel_id: pushChannel(db), tag: `p${p.id}` } } } }) });
+        android: { priority: 'high', notification: { channel_id: pushChannel(db, p.type), tag: `p${p.id}` } } } }) });
     if (r.ok) ok += 1;
     else if (r.status === 404 || r.status === 400) { const j = await r.json().catch(() => ({})); if (/UNREGISTERED|registration token is not a valid/i.test(JSON.stringify(j))) db.prepare('DELETE FROM push_tokens WHERE token = ?').run(token); }
   }

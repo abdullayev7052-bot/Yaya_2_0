@@ -3,8 +3,9 @@
 // server for the news — every half a minute while the app is open, and about every 15 minutes in
 // the background (Android's WorkManager decides the moment) — and shows what came. The same
 // background moment sends the actions that wait for the internet.
-// The sound is the one the leader chose in the panel (Agent → Push xabarlar): downloaded once into
-// its own notification channel by modules/yaya-sound (a channel's sound never changes).
+// The sounds are the ones the leader chose in the panel (Agent → Push xabarlar → Tovush): a general
+// one and an own one for any kind of message. Each is downloaded once into its own notification
+// channel by modules/yaya-sound (a channel's sound never changes); a message plays on its kind's.
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as BackgroundTask from 'expo-background-task';
@@ -18,15 +19,23 @@ const TASK = 'yaya-agent-news';
 const Sound = requireOptionalNativeModule('YayaSound');
 Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }) });
 
-// the channel of the chosen sound; the ordinary one ('news') until it is downloaded
-async function channelOf(push) {
-  const ch = push?.channel;
-  if (Platform.OS !== 'android' || !ch || ch === 'news' || !Sound) return 'news';
-  try {
-    if (Sound.has(ch)) return ch;
-    await Sound.install(ch, 'Yaya Agent', `${getServerUrl()}/api/erp/sales/my/push/sound`, `Bearer ${getSession()?.token ?? ''}`);
-    return ch;
-  } catch { return 'news'; }
+// every sound's channel, downloaded once; the ones the panel no longer has are removed.
+// Answers the channels that are ready (a message whose channel is not ready plays on 'news').
+async function channels(push) {
+  const ready = new Set(['news']);
+  if (Platform.OS !== 'android' || !Sound) return ready;
+  const list = push?.channels ?? (push?.channel && push.channel !== 'news' ? [{ channel: push.channel, type: '', name: null }] : []);
+  for (const c of list) {
+    try {
+      if (!Sound.has(c.channel)) {
+        const q = c.type ? `?type=${encodeURIComponent(c.type)}` : '';
+        await Sound.install(c.channel, c.name ? `Yaya Agent: ${String(c.name).replace(/\.mp3$/i, '')}` : 'Yaya Agent', `${getServerUrl()}/api/erp/sales/my/push/sound${q}`, `Bearer ${getSession()?.token ?? ''}`);
+      }
+      ready.add(c.channel);
+    } catch { /* not downloaded: the ordinary sound */ }
+  }
+  try { if (push?.channels) Sound.prune(list.map((c) => c.channel)); } catch { /* an older module */ }
+  return ready;
 }
 // the phone's Google address, so the server can send to it (only when the server has Firebase)
 async function register(push) {
@@ -43,7 +52,8 @@ async function register(push) {
 async function show(snap) {
   if (!getSession()) return;
   const push = snap?.push ?? null;
-  const ch = await channelOf(push);
+  const ready = await channels(push);
+  const chOf = (n) => (n.channel && ready.has(n.channel) ? n.channel : push?.channel && ready.has(push.channel) ? push.channel : 'news');
   register(push);
   const seen = get('seen', null);
   const list = push ? push.items.filter((n) => !n.read).map((n) => ({ ...n, id: `p${n.id}` })) : (snap?.notices ?? []);
@@ -52,7 +62,7 @@ async function show(snap) {
   put('seen', [...list.map((n) => n.id), ...(seen ?? [])].filter((x, i, a) => a.indexOf(x) === i).slice(0, 300));
   // what Google already brought is not shown twice
   for (const n of fresh.filter((x) => !(x.fcm && get('fcmToken', null))).slice(0, 5).reverse()) {
-    try { await Notifications.scheduleNotificationAsync({ identifier: n.id, content: { title: t(n.title), body: t(n.text), data: { go: n.go }, sound: true }, trigger: Platform.OS === 'android' ? { channelId: ch } : null }); } catch { /* not allowed */ }
+    try { await Notifications.scheduleNotificationAsync({ identifier: n.id, content: { title: t(n.title), body: t(n.text), data: { go: n.go }, sound: true }, trigger: Platform.OS === 'android' ? { channelId: chOf(n) } : null }); } catch { /* not allowed */ }
   }
 }
 let shown = Promise.resolve();

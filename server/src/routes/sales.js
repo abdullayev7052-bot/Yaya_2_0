@@ -29,7 +29,7 @@ import {
 import { loadToSale } from '../erp/loadtosale.js';
 import { decideNoncash, listNoncash } from '../erp/shopdocs.js';
 import { apkOffer, noteApp, otaPanel, setOtaMode } from '../updates.js';
-import { agentPushList, clearPush, dropPushSound, fcmState, listBroadcasts, pushChannel, pushConfig, pushLog, pushSound, readPush, saveBroadcast, savePushConfig, savePushSound, savePushToken, stopBroadcast } from '../erp/push.js';
+import { agentPushList, clearPush, dropPushSound, fcmState, listBroadcasts, pushChannel, pushChannels, pushConfig, pushLog, pushSound, pushSoundFile, pushSounds, readPush, saveBroadcast, savePushConfig, savePushSound, savePushToken, stopBroadcast } from '../erp/push.js';
 import { PRICE_TARGETS, agentPriceList, agentStdList, deletePriceType, hideRange, listPriceTypes, priceTargetOptions, priceTypeDetail, saveAgentPrices, saveAgentStd, saveShopPrices, shopPriceList, savePriceType } from '../erp/prices.js';
 import { balanceSet, createBalanceSet, listBalanceSets } from '../erp/balances.js';
 import { deleteCashType, listCashTypes, saveCashType } from '../erp/cash.js';
@@ -214,7 +214,7 @@ export default async function salesRoutes(app, { db }) {
   app.get('/my/sync', need('sales.agent'), async (req) => {
     try { noteApp(db, req.me.id, req.headers['x-yaya-app']); } catch { /* never stops the sync */ }
     return { ...agentSync(db, req.me, req.actor),
-      push: { items: agentPushList(db, req.me.id, req.user?.did), sound: pushSound(db)?.v ?? null, channel: pushChannel(db), fcm: fcmState().on },
+      push: { items: agentPushList(db, req.me.id, req.user?.did), sound: pushSound(db)?.v ?? null, channel: pushChannel(db), channels: pushChannels(db), fcm: fcmState().on },
       // the APK the phone should have (its runtime differs: the new JS needs native parts it lacks)
       app: await apkOffer() };
   });
@@ -225,7 +225,7 @@ export default async function salesRoutes(app, { db }) {
   app.post('/my/push/read', need('sales.agent'), async (req) => readPush(db, req.me.id, req.body?.ids));
   app.post('/my/push/clear', need('sales.agent'), async (req) => clearPush(db, req.me.id));
   app.post('/my/push/token', need('sales.agent'), async (req, reply) => run(reply, () => savePushToken(db, req.me.id, req.user?.did, req.body?.token)));
-  app.get('/my/push/sound', need('sales.agent'), async (req, reply) => sendSound(reply));
+  app.get('/my/push/sound', need('sales.agent'), async (req, reply) => sendSound(req, reply));
   // the light question of the open app; push: the newest message, so a new one asks for the whole state
   app.get('/my/notices', need('sales.agent'), async (req) => ({ notices: agentNotices(db, req.me.id),
     push: db.prepare('SELECT MAX(id) m FROM agent_push WHERE agent_id = ?').get(req.me.id).m ?? 0 }));
@@ -383,26 +383,27 @@ export default async function salesRoutes(app, { db }) {
     return h;
   }));
   // Agent → Push xabarlar (the panel): kinds, their words and hours, on / off, the sound, own messages
-  const sendSound = (reply) => {
-    const f = db.prepare("SELECT mime, data FROM files WHERE key = 'push_sound'").get();
+  // ?type=<kind>: the kind's own sound; none: the general one
+  const sendSound = (req, reply) => {
+    let f = null; try { f = pushSoundFile(db, req.query?.type ?? ''); } catch { f = null; }
     if (!f) return reply.code(404).send({ error: "Tovush yuklanmagan" });
     reply.header('Content-Type', f.mime); reply.header('Cache-Control', 'no-cache');
     return f.data;
   };
-  app.get('/push', need(...VIEW), async () => ({ types: pushConfig(db), sound: pushSound(db), fcm: fcmState(), broadcasts: listBroadcasts(db),
+  app.get('/push', need(...VIEW), async () => ({ types: pushConfig(db), sound: pushSound(db), sounds: pushSounds(db), fcm: fcmState(), broadcasts: listBroadcasts(db),
     agents: listAgents(db).map((a) => ({ id: a.id, name: a.name })) }));
   app.put('/push/types/:key', need('sales.manage'), async (req, reply) => run(reply, () => {
     const t = savePushConfig(db, req.params.key, req.body ?? {});
     log(req, 'push.type', { key: t.key, on: t.on, at: t.at, minutes: t.minutes, reset: !!req.body?.reset });
     return t;
   }));
-  app.get('/push/sound', need(...VIEW), async (req, reply) => sendSound(reply));
+  app.get('/push/sound', need(...VIEW), async (req, reply) => sendSound(req, reply));
   app.put('/push/sound', { ...need('sales.manage'), bodyLimit: 3 * 1024 * 1024 }, async (req, reply) => run(reply, () => {
-    const s = savePushSound(db, fileOf(req), req.body?.name);
-    log(req, 'push.sound', { name: s.name, bytes: s.size });
+    const s = savePushSound(db, fileOf(req), req.body?.name, req.body?.type ?? '');
+    log(req, 'push.sound', { type: s.type || null, name: s.name, bytes: s.size });
     return s;
   }));
-  app.delete('/push/sound', need('sales.manage'), async (req) => { log(req, 'push.sound_remove'); return dropPushSound(db); });
+  app.delete('/push/sound', need('sales.manage'), async (req, reply) => run(reply, () => { const r = dropPushSound(db, req.query?.type ?? ''); log(req, 'push.sound_remove', { type: req.query?.type || null }); return r; }));
   app.post('/push/broadcasts', need('sales.manage'), async (req, reply) => run(reply, () => {
     const b = saveBroadcast(db, req.body ?? {}, req.actor);
     log(req, 'push.broadcast', { id: b.id, title: b.title, agents: b.agents, repeat: b.repeat });

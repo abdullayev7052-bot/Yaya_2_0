@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Push xabarlar: har bir xabar turiga alohida tovush, 2026-12-22
+- Admin panel → Agent → Push xabarlar → **Tovush**: umumiy tovush va har bir xabar turi (e'lonlar ham) uchun alohida mp3 yuklanadi, eshitib ko'riladi, almashtiriladi, o'chiriladi. O'z tovushi yo'q tur umumiy tovushni, u ham bo'lmasa telefonning odatiy tovushini chaladi.
+- Ilova har bir tovushni o'z kanaliga bir marta yuklab oladi; xabar o'z turining tovushi bilan keladi (Firebase orqali ham). Yaya Agent 1.0.4 dan; eski ilova faqat umumiy tovushni chaladi.
+
 ## Yaya Agent 1.0.4 (5): avto yangilanish, 2026-12-22
 - Ilova o'zi yangilanadi: har yangilanish serverga chiqqanda (push) ilovaning yangi versiyasi bizning serverdan tarqatiladi, telefon uni orqa fonda yuklab oladi va keyingi ochilishda ishlatadi ("Ilova yangilandi. Qo'llash uchun bosing"; Sozlama → Ilova versiyasi → Yangilanishni tekshirish). Pullik xizmat yo'q. Bu oxirgi marta qo'lda o'rnatiladigan APK: keyingi oddiy o'zgarishlar APK siz keladi.
 - APK ichidagi yangi qism kerak bo'lganda (yangi native paket) eski telefonlarga yangilanish bormaydi, Asosiy ekranda "Ilovaning yangi versiyasi bor" havolasi chiqadi; APK GitHub Release'ga o'zi chiqariladi.
