@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
 import { distanceM, fmtDistance, openRoute, startLocation, useMyLocation } from '../geo';
-import { C } from '../ui';
+import { C, onThemeChange } from '../ui';
 import { draftKey, enqueue, lateOf, nextOrderOf, openVisits, priceOf, r2, routeOf, saleMax, saveDraft, sumOf, useAgent } from './core';
 import { ShopsFilterBtn, shopPass, shopsFilter, shopsFilterOn } from './inv';
 import { Badge, Btn, DayBar, Figure, Grid, HeadBtn, Icon, Muted, Row, Screen, Search, ShopPhoto, Table, Tile, Title, Tx, Warn, ask, askReason, box, choose, toast, useNav } from './kit';
@@ -315,6 +315,7 @@ export function Load() {
 
 // ---------------------------------------------------------------- Kassa
 export const HAND = { sent: ['Kutilmoqda', C.warn], accepted: ['Qabul qilindi', C.ok], rejected: ['Rad etildi', C.err], cancelled: ['Bekor qilindi', C.muted] };
+onThemeChange(() => { HAND.sent[1] = C.warn; HAND.accepted[1] = C.ok; HAND.rejected[1] = C.err; HAND.cancelled[1] = C.muted; });
 const whenOf = (v) => { const iso = v && !/[TZ]/.test(v) ? `${v.replace(' ', 'T')}Z` : v; return iso ? `${dm(dayOf(Date.parse(iso)))}, ${hm(iso)}` : null; };
 export { whenOf };
 const atOf = (x) => x.at ?? (x.created_at ? `${x.created_at.replace(' ', 'T')}Z` : null);

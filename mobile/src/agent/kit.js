@@ -6,7 +6,7 @@ import { Image, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl
 import Svg, { Path } from 'react-native-svg';
 import { Photo } from '../components';
 import { useBack } from '../back';
-import { C } from '../ui';
+import { C, onThemeChange } from '../ui';
 import { ICONS } from './icons';
 import { sync, useAgent } from './core';
 import { MONTHS, addDays, dayName, dayOf, digits, dm, found, num, raw, settings, som, t, tel, unitOf, zoom } from './t';
@@ -36,6 +36,8 @@ export function Fig({ children, size = 20, width, color = C.text, style }) {
 export const useWidth = () => Math.min(useWindowDimensions().width, 560) - 24;
 
 export const box = { backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14 };
+// night mode: the colours of these shared styles were taken at start; they follow the theme
+onThemeChange(() => { Object.assign(box, { backgroundColor: C.card, borderColor: C.line }); Object.assign(field, { backgroundColor: C.card, borderColor: C.line }); });
 const down = ({ pressed }) => (pressed ? { opacity: 0.65 } : null);
 
 export function Grid({ children }) { return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{children}</View>; }

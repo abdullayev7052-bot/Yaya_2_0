@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent: tungi rejim tuzatildi, 2026-12-22
+- Tungi rejimda kartochkalar va maydonlar oq qolib, yozuvlar ko'rinmas edi: umumiy uslublar (box, field, topshirish holati ranglari) endi mavzu almashganda yangilanadi.
+
 ## Yaya Agent: Katalog ko'rinishi, surib tartiblash, Turkum, sotuv eslatmasi, Buyurtmalar ko'rsatkichi, 2026-12-22
 - Sozlama → Mahsulotlar ko'rinishi → Katalog (konstruktor 30.14 / 30.21): Ro'yxat, Katta rasm, Plitka. Kartochkada to'q sariq belgida tashrifdagi buyurtma soni, ko'k belgida yozilgan son, ramka. Bosilsa pastdan oyna: rasm, nom, narx, "Buyurtma: N ta" va "Buyurtmadagicha", dona katagi, mahsulotda yashik soni bo'lsa va panelda "Quti turi bilan ishlash" yoqilgan bo'lsa "yashik (N tadan)" katagi, bo'sh qoldiq, jami, "Olib tashlash", "Saqlash".
 - Mahsulotlar tartibi (39): qatorni 1 soniya bosib turib surish; strelkalar ham qoladi.
