@@ -28,6 +28,10 @@ export function allOrders(st) {
   for (const o of st.cancelled ?? []) if (!out.some((x) => x.id === o.id)) out.push({ ...o, shop: st.shop(o.customer_id) ?? { id: o.customer_id, name: o.shop } });
   return out.map((o) => ({ ...o, state: stateOf(st, o), sum: sumOf(o.lines.map((l) => ({ qty: l.qty, price: priceOf(o.shop, l.product_id) ?? l.price }))) }));
 }
+// konstruktor 17 / 18 / 9.7 / 9.8: a shop with an order still on the route (from today on, not
+// delivered, not cancelled) is worked with there; an ordinary order or return is not written
+export const blockingOrder = (st, shopId) => (shopId == null ? null : allOrders(st).filter((o) => o.shop?.id === shopId && ['new', 'plan', 'confirmed'].includes(o.state)).sort((a, b) => a.delivery_date.localeCompare(b.delivery_date))[0] ?? null);
+export const BLOCK_TEXT = "Bu do'kon uchun allaqachon marshrut ochilgan, iltimos amalni o'sha yerda davom ettiring yoki marshrutdagi buyurtmani bekor qiling";
 export const orderKey = (o) => (o.id != null ? `i${o.id}` : `u${o.uuid}`);
 export const findOrder = (st, key) => allOrders(st).find((o) => orderKey(o) === key) ?? null;
 

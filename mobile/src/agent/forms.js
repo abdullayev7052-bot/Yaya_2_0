@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { C } from '../ui';
 import { draftKey, enqueue, newId, nextOrderOf, openVisits, priceOf, r2, saleMax, saveDraft, sumOf, useAgent } from './core';
 import { Btn, Chips, DayBar, Field, Figure, Grid, HeadBtn, Icon, Muted, askReason, ProductInput, Row, Screen, Search, ShopPhoto, Title, Total, Warn, alertBox, choose, toast, useNav } from './kit';
+import { BLOCK_TEXT, blockingOrder, orderKey } from './orders';
 import { addDays, byMine, dayName, dm, found, num, raw, settings, som, unitOf } from './t';
 
 // { pid: qty } → lines with the price the agent sees now
@@ -20,6 +21,17 @@ export const draftOf = (st, shopId, day) => st.drafts[draftKey(shopId, day)] ?? 
 
 export function pickShop(st, fn, { title = "Do'konni tanlang", only = () => true } = {}) {
   choose({ title, items: st.shops.filter(only).sort((a, b) => a.name.localeCompare(b.name)).map((s) => ({ key: s.id, label: s.name, sub: raw(s.address ?? s.region ?? ''), right: s.balance ? som(s.balance) : null, rightColor: s.balance > 0 ? C.err : '#0F7B4F', left: <ShopPhoto shop={s} size={40} /> })), fn, empty: "Do'kon yo'q" });
+}
+// the shop has an order on the route: the products are not shown, only the warning and its order
+function Blocked({ title, shop, o, onPick }) {
+  const nav = useNav();
+  return (
+    <Screen title={title}>
+      <ShopRow shop={shop} onPick={onPick} />
+      <Warn icon="route" text={BLOCK_TEXT} />
+      <Btn kind="ghost" icon="eye" label="Ko'rish" onPress={() => nav.go('orderView', { okey: orderKey(o) })} />
+    </Screen>
+  );
 }
 function ShopRow({ shop, onPick }) {
   const st = useAgent();
@@ -109,6 +121,8 @@ export function Return({ shopId }) {
   const [sid, setSid] = useState(shopId ?? null); const [find, setFind] = useState(''); const [q, setQ] = useState({});
   const shop = sid == null ? null : st.shop(sid);
   const open = shop ? openVisits(st, shop.id)[0] : null;
+  const blk = open ? null : blockingOrder(st, shop?.id);
+  if (blk) return <Blocked title="Qaytarish" shop={shop} o={blk} onPick={setSid} />;
   const save = () => {
     if (!shop) { toast("Do'konni tanlang"); return; }
     if (open) { toast('Qaytarishni ochiq tashrifda qiling'); return; }
@@ -217,6 +231,8 @@ export function Order({ shopId, order, fixed }) {
   const [mine, setMine] = useState(null); // typed by hand; else what the order of that day holds
   const q = mine ?? fromLines(cur);
   const closed = !!cur && (!!cur.confirmed || !!cur.locked || !st.perms.order_edit);
+  const blk = order ? null : blockingOrder(st, shop?.id);
+  if (blk) return <Blocked title="Buyurtma" shop={shop} o={blk} onPick={(id) => { setSid(id); setMine(null); }} />;
   const save = () => {
     if (!shop) { toast("Do'konni tanlang"); return; }
     const lines = toLines(q, shop); if (!lines.length) { toast('Mahsulot va miqdor kiriting'); return; }

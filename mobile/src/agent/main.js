@@ -10,7 +10,7 @@ import { Badge, Btn, DayBar, Figure, Grid, HeadBtn, Icon, Muted, Row, Screen, Se
 import { Empty, count, draftOf, toLines } from './forms';
 import { dayName, dayOf, digits, dm, found, hm, num, raw, settings, som, unitOf } from './t';
 import { appInfo, applyUpdate, onUpdate, updateReady } from './updates';
-import { allOrders, moveOrders, orderKey, stateOf } from './orders';
+import { BLOCK_TEXT, allOrders, blockingOrder, moveOrders, orderKey, stateOf } from './orders';
 
 export const call = (phone) => Linking.openURL(`tel:+${digits(phone).length === 9 ? '998' : ''}${digits(phone)}`).catch(() => toast("Qo'ng'iroq qilib bo'lmadi"));
 const red = (n) => (n > 0 ? C.err : C.text);
@@ -239,7 +239,11 @@ export function Shop({ shopId }) {
       {s.stopped_at ? <Warn tone="err" icon="ban" text={`Bu do'kon bilan ish to'xtatilgan${s.stop_reason ? `: ${raw(s.stop_reason)}` : ''}`} /> : null}
       {!s.stopped_at && st.stops.rows.some((r) => r.customer_id === s.id && r.status === 'waiting') ? <Warn icon="clock" text="Ishni to'xtatish rahbar tasdig'ini kutmoqda" /> : null}
       {open ? <Warn icon="route" text={`Ochiq tashrif bor: ${dayName(open.day)}`} onPress={() => nav.go('visit', { shopId: s.id, day: open.day })} /> : null}
-      <Grid>{acts.map(([k, l, i, kind, go]) => <Btn key={k} half kind={kind} icon={i} label={l} onPress={() => nav.go(go ?? k, { shopId: s.id })} />)}</Grid>
+      <Grid>{acts.map(([k, l, i, kind, go]) => <Btn key={k} half kind={kind} icon={i} label={l} onPress={() => {
+        const blk = (k === 'order' || (k === 'return' && !open)) ? blockingOrder(st, s.id) : null;
+        if (blk) { ask({ title: l, text: BLOCK_TEXT, opts: [{ t: "Ko'rish", kind: 'main', fn: () => nav.go('orderView', { okey: orderKey(blk) }) }, { t: 'Yopish' }] }); return; }
+        nav.go(go ?? k, { shopId: s.id });
+      }} />)}</Grid>
       {next ? <Row icon="calendar" label={`Keyingi buyurtma: ${dm(next.delivery_date)}`} sub={`${next.confirmed ? 'Tasdiqlangan' : 'Tasdiqlanmagan'} · ${som(sumOf(next.lines.map((l) => ({ qty: l.qty, price: priceOf(s, l.product_id) }))))} so'm`} onPress={() => nav.go('order', { shopId: s.id, order: next })} /> : null}
       <Row icon="tags" label="Shu do'kon narxlari" onPress={() => nav.go('shopPrices', { shopId: s.id })} />
       <Row icon="history" label="Savdo tarixi" onPress={() => nav.go('history', { shopId: s.id })} />
