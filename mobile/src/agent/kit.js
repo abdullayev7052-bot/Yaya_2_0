@@ -242,45 +242,75 @@ function CatCard({ product, sub, value, onChange, max, icon, disabled, strike, p
     {on ? <Mark n={value} bg={C.more} /> : <Icon n="chevron-right" size={18} color={C.placeholder} />}
   </>);
 }
+// the sheet has its own number keys (konstruktor, 22-dekabr): the phone's keyboard does not come up
 function CatSheet({ product, sub, value, onChange, max, icon, price, ordered, close }) {
   const unit = product.unit ?? 'dona'; const whole = unit === 'dona'; const bx = product.box > 1 ? product.box : null;
   const split = (n) => (bx && n ? { b: Math.floor(n / bx + 1e-9), d: Math.round((n - Math.floor(n / bx + 1e-9) * bx) * 1000) / 1000 } : { b: 0, d: n ?? 0 });
-  const [v, setV] = useState(() => split(value > 0 ? value : 0));
-  const total = Math.round(((v.b || 0) * (bx ?? 0) + (v.d || 0)) * 1000) / 1000;
-  const field = (label, k) => {
-    const s = v[k] ? num(v[k]) : '';
-    return (
-      <View style={{ flex: 1, gap: 4 }}>
-        <Tx size={13} color={C.muted}>{label}</Tx>
-        <TextInput value={s} selectTextOnFocus keyboardType={whole || k === 'b' ? 'number-pad' : 'decimal-pad'} placeholder="0" placeholderTextColor={C.placeholder} accessibilityLabel={label}
-          onChangeText={(x) => { const t1 = x.replace('.', ',').replace(whole || k === 'b' ? /\D/g : /[^\d,]/g, ''); const n = Number(t1.replace(',', '.')); setV({ ...v, [k]: Number.isFinite(n) ? n : 0 }); }}
-          style={[{ borderRadius: 10, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.card, color: C.text, textAlign: 'center', fontSize: 22, height: 50, fontWeight: '800', padding: 0 }, noOutline]} />
-      </View>
-    );
+  const asText = (o) => ({ b: o.b ? String(o.b) : '', d: o.d ? num(o.d) : '' });
+  // kept in a ref, too: quick taps each see the latest number
+  const [ui, setUi] = useState(() => ({ v: asText(split(value > 0 ? value : 0)), at: 'd', fresh: true })); // fresh: the first key replaces what is there
+  const cur = useRef(ui); const put = (x) => { cur.current = { ...cur.current, ...x }; setUi(cur.current); };
+  const { v, at, fresh } = ui;
+  const n = (s) => Number(String(s || '0').replace(',', '.')) || 0;
+  const total = Math.round((n(v.b) * (bx ?? 0) + n(v.d)) * 1000) / 1000;
+  const key = (k) => {
+    const c = cur.current; const was = c.fresh ? '' : c.v[c.at];
+    let x = was;
+    if (k === 'del') x = was.slice(0, -1);
+    else if (k === ',') { if (whole || c.at === 'b' || was.includes(',')) return; x = (was || '0') + ','; }
+    else { if (was.replace(',', '').length >= 7) return; x = was === '0' ? k : was + k; }
+    put({ fresh: false, v: { ...c.v, [c.at]: x } });
   };
+  const pick = (k) => put({ at: k, fresh: true });
   const save = () => {
-    if (max != null && total > max + 0.0005) { toast(`Ko'pi bilan ${num(max)} ${unitOf(unit)}`); return; }
-    onChange(total > 0 ? total : null); close();
+    const c = cur.current.v; const sum = Math.round((n(c.b) * (bx ?? 0) + n(c.d)) * 1000) / 1000;
+    if (max != null && sum > max + 0.0005) { toast(`Ko'pi bilan ${num(max)} ${unitOf(unit)}`); return; }
+    onChange(sum > 0 ? sum : null); close();
   };
+  const field = (label, k) => (
+    <Pressable onPress={() => pick(k)} accessibilityRole="button" accessibilityLabel={label} style={{ flex: 1, gap: 4 }}>
+      <Tx size={13} color={C.muted}>{label}</Tx>
+      <View style={{ borderRadius: 10, borderWidth: at === k ? 2 : 1.5, borderColor: at === k ? C.accent : C.line, backgroundColor: C.card, height: 50, alignItems: 'center', justifyContent: 'center' }}>
+        <Tx size={22} bold="800" color={v[k] ? (at === k && fresh ? C.muted : C.text) : C.placeholder}>{v[k] || '0'}</Tx>
+      </View>
+    </Pressable>
+  );
+  const pad = (k, body, o = {}) => (
+    <Pressable key={k} onPress={o.fn ?? (() => key(k))} accessibilityRole="button" accessibilityLabel={o.label ?? k}
+      style={(p) => [{ flex: 1, height: 54, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: o.main ? C.accent : C.card, borderWidth: o.main ? 0 : 1, borderColor: C.line }, down(p)]}>
+      {body ?? <Tx size={24} bold="700">{k}</Tx>}
+    </Pressable>
+  );
   return (
-    <View style={{ gap: 12 }}>
+    <View style={{ gap: 10 }}>
       <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-        <Photo photo={product.photo} size={88} radius={12}><Icon n={icon} size={40} /></Photo>
+        <Photo photo={product.photo} size={72} radius={12}><Icon n={icon} size={36} /></Photo>
         <View style={{ flex: 1, gap: 2 }}><Tx bold="800" size={17}>{raw(product.name)}</Tx>{price != null ? <Tx color={C.muted}>{`${som(price)} so'm / ${unitOf(unit)}`}</Tx> : sub ? <Tx size={13} color={C.muted}>{sub}</Tx> : null}</View>
       </View>
       {ordered != null && ordered > 0 ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Tx bold="700" style={{ flex: 1 }}>{`Buyurtma: ${num(ordered)} ta`}</Tx>
-          <Btn kind="ghost" label="Buyurtmadagicha" onPress={() => setV(split(max != null ? Math.min(ordered, max) : ordered))} />
+          <Btn kind="ghost" label="Buyurtmadagicha" onPress={() => put({ v: asText(split(max != null ? Math.min(ordered, max) : ordered)), fresh: true })} />
         </View>
       ) : null}
       <View style={{ flexDirection: 'row', gap: 10 }}>{field(unitOf(unit), 'd')}{bx ? field(`yashik (${num(bx)} tadan)`, 'b') : null}</View>
-      {max != null ? <Tx color={C.muted}>{`Bo'sh qoldiq: ${num(max)} ${unitOf(unit)}`}</Tx> : null}
-      {price != null ? <View style={{ flexDirection: 'row' }}><Tx bold="700" style={{ flex: 1 }}>{`Jami: ${num(total)} ${unitOf(unit)}`}</Tx><Tx bold="800">{`${som(total * price)} so'm`}</Tx></View>
-        : <Tx bold="700">{`Jami: ${num(total)} ${unitOf(unit)}`}</Tx>}
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ flex: 1 }}><Btn kind="ghost" label="Olib tashlash" disabled={!(value > 0)} onPress={() => { onChange(null); close(); }} /></View>
-        <View style={{ flex: 1 }}><Btn label="Saqlash" icon="check" onPress={save} /></View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View style={{ flex: 1 }}>
+          {max != null ? <Tx size={13} color={C.muted}>{`Bo'sh qoldiq: ${num(max)} ${unitOf(unit)}`}</Tx> : null}
+          <Tx bold="700">{`Jami: ${num(total)} ${unitOf(unit)}`}</Tx>
+        </View>
+        {price != null ? <Tx bold="800">{`${som(total * price)} so'm`}</Tx> : null}
+      </View>
+      {value > 0 ? <Pressable onPress={() => { onChange(null); close(); }} accessibilityRole="button" style={{ alignSelf: 'flex-start', paddingVertical: 4 }}><Tx color={C.err} bold="700">Olib tashlash</Tx></Pressable> : null}
+      <View style={{ gap: 8 }}>
+        {[['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9']].map((r) => <View key={r[0]} style={{ flexDirection: 'row', gap: 8 }}>{r.map((k) => pad(k))}</View>)}
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {whole ? pad('del', <Icon n="backspace" size={26} />, { label: "O'chirish" }) : pad(',', <Tx size={24} bold="700">,</Tx>, { label: 'Vergul' })}
+          {pad('0')}
+          {whole ? pad('ok', <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icon n="send" color="#fff" size={22} /><Tx bold="800" color="#fff" grow={0.4}>Saqlash</Tx></View>, { main: true, label: 'Saqlash', fn: save })
+            : pad('del', <Icon n="backspace" size={26} />, { label: "O'chirish" })}
+        </View>
+        {whole ? null : <Btn label="Saqlash" icon="send" onPress={save} />}
       </View>
     </View>
   );

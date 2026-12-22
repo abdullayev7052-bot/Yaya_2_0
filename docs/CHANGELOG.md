@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent: Katalog oynasida o'z raqam klaviaturasi, 2026-12-22
+- Katalog ko'rinishida mahsulot oynasi telefon klaviaturasini ochmaydi: 1–9, 0, ⌫ (o'chirish) va "Saqlash" tugmalari oynaning o'zida. Dona yoki yashik katagi bosib tanlanadi; birinchi bosilgan raqam eskisining o'rniga yoziladi. Kg / litr kabi birliklarda vergul tugmasi ham chiqadi. "Olib tashlash" qizil yozuv bo'lib qoldi.
+
 ## Yaya Agent: tungi rejim tuzatildi, 2026-12-22
 - Tungi rejimda kartochkalar va maydonlar oq qolib, yozuvlar ko'rinmas edi: umumiy uslublar (box, field, topshirish holati ranglari) endi mavzu almashganda yangilanadi.
 
