@@ -15,6 +15,7 @@ import supplyRoutes from './routes/supply.js';
 import financeRoutes from './routes/finance.js';
 import kioskRoutes from './routes/kiosk.js';
 import reportsRoutes from './routes/reports.js';
+import updatesRoutes from './updates.js';
 import { createRateLimiter } from './ratelimit.js';
 import { addCompression } from './compress.js';
 
@@ -78,6 +79,7 @@ export function buildApp({ db, jwtSecret, logger = false, rateLimit = true }) {
   app.register(financeRoutes, { prefix: '/api/erp/finance', db });
   app.register(kioskRoutes, { prefix: '/api/kiosk', db });
   app.register(reportsRoutes, { prefix: '/api/erp/reports', db });
+  app.register(updatesRoutes, { prefix: '/api/updates', db });
   app.register(fastifyStatic, { root: ADMIN_DIR, prefix: '/admin/' });
   for (const [root, prefix] of [[WEBAPP_DIR, '/app/'], [AGENTAPP_DIR, '/agent/']]) {
     if (!existsSync(root)) continue;

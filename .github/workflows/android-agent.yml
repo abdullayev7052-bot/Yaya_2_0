@@ -8,6 +8,11 @@ on:
     branches: [main]
     paths: ['mobile/agent.json', '.github/workflows/android-agent.yml']
 
+# the APK is also published as the release agent-<runtime>: the server offers it to the phones
+# whose APK is too old for the new JS ("Yangi versiya bor", server/src/updates.js)
+permissions:
+  contents: write
+
 concurrency:
   group: android-agent-${{ github.ref }}
   cancel-in-progress: true
@@ -73,6 +78,20 @@ jobs:
             --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD --out yaya-agent.apk "$APK"
           "$BT/apksigner" verify --print-certs yaya-agent.apk
           rm release.jks
+
+      - name: Publish as the release of its runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          YAYA_API_URL: ${{ vars.YAYA_API_URL }}
+        run: |
+          if [ "$SIGNED" != "true" ]; then echo "not signed with the Yaya key: no release"; exit 0; fi
+          RT=$(npx expo config --type public --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).runtimeVersion||''))")
+          VER=$(node -p "require('./agent.json').version + ' (' + require('./agent.json').versionCode + ')'")
+          if [ -z "$RT" ]; then echo "no runtime: no release"; exit 0; fi
+          gh release view "agent-$RT" >/dev/null 2>&1 || gh release create "agent-$RT" --target "$GITHUB_SHA" --title "Yaya Agent $VER" --notes "Yaya Agent $VER, runtime $RT"
+          gh release upload "agent-$RT" yaya-agent.apk --clobber
+          gh release edit "agent-$RT" --title "Yaya Agent $VER"
 
       - uses: actions/upload-artifact@v4
         with:

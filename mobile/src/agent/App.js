@@ -14,6 +14,7 @@ import { Car, Home, Kassa, Load, Me, Route, Shop, Shops, Trade, Visit, ordered }
 import { Inbox, Back, Cash, Profit, Detail, Expense, History, MapPick, MyPrices, MyStatement, Info, ProductOrder, Settings, ShopInfo, ShopNew, ShopPrices, ShopStatement, Sync } from './more';
 import { Report } from './report';
 import { startNotify } from './notify';
+import { startUpdates } from './updates';
 import { onSettings, settings } from './t';
 
 const TABS = [['home', 'Asosiy', 'home'], ['route', 'Marshrut', 'route'], ['shops', "Do'konlar", 'building-store'], ['trade', 'Savdo', 'shopping-cart'], ['kassa', 'Kassa', 'wallet'], ['me', 'Profil', 'user-circle']];
@@ -48,6 +49,7 @@ function Main() {
   const back = useCallback(() => setStack((x) => (x.length > 1 ? x.slice(0, -1) : x[0].n === ordered(TABS, settings().nav)[0][0] ? x : [make(ordered(TABS, settings().nav)[0][0])])), []);
   const tab = useCallback((n, p) => setStack([make(n, p)]), []);
   const replace = useCallback((n, p) => setStack((x) => [...x.slice(0, -1), make(n, p)]), []);
+  useEffect(() => startUpdates(), []);
   useEffect(() => { start(); let off = null; startNotify((n) => setStack((x) => [x[0], make(n)])).then((f) => { off = f; }); return () => off?.(); }, []);
   const top = stack[stack.length - 1];
   // a new message pops up first: on entry, and later on a main section (never over a form being filled)

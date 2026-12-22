@@ -1207,6 +1207,36 @@ views['agent-push'] = async (v) => {
   }
 };
 
+// Agent → Ilova yangilanishlari (Avto yangilanish, 2026-12-22): the Yaya Agent JS this deploy sends to
+// the phones, which agent runs what, the new APK when one is needed, stop / back to the APK's own JS.
+views['agent-updates'] = async (v) => {
+  const r = await salesApi('GET', '/app-updates'); const edit = can('sales.manage');
+  const ST = { new: ['ok', 'Eng yangi'], wait: ['warn', 'Keyingi ochilishda yangilanadi'], apk: ['warn', 'Yangi APK kerak'], old: ['muted', 'Avto yangilanishsiz eski APK (1.0.3 yoki oldingi)'], web: ['muted', 'Brauzer'] };
+  const MODE = { on: ['ok', 'Yangilanishlar yuborilmoqda'], off: ['warn', "To'xtatilgan: telefonlar borini ishlatadi"], embedded: ['err', 'Hamma telefonlar APK ichidagi asl versiyaga qaytarilgan'] };
+  const btn = (m, cls, label) => (r.mode !== m ? `<button class="${cls}" data-mode="${m}">${label}</button>` : '');
+  v.innerHTML = `<div class="card"><h2>Ilova yangilanishlari (Yaya Agent)</h2>
+      <p class="muted">Har safar yangilanish serverga chiqqanda agent ilovasining yangi versiyasi shu yerdan tarqatiladi: telefon ilova ochilganda uni orqa fonda yuklab oladi va
+        keyingi ochilishda (yoki Asosiy ekrandagi "Qo'llash" bosilganda) yangisi ishlaydi. APK ichidagi yangi qism (masalan, yangi ruxsat yoki modul) kerak bo'lsa,
+        eski telefonlarga yangilanish bormaydi: ularga "Ilovaning yangi versiyasi bor" havolasi chiqadi.</p>
+      <p><b>Holat:</b> <span class="${MODE[r.mode][0]}">● ${MODE[r.mode][1]}</span></p>
+      ${r.ota ? `<p><b>Hozirgi versiya:</b> ${esc(r.ota.version ?? '')} · ${fmtDate(r.ota.createdAt)} · ${fmtNum(Math.round(r.ota.size / 1024))} KB <span class="muted">(runtime ${esc(r.ota.runtime)})</span></p>`
+    : `<p class="warn">Bu serverda yangilanish paketi yo'q (mahalliy ishga tushirilgan yoki build xato bergan).</p>`}
+      <p><b>APK:</b> ${r.apk?.url ? `<a href="${esc(r.apk.url)}">Yaya Agent ${esc(r.apk.version ?? '')} — yuklab olish</a> <span class="muted">(shu versiyaga mos APK)</span>`
+    : `<span class="muted">Shu versiyaga mos APK hali chiqarilmagan (build tugagach o'zi paydo bo'ladi)</span>`}</p>
+      <p class="muted">So'nggi 30 kunda yangilanish so'ragan telefonlar: ${r.phones.n}, eng yangisini olganlar: ${r.phones.got}.</p>
+      ${edit ? `<div class="row">${btn('on', '', 'Yangilanishlarni yoqish')}${btn('off', 'ghost', "Yangilanishni to'xtatish")}${btn('embedded', 'ghost', 'Asl versiyaga qaytarish')}</div>` : ''}</div>
+    <div class="card"><h2>Agentlar</h2><div class="table-wrap"><table><thead><tr><th>Agent</th><th>Ilova</th><th>Holati</th><th>Oxirgi sinxronlash</th></tr></thead><tbody>
+      ${r.agents.map((a) => `<tr><td>${esc(a.name)}</td><td>${esc(a.version ?? '')}${!a.update_id && a.seen_at && a.runtime ? ` <span class="muted">(o'rnatilgan holicha)</span>` : ''}</td>
+        <td><span class="${ST[a.state][0]}">${ST[a.state][1]}</span></td><td>${a.seen_at ? fmtDate(a.seen_at) : '—'}</td></tr>`).join('') || `<tr><td colspan="4" class="muted">Agent yo'q</td></tr>`}</tbody></table></div></div>
+    ${r.crashes.length ? `<div class="card"><h2>Ilova ochilmay qolgan holatlar</h2><p class="muted">Yangilanishdan keyin ilova ishga tushmasa, telefon o'zi oldingi versiyaga qaytadi va xatoni shu yerga yuboradi.</p>
+      <div class="table-wrap"><table><thead><tr><th>Vaqt</th><th>Xato</th></tr></thead><tbody>${r.crashes.map((c) => `<tr><td>${fmtDate(c.fatal_at)}</td><td><code style="white-space:pre-wrap">${esc(c.fatal)}</code></td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
+  $$('[data-mode]', v).forEach((b) => { b.onclick = act(async () => {
+    const m = b.dataset.mode;
+    if (m === 'embedded' && !confirm('Hamma agent telefonlari APK ichidagi asl versiyaga qaytadi (keyingi ochilishda). Davom etilsinmi?')) return;
+    await salesApi('PUT', '/app-updates/mode', { mode: m }); flash(MODE[m][1]); route();
+  }); });
+};
+
 views['sales-settings'] = async (v) => {
   const [types, s, regions, pc] = await Promise.all([salesApi('GET', '/shop-types'), salesApi('GET', '/settings'), salesApi('GET', '/regions?all=1'),
     api('GET', '/pos-cashbox', null, '/api/erp/finance').catch(() => null)]);
@@ -1775,7 +1805,7 @@ PAGES.push(
   ['order-confirm', 'Buyurtmalarni tasdiqlash', ['sales.load', 'sales.manage'], 'agent'],
   ['loading', 'Agentga sotuv', [...SALES_VIEW, 'sales.load'], 'agent'], ['closing', "Agentdan qaytarish va to'lov", [...SALES_VIEW, 'sales.load', 'sales.cash'], 'agent'],
   ['crates', 'Savatlar', [...SALES_VIEW, 'sales.load'], 'agent'],
-  ['agent-stock', 'Ombor va kassa', SALES_VIEW, 'agent'], ['agent-prices', 'Narxlar (1-narx, 2-narx)', SALES_VIEW, 'agent'], ['agent-expense-types', 'Xarajat turlari', SALES_VIEW, 'agent'], ['agent-perms', 'Agent ruxsatlari', SALES_VIEW, 'agent'], ['agent-push', 'Push xabarlar', SALES_VIEW, 'agent'],
+  ['agent-stock', 'Ombor va kassa', SALES_VIEW, 'agent'], ['agent-prices', 'Narxlar (1-narx, 2-narx)', SALES_VIEW, 'agent'], ['agent-expense-types', 'Xarajat turlari', SALES_VIEW, 'agent'], ['agent-perms', 'Agent ruxsatlari', SALES_VIEW, 'agent'], ['agent-push', 'Push xabarlar', SALES_VIEW, 'agent'], ['agent-updates', 'Ilova yangilanishlari', SALES_VIEW, 'agent'],
   ['agent-history', 'Amallar tarixi', SALES_VIEW, 'agent'], ['unvisited', "Borilmagan do'konlar", [...SALES_VIEW, 'reports.view'], 'agent'],
   ['vehicles', 'Mashinalar', SALES_VIEW, 'agent'], ['sales-reports', 'Hisobotlar', [...SALES_VIEW, 'reports.view'], 'agent'], ['sales-settings', 'Sozlamalar', SALES_VIEW, 'agent'],
 );

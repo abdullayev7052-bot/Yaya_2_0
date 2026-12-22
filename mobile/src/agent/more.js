@@ -11,6 +11,7 @@ import { Badge, Btn, Chips, DayBar, Field, Figure, Grid, HeadBtn, Icon, Muted, P
 import { Empty, pickShop } from './forms';
 import { HAND, TILES, atOf, call, nameOf, ordered, wayTo, whenOf } from './main';
 import { notifyAllowed } from './notify';
+import { appInfo, applyUpdate, checkUpdate } from './updates';
 import { pickPhoto } from './photo';
 import { addDays, byMine, dayName, dayOf, digits, dm, found, hm, num, raw, resetSettings, setSettings, settings, signed, som, t, tel, unitOf } from './t';
 
@@ -454,6 +455,22 @@ export function ProductOrder() {
   );
 }
 const VIEWS = [['row', 'Oddiy'], ['compact', 'Ixcham'], ['step', '+ / − tugmali'], ['grid', 'Rasmli plitka']];
+// the version of the app and its last update (Avto yangilanish)
+function AppVersion() {
+  const me = appInfo(); const [busy, setBusy] = useState(false); const [ready, setReady] = useState(false);
+  if (!me.on) return null;
+  const check = async () => {
+    setBusy(true);
+    try { const r = await checkUpdate(); setReady(r); if (!r) toast("Ilova eng yangi versiyada"); } catch { toast("Tekshirib bo'lmadi: internetni tekshiring"); }
+    setBusy(false);
+  };
+  return <>
+    <Title>Ilova versiyasi</Title>
+    <Row icon="info-circle" label={`Yaya Agent ${me.version}`} sub={me.at ? `Oxirgi yangilanish: ${dm(dayOf(Date.parse(me.at)))}, ${hm(me.at)}` : "O'rnatilgan holicha"} />
+    {ready ? <Btn icon="refresh" label="Yangilanishni qo'llash (ilova qayta ochiladi)" onPress={() => applyUpdate()} />
+      : <Btn kind="ghost" icon="refresh" disabled={busy} label={busy ? 'Tekshirilmoqda…' : 'Yangilanishni tekshirish'} onPress={check} />}
+  </>;
+}
 export function Settings({ tabs }) {
   const st = useAgent(); const nav = useNav(); const [try1, setTry] = useState({ a: 12 }); const c = settings(); const me = api.getSession()?.user; const [ok, setOk] = useState(true);
   useEffect(() => { notifyAllowed().then(setOk); }, []);
@@ -478,6 +495,7 @@ export function Settings({ tabs }) {
       <Sorter list={ordered(TILES, c.tiles)} onChange={(x) => setSettings({ tiles: x })} />
       <Title>Tungi rejim</Title>
       <Chips options={[[false, 'Kunduzgi'], [true, 'Tungi']]} value={!!c.dark} onChange={(x) => setSettings({ dark: x })} />
+      <AppVersion />
       <Btn kind="ghost" icon="rotate" label="Standart holatga qaytarish" onPress={() => { resetSettings(); toast('Sozlamalar standart holatga qaytdi'); }} />
       <Title>Hisob</Title>
       {!ok ? <Warn icon="bell" text="Bildirishnomalar o'chirilgan. Telefon sozlamalarida Yaya Agent uchun yoqing." /> : null}

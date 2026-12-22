@@ -782,6 +782,24 @@ CREATE TABLE IF NOT EXISTS push_tokens (
   device_id TEXT,
   updated_at TEXT NOT NULL
 );
+-- Avto yangilanish (src/updates.js): the phones that asked for an update, and what each agent's app runs
+CREATE TABLE IF NOT EXISTS ota_clients (
+  client_id TEXT PRIMARY KEY,
+  runtime TEXT,
+  current_update TEXT,
+  embedded_update TEXT,
+  offered TEXT,
+  fatal TEXT,
+  fatal_at TEXT,
+  seen_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agent_app (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  version TEXT,
+  runtime TEXT,
+  update_id TEXT,
+  seen_at TEXT NOT NULL
+);
 -- "Foydani olish" (agentexp.js): the agent's own profit taken out of their own cashbox.
 CREATE TABLE IF NOT EXISTS agent_profit_takes (
   id INTEGER PRIMARY KEY,

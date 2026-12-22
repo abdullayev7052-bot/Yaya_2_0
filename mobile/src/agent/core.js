@@ -15,6 +15,7 @@ import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
 import * as store from '../db';
 import { dayOf } from './t';
+import { appHeader } from './updates';
 
 const S = '/api/erp/sales';
 export const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -249,6 +250,7 @@ export function state() {
   const ack = get('pushAck', { read: [], clear: 0 }); const rd = new Set(ack.read);
   st.push = (st.snap?.push?.items ?? []).filter((x) => x.id > ack.clear).map((x) => (rd.has(x.id) ? { ...x, read: true } : x));
   st.unread = st.push.filter((x) => !x.read);
+  st.app = st.snap?.app ?? null; // the APK of the newest runtime, when it is out
   const by = new Map(st.shops.map((s) => [s.id, s]));
   st.shop = (id) => by.get(id) ?? by.get(realId(id)) ?? null;
   memo = st; memoOf = uid();
@@ -367,7 +369,7 @@ export function sync({ refresh = true } = {}) {
       }
       try { await sendAck(); } catch (e) { if (e.offline) throw e; }
       if (!refresh && !getQueue().some((x) => x.st === 'ok' && !x.settled)) return;
-      const snap = await api.request('GET', `${S}/my/sync`, null, { timeoutMs: 30000 });
+      const snap = await api.request('GET', `${S}/my/sync`, null, { timeoutMs: 30000, headers: { 'X-Yaya-App': appHeader() } });
       if (!same() || !snap?.board) return;
       put('snap', snap);
       // every action answered before this question is in the answer

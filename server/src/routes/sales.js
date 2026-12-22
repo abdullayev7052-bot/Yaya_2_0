@@ -28,6 +28,7 @@ import {
 } from '../erp/loads.js';
 import { loadToSale } from '../erp/loadtosale.js';
 import { decideNoncash, listNoncash } from '../erp/shopdocs.js';
+import { apkOffer, noteApp, otaPanel, setOtaMode } from '../updates.js';
 import { agentPushList, clearPush, dropPushSound, fcmState, listBroadcasts, pushChannel, pushConfig, pushLog, pushSound, readPush, saveBroadcast, savePushConfig, savePushSound, savePushToken, stopBroadcast } from '../erp/push.js';
 import { PRICE_TARGETS, agentPriceList, agentStdList, deletePriceType, hideRange, listPriceTypes, priceTargetOptions, priceTypeDetail, saveAgentPrices, saveAgentStd, saveShopPrices, shopPriceList, savePriceType } from '../erp/prices.js';
 import { balanceSet, createBalanceSet, listBalanceSets } from '../erp/balances.js';
@@ -210,8 +211,16 @@ export default async function salesRoutes(app, { db }) {
   // the agent's phone: my shops, their orders, what can be ordered
   app.get('/my', need('sales.agent'), async (req) => agentBoard(db, req.me.id));
   // the Yaya Agent app: all its screens in one answer; the notices for the phone's notifications
-  app.get('/my/sync', need('sales.agent'), async (req) => ({ ...agentSync(db, req.me, req.actor),
-    push: { items: agentPushList(db, req.me.id, req.user?.did), sound: pushSound(db)?.v ?? null, channel: pushChannel(db), fcm: fcmState().on } }));
+  app.get('/my/sync', need('sales.agent'), async (req) => {
+    try { noteApp(db, req.me.id, req.headers['x-yaya-app']); } catch { /* never stops the sync */ }
+    return { ...agentSync(db, req.me, req.actor),
+      push: { items: agentPushList(db, req.me.id, req.user?.did), sound: pushSound(db)?.v ?? null, channel: pushChannel(db), fcm: fcmState().on },
+      // the APK the phone should have (its runtime differs: the new JS needs native parts it lacks)
+      app: await apkOffer() };
+  });
+  // Avto yangilanish (src/updates.js): what the phones run, stop / go back to the APK's own JS
+  app.get('/app-updates', need(...VIEW), async () => otaPanel(db));
+  app.put('/app-updates/mode', need('sales.manage'), async (req, reply) => run(reply, () => { const r = setOtaMode(db, req.body?.mode); log(req, 'ota.mode', r); return r; }));
   // Push xabarlar: the bell of the app; "Hammasini o'qidim" clears it
   app.post('/my/push/read', need('sales.agent'), async (req) => readPush(db, req.me.id, req.body?.ids));
   app.post('/my/push/clear', need('sales.agent'), async (req) => clearPush(db, req.me.id));

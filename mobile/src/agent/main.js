@@ -8,6 +8,7 @@ import { draftKey, enqueue, lateOf, nextOrderOf, openVisits, priceOf, r2, routeO
 import { Badge, Btn, DayBar, Figure, Grid, HeadBtn, Icon, Muted, Row, Screen, Search, ShopPhoto, Table, Tile, Title, Tx, Warn, ask, askReason, box, choose, toast, useNav } from './kit';
 import { Empty, count, draftOf, toLines } from './forms';
 import { dayName, dayOf, digits, dm, found, hm, num, raw, settings, som, unitOf } from './t';
+import { appInfo, applyUpdate, onUpdate, updateReady } from './updates';
 
 export const call = (phone) => Linking.openURL(`tel:+${digits(phone).length === 9 ? '998' : ''}${digits(phone)}`).catch(() => toast("Qo'ng'iroq qilib bo'lmadi"));
 const red = (n) => (n > 0 ? C.err : C.text);
@@ -25,6 +26,9 @@ export function Home() {
   const waiting = st.loads.filter((l) => l.status === 'sent').length;
   if (!st.hasData) return <Screen title="Asosiy" back={false}><Empty icon="cloud-upload" text={st.net.online ? (st.net.error ?? "Ma'lumotlar yuklanmoqda…") : "Internet yo'q. Birinchi marta ochilganda internet kerak."} /></Screen>;
   const go = (k) => (TABS.includes(k) ? nav.tab(k) : nav.go(k));
+  const [upd, setUpd] = useState(updateReady());
+  useEffect(() => onUpdate(setUpd), []);
+  const me = appInfo(); const apk = me.on && st.app?.url && st.app.runtime !== me.runtime ? st.app : null;
   const bell = (
     <Pressable onPress={() => nav.go('inbox')} accessibilityLabel="Xabarlar" style={(p) => [{ width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.accentSoft }, p.pressed && { opacity: 0.6 }]}>
       <Icon n="bell" color={C.accent} />
@@ -34,6 +38,8 @@ export function Home() {
   );
   return (
     <Screen title="Asosiy" back={false} right={bell}>
+      {apk ? <Warn tone="info" icon="download" text={`Ilovaning yangi versiyasi bor${apk.version ? ` (${apk.version})` : ''}. Yuklab olib o'rnating`} onPress={() => Linking.openURL(apk.url).catch(() => toast("Havolani ochib bo'lmadi"))} />
+        : upd ? <Warn tone="ok" icon="refresh" text="Ilova yangilandi. Qo'llash uchun bosing" onPress={() => applyUpdate()} /> : null}
       {waiting ? <Warn icon="truck-delivery" text="Ombordan yangi yuklama keldi" onPress={() => nav.go('load')} /> : null}
       <Grid>
         <Figure label="Savdo, bugun" value={som(st.sale)} onPress={() => nav.go('report')} />

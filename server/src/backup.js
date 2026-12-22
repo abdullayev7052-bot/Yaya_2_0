@@ -158,7 +158,7 @@ export const HISTORY_TABLES = [
   'shift_accepts', 'collections', 'shifts', 'deleted_shifts', 'payments', 'adjustments', 'applied_ops', 'events',
 ];
 export const KEEP_TABLES = [
-  'roles', 'users', 'devices', 'push_tokens', 'settings', 'files', 'audit_log', 'backups',
+  'roles', 'users', 'devices', 'push_tokens', 'ota_clients', 'agent_app', 'settings', 'files', 'audit_log', 'backups',
   'suppliers', 'supplier_products', 'employee_suppliers', 'employee_hidden_suppliers', 'tg_households',
   'products', 'units', 'warehouses', 'warehouse_keepers', 'warehouse_types', 'product_stages', 'stock_reasons', 'wage_types',
   'recipes', 'recipe_lines', 'recipe_alts', 'recipe_outputs', 'recipe_rates', 'recipe_limits',

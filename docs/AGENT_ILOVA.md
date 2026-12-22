@@ -202,6 +202,12 @@ o'rnatilgan balans) — panel → Kontragentlar bilan bir xil son (`agentOverall
 - Turlari: yuklama jo'natildi; yuklama 1 soatda qabul qilinmadi; qaytarish / to'lov / xarajat / onlayn to'lov qabul qilindi (va rad etildi); boshqa qurilmadan kirish; ertangi tashrif (22:00); bugungi buyurtmalar tasdiqlandi; yuklama yo'q (11:00); mashinada qaytarilmagan mahsulot (23:00).
 - Yetkazish: Firebase ulangan bo'lsa darhol (docs/FIREBASE.md), aks holda telefon o'zi so'raydi (ochiq — 30 soniya, yopiq — ~15 daqiqa). Tovush Android kanaliga yuklanadi (mobile/modules/yaya-sound).
 
+### Avto yangilanish (2026-12-22, Yaya Agent 1.0.4 dan)
+- Har deploy (push) Railway da ilovaning Android JS qismini ham yig'adi (Dockerfile → AGENT_OTA_DIR) va server o'zi tarqatadi (server/src/updates.js, Expo Updates protokoli; pullik xizmat yo'q). Telefon ilova ochilganda so'raydi, orqa fonda yuklab oladi, keyingi ochilishda yangisi ishlaydi; Asosiy ekranda "Ilova yangilandi. Qo'llash uchun bosing", Sozlamada "Ilova versiyasi" va "Yangilanishni tekshirish".
+- **Runtime** — APK ichidagi native qismlarning izi (app.config.js: package.json va agent.json paketlari, mobile/modules, Firebase fayli, agent.json "runtime"). Yangi JS faqat bir xil runtime'li APK ga boradi. Runtime o'zgarsa (yangi native paket) eski telefonlarga yangilanish bormaydi, ularga "Ilovaning yangi versiyasi bor" chiqadi: APK GitHub Release `agent-<runtime>` dan (android-agent.yml o'zi chiqaradi, imzolangan bo'lsa).
+- Admin panel → Agent → **Ilova yangilanishlari**: hozirgi versiya, APK havolasi, har agent ilovasi holati, ochilmay qolgan holatlar (telefon o'zi oldingi versiyaga qaytadi va xatoni yuboradi); "Yangilanishni to'xtatish" va "Asl versiyaga qaytarish" (hamma telefon APK ichidagi JS ga qaytadi).
+- APK ga ta'sir qiladigan boshqa o'zgarish (app.json plaginlari, ruxsatlar) bo'lsa — agent.json dagi "runtime" ni oshirish kerak.
+
 ### Do'kondan karta / bank to'lovi (2026-12-22)
 - To'g'ridan-to'g'ri qabul qilinmaydi: rahbar Kunlik yopilish sahifasidagi "Naqdsiz to'lovlar — tasdiq kutmoqda" ro'yxatida pul tushganini tekshirib **Qabul qiladi** (shunda do'kon qarzidan va agent qarzidan ayiriladi, asosiy kassaga tushadi) yoki sabab bilan **Rad etadi** (qarz o'zgarmaydi, agentga sababi bilan xabar boradi).
 

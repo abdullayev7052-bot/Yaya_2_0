@@ -1,11 +1,13 @@
 {
-  "version": "1.0.3",
-  "versionCode": 4,
+  "version": "1.0.4",
+  "versionCode": 5,
   "dependencies": {
     "expo-background-task": "57.0.24",
     "expo-image-manipulator": "57.0.23",
     "expo-image-picker": "57.0.22",
     "expo-notifications": "57.0.26",
-    "expo-task-manager": "57.0.24"
-  }
+    "expo-task-manager": "57.0.24",
+    "expo-updates": "57.0.29"
+  },
+  "runtime": 1
 }

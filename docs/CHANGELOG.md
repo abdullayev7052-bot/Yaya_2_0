@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent 1.0.4 (5): avto yangilanish, 2026-12-22
+- Ilova o'zi yangilanadi: har yangilanish serverga chiqqanda (push) ilovaning yangi versiyasi bizning serverdan tarqatiladi, telefon uni orqa fonda yuklab oladi va keyingi ochilishda ishlatadi ("Ilova yangilandi. Qo'llash uchun bosing"; Sozlama → Ilova versiyasi → Yangilanishni tekshirish). Pullik xizmat yo'q. Bu oxirgi marta qo'lda o'rnatiladigan APK: keyingi oddiy o'zgarishlar APK siz keladi.
+- APK ichidagi yangi qism kerak bo'lganda (yangi native paket) eski telefonlarga yangilanish bormaydi, Asosiy ekranda "Ilovaning yangi versiyasi bor" havolasi chiqadi; APK GitHub Release'ga o'zi chiqariladi.
+- Admin panel → Agent → **Ilova yangilanishlari**: hozirgi versiya, APK havolasi, qaysi agentda qaysi versiya, xatolar; to'xtatish va asl versiyaga qaytarish.
+
 ## Push xabarlar: soatli xabar faqat o'z vaqtida, 2026-12-22
 - Soatga bog'langan xabar (11:00 yuklama yo'q, 22:00 ertangi tashrif, 23:00 mashinada mahsulot, har kungi e'lon) faqat o'sha soatdan keyingi 2 soat ichida yuboriladi: server kechroq yongan bo'lsa ertalabki eslatma kechqurun ketmaydi.
 
