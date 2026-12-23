@@ -23,7 +23,7 @@ export function setup() {
     test: add('900000000', '1111', 'collector', { name: 'Test', isTest: true }),
   };
   db.exec(`INSERT INTO employee_suppliers (employee_id, supplier_id) VALUES (${ids.ali}, 1), (${ids.ali}, 2), (${ids.test}, 1)`);
-  const app = buildApp({ db, jwtSecret: 't', rateLimit: false });
+  const app = buildApp({ db, jwtSecret: 't', rateLimit: false, repeatGuard: false });
   return { db, app, ids };
 }
 

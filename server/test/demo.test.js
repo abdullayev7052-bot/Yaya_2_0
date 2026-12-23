@@ -10,7 +10,7 @@ test('/demo/: the sample company opens with no sign-in and cannot reach the live
   process.env.DEMO_DIR = dir;
   const { buildApp } = await import('../src/app.js');
   const { openDb } = await import('../src/db/index.js');
-  const app = buildApp({ db: openDb(':memory:'), jwtSecret: 'x', rateLimit: false });
+  const app = buildApp({ db: openDb(':memory:'), jwtSecret: 'x', rateLimit: false, repeatGuard: false });
   const r = await app.inject({ url: '/demo/' });
   assert.equal(r.statusCode, 200);
   assert.match(r.body, /namuna/);

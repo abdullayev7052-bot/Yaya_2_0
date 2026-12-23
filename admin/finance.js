@@ -276,15 +276,25 @@ async function cashTxForm(dir, preset = {}) {
     setTimeout(() => form.elements.amount.focus(), 50);
   }
   $('button[value=cancel]', dlg).onclick = () => dlg.close();
+  // one UUID for this form: pressed twice, or sent again after "Ikkinchi marta yozilsinmi?", it is one payment
+  const txId = uuid(); let busy = false;
   form.onsubmit = async (e) => {
     e.preventDefault();
+    if (busy) return;
     const t = type();
     if (t?.role && !st.party) { $('#dlgErr', dlg).textContent = `${t.role_label}ni tanlang`; return; }
+    const btn = form.querySelector('button[value=ok]');
+    const body = { uuid: txId, direction: dir, typeId: t?.id, cashboxId: Number(form.elements.box.value), methodId: st.methodId,
+      amount: Number(form.elements.amount.value), partyId: st.party?.id ?? null, note: form.elements.note.value || null };
+    busy = true; if (btn) btn.disabled = true; $('#dlgErr', dlg).textContent = '';
     try {
-      const r = await finApi('POST', '/cash/tx', { uuid: uuid(), direction: dir, typeId: t?.id, cashboxId: Number(form.elements.box.value), methodId: st.methodId,
-        amount: Number(form.elements.amount.value), partyId: st.party?.id ?? null, note: form.elements.note.value || null });
+      let r;
+      try { r = await finApi('POST', '/cash/tx', body); } catch (ex) {
+        if (!ex.data?.details?.dup || !confirm(ex.message)) throw ex;
+        r = await finApi('POST', '/cash/tx', { ...body, force: true });
+      }
       dlg.close(); flash(r.status === 'pending' ? `${r.label} kutilmoqda — ${r.cashbox} to'liq mas'uli tasdiqlashi kerak` : `${r.label} saqlandi`); route();
-    } catch (ex) { $('#dlgErr', dlg).textContent = ex.message; }
+    } catch (ex) { $('#dlgErr', dlg).textContent = ex.data?.details?.dup ? 'Yozilmadi: bu to\'lov allaqachon bor.' : ex.message; } finally { busy = false; if (btn) btn.disabled = false; }
   };
   dlg.showModal();
 }

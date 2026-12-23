@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
@@ -289,18 +289,27 @@ export function TxForm({ dir, overview, cashboxId, preset = null, onBack, onDone
     setTypeId(t.id); setParty(null); setPick(null); setParties(null);
     if (t.role) { try { setParties(await api.finApi('GET', `/cash/parties?role=${t.role}&limit=300`)); } catch (e) { setErr(e.message); } }
   };
-  const save = async () => {
+  // one UUID for this form: a second press, or a resend after "Ikkinchi marta yozilsinmi?", is the same payment
+  const txId = useRef(randomUUID()).current;
+  const going = useRef(false);
+  const save = async (force = false) => {
+    if (going.current) return; // a second tap before the first one is answered
     setErr('');
     if (!type) { setErr("To'lov turini tanlang"); return; }
     if (type.role && !party) { setErr(`${type.role_label}ni tanlang`); return; }
     if (!(a > 0)) { setErr('Summani kiriting'); return; }
-    setBusy(true);
+    going.current = true; setBusy(true);
     try {
-      const r = await api.send('POST', '/api/erp/finance/cash/tx', { uuid: randomUUID(), direction: dir, typeId: type.id, cashboxId: boxId, methodId: mId, amount: a, partyId: party?.id ?? null, note: note.trim() || null },
+      const r = await api.send('POST', '/api/erp/finance/cash/tx', { uuid: txId, direction: dir, typeId: type.id, cashboxId: boxId, methodId: mId, amount: a, partyId: party?.id ?? null, note: note.trim() || null, ...(force ? { force: true } : {}) },
         `Kassa ${dir === 'in' ? 'kirim' : 'chiqim'}: ${type.name}${party ? ` — ${party.name}` : ''} · ${fmtMoney(a)} so'm`);
       if (r.queued) { onDone("Internet yo'q — navbatga qo'yildi, internet chiqqanda o'zi yuboriladi (⏳ belgisida ko'rinadi)"); return; }
       onDone(r.status === 'pending' ? `${r.label} kutilmoqda — ${r.cashbox} to'liq mas'uli tasdiqlashi kerak` : `${r.label} saqlandi`);
-    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+    } catch (e) {
+      if (e.details?.dup && !force) {
+        setTimeout(() => ask("Bu to'lov allaqachon yozilgan", e.message, 'Ha, yana yozish', () => save(true)), 0);
+        setErr(`Yozilmadi: ${e.details.dup.label} allaqachon bor.`);
+      } else setErr(e.message);
+    } finally { going.current = false; setBusy(false); }
   };
   return (
     <View style={{ flex: 1 }}>
@@ -340,7 +349,7 @@ export function TxForm({ dir, overview, cashboxId, preset = null, onBack, onDone
           {...kioskField(amount, setAmount, { money: true })} />
         <TextInput style={s.input} value={note} placeholder="Izoh" placeholderTextColor={C.placeholder} onChangeText={setNote} />
         <Err err={err} />
-        <Btn title={busy ? '…' : 'Saqlash'} kind={dir === 'out' ? 'danger' : 'main'} disabled={busy} onPress={save} />
+        <Btn title={busy ? '…' : 'Saqlash'} kind={dir === 'out' ? 'danger' : 'main'} disabled={busy} onPress={() => save()} />
       </ScrollView>
       <PickSheet visible={pick === 'type'} title="To'lov turi" onClose={() => setPick(null)} onPick={(x) => pickType(x.t)}
         items={types.map((t) => ({ key: t.id, label: t.name, sub: t.role ? t.role_label : 'Boshqa', on: t.id === typeId, t }))} />

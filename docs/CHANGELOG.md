@@ -2,6 +2,12 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Takror yozuvdan himoya: ikki marta bosish va bir to'lovni qayta kiritish, 2026-12-23
+- Sabab (jonli loglar): Shukurjon (TR-120 / TR-121) va Farrux (TR-74 / TR-75, TR-100 / TR-101) to'lovlari tizimda o'zi takrorlanmagan — har biri monoblokda (Ahad aka) forma qaytadan ochilib, 1–6 daqiqa keyin alohida saqlangan, server har birini bir marta, millisekundlarda qabul qilgan.
+- Bir xil kontragentga (kontragentsiz turda — o'sha turga) bir xil yo'nalishda bir xil summa 10 daqiqa ichida qayta yozilsa: "Bu to'lov N daqiqa oldin yozilgan: TR-… — kim, summa (kim yozgan). Ikkinchi marta yozilsinmi?" — "Yo'q"da yozilmaydi, "Ha"da yoziladi. Bekor qilingan / rad etilgani hisobga olinmaydi. Admin panel va Yaya 2.0 ilovasi (monoblok ham).
+- Hamma yozuv amallarida (server, hamma ilova): bir xil narsa bir necha soniya ichida ikkinchi marta yuborilsa (ikki marta bosish), ikkinchisi yozilmaydi — "Qisqa vaqtda ko'p urinish amalga oshiryapsiz". Xuddi o'sha hujjatning qayta yuborilishi (internet uzilganda, o'sha UUID / X-Op-Id bilan) to'silmaydi; rad etilgan urinishni darhol qayta yuborsa bo'ladi; surish, chek ko'rish / chop etish kabi qayta bosiladigan amallar tashqarida.
+- Admin "Yangi kirim / chiqim" oynasida "Saqlash" javob kelguncha o'chadi, oyna bitta UUID bilan ishlaydi (ilgari har bosish yangi to'lov bo'lardi).
+
 ## Yaya Agent 1.0.6 (7) APK, 2026-12-22
 - Birinchi kirishda (telefonda hali ma'lumot yo'q paytda) Asosiy ekran "Bu oynada xato chiqdi" derdi: ekran hook'lari birinchi ma'lumot kelguncha bo'lgan ekrandan oldinga olindi. 1.0.4 dan beri bor edi; video darslar chati topdi. Agentlarga 1.0.5 emas, shu APK tarqatiladi. Runtime o'sha (a1-56591acdb7).
 

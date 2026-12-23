@@ -253,12 +253,34 @@ export function kirimNeedsApproval(db, { userId, owner }, boxId) {
 }
 export const mayAcceptKirim = (db, { userId, owner }, boxId) => !!owner || fullCashKeepers(db, boxId).includes(userId);
 
+// The same money written twice: the same person (or, with no person, the same type), the same
+// direction and the same sum within a few minutes, by anyone, not cancelled or refused. It is
+// most likely one payment entered again (the first one was not noticed), so it is refused with
+// the first one named; sent once more with force it is written.
+export const SAME_TX_MINUTES = 10;
+function sameTxSoon(db, { t, p, amount }) {
+  const since = new Date(Date.now() - SAME_TX_MINUTES * 60_000).toISOString();
+  const prev = db.prepare(`SELECT d.number, d.doc_date, d.created_by_id, d.created_by, d.meta FROM docs d
+    WHERE d.type = 'cash_tx' AND d.status NOT IN ('cancelled', 'rejected') AND d.doc_date >= ?
+      AND json_extract(d.meta, '$.direction') = ? AND ABS(json_extract(d.meta, '$.amount') - ?) < 0.005
+      AND ${p ? "json_extract(d.meta, '$.role') = ? AND json_extract(d.meta, '$.partyId') = ?" : "json_extract(d.meta, '$.partyId') IS NULL AND json_extract(d.meta, '$.typeId') = ?"}
+    ORDER BY d.id DESC LIMIT 1`).get(since, t.direction, amount, ...(p ? [t.role, p.id] : [t.id]));
+  if (!prev) return;
+  const m = JSON.parse(prev.meta || '{}');
+  const who = (prev.created_by_id && db.prepare('SELECT name FROM users WHERE id = ?').get(prev.created_by_id)?.name) || null;
+  const mins = Math.max(0, Math.round((Date.now() - Date.parse(prev.doc_date)) / 60_000));
+  const sum = Number(amount).toLocaleString('ru-RU').replace(/\u00a0/g, ' ');
+  throw new StockError(`Bu to'lov ${mins ? `${mins} daqiqa oldin` : 'hozirgina'} yozilgan: TR-${prev.number} — ${m.party ?? m.type}, ${sum} so'm${who ? ` (${who})` : ''}. Ikkinchi marta yozilsinmi?`,
+    { dup: { label: `TR-${prev.number}`, at: prev.doc_date, by: who } });
+}
+
 export function createCashTx(db, b, { actor, userId, owner = false }) {
   const uuid = String(b?.uuid || randomUUID()).slice(0, 80);
   const ex = db.prepare('SELECT * FROM docs WHERE uuid = ?').get(uuid);
   if (ex) { if (ex.type !== 'cash_tx') fail('Bu UUID boshqa hujjatda ishlatilgan'); return ex; }
   const x = txParts(db, b);
   const { t, p, note } = x;
+  if (!b?.force) sameTxSoon(db, x);
   const wait = t.direction === 'in' && kirimNeedsApproval(db, { userId, owner }, x.box.id);
   return db.transaction(() => {
     const at = nowIso();

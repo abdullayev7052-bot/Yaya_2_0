@@ -16,7 +16,7 @@ import financeRoutes from './routes/finance.js';
 import kioskRoutes from './routes/kiosk.js';
 import reportsRoutes from './routes/reports.js';
 import updatesRoutes from './updates.js';
-import { createRateLimiter } from './ratelimit.js';
+import { createRateLimiter, createRepeatGuard, REPEAT_MSG } from './ratelimit.js';
 import { addCompression } from './compress.js';
 
 const ADMIN_DIR = fileURLToPath(new URL('../../admin', import.meta.url));
@@ -32,7 +32,7 @@ const DESKTOP_DIR = process.env.DESKTOP_DIR ?? fileURLToPath(new URL('../../desk
 // runs in the visitor's browser and never asks this server's API.
 const DEMO_DIR = process.env.DEMO_DIR ?? fileURLToPath(new URL('../../demo/dist', import.meta.url));
 
-export function buildApp({ db, jwtSecret, logger = false, rateLimit = true }) {
+export function buildApp({ db, jwtSecret, logger = false, rateLimit = true, repeatGuard = true }) {
   // Behind Railway's proxy: trust it so rate limiting sees real client IPs.
   const app = Fastify({ logger, trustProxy: true, bodyLimit: 2 * 1024 * 1024 });
   app.register(fastifyJwt, { secret: jwtSecret });
@@ -44,6 +44,25 @@ export function buildApp({ db, jwtSecret, logger = false, rateLimit = true }) {
     if (rateLimit && req.url.startsWith('/api/') && !limiter.allow(req.ip)) {
       return reply.code(429).send({ error: 'Juda ko\'p so\'rov. Bir daqiqadan keyin urinib ko\'ring.' });
     }
+  });
+
+  // A double press: the second of two identical writes within a few seconds is refused.
+  const repeats = createRepeatGuard();
+  const SKIP = /^\/api\/(auth|kiosk\/(login|renew|pair)|public)\b/;
+  // pressed again on purpose: move a row one more step, print again, look again
+  const AGAIN = /\/(move|preview|receipt-preview|print|search|check)(\/|\?|$)/;
+  app.addHook('preValidation', async (req, reply) => {
+    if (!repeatGuard || req.method !== 'POST' || !req.url.startsWith('/api/') || SKIP.test(req.url) || AGAIN.test(req.url)) return undefined;
+    const who = req.headers.authorization || req.ip;
+    const key = repeats.key(who, req.method, req.url, req.body);
+    // the document's own id: in the body (uuid) or, from Yaya Agent, the X-Op-Id header
+    const uuid = (req.body && typeof req.body === 'object' ? req.body.uuid : null) ?? req.headers['x-op-id'] ?? null;
+    if (!repeats.start(key, uuid)) return reply.code(429).send({ error: REPEAT_MSG, repeat: true });
+    req.repeatKey = key;
+    return undefined;
+  });
+  app.addHook('onResponse', async (req, reply) => {
+    if (req.repeatKey) repeats.end(req.repeatKey, reply.statusCode < 300);
   });
 
   app.addHook('onSend', async (req, reply) => {
