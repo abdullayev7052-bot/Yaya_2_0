@@ -4,6 +4,7 @@ import { randomUUID } from 'expo-crypto';
 import * as api from '../api';
 import { ask, notify } from '../dialog';
 import { ActionTiles, READABLE, Btn, Chip, Err, Header, Pill, SearchBar, SectionTitle, fmtDT, kioskField, textMatch, toNumber, useLoad, FORM } from '../components';
+import { StockCard } from './StockCard';
 import { C, fmtQty, s } from '../ui';
 
 // Warehouse part of the workplace app (Yaya 2.0, stage 1): what I hold, the
@@ -25,17 +26,21 @@ export const canStock = () => api.canAny('stock.transfer', 'stock.writeoff', 'st
 
 const PARTIAL_ACT = { transfer_out: "Boshqa joyga o'tkazma", transfer_in: "O'tkazmani qabul qilish", writeoff: 'Hisobdan chiqarish', inventory: 'Inventarizatsiya', production_out: 'Ishlab chiqarishga berish', task_out: 'Topshiriq bajarish', load_out: 'Agentga yuklama', pos_out: 'Oddiy sotuv', oxliq_out: 'Oxliqqa berish' };
 
-function StockRows({ rows, empty }) {
+// the kinds of the common stock, as the filter names them
+const KINDS = [['finished', 'Tayyor mahsulot'], ['semi', 'Yarim tayyor'], ['raw', 'Xomashyo'], ['main_raw', 'Sut'], ['pack', 'Idish'], ['label', 'Etiketka'], ['recycled', 'Qayta ishlangan'], ['other', 'Boshqa']];
+
+function StockRows({ rows, empty, onOpen }) {
   if (!rows?.length) return <Text style={s.muted}>{empty}</Text>;
   return rows.map((r) => (
-    <View key={`${hKey(r.holder)}-${r.product_id}`} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, paddingVertical: 6, borderBottomWidth: 1, borderColor: C.line }}>
+    <Pressable key={`${hKey(r.holder)}-${r.product_id}`} onPress={() => onOpen(r)} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 8, borderBottomWidth: 1, borderColor: C.line }, pressed && { opacity: 0.6 }]}>
       <View style={{ flex: 1 }}>
         <Text style={s.text}>{r.product}</Text>
         {r.band > 0 && <Text style={{ fontSize: 13, color: C.accent, fontWeight: '700' }}>Yangi {fmtQty(Math.max(0, r.qty - r.band))} · Band {fmtQty(r.band)}</Text>}
         {!!r.nearest_expiry && <Text style={{ fontSize: 13, color: C.muted }}>Muddati: {r.nearest_expiry.slice(0, 10)}</Text>}
       </View>
       <Text style={[s.text, { fontWeight: '700', color: r.qty < 0 ? C.err : C.text }]}>{fmtQty(r.qty)} {r.unit}</Text>
-    </View>
+      <Text style={{ fontSize: 18, color: C.muted }}>›</Text>
+    </Pressable>
   ));
 }
 
@@ -47,6 +52,8 @@ export function Stock({ onForm, tick }) {
   const [rejecting, setRejecting] = useState(null);
   const [reason, setReason] = useState('');
   const [mine, docs] = data ?? [null, []];
+  const [kind, setKind] = useState('finished'); // Umumiy qoldiq: finished goods unless another kind (or all) is picked
+  const [card, setCard] = useState(null); // a product opened from the stock
   const act = async (fn, msg) => {
     try {
       const r = await fn();
@@ -65,6 +72,7 @@ export function Stock({ onForm, tick }) {
     if (api.can('prod.work')) api.erp('GET', '/prod/shift').then((r) => { if (alive) setShiftOpen(r?.shift?.status === 'open'); }).catch(() => {});
     return () => { alive = false; };
   }, [tick]);
+  if (card) return <StockCard item={card} onBack={() => setCard(null)} />;
   return (
     <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
       <Err err={err} />
@@ -124,15 +132,26 @@ export function Stock({ onForm, tick }) {
         </View>
       ))}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-        {(mine?.warehouses ?? []).map((w) => (
+        {(mine?.warehouses ?? []).map((w, i) => {
+          const common = !!mine.common && i === 0 && w.name === 'Umumiy qoldiq';
+          const has = common ? KINDS.filter(([k]) => k === 'finished' || w.rows.some((r) => r.kind === k)) : [];
+          const rows = common && kind !== 'all' ? w.rows.filter((r) => r.kind === kind) : w.rows;
+          return (
           <View key={w.id} style={[s.card, { gap: 4, flexBasis: wide ? '45%' : '100%', flexGrow: 1 }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 2 }}>
               <Text style={[s.h2, { flex: 1 }]} numberOfLines={1}>{w.name}</Text>
               {w.is_stage ? <Pill text="bosqich" /> : mine.common ? null : <Pill text="ombor" tone="accent" />}
             </View>
-            <StockRows rows={w.rows} empty="Omborda qoldiq yo'q" />
+            {has.length > 1 && (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingBottom: 6 }}>
+                {[...has, ['all', 'Hammasi']].map(([k, t]) => <Chip key={k} label={t} on={kind === k} onPress={() => setKind(k)} />)}
+              </View>
+            )}
+            <StockRows rows={rows} empty={common && kind !== 'all' ? "Bu turdagi mahsulot yo'q" : "Omborda qoldiq yo'q"}
+              onOpen={(r) => setCard({ productId: r.product_id, name: r.product, part: mine.common && w.name === "Muddati o'tgan" ? 'expired' : 'good', warehouseId: mine.common && (common || w.name === "Muddati o'tgan") ? null : w.id })} />
           </View>
-        ))}
+          );
+        })}
       </View>
 
       <SectionTitle title="Hujjatlarim" />

@@ -29,6 +29,7 @@ import { lastVisitSale } from './shopdocs.js';
 import { IS_VISIT, IN_LOAD, freeStock, inLoad, openVisits } from './band.js';
 import { suggestFor } from './shopops.js';
 import { madeAt } from './agentops.js';
+import { posOrdered } from './pos.js';
 
 const fail = (msg) => { throw new StockError(msg); };
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
@@ -252,6 +253,15 @@ export function unconfirmOrder(db, id) {
   return orderDetail(db, id);
 }
 
+// "Barcha tasdiqni olish": the same for many orders at once; what is already in a load is left as it is.
+export function unconfirmOrders(db, ids) {
+  return db.transaction(() => {
+    const list = queue(db, { ids: ids ?? [] }).filter((o) => o.confirmed_at);
+    for (const o of list) unconfirmOrder(db, o.id);
+    return { unconfirmed: list.map((o) => ({ id: o.id, number: o.number, shop: o.shop })), skipped: (ids ?? []).length - list.length };
+  })();
+}
+
 const ORDER_SELECT = `SELECT o.*, c.name AS shop, c.region, COALESCE(u.name, u.login) AS agent
   FROM sales_orders o JOIN customers c ON c.id = o.customer_id LEFT JOIN users u ON u.id = o.agent_id`;
 const withLines = (db, o) => {
@@ -326,6 +336,25 @@ export function orderTotals(db, { from, to, agentId, finishedOnly = false } = {}
   return db.prepare(`SELECT l.product_id, p.name AS product, p.unit, p.kind, ROUND(SUM(l.qty), 3) AS qty, COUNT(DISTINCT o.id) AS orders
     FROM sales_orders o JOIN sales_order_lines l ON l.order_id = o.id JOIN products p ON p.id = l.product_id
     WHERE ${where.join(' AND ')} GROUP BY l.product_id ORDER BY p.name`).all(...args);
+}
+
+// "Buyurtmalar" (the app's section): what is ordered per product, never whose shop. by: 'delivery'
+// (the day it is taken to the shops) or 'production' (the day it must be made: earlier by
+// plan_offset_days). agentId: a user, 'none' (shops without an agent) or empty = everyone.
+export function orderSummary(db, { from, to, agentId, by } = {}) {
+  if (!isDay(from) || !isDay(to) || to < from) fail('Sanani tanlang');
+  const n = by === 'production' ? salesSettings(db).plan_offset_days : 0;
+  const a = addDays(from, n); const b = addDays(to, n);
+  const orders = db.prepare(`SELECT o.id, o.agent_id, COALESCE(u.name, u.login) AS agent FROM sales_orders o LEFT JOIN users u ON u.id = o.agent_id
+    WHERE o.status <> 'cancelled' AND o.delivery_date BETWEEN ? AND ?`).all(a, b);
+  const agents = new Map();
+  for (const o of orders) { const k = o.agent_id ?? 'none'; const x = agents.get(k) ?? { id: k, name: o.agent ?? 'Agentsiz', orders: 0 }; x.orders += 1; agents.set(k, x); }
+  const mine = orders.filter((o) => !agentId || String(o.agent_id ?? 'none') === String(agentId));
+  const rows = db.prepare(`SELECT l.product_id, p.name AS product, p.unit, p.photo, ROUND(SUM(l.qty), 3) AS qty, COUNT(DISTINCT l.order_id) AS orders
+    FROM sales_order_lines l JOIN products p ON p.id = l.product_id WHERE l.order_id IN (SELECT value FROM json_each(?)) AND l.qty > 0
+    GROUP BY l.product_id ORDER BY p.name`).all(JSON.stringify(mine.map((o) => o.id)));
+  return { from, to, by: by === 'production' ? 'production' : 'delivery', delivery: { from: a, to: b }, offset: salesSettings(db).plan_offset_days,
+    agents: [...agents.values()].sort((x, y) => x.name.localeCompare(y.name)), total_orders: orders.length, orders: mine.length, rows: posOrdered(db, rows.map((r) => ({ ...r, id: r.product_id }))) };
 }
 
 // The agent's phone: my shops (with their next visit and the order for it),

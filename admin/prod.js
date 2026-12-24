@@ -637,6 +637,7 @@ views['prod-plans'] = async (v) => {
   const q = hashParams();
   const today = todayLocal();
   const day = q.get('day') || today;
+  const { shown } = await prodApi('GET', '/plans/shown');
   const [plans, plan, products] = await Promise.all([prodApi('GET', `/plans?from=${addDays(today, -30)}&to=${addDays(today, 60)}`),
     prodApi('GET', `/plans/${day}`).catch(() => null), api('GET', '/products', null, '/api/erp')]);
   const finished = products.filter((x) => x.kind === 'finished' && !x.has_variants && x.active);
@@ -646,7 +647,9 @@ views['prod-plans'] = async (v) => {
   const lines = (plan?.lines ?? []).filter((l) => l.manual > 0).map((l) => ({ productId: l.product_id, qty: l.manual, name: l.product }));
   const fromOrders = (plan?.lines ?? []).filter((l) => l.orders > 0);
   if (!lines.length && editable) lines.push({ productId: '', qty: '' });
-  v.innerHTML = `<div class="grid2">
+  v.innerHTML = `<div class="card" style="margin-bottom:14px"><label style="display:flex;gap:8px;align-items:center;color:var(--text);margin:0"><input type="checkbox" id="pShown" ${shown ? 'checked' : ''} ${can('prod.manage') ? '' : 'disabled'}> Reja ishlab chiqarish ilovasida (texnolog va quyuvchi) ko'rinsin</label>
+      <p class="muted" style="margin-bottom:0">${shown ? "Hozir ko'rinadi." : "Hozir yashirilgan: xodimlar ilovasida reja umuman chiqmaydi. Bu yerda hisoblanib turadi."}</p></div>
+    <div class="grid2">
     <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Rejalar</h2>
         ${can('prod.manage') ? `<label style="flex:none">Yangi kun<input type="date" id="newDay" min="${today}"></label>` : ''}</div>
       <p class="muted">Reja = do'konlar buyurtmalari (Savdo sozlamalariga ko'ra yetkazishdan oldingi kun) + qo'lda qo'shilgan (zaxira, oddiy sotuv).
@@ -678,6 +681,7 @@ views['prod-plans'] = async (v) => {
       <td class="num"><b>${fmtNum(t.qty, 3)} ${esc(t.unit)}</b>${t.made ? `<div class="muted">chiqdi ${fmtNum(t.made, 3)}</div>` : ''}</td></tr>`).join('')}</tbody></table>
       ${pv.pour.some((x) => !x.quyma) ? `<p class="warn">Tex kartasida quyma tanlanmagan: ${pv.pour.filter((x) => !x.quyma).map((x) => esc(x.product)).join(', ')}</p>` : ''}` : '';
   }).catch(() => {});
+  $('#pShown', v).onchange = act(async (e) => { const next = e.target.checked; await prodApi('PUT', '/plans/shown', { shown: next }); flash(next ? "Reja ilovada ko'rinadi" : 'Reja ilovadan yashirildi'); route(); });
   $('#newDay', v)?.addEventListener('change', (e) => { if (e.target.value) setHash('prod-plans', { day: e.target.value }); });
   if (!editable) return;
   $('#pl', v).oninput = (e) => { const tr = e.target.closest('tr[data-i]'); if (tr && e.target.dataset.k) lines[tr.dataset.i][e.target.dataset.k] = e.target.value; };

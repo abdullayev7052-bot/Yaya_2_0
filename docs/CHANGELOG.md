@@ -2,6 +2,15 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Desktop ilova: tasdiqlash, yuklama, Buyurtmalar bo'limi, mahsulot tarixi, rahbar boti, 2026-12-25
+- Tasdiqlash: "Barcha tasdiqni olish" (qizil, kichik) — tanlangan kun va agent bo'yicha hamma tasdiqni birdan oladi, yuklab bo'lingani qoladi. Har safar "Bugun" ochiladi; "Bugungi ishlar"da ham faqat bugungi (va o'tib ketgan) buyurtmalar.
+- Agent puli (kassa topshirish, xarajat): endi faqat 6.3 ruxsati bilan. Ilgari 6.5 (agentlarni boshqarish) ham ochib berardi, shuning uchun 6.3 olib tashlansa ham ko'rinib turardi. Panelda: "To'lov va xarajatlarni tasdiqlash" sahifasi.
+- Rahbar boti (yangi, standart o'chiq; Panel → Integratsiya): agent pul topshirsa yoki xarajat yozsa Telegramga tugmalar bilan keladi, qabul oldidan qayta so'raydi, rad etishda sabab tanlanadi. Faqat paneldagi Telegram ID egalari bosa oladi.
+- Reja ishlab chiqarish ilovasida standart yashirin; Panel → Rejalar'da yoqiladi.
+- Yuklama: "Jami" ustuni (buyurtma + zaxira). Yozilgan zaxira va savat qoralama bo'lib qurilmada saqlanadi, "Saqlash" bosilmasa ham. Zaxira ro'yxati tartibi Oddiy sotuv bilan bir xil.
+- Yangi bo'lim "Buyurtmalar" (6.7 ruxsati; 6.2, 6.4 yoki 6.5 borlarga bir marta avtomatik berildi): mahsulotlar bo'yicha jami, yetkazish yoki ishlab chiqarish sanasi bilan, agent filtri, "Ombor" ustuni.
+- Ombor: Umumiy qoldiqda standart "Tayyor mahsulot", tur filtri. Mahsulot bosilsa: Yangi / Band, Band kimga saqlangani, kunlik tarix (kirim, chiqim, qoldiq) va har qatorning sababi. Tannarxsiz.
+
 ## Panel: agent to'lovi va xarajatlarini tasdiqlash sahifasi, 2026-12-25
 - Agent → "To'lov va xarajatlarni tasdiqlash": hamma agentlarning kutayotgan naqd topshirishi, karta / bank to'lovlari va xarajatlari bitta sahifada; qabul qilish yoki sababi bilan rad etish. 6.3 yoki 6.5 ruxsati bilan (karta / bank faqat 6.5).
 

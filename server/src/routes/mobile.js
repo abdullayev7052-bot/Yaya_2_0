@@ -92,11 +92,11 @@ export default async function mobileRoutes(app, { db }) {
         tasks.push({ key: `shift-${sh.id}`, title: `${sh.label} · ${sh.employee_name} — ${sh.quantity} kg`, sub: "Sut yig'ish · qabul qilish", action: 'Ochish', go: 'shift', id: sh.id });
       }
     }
-    // agents' orders up to tomorrow waiting for the storekeeper's confirmation
+    // agents' orders up to today waiting for the storekeeper's confirmation
     if (p.has('sales.load')) {
       const day = (n) => new Date(Date.now() + 5 * 3600e3 + n * 86400e3).toISOString().slice(0, 10);
-      const any = db.prepare(`SELECT 1 FROM sales_orders o WHERE o.status = 'new' AND o.confirmed_at IS NULL AND NOT ${IN_LOAD} AND o.delivery_date BETWEEN ? AND ?`).get(day(-7), day(1));
-      const c = any && confirmBoard(db, { from: day(-7), to: day(1) });
+      const any = db.prepare(`SELECT 1 FROM sales_orders o WHERE o.status = 'new' AND o.confirmed_at IS NULL AND NOT ${IN_LOAD} AND o.delivery_date BETWEEN ? AND ?`).get(day(-7), day(0));
+      const c = any && confirmBoard(db, { from: day(-7), to: day(0) });
       // one task per agent: how many of their orders the goods on hand are enough for
       const by = new Map();
       for (const o of c?.orders ?? []) if (!o.confirmed) { const a = by.get(o.agent_id) ?? { name: o.agent, n: 0, short: 0 }; a.n += 1; if (o.short) a.short += 1; by.set(o.agent_id, a); }

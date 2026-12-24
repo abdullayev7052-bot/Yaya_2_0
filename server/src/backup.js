@@ -153,7 +153,7 @@ export function loadSafety(db, id) {
 // Every table is in one of the two lists (a test checks it), so a table added
 // later has to be put in one of them on purpose.
 export const HISTORY_TABLES = [
-  'shop_noncash', 'agent_push', 'push_broadcasts', 'prod_shift_milk', 'prod_batch_log', 'prod_batch_steps', 'prod_batches', 'neg_links', 'alert_seen', 'alerts', 'cash_entries', 'lot_sources', 'stock_moves', 'pnl_entries', 'party_entries',
+  'tg_leader_msgs', 'shop_noncash', 'agent_push', 'push_broadcasts', 'prod_shift_milk', 'prod_batch_log', 'prod_batch_steps', 'prod_batches', 'neg_links', 'alert_seen', 'alerts', 'cash_entries', 'lot_sources', 'stock_moves', 'pnl_entries', 'party_entries',
   'price_log', 'agent_std_log', 'crate_moves', 'prod_tasks', 'prod_shifts', 'doc_lines', 'lots', 'docs', 'plan_lines', 'plans', 'sales_order_lines', 'sales_orders', 'sales_load_lines', 'sales_loads', 'sales_visits', 'sales_evenings', 'sales_handovers', 'agent_expenses', 'agent_profit_takes', 'agent_writeoffs', 'inv_requests', 'shop_stops', 'agent_ops',
   'shift_accepts', 'collections', 'shifts', 'deleted_shifts', 'payments', 'adjustments', 'applied_ops', 'events',
 ];

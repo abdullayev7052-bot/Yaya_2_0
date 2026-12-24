@@ -1698,7 +1698,8 @@ test('push: kinds found once, words and hours from the panel, off means none, th
   await bad(call(app, 'POST', `/api/erp/sales/noncash/${nc.id}/reject`, b, {}), /sababini/);
   await ok(call(app, 'POST', `/api/erp/sales/noncash/${nc.id}/reject`, b, { reason: 'Pul kelmadi' }), 'rejected');
   scan(db);
-  assert.deepEqual((await bell()).map((x) => [x.type, x.text]), [['noncash_no', "B: 10 000 so'm onlayn to'lov qabul qilinmadi: Pul kelmadi"]]);
+  // (late in the evening the car's reminder comes too)
+  assert.deepEqual((await bell()).filter((x) => x.type !== 'car_left').map((x) => [x.type, x.text]), [['noncash_no', "B: 10 000 so'm onlayn to'lov qabul qilinmadi: Pul kelmadi"]]);
   await ok(call(app, 'PUT', '/api/erp/sales/push/types/cash_ok', b, { reset: true }), 'back to default');
   // timed: tomorrow's route at 22:00 (Tashkent), not before
   await ok(call(app, 'PUT', '/api/erp/sales/orders', b, { customerId: shops[2], deliveryDate: plusDays(today, 1), lines: [{ productId: p[0], qty: 3 }] }), 'tomorrow');

@@ -1623,12 +1623,13 @@ views['agent-approve'] = async (v) => {
   const btns = (p, ok) => `<td class="row"><button class="small" data-yes="${p}">${ok}</button><button class="ghost small" data-no="${p}">Rad etish</button></td>`;
   const row = (x, mid, p, ok) => `<tr><td>${fmtDate(x.created_at ?? x.at)}</td><td>${esc(x.agent ?? '')}</td>${mid}<td class="muted">${esc(x.note ?? '')}</td>${btns(p, ok)}</tr>`;
   const sum = (n) => `<td class="num">${n ? `<b>${fmtMoney(n)}</b>` : ''}</td>`;
-  v.innerHTML = card('Naqd pul (kassa topshirish)', money.filter((x) => x.kind === 'cash'), 'Pulni sanab olgach qabul qiling: asosiy kassaga tushadi va agent qarzi kamayadi.', '<th class="num">Summa</th>',
-    (x) => row(x, sum(x.amount), path(x), 'Qabul qilish'))
+  const cash = can('sales.cash'); // cash and expenses: 6.3 only
+  v.innerHTML = (cash ? card('Naqd pul (kassa topshirish)', money.filter((x) => x.kind === 'cash'), 'Pulni sanab olgach qabul qiling: asosiy kassaga tushadi va agent qarzi kamayadi.', '<th class="num">Summa</th>',
+    (x) => row(x, sum(x.amount), path(x), 'Qabul qilish')) : '')
     + (can('sales.manage') ? card("Karta va bank to'lovlari", nc, "Pul hisobga tushganini tekshirib qabul qiling: do'kon va agent qarzidan ayiriladi, asosiy kassaga tushadi. Rad etilsa do'kon qarzi o'zgarmaydi.", `<th>Do'kon</th><th class="num">Karta</th><th class="num">Bank</th>`,
       (x) => row(x, `<td>${esc(x.shop ?? '')}</td>${sum(x.card)}${sum(x.bank)}`, `noncash/${x.id}`, 'Qabul qilish')) : '')
-    + card('Xarajatlar', money.filter((x) => x.kind === 'expense'), 'Tasdiqlansa agent kassasidan chiqadi, agent qarzi kamayadi va kompaniya xarajatiga yoziladi.', '<th>Turi</th><th class="num">Summa</th>',
-      (x) => row(x, `<td>${esc(x.type ?? '')}</td>${sum(x.amount)}`, path(x), 'Tasdiqlash'));
+    + (cash ? card('Xarajatlar', money.filter((x) => x.kind === 'expense'), 'Tasdiqlansa agent kassasidan chiqadi, agent qarzi kamayadi va kompaniya xarajatiga yoziladi.', '<th>Turi</th><th class="num">Summa</th>',
+      (x) => row(x, `<td>${esc(x.type ?? '')}</td>${sum(x.amount)}`, path(x), 'Tasdiqlash')) : '');
   const what = (p) => {
     const m = money.find((x) => path(x) === p);
     if (m) return `${m.agent}: ${m.kind === 'cash' ? 'naqd' : `xarajat (${m.type})`} ${fmtMoney(m.amount)} so'm`;
@@ -1652,8 +1653,10 @@ views.closing = async (v) => {
   const { agents } = await salesApi('GET', `/evening?day=${day}`);
   const sh = agentId ? await salesApi('GET', `/evening/${agentId}?day=${day}`) : null;
   const nc = await salesApi('GET', '/noncash?status=sent');
+  // the agents' cash and expenses waiting, of every day and agent
+  const money = can('sales.cash') ? (await salesApi('GET', '/agent-work?what=money&days=1')).rows.filter((x) => x.status === 'sent').sort((a, b) => a.created_at.localeCompare(b.created_at)) : [];
   const canReturn = can('sales.load') || can('sales.manage');
-  const canCash = can('sales.cash') || can('sales.manage');
+  const canCash = can('sales.cash'); // 6.3 only
   v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2>Kunlik yopilish</h2><label>Kun<input type="date" id="day" value="${day}"></label></div>
       <p class="muted">Agent mashinadagi mahsulotni omborga to'liq yoki qisman qaytaradi (toza — o'z omboriga, muddati o'tgan — Vozvrat omboriga) va naqd pulni kassaga topshiradi. Qabul qilingach ikkalasi ham agent qarzini kamaytiradi (mahsulot — 1-narxda).
         Bugungi tashriflar yakunlanmaguncha yoki bekor qilinmaguncha qaytarib bo'lmaydi. Omborchi qaytarishni, kassir naqdni <b>qabul qiladi yoki rad etadi</b> — sanab, farq yozilmaydi.</p>
@@ -1666,6 +1669,7 @@ views.closing = async (v) => {
         <td class="num">${a.left_clean || a.left_expired ? `${fmtNum(a.left_clean, 3)} + <span class="warn">${fmtNum(a.left_expired, 3)}</span>` : '<span class="muted">bo\'sh</span>'}</td>
         <td class="num">${fmtNum(a.crates)}</td><td>${a.return_status ? evBadge(a.return_status) : ''}</td></tr>`).join('') || '<tr><td colspan="11" class="muted">Agent yo\'q</td></tr>'}
       </tbody></table></div></div>
+    ${money.length ? `<div class="card"><p style="margin:0"><b>${money.length} ta</b> naqd pul yoki xarajat tasdiq kutmoqda: <a href="#agent-approve">To'lov va xarajatlarni tasdiqlash</a></p></div>` : ''}
     ${nc.length ? `<div class="card"><h2>Naqdsiz to'lovlar — tasdiq kutmoqda <span class="warn">(${nc.length})</span></h2>
       <p class="muted">Do'kondan karta yoki bank orqali olingan to'lov. Pul hisobga tushganini tekshirib qabul qiling: shundan keyin do'kon qarzidan va agent qarzidan ayiriladi,
         asosiy kassaga tushadi. Rad etilsa do'kon qarzi o'zgarmaydi.</p>

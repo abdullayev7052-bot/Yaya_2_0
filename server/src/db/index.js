@@ -199,6 +199,15 @@ CREATE TABLE IF NOT EXISTS tg_households (
   linked_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_tg_households_supplier ON tg_households(supplier_id);
+-- Rahbar boti: which message shows which hand-over / expense (open: still has its buttons)
+CREATE TABLE IF NOT EXISTS tg_leader_msgs (
+  chat_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  ref_id INTEGER NOT NULL,
+  message_id INTEGER NOT NULL,
+  open INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (chat_id, kind, ref_id)
+);
 
 -- Manual balance corrections. delta is signed so'm added to the balance
 -- (positive increases our debt). Grouped by batch_id when several are saved together.
@@ -422,6 +431,24 @@ export function grantAgentMoney(db) {
   return n;
 }
 
+// 6.7 "Buyurtmalar bo'limi" (2026-12-24): on once for everyone (and every template) who loads,
+// sees or runs the agents (6.2, 6.4, 6.5).
+export function grantOrderTotals(db) {
+  if (db.prepare("SELECT 1 FROM settings WHERE key = 'perm_order_totals_v1'").get()) return 0;
+  let n = 0;
+  const add = (list) => { const s = new Set(JSON.parse(list || '[]')); if (!['sales.load', 'sales.view', 'sales.manage'].some((k) => s.has(k)) || s.has('sales.totals')) return null; s.add('sales.totals'); return JSON.stringify([...s]); };
+  for (const u of db.prepare('SELECT id, permissions FROM users WHERE permissions IS NOT NULL').all()) {
+    const next = add(u.permissions);
+    if (next) { db.prepare('UPDATE users SET permissions = ? WHERE id = ?').run(next, u.id); n += 1; }
+  }
+  for (const r of db.prepare("SELECT id, permissions FROM roles WHERE COALESCE(code, '') <> 'admin'").all()) {
+    const next = add(r.permissions);
+    if (next) db.prepare('UPDATE roles SET permissions = ? WHERE id = ?').run(next, r.id);
+  }
+  db.prepare("INSERT INTO settings (key, value) VALUES ('perm_order_totals_v1', '1') ON CONFLICT(key) DO NOTHING").run();
+  return n;
+}
+
 // 4.12 "Yaroqsizga o'tkazish" (2026-12-06): on once for everyone with 4.7 Hisobdan chiqarish who
 // is a full keeper of a Tayyor mahsulot ombori (also after a restore); it can be switched off later.
 export function grantExpire(db) {
@@ -618,6 +645,7 @@ export function openDb(file) {
   grantExpire(db);
   grantPosBalance(db);
   grantAgentMoney(db);
+  grantOrderTotals(db);
   migrateAgentPrices(db, agentIds(db)); // after the permissions: they say who is an agent
   db.pragma(`user_version = ${SCHEMA_VERSION}`);
   return db;

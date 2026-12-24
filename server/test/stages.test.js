@@ -440,6 +440,11 @@ test('Reja: finished products per day; the technologist sees quyma kg, the poure
   assert.equal((await call(app, 'PUT', '/api/erp/prod/plans/2026-01-01', b, { lines: [{ productId: p.qatiq, qty: 10 }] })).status, 400);
   assert.equal((await call(app, 'PUT', `/api/erp/prod/plans/${today}`, T.tech, { lines: [{ productId: p.qatiq, qty: 10 }] })).status, 403, 'the admin sets the plan');
   await ok(call(app, 'PUT', `/api/erp/prod/plans/${today}`, b, { lines: [{ productId: p.qatiq, qty: 100 }, { productId: bochka, qty: 150 }] }), 'plan');
+  // hidden on the production screen until the leader switches it on
+  const hidden = (await call(app, 'GET', '/api/erp/prod/board', T.tech)).body.plan;
+  assert.deepEqual([hidden.tech, hidden.pour, hidden.suggest], [[], [], false]);
+  assert.equal((await call(app, 'PUT', '/api/erp/prod/plans/shown', T.tech, { shown: true })).status, 403);
+  assert.deepEqual(await ok(call(app, 'PUT', '/api/erp/prod/plans/shown', b, { shown: true }), 'shown'), { shown: true });
   // the technologist: 100 × 0.4 + 150 × 0.8 = 160 kg of 5% siyro
   const board = (await call(app, 'GET', '/api/erp/prod/board', T.tech)).body;
   assert.deepEqual(board.plan.tech.map((x) => [x.quyma, x.qty, x.recipe_id]), [['5% siyro', 160, r.r5.id]]);

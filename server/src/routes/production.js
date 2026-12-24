@@ -7,6 +7,7 @@ import bcrypt from 'bcryptjs';
 import { hideStock } from '../erp/keepers.js';
 import { agentIds } from '../erp/sales.js';
 import { audit } from '../db/index.js';
+import { getSetting, setSetting } from '../settings.js';
 import { saveSafety } from '../backup.js';
 import { makeGuard } from '../auth.js';
 import { StockError, clearStageItems, stageLeftovers } from '../erp/stock.js';
@@ -21,6 +22,8 @@ import { stripCosts } from './erp.js';
 import { cancelReprocess, finishReprocess, isReprocess, listReprocess, reprocessDetail, reprocessProducts, reprocessStages, startReprocess } from '../erp/reprocess.js';
 import { deletePlan, listPlans, planOf, planReport, planView, savePlan, today } from '../erp/plans.js';
 
+// "Reja" on the production screen (2026-12-24): off until the leader switches it on in the panel
+const planShown = (db) => getSetting(db, 'erp_plan_shown') === '1';
 export default async function productionRoutes(app, { db }) {
   const need = makeGuard(app, db);
   const has = (req, p) => req.me.perms.has(p);
@@ -112,7 +115,8 @@ export default async function productionRoutes(app, { db }) {
     stages: stageBoard(db, req.me.id, { all: req.query.all === '1' && viewAll(req) }),
     shift: (() => { const s = myShift(db, req.me.id); return s ? shiftDetail(db, s.id) : null; })(),
     // Today's plan: as quyma for the technologist, per product for the pourer.
-    plan: planView(db),
+    // hidden while the panel says so (Reja → "Ishlab chiqarishda ko'rsatish").
+    plan: planShown(db) ? planView(db) : { day: today(), tech: [], pour: [], suggest: false },
     // Partiya cards: the counts I wrote and, for the storekeeper, the last accepted ones.
     ...(batchesOn(db) ? { batches: { mine: myCards(db, req.me.id), done: myDone(db, req.me.id), accepted: runs(req, finishedId()) ? acceptedCards(db) : [] } } : {}),
     // My unfinished tasks (started, waiting for a manager, or sent back).
@@ -440,6 +444,12 @@ export default async function productionRoutes(app, { db }) {
   const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
   app.get('/plans', need(), async (req) => listPlans(db, { from: isDay(req.query.from) ? req.query.from : null, to: isDay(req.query.to) ? req.query.to : null }));
   app.get('/plans/view', need(), async (req) => planView(db, isDay(req.query.day) ? req.query.day : today()));
+  app.get('/plans/shown', need(), async () => ({ shown: planShown(db) }));
+  app.put('/plans/shown', need('prod.manage'), async (req) => {
+    setSetting(db, 'erp_plan_shown', req.body?.shown ? '1' : '0');
+    log(req, 'plan.shown', { shown: planShown(db) });
+    return { shown: planShown(db) };
+  });
   app.get('/plans/report', need(), async (req, reply) => {
     if (!viewAll(req)) return deny(reply);
     const to = isDay(req.query.to) ? req.query.to : today();

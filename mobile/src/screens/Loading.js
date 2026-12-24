@@ -64,7 +64,7 @@ export function LoadingDay({ tick, onAgent }) {
       {(data ?? []).map((a) => {
         const [pill, tone] = loadState(a);
         return <AgentCard key={a.id} name={a.name} onPress={() => onAgent(a.id)} pill={pill} tone={tone} strong={!!a.to_load}
-          sub={`${a.vehicle ?? 'Panel → Agent → Mashinalar'} · ${a.shops} do'kon · ${fmtQty(a.qty)} ta mahsulot${a.unconfirmed ? ` · ${a.unconfirmed} ta buyurtma tasdiqlanmagan` : ''}`} />;
+          sub={`${a.vehicle ?? 'Panel → Agent → Mashinalar'} · ${a.shops} do'kon · ${fmtQty(a.qty)} ta mahsulot${a.unconfirmed ? ` · ${a.unconfirmed} ta buyurtma tasdiqlanmagan` : ''}${canLoad() && readDraft(draftKey(day, a.id)) ? ' · qoralama bor' : ''}`} />;
       })}
     </ScrollView>
   );
@@ -100,14 +100,22 @@ export function ReturnsDay({ tick, onAgent }) {
 }
 
 const utc = (x) => (x && !/[TZ]/.test(x) ? `${x.replace(' ', 'T')}Z` : x); // SQLite's UTC time
-function Num({ value, onChange, placeholder = '0' }) {
-  return <TextInput style={[s.input, { width: 84, paddingVertical: 8, fontSize: 18, textAlign: 'right' }]} keyboardType="decimal-pad"
+function Num({ value, onChange, placeholder = '0', width = 84 }) {
+  return <TextInput style={[s.input, { width, paddingVertical: 8, fontSize: 18, textAlign: 'right' }]} keyboardType="decimal-pad"
     value={value} {...kioskField(value, onChange)} placeholder={placeholder} placeholderTextColor={C.placeholder} />;
 }
 
 // What is typed for an agent's load stays while the storekeeper looks elsewhere (Tasdiqlash and
-// back); it is of one person and one day, and goes when the load is sent.
-const drafts = {};
+// back) or closes the app: kept on this device. It is of one person and one day, and goes when the
+// load is sent.
+const readDraft = (dk) => api.getLocal('loadDrafts', {})?.[dk];
+const draftKey = (day, agentId) => `${api.me()?.id}:${day}:${agentId}`;
+function writeDraft(dk, d) {
+  const today = `:${todayLocal()}:`;
+  const all = Object.fromEntries(Object.entries(api.getLocal('loadDrafts', {}) ?? {}).filter(([k]) => k !== dk && k.includes(today)));
+  const any = d && (d.crates || Object.values(d.vals).some((v) => String(v).trim()));
+  api.setLocal('loadDrafts', any ? { ...all, [dk]: d } : all);
+}
 
 // One agent's load: the goods on the left, what is sent (crates and the button) on the right.
 export function LoadingSheet({ agentId, onBack, onDone, onConfirm }) {
@@ -115,10 +123,10 @@ export function LoadingSheet({ agentId, onBack, onDone, onConfirm }) {
   const day = todayLocal();
   const { data: sh, err, load } = useLoad(() => api.erp('GET', `/sales/loading/${agentId}?day=${day}`), [agentId]);
   const { data: goods, err: goodsErr, load: loadGoods } = useLoad(() => (canLoad() ? api.erp('GET', `/sales/loading/${agentId}/goods`) : Promise.resolve([])), [agentId]);
-  const dk = `${api.me()?.id}:${day}:${agentId}`;
-  const [vals, setVals] = useState(() => drafts[dk]?.vals ?? {});
-  const [crates, setCrates] = useState(() => drafts[dk]?.crates ?? ''); // required with every load, 0 allowed
-  useEffect(() => { drafts[dk] = { vals, crates }; }, [dk, vals, crates]);
+  const dk = draftKey(day, agentId);
+  const [vals, setVals] = useState(() => readDraft(dk)?.vals ?? {});
+  const [crates, setCrates] = useState(() => readDraft(dk)?.crates ?? ''); // required with every load, 0 allowed
+  useEffect(() => { writeDraft(dk, { vals, crates }); }, [dk, vals, crates]);
   const [busy, setBusy] = useState(false);
   const [autoPrint, setAutoPrint] = useState(() => api.getLocal('loadPrint', true)); // kept on this computer
   const [shopsOpen, setShopsOpen] = useState(false);
@@ -144,7 +152,7 @@ export function LoadingSheet({ agentId, onBack, onDone, onConfirm }) {
     try {
       const l = await api.send('POST', '/api/erp/sales/loads', { uuid: randomUUID(), agentId, day, lines, crates: Number(crates) }, `Agentga yuklama (${day})`);
       setVals({}); setCrates(''); // the draft is empty again
-      delete drafts[dk];
+      writeDraft(dk, null);
       if (l.queued) { onDone("Internet yo'q — yuklama navbatga qo'yildi, internet chiqqanda o'zi yuboriladi (⏳)."); return; }
       if (print && autoPrint) await printLoading({ day, agentId, loadId: l.id, what: 'all' });
       onDone(`Yuklama Y-${l.number} yuborildi. Endi agent telefonida qabul qiladi`);
@@ -153,11 +161,13 @@ export function LoadingSheet({ agentId, onBack, onDone, onConfirm }) {
   const loader = api.can('sales.load');
   const why = !sh.vehicle ? 'Agentga mashina biriktirilmagan (Panel → Agent → Mashinalar)' : !lines.length ? "Yuklanadigan mahsulot yo'q" : over ? `${over.product}: zaxiraga ko'pi bilan ${fmtQty(over.free)} ta olish mumkin`
     : !crateOk ? "Savat sonini yozing (savat bo'lmasa 0)" : null;
-  const num = { width: 84, textAlign: 'right' };
+  const cw = wide ? 92 : 66; // three numbers must fit a phone too
+  const num = { width: cw, textAlign: 'right' };
   const row = { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, borderTopWidth: 1, borderColor: C.line };
   if (picking) return (
     <ReservePicker title={`${sh.agent.name}: zaxira qo'shish`} goods={goods} err={goodsErr} onBack={() => setPicking(false)}
       start={totals.filter((t) => t.reserve > 0).map((t) => ({ id: t.product_id, qty: String(val(t.product_id)) }))}
+      onChange={(list) => setVals(Object.fromEntries(list.map((x) => [x.id, x.qty])))}
       onSave={(list) => {
         setVals(Object.fromEntries(list.map((x) => [x.id, x.qty]))); setPicking(false);
         setSaved(`Zaxira saqlandi: ${fmtQty(list.reduce((a, x) => a + (toNumber(x.qty) || 0), 0))} ta`); setTimeout(() => setSaved(''), 4000);
@@ -177,7 +187,7 @@ export function LoadingSheet({ agentId, onBack, onDone, onConfirm }) {
           <View style={{ flex: wide ? 3 : undefined, gap: 12 }}>
             <View style={s.card}>
               <View style={{ flexDirection: 'row', gap: 8, paddingBottom: 6 }}>
-                <Text style={[s.muted, { flex: 1 }]}>Mahsulot</Text><Text style={[s.muted, num]}>Buyurtma</Text>{loader && <Text style={[s.muted, num]}>Zaxira</Text>}
+                <Text style={[s.muted, { flex: 1 }]}>Mahsulot</Text><Text style={[s.muted, num]}>Buyurtma</Text>{loader && <Text style={[s.muted, num]}>Zaxira</Text>}<Text style={[s.muted, num]}>Jami</Text>
               </View>
               {totals.map((t) => (
                 <View key={t.product_id} style={row}>
@@ -186,7 +196,8 @@ export function LoadingSheet({ agentId, onBack, onDone, onConfirm }) {
                     <Text style={[s.muted, over === t && { color: C.err, fontWeight: '700' }]}>{t.extra ? "buyurtmada yo'q, faqat zaxira · " : ''}{t.loaded ? `yuklangan ${fmtQty(t.loaded)} · ` : ''}omborda bo'sh {t.free == null ? '—' : fmtQty(t.free)} {t.unit}</Text>
                   </View>
                   <Text style={[s.text, num, { fontSize: 20, fontWeight: '800' }, !t.left && { color: C.muted }]}>{t.left ? fmtQty(t.left) : '—'}</Text>
-                  {loader && <Num value={val(t.product_id)} onChange={(v) => set(t.product_id, v)} />}
+                  {loader && <Num width={cw} value={val(t.product_id)} onChange={(v) => set(t.product_id, v)} />}
+                  <Text style={[s.text, num, { fontSize: 20, fontWeight: '800', color: C.accent }, !(t.left + t.reserve) && { color: C.muted }]}>{t.left + t.reserve ? fmtQty(t.left + t.reserve) : '—'}</Text>
                 </View>
               ))}
               {!totals.length && <Text style={[s.muted, { paddingVertical: 8 }]}>Bugunga tasdiqlangan buyurtma yo'q.</Text>}

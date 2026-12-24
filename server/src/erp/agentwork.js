@@ -8,6 +8,7 @@ import { getDoc } from './stock.js';
 import { loadDetail } from './loads.js';
 import { freeStock } from './band.js';
 import { pricesFor, priceableProducts } from './prices.js';
+import { posOrdered } from './pos.js';
 
 // SQLite's "2026-12-19 05:10:00" (UTC) and ISO times → ISO
 const iso = (t) => (t ? new Date(/[TZ]/.test(t) ? t : `${t.replace(' ', 'T')}Z`).toISOString() : null);
@@ -52,9 +53,9 @@ export function agentWork(db, { days = 7, agentId = null, goods = true, money = 
 }
 
 // "Zaxira qo'shish": every product on sale with what is free in the warehouse (not kept for
-// anybody's order) and whether this agent has a 1-narx for it (without one it cannot be loaded).
+// anybody's order), in the till's order (Savdo oynasi), and whether this agent has a 1-narx for it (without one it cannot be loaded).
 export function reserveGoods(db, agentId) {
   const free = freeStock(db);
   const prices = pricesFor(db, { agentId: Number(agentId) });
-  return priceableProducts(db).map((p) => ({ id: p.id, name: p.name, unit: p.unit, photo: p.photo ?? null, free: Math.max(0, free(p.id)), no_price: prices.get(p.id) == null }));
+  return posOrdered(db, priceableProducts(db)).map((p) => ({ id: p.id, name: p.name, unit: p.unit, photo: p.photo ?? null, free: Math.max(0, free(p.id)), no_price: prices.get(p.id) == null }));
 }

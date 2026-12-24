@@ -368,7 +368,7 @@ export function PickSheet({ visible, title, items, onPick, onClose, placeholder 
   );
 }
 
-export function CalendarModal({ visible, from, to, onClose, onApply }) {
+export function CalendarModal({ visible, from, to, onClose, onApply, ahead }) {
   const today = todayLocal();
   const [month, setMonth] = useState(() => ym(from || today));
   const [a, setA] = useState(from || today);
@@ -387,7 +387,7 @@ export function CalendarModal({ visible, from, to, onClose, onApply }) {
   const hi = a <= b ? b : a;
 
   const tap = (day) => {
-    if (day > today) return;
+    if (day > today && !ahead) return;
     if (a === b) { // a single day is selected → the next tap makes a range
       if (day === a) return;
       setA(a); setB(day);
@@ -401,8 +401,8 @@ export function CalendarModal({ visible, from, to, onClose, onApply }) {
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Pressable onPress={() => setMonth(shiftMonth(month, -1))} hitSlop={12} style={{ padding: 6 }}><Text style={{ fontSize: 24, color: C.accent }}>‹</Text></Pressable>
             <Text style={[s.h2, { flex: 1, textAlign: 'center' }]}>{MONTHS[M - 1]} {Y}</Text>
-            <Pressable onPress={() => { if (shiftMonth(month, 1) <= ym(today)) setMonth(shiftMonth(month, 1)); }} hitSlop={12}
-              style={{ padding: 6, opacity: shiftMonth(month, 1) <= ym(today) ? 1 : 0.3 }}><Text style={{ fontSize: 24, color: C.accent }}>›</Text></Pressable>
+            <Pressable onPress={() => { if (ahead || shiftMonth(month, 1) <= ym(today)) setMonth(shiftMonth(month, 1)); }} hitSlop={12}
+              style={{ padding: 6, opacity: ahead || shiftMonth(month, 1) <= ym(today) ? 1 : 0.3 }}><Text style={{ fontSize: 24, color: C.accent }}>›</Text></Pressable>
           </View>
           <View style={{ flexDirection: 'row' }}>
             {WEEKDAYS.map((w) => <Text key={w} style={{ flex: 1, textAlign: 'center', color: C.muted, fontSize: 12, fontWeight: '600' }}>{w}</Text>)}
@@ -412,7 +412,7 @@ export function CalendarModal({ visible, from, to, onClose, onApply }) {
               if (!day) return <View key={`e${i}`} style={{ width: `${100 / 7}%`, height: 40 }} />;
               const inRange = day >= lo && day <= hi;
               const edge = day === lo || day === hi;
-              const future = day > today;
+              const future = !ahead && day > today;
               return (
                 <Pressable key={day} onPress={() => tap(day)} disabled={future}
                   style={{ width: `${100 / 7}%`, height: 40, alignItems: 'center', justifyContent: 'center' }}>

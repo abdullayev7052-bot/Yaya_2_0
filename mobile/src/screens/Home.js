@@ -23,6 +23,7 @@ import { Cash, TxDetail, TxForm, canCash, loadCash } from './Cash';
 import { Balances, CashDay, canBalances, canCashDay } from './Balances';
 import { AgentCash, AgentLog, canAgentCash, canAgentLog } from './AgentWork';
 import { AgentMoney, canAgentMoney } from './AgentMoney';
+import { OrderTotals, canOrderTotals } from './OrderTotals';
 import { WriteoffForm } from './Writeoff';
 import { ExpireForm } from './Expire';
 import { Icon, QuickPanel } from '../QuickPanel';
@@ -65,6 +66,8 @@ const SECTIONS = [
     ['agentCash', 'Kassa olish', () => !AGENT_APP && canAgentCash(), 'agentlardan pul va xarajat'], ['agentLog', 'Oxirgilar', () => !AGENT_APP && canAgentLog(), 'oxirgi amallar'],
     ['agentMoney', 'Agentlar kassasi', () => !AGENT_APP && canAgentMoney(), 'agentlar kassasi va foydasi'],
   ] },
+  // every order by product, whoever wrote it (6.7)
+  { key: 'orderSum', no: 6, name: 'Buyurtmalar', sub: "mahsulotlar bo'yicha jami", screens: [['orderSum', 'Buyurtmalar', () => !AGENT_APP && canOrderTotals(), "mahsulotlar bo'yicha jami buyurtma"]] },
   // Moliya: the Kassa (cashbox rights), the open balances (7.8–7.11) and, for a balances
   // right without 7.4, every cashbox's movements of the day (amounts, no balances)
   { key: 'cash', no: 7, name: 'Moliya', sub: 'kassa, balanslar, kirim-chiqim', screens: [
@@ -449,6 +452,7 @@ export default function Home({ tick, refresh, onLogout }) {
     else if (screen === 'balances') inner = <Balances tick={tick} />;
     else if (screen === 'agentCash') inner = <AgentCash tick={tick} onDone={(m) => { say(m); refresh(); }} />;
     else if (screen === 'agentLog') inner = <AgentLog tick={tick} onDone={(m) => { say(m); refresh(); }} />;
+    else if (screen === 'orderSum') inner = <OrderTotals tick={tick} />;
     else if (screen === 'agentMoney') inner = <AgentMoney tick={tick} />;
     else if (screen === 'cashDay') inner = <CashDay tick={tick} />;
     else if (screen === 'oxliq') inner = <Oxliq tick={tick} onDone={(m) => { say(m); refresh(); }} />;

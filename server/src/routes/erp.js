@@ -16,7 +16,7 @@ import { saveSafety } from '../backup.js';
 import { PRODUCT_KINDS, REASON_EFFECTS, REASON_SECTIONS, SHAPES, STAGE_TYPES, WAREHOUSE_KINDS } from '../erp/schema.js';
 import {
   DOC_TYPES, StockError, addAlert, cancelDoc, createDoc, docDetail, commonPlaces, commonReport, commonStore, isCountPlace, isInventoryPlace, statusesAt, washedWarehouse, recycledWarehouse, LOT_STATUSES, inbox, inventoryPreview, listDocs, lotReport, receivedDocs, milkWarehouse, parseHolder, postDoc,
-  rejectDoc, staffBalance, stockCard, stockReport, updateDraft,
+  rejectDoc, staffBalance, stockCard, stockReport, updateDraft, placeOf,
 } from '../erp/stock.js';
 import { erpImport, erpTemplate, importKinds, templateFile } from '../erp/importer.js';
 import { overview } from '../erp/overview.js';
@@ -27,6 +27,7 @@ import { acceptLoad, rejectLoad } from '../erp/loads.js';
 import { decideReturn } from '../erp/evening.js';
 import { alertsFor, notifySettings } from '../erp/watch.js';
 import { EXPIRE_PLACE, freshQty, isFinishedPlace, toExpired } from '../erp/expire.js';
+import { stockCardFull } from '../erp/stockcard.js';
 
 const COST_KEYS = new Set(['cost', 'unit_cost', 'total_cost', 'amount', 'balance', 'loss', 'surplus', 'spread', 'spread_cost', 'suggest_cost', 'last_cost', 'cost_base']);
 export function stripCosts(v) {
@@ -597,6 +598,16 @@ export default async function erpRoutes(app, { db }) {
     const productId = Number(req.query.productId);
     if (!productId) return bad(reply, 'Mahsulotni tanlang');
     return stockCard(db, { productId, holder: holderQuery(req.query) });
+  });
+
+  // The app: a product of the stock in full — its state, who the Band is kept for, its history.
+  app.get('/stock/product/:id', need(), async (req, reply) => {
+    const wh = Number(req.query.warehouseId) || null;
+    const h = commonStore(db) && (!wh || isCommon({ warehouseId: wh })) ? null : { warehouseId: wh ?? placeOf(db, Number(req.params.id)) };
+    if (h ? !h.warehouseId || !canSee(req, h) : !seesCommon(req)) return reply.code(403).send({ error: "Bu qoldiqni ko'rishga ruxsatingiz yo'q" });
+    try {
+      return stockCardFull(db, { productId: Number(req.params.id), part: req.query.part === 'expired' ? 'expired' : 'good', warehouseId: h?.warehouseId, from: req.query.from, to: req.query.to });
+    } catch (e) { return stockErr(reply, e); }
   });
 
   // ---------------------------------------------------------------- documents

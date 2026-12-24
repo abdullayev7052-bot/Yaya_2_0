@@ -21,8 +21,9 @@ import { agentWriteoffNew, cancelWriteoff, listWriteoffs, saveWoReasons, woReaso
 import { agentStatement, agentWriteoff, cancelCash, cancelReturn, decideCash, decideReturn, eveningDay, eveningSheet, listHandovers, listReturns, sendCash, sendReturn } from '../erp/evening.js';
 import { agentCashMoves, agentExpenseTypes, agentProfit, agentToday, cancelExpense, cancelProfitTake, decideExpense, expensesReport, heldCash, listExpenses, profitReport, sendExpense, takeProfit } from '../erp/agentexp.js';
 import { agentWork, reserveGoods } from '../erp/agentwork.js';
+import { stockOnHand } from '../erp/stockcard.js';
 import { AGENT_KINDS, agentTrade, changingPrice1 } from '../erp/agentacc.js';
-import { agentBoard, agentRoute, cancelOrder, confirmBoard, confirmOrders, listOrders, moveOrders, orderDetail, orderTotals, saveOrder, unconfirmOrder } from '../erp/orders.js';
+import { agentBoard, agentRoute, cancelOrder, confirmBoard, confirmOrders, listOrders, moveOrders, orderDetail, orderSummary, orderTotals, saveOrder, unconfirmOrder, unconfirmOrders } from '../erp/orders.js';
 import {
   RECEIPT_ROWS, acceptLoad, agentLoads, cancelLoad, listLoads, loadDetail, loadingDay, loadingReceipt, loadingSheet, localDay, receiptSettings, rejectLoad, sampleReceipt,
   saveReceiptSettings, sendLoad,
@@ -193,6 +194,18 @@ export default async function salesRoutes(app, { db }) {
     log(req, 'order.unconfirm', { id: o.id, number: o.number, shop: o.shop });
     return o;
   }));
+  app.post('/orders/unconfirm', need(...CONFIRM), async (req, reply) => run(reply, () => {
+    const r = unconfirmOrders(db, Array.isArray(req.body?.ids) ? req.body.ids.map(Number) : []);
+    log(req, 'order.unconfirm_all', { orders: r.unconfirmed.map((o) => o.number), skipped: r.skipped });
+    return r;
+  }));
+  // the app's "Buyurtmalar": products and quantities only; the stock column only for who may see the stock
+  app.get('/orders/summary', need('sales.totals'), async (req, reply) => run(reply, () => {
+    const r = orderSummary(db, { from: req.query.from, to: req.query.to || req.query.from, agentId: req.query.agentId, by: req.query.by });
+    const sees = ['stock.view_all', 'stock.view', 'stock.manage'].some((k) => req.me.perms.has(k));
+    const have = sees ? stockOnHand(db, r.rows.map((x) => x.product_id)) : null;
+    return { ...r, sees_stock: sees, rows: r.rows.map((x) => ({ ...x, ...(have ? { stock: have.get(x.product_id) ?? 0 } : {}) })) };
+  }));
   app.get('/orders/totals', need(...VIEW, 'sales.load'), async (req) => orderTotals(db, { from: req.query.from, to: req.query.to || req.query.from, agentId: req.query.agentId }));
   app.get('/orders/:id', need(...VIEW, 'sales.agent', 'sales.load'), async (req, reply) => {
     const o = orderDetail(db, Number(req.params.id));
@@ -337,7 +350,7 @@ export default async function salesRoutes(app, { db }) {
   app.get('/agent-work', need('sales.load', 'sales.cash', 'sales.manage'), async (req) => {
     const p = req.me.perms; const all = p.has('sales.manage'); const what = req.query.what;
     return { rows: agentWork(db, { days: req.query.days, agentId: req.query.agentId, actor: req.actor, leader: all,
-      goods: what !== 'money' && (all || p.has('sales.load')), money: what !== 'goods' && (all || p.has('sales.cash')) }) };
+      goods: what !== 'money' && (all || p.has('sales.load')), money: what !== 'goods' && p.has('sales.cash') }) };
   });
   app.get('/my/evening', need('sales.agent'), async (req, reply) => run(reply, () => eveningSheet(db, { agentId: req.me.id, day: localDay() })));
   // the agent: send the vehicle back, hand cash over, write off from the vehicle
@@ -416,12 +429,13 @@ export default async function salesRoutes(app, { db }) {
     return h;
   }));
   app.get('/handovers', need(...EVENING), async (req) => listHandovers(db, { day: req.query.day, agentId: req.query.agentId, status: req.query.status }));
-  app.post('/handovers/:id/accept', need('sales.cash', 'sales.manage'), async (req, reply) => run(reply, () => {
+  // only 6.3 decides who takes the agents' money (2026-12-24): 6.5 does not open it any more
+  app.post('/handovers/:id/accept', need('sales.cash'), async (req, reply) => run(reply, () => {
     const h = decideCash(db, Number(req.params.id), true, null, { actor: req.actor, userId: req.me.id });
     log(req, 'cash.accept', { id: h.id, amount: h.amount });
     return h;
   }));
-  app.post('/handovers/:id/reject', need('sales.cash', 'sales.manage'), async (req, reply) => run(reply, () => {
+  app.post('/handovers/:id/reject', need('sales.cash'), async (req, reply) => run(reply, () => {
     const h = decideCash(db, Number(req.params.id), false, req.body?.reason, { actor: req.actor, userId: req.me.id });
     log(req, 'cash.reject', { id: h.id, reason: req.body?.reason });
     return h;
@@ -476,7 +490,7 @@ export default async function salesRoutes(app, { db }) {
     return e;
   }));
   app.get('/reports/expenses', need(...EVENING, 'reports.view'), async (req) => expensesReport(db, { agentId: req.query.agentId, from: req.query.from, to: req.query.to }));
-  for (const [path, accept] of [['accept', true], ['reject', false]]) app.post(`/expenses/:id/${path}`, need('sales.cash', 'sales.manage'), async (req, reply) => run(reply, () => {
+  for (const [path, accept] of [['accept', true], ['reject', false]]) app.post(`/expenses/:id/${path}`, need('sales.cash'), async (req, reply) => run(reply, () => {
     const e = decideExpense(db, Number(req.params.id), accept, req.body?.reason, { actor: req.actor, userId: req.me.id });
     log(req, `expense.${path}`, { id: e.id, amount: e.amount, reason: req.body?.reason });
     return e;

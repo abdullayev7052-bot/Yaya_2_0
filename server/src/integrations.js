@@ -7,6 +7,7 @@ import { getSetting, setSetting } from './settings.js';
 import { supplierBalance } from './ledger.js';
 import { snapshot, encrypt } from './backup.js';
 import { tg, sendMessage, sendDocument, getMe, getUpdates, answerCallback, contactKeyboard, menuKeyboard } from './telegram.js';
+import { handleLeaderUpdate, leaderSweep } from './leaderbot.js';
 
 const METHOD = { cash: 'Naqd', card: 'Karta', transfer: "O'tkazma" };
 const money = (n) => (n == null ? '—' : (n < 0 ? '-' : '') + String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ' '));
@@ -24,6 +25,7 @@ const DEF = {
   hh_registered: 'Tabriklaymiz! Siz ro\'yxatdan o\'tdingiz. Endi xaridlaringiz, to\'lovlaringiz va balansingizni kuzatib borishingiz mumkin.',
   hh_regerror: 'Kechirasiz, bu raqam tizimda topilmadi. Iltimos, kompaniyaga murojaat qiling.',
   bk_enabled: '0', bk_token: '', bk_admin_id: '', bk_channel_id: '', bk_password: '', bk_time: '00:00',
+  ld_enabled: '0', ld_token: '', ld_chats: '',
 };
 const KEYS = Object.keys(DEF);
 export const intg = (db) => Object.fromEntries(KEYS.map((k) => [k, getSetting(db, `tg_${k}`) ?? DEF[k]]));
@@ -349,12 +351,15 @@ function startLoop(db, which, getToken, enabled, handle) {
 export function reloadBots(db) {
   startLoop(db, 'hh', () => intg(db).hh_token, () => on(intg(db).hh_enabled), handleHHUpdate);
   startLoop(db, 'bk', () => intg(db).bk_token, () => on(intg(db).bk_enabled), handleBKUpdate);
+  startLoop(db, 'ld', () => intg(db).ld_token, () => on(intg(db).ld_enabled), handleLeaderUpdate);
 }
 
 let backupTimer = null;
+let leaderTimer = null;
 export function startBots(db) {
   reloadBots(db);
   if (!backupTimer) backupTimer = setInterval(() => tickBackup(db), 60000);
+  if (!leaderTimer) leaderTimer = setInterval(() => leaderSweep(db), 5000);
 }
 
 // Validate a token (used by the panel "test" button).

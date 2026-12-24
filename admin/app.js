@@ -1350,6 +1350,17 @@ const views = {
           <button>Saqlash</button>
         </form>
       </div>
+      <div class="card" style="max-width:820px"><h2>👤 Rahbar boti</h2>
+        <p class="muted">Agent kassa topshirsa yoki xarajat yozsa, rahbarning Telegramiga tugmalar bilan keladi: qabul qilish yoki sababi bilan rad etish. Panelda hal qilingani botda ham yangilanadi.</p>
+        <form id="ldForm">
+          ${ck('ld_enabled', 'Bot yoqilgan', on(s.ld_enabled))}
+          <label>Bot tokeni <input name="ld_token" value="${esc(s.ld_token)}" placeholder="123456:ABC..." autocomplete="off"></label>
+          <div class="row"><button type="button" class="ghost small" id="ldCheck">Tokenni tekshirish</button><span id="ldCheckRes" class="muted"></span></div>
+          <label>Rahbar Telegram ID <input name="ld_chats" value="${esc(s.ld_chats)}" placeholder="123456789, 987654321"></label>
+          <p class="muted">Token uchun @BotFather da yangi bot oching. ID ni bilish uchun tokenni saqlab, botni yoqing va shu botga /start yozing: bot ID ni o'zi aytadi. Bir nechta bo'lsa vergul bilan yozing. Shu ID egalari pulni qabul qila oladi, boshqalar hech narsa ko'rmaydi.</p>
+          <div class="row"><button>Saqlash</button><button type="button" class="ghost" id="ldTest">Sinov xabari</button><span id="ldTestRes" class="muted"></span></div>
+        </form>
+      </div>
       <div class="card" style="max-width:820px"><h2>🔐 Backup (zaxira) boti</h2>
         <form id="bkForm">
           ${ck('bk_enabled', 'Bot yoqilgan (har kuni avtomatik yuborish)', on(s.bk_enabled))}
@@ -1377,6 +1388,14 @@ const views = {
       const r = await api('POST', '/integrations/check', { token: tokenInput.value });
       resEl.textContent = r.ok ? `✓ @${r.username}` : `✗ ${r.error}`;
       resEl.style.color = r.ok ? 'var(--ok)' : 'var(--err)';
+    });
+    $('#ldForm', v).onsubmit = act(async (e) => { e.preventDefault(); await api('PUT', '/integrations', collect(e.target)); flash('Saqlandi'); });
+    $('#ldCheck', v).onclick = check($('[name=ld_token]', v), $('#ldCheckRes', v));
+    $('#ldTest', v).onclick = act(async () => {
+      const res = $('#ldTestRes', v); res.textContent = 'Yuborilmoqda...';
+      await api('PUT', '/integrations', collect($('#ldForm', v)));
+      const r = await api('POST', '/integrations/leader/test');
+      res.innerHTML = (r.results ?? [{ label: '', ok: r.ok, error: r.error }]).map((x) => `<span style="color:${x.ok ? 'var(--ok)' : 'var(--err)'}">${esc(x.label)} ${x.ok ? '✓ yuborildi' : `✗ ${esc(x.error || 'xatolik')}`}</span>`).join(' · ');
     });
     $('#hhCheck', v).onclick = check($('[name=hh_token]', v), $('#hhCheckRes', v));
     $('#bkCheck', v).onclick = check($('[name=bk_token]', v), $('#bkCheckRes', v));

@@ -10,8 +10,9 @@ const num = (v) => Number(String(v || 0).replace(',', '.')) || 0;
 const clean = (v, whole) => String(v).replace(whole ? /\D/g : /[^\d.,]/g, '').slice(0, 7);
 const r3 = (n) => Math.round(n * 1000) / 1000;
 
-// goods: [{ id, name, unit, photo, free, no_price }]; start: [{ id, qty }]; onSave(the same)
-export function ReservePicker({ title, goods, err, start, onBack, onSave }) {
+// goods: [{ id, name, unit, photo, free, no_price }], in the till's order; start: [{ id, qty }];
+// onSave(the same); onChange(the same) at every change: the draft, kept without "Saqlash"
+export function ReservePicker({ title, goods, err, start, onBack, onSave, onChange }) {
   const wide = useWindowDimensions().width >= 900;
   const [q, setQ] = useState('');
   const [cart, setCart] = useState(start); // qty is the typed text
@@ -29,6 +30,8 @@ export function ReservePicker({ title, goods, err, start, onBack, onSave }) {
     return () => document.removeEventListener('keydown', fn);
   }, []);
   useEffect(() => () => kioskClear(), []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { onChange?.(cart.filter((x) => num(x.qty) > 0)); }, [cart]);
   const pick = (p) => {
     if (p.no_price) { setNote(`${p.name}: bu agent uchun narx qo'yilmagan (Panel → Agent → Narxlar)`); return; }
     if (!(p.free > 0)) { setNote(`${p.name}: omborda bo'sh mahsulot yo'q`); return; }

@@ -47,7 +47,7 @@ function count(board, vals) {
 export function OrderConfirm({ tick, onDone, start, back }) {
   const wide = useWindowDimensions().width >= 1000;
   const today = todayLocal();
-  const [days, setDays] = useState(1); // up to today + n
+  const [days, setDays] = useState(0); // up to today + n; Bugun every time it opens
   const [agentId, setAgentId] = useState(start?.agent ?? null);
   const [vals, setVals] = useState({}); // order → product → typed text
   const [busy, setBusy] = useState(false);
@@ -97,6 +97,17 @@ export function OrderConfirm({ tick, onDone, start, back }) {
     onDone(`${ok.length} ta buyurtma tasdiqlandi`);
   });
 
+  // every confirmation of this list (the days and the agent chosen above) taken back at once
+  const sure = mine.filter((o) => o.confirmed);
+  const unconfirmAll = () => ask('Barcha tasdiqni olish', `${agentId ? `${agents.find((a) => a[0] === agentId)?.[1] ?? 'Agent'}: ` : ''}${sure.length} ta tasdiqlangan buyurtmadan tasdiq olinsinmi? Ular qayta kutishga o'tadi, band mahsulot bo'shaydi.`, 'Tasdiqni olish', async () => {
+    setBusy(true);
+    try {
+      const r = await api.erp('POST', '/sales/orders/unconfirm', { ids: sure.map((o) => o.id) });
+      forget(sure.map((o) => o.id));
+      onDone(`${r.unconfirmed.length} ta buyurtmadan tasdiq olindi${r.skipped ? `, ${r.skipped} tasi yuklab bo'lingan` : ''}`);
+    } catch (e) { notify('Xatolik', e.message); load(); } finally { setBusy(false); }
+  });
+
   const cell = { flex: 1, textAlign: 'right' };
   const dates = [...new Set(shown.map((o) => o.delivery_date))];
   return (
@@ -111,6 +122,10 @@ export function OrderConfirm({ tick, onDone, start, back }) {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         {[['all', 'Hammasi'], ['fit', 'Yetadi'], ['short', 'Yetmaydi'], ['done', 'Tasdiqlangan']].map(([k, t]) => <Chip key={k} label={`${t} (${n[k]})`} on={only === k} onPress={() => setOnly(k)} />)}
         <Btn title={`Yetadiganlarini tasdiqlash${fit.length ? ` (${fit.length})` : ''}`} disabled={busy || !fit.length} onPress={confirmAll} />
+        <Pressable onPress={unconfirmAll} disabled={busy || !sure.length} accessibilityRole="button"
+          style={({ pressed }) => [{ backgroundColor: C.err, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 }, (busy || !sure.length) && { opacity: 0.35 }, pressed && { opacity: 0.6 }]}>
+          <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>Barcha tasdiqni olish{sure.length ? ` (${sure.length})` : ''}</Text>
+        </Pressable>
       </View>
 
       {!!c?.products.length && (

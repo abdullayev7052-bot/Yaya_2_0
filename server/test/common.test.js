@@ -168,3 +168,25 @@ test('What the pourer and the packer take from the stock is counted in the commo
   assert.equal(db.prepare('SELECT ROUND(SUM(open_qty), 3) q FROM neg_links WHERE warehouse_id = ? AND product_id = ?').get(S.produce, p.q).q, 3);
   assert.deepEqual(gatherStageMinus(db), [], 'nothing left to move');
 });
+
+test("A product's card in the common stock: Partiya, sale, Yaroqsiz apart; inner moves are not shown", async () => {
+  const x = await world();
+  const { app, db, b, T, S, p } = x;
+  await x.on();
+  const recipe = db.prepare('SELECT recipe_id FROM product_stages WHERE product_id = ? AND stage_id = ?').get(p.g, S.pour).recipe_id;
+  const lineId = db.prepare('SELECT id FROM recipe_lines WHERE recipe_id = ? AND product_id = ?').get(recipe, p.q).id;
+  const card = await x.post(T.pour, '/api/erp/prod/batches', { stageId: S.pour, productId: p.g, units: 50, lines: [{ lineId, productId: p.q, qty: 20 }] });
+  await x.post(T.keep, `/api/erp/prod/batches/${card.id}/accept`, { qty: 50 });
+  const get = (id, q = '') => x.get(T.keep, `/api/erp/stock/product/${id}?${q}`);
+  for (const [id, part] of [[p.g, 'good'], [p.g, 'expired'], [p.jar, 'good'], [p.q, 'good'], [p.lab, 'good']]) {
+    const c = await get(id, `part=${part}`);
+    assert.equal(c.after, c.qty, `${id} ${part}`);
+    assert.equal(Math.round((c.before + c.in - c.out) * 1000), Math.round(c.after * 1000));
+  }
+  const g = await get(p.g); const made = g.rows.find((r) => r.title === 'Ishlab chiqarildi');
+  assert.deepEqual([g.qty, made.qty, /^Partiya P-/.test(made.who)], [150, 50, true]);
+  assert.equal((await get(p.g, 'part=expired')).qty, 7);
+  const jar = (await get(p.jar)).rows.find((r) => r.qty === -50);
+  assert.match(jar.title, /sarflandi/); assert.match(jar.who, /Qatiq 400 g/);
+  assert.equal((await call(app, 'GET', '/api/erp/stock/product/99999', b)).status, 400);
+});

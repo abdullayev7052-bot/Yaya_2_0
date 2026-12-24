@@ -14,6 +14,7 @@ import { templateXlsx, importSuppliers, exportSuppliersXlsx } from '../importer.
 import { CONFIRM_KEYS, confirmFlags, diffFlags, getSetting, setSetting } from '../settings.js';
 import { ShiftError, acceptShift, cancelShift, copyShift, deleteActiveShifts, listShifts, shiftCopyText, shiftDetail, shiftLabel } from '../shifts.js';
 import { purchaseList, purchaseBreakdown, purchaseRows } from '../purchases.js';
+import { leaderTest } from '../leaderbot.js';
 import { intg, setIntg, reloadBots, sendBackup, checkToken, notifyHousehold } from '../integrations.js';
 import { decrypt, encrypt, listSafety, loadSafety, restore, saveSafety, snapshot, wipeHistory } from '../backup.js';
 import { importMilk, previewMilk } from '../milkImport.js';
@@ -651,6 +652,12 @@ export default async function adminRoutes(app, { db }) {
   app.post('/integrations/check', need('integrations.manage'), async (req) => {
     const r = await checkToken(str(req.body?.token, 100));
     return r?.ok ? { ok: true, username: r.result?.username } : { ok: false, error: r?.description || r?.error || 'Token noto\'g\'ri' };
+  });
+  // Rahbar boti: a greeting to every ID, so the admin sees who really gets it
+  app.post('/integrations/leader/test', need('integrations.manage'), async (req) => {
+    const r = await leaderTest(db);
+    log(req, 'integrations.leader.test', { ok: r.ok });
+    return r;
   });
   app.post('/integrations/backup/now', need('integrations.manage'), async (req) => {
     const r = await sendBackup(db, { manual: true });

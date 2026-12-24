@@ -8,7 +8,8 @@ import { C, fmtQty, s } from '../ui';
 // The storekeeper's desk for the agents (2026-12-19): "Kassa olish" (cash and expenses the
 // agents sent, waiting for me, and what I have decided) and "Oxirgilar" (the last actions with
 // their details). The agent's own cashbox, profit and debt are not here: that is 6.6.
-export const canAgentCash = () => api.canAny('sales.cash', 'sales.manage');
+// 6.3 alone opens the money (2026-12-24): 6.5 does not any more; the panel and the leader's bot do it too.
+export const canAgentCash = () => api.can('sales.cash');
 export const canAgentLog = () => api.canAny('sales.load', 'sales.cash', 'sales.manage');
 const ST = {
   load: { sent: ['Agent qabul qilishini kutmoqda', 'warn'], accepted: ['Agent qabul qildi', 'ok'], rejected: ['Agent rad etdi', 'err'], cancelled: ['Bekor qilingan', 'err'] },
