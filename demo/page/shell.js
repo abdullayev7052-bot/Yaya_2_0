@@ -20,7 +20,7 @@ const JOBS = [
     ['qopqoq', "Qopqog'i yopilgan sonni yozing. Kam yozib ko'ring: ilova qolgani keyinmi yoki yo'qmi, deb so'raydi."],
     ['omborchi', "«Ishlab chiqarish»da «Kefir 1 l»ni oching: quyilgan 60 ta, kelgani 59 ta. Farq kimdan ketganini tanlab qabul qiling. Qoldiq faqat shundan keyin ko'payadi."]] },
   { t: "Qadoqlash", s: "Tvorogni paketlash va omborga topshirish", steps: [
-    ['qadoqlovchi', "«Tvorog (kg)» yonidagi «Boshlash»ni bosing, paket soni va ketgan kg ni yozib yakunlang."],
+    ['qadoqlovchi', "«Ishlab chiqarish»da «+ Qo'shish»ni bosing va «Tvorog 500 g»ni tanlang: paket soni va ketgan kg ni yozib yakunlang."],
     ['omborchi', "«Ishlab chiqarish»da qadoqlangan tvorog va qaymoqni qabul qiling."]] },
   { t: "Buyurtmalarni tasdiqlash, yetmasa o'zgartirish", s: "Agentlar yozgan buyurtmalar", steps: [
     ['omborchi', "«Agent», keyin «Tasdiqlash». Avval «Yetadiganlarini tasdiqlash»ni bosing. «Dilshod savdo»ga qatiq yetmaydi: sonini o'zgartiring yoki «Borini qo'yish»ni bosib tasdiqlang."],

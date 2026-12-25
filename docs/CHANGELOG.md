@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Video darslar: talaffuz va yangi misollar, 2026-12-26
+- 14 ta dars yangilandi: "seh" yumshoq "h" bilan, "agent" o'zbekcha aytiladi. Buyurtmalarni tasdiqlash darsida "agent xijolat bo'lib qoladi".
+- Multi quyish darsi Banka va Ko'za misolida (ikkalasi ham 5% quymadan); smetana bilan qatiq birga quyilmasligi alohida aytilgan. Qadoqlash darsida tvorog ombordan "+ Qo'shish" bilan olinadi, smetana ro'yxatda o'zi turadi.
+- Namuna korxonaga Qatiq quyma 5%, Banka, Ko'za va Smetana 500 g qo'shildi, Tvorog 500 g endi ombordan qadoqlanadi.
+
 ## Video darslar namuna saytida (/demo/), 2026-12-25
 - Har xodimning o'z bo'limi: lavozimini tanlaydi, video darslarini ko'radi, keyin "Ilovada ishlab ko'rish" bilan xuddi shuni namuna korxonada qiladi. 26 ta dars: monoblokka kirish, quyish va multi quyish, limit, xatoni tuzatish, bosqichdan bosqichga topshirish, qadoqlash, texnolog (quyma, smenani yopish, Tayyorlash), qayta ishlash, omborchi (sut va partiya qabuli, buyurtmani tasdiqlash, yuklama va zaxira, qaytarish, agent puli, qoldiq tarixi, sanoq, hisobdan chiqarish), sotuvchi, kassa va balanslar, rahbar. Dars ichida savollar bor.
 - Videolar shifrlangan holda turadi (`demo/page/v`), qurilmada ham shifrlangan nusxasi saqlanadi va qayta yuklanmaydi. Kaliti faqat internet orqali, sahifaning o'ziga beriladi: `POST /demo/kalit/:id`, Railway'dagi `VIDEO_KEY` o'zgaruvchisidan. O'zgaruvchi bo'lmasa, namuna ishlayveradi, darslar ochilmaydi.

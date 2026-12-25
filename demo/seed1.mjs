@@ -88,14 +88,22 @@ p.qatiq1 = await P('Qatiq 1 kg', 'finished', 'dona', { netto_g: 1000, dwell_hour
 await tex(p.qatiq1, p.i1000, p.lq, ['produce', 'pour', 'incubator', 'cold', 'cap', 'finished', 'returns', 'reprocess_ok', 'reprocess_bad'], { produce: { recipeId: r.q.id }, ...re });
 r.sd = await rec("Saryoq va Do'lta", null, [{ productId: p.cream, qty: 20 }], { kind: 'split', stageId: S.prep, outputs: [{ productId: p.saryoq, costMode: 'fixed', costValue: 82000, outMin: 7, outMax: 11 }, { productId: p.dolta, costMode: 'rest', outMin: 8, outMax: 12 }] });
 { const q = `/api/erp/prod/map/${p.qaymoq}`; await put(b(), q, { packId: p.i200, labelId: p.lc, batchFrom: 'stock', stages: ['pack', 'finished', 'returns', 'reprocess_bad'].map((c) => ({ stageId: S[c], ...(c === 'pack' ? { fillId: p.cream, wageTypeId: wage.pack } : {}), ...(re[c] ?? {}) })) }); }
-await put(b(), '/api/erp/prod/unit-limits', { items: [{ productId: p.qatiq, min: 390, max: 420 }, { productId: p.qatiq1, min: 980, max: 1040 }, { productId: p.kefir, min: 980, max: 1040 }, { productId: p.smetana, min: 195, max: 212 }, { productId: p.tvorog, min: 490, max: 520 }, { productId: p.qaymoq, min: 195, max: 212 }] });
+// Banka and Ko'za: two containers of one quyma (the lesson of Multi quyish); Smetana 500 g is packed from the technologist's quyma
+p.q5 = await P('Qatiq quyma 5%', 'semi', 'kg'); p.banka = await P('Banka', 'finished', 'dona', { netto_g: 500, dwell_hours: 4 }); p.koza = await P("Ko'za", 'finished', 'dona', { netto_g: 1000, dwell_hours: 4 }); p.sm500 = await P('Smetana 500 g', 'finished', 'dona', { netto_g: 500 });
+p.ib = await P('Shisha banka 0,5 l (qopqoqli)', 'pack', 'dona'); p.ik = await P("Sopol ko'za 1 l (qopqoqli)", 'pack', 'dona'); p.i500 = await P('Idish 500 g (qopqoqli)', 'pack', 'dona');
+r.q5 = await rec('Qatiq 5%', p.q5, [{ productId: milk, qty: 100 }, { productId: p.cream, qty: 4 }, { productId: p.yog, qty: 10 }], { outMin: 94, outMax: 105 });
+for (const [pid, pack] of [[p.banka, p.ib], [p.koza, p.ik]]) await tex(pid, pack, p.lq, ['produce', 'pour', 'incubator', 'cold', 'finished', 'returns', 'reprocess_ok', 'reprocess_bad'], { produce: { recipeId: r.q5.id }, ...re });
+await tex(p.sm500, p.i500, p.ls, ['produce', 'pack', 'finished', 'returns', 'reprocess_bad'], { produce: { recipeId: r.s.id }, ...re });
+// from today on Tvorog is packed from the stock, as Qaymoq is
+export const tvorogFromStock = () => put(b(), `/api/erp/prod/map/${p.tvorog}`, { packId: p.pk, labelId: p.lt, batchFrom: 'stock', stages: ['pack', 'finished', 'returns', 'reprocess_bad'].map((c) => ({ stageId: S[c], ...(c === 'pack' ? { fillId: p.tkg, wageTypeId: wage.pack } : {}), ...(re[c] ?? {}) })) });
+await put(b(), '/api/erp/prod/unit-limits', { items: [{ productId: p.qatiq, min: 390, max: 420 }, { productId: p.qatiq1, min: 980, max: 1040 }, { productId: p.kefir, min: 980, max: 1040 }, { productId: p.smetana, min: 195, max: 212 }, { productId: p.tvorog, min: 490, max: 520 }, { productId: p.qaymoq, min: 195, max: 212 }, { productId: p.banka, min: 490, max: 520 }, { productId: p.koza, min: 980, max: 1040 }, { productId: p.sm500, min: 490, max: 520 }] });
 
 // ---------------------------------------------------------------- opening stock, money, suppliers
 const open = (wh, lines) => post(b(), '/api/erp/docs', { type: 'opening', to: { warehouseId: wh }, lines: lines.map(([productId, qty, unitCost]) => ({ productId, qty, unitCost })) });
 await open(w.milk, [[milk, 260, 5400]]);
 await open(w.raw, [[p.cream, 40, 42000], [p.yog, 600, 45], [p.kef, 600, 50], [p.tz, 500, 60], [skim, 40, 2200]]);
 await open(w.pack, [[p.i400, 1500, 780], [p.b1, 900, 1150], [p.i200, 2000, 520], [p.pk, 500, 350], [p.lq, 2500, 60], [p.lk, 2000, 70], [p.ls, 2000, 50], [p.lt, 1500, 55], [p.lc, 1500, 50]]);
-await open(w.pack, [[p.i1000, 400, 1500]]);
+await open(w.pack, [[p.i1000, 400, 1500], [p.ib, 400, 2600], [p.ik, 200, 9000], [p.i500, 300, 1100]]);
 await open(S.finished, [[p.qatiq, 260, 3500], [p.kefir, 150, 7100], [p.smetana, 160, 7000], [p.tvorog, 70, 14800], [p.qaymoq, 90, 9300]]);
 await put(b(), '/api/erp/prod/batches/mode', { on: true });
 await put(b(), '/api/erp/common', { viewers: [u.omborchi] });

@@ -1,7 +1,7 @@
 // The sample company, part 2: two weeks of work, day by day, then this morning half done.
 import { writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { A, DAYS, HH, NAME, P2, RealDate as R, S, SA, T, TODAY, at, b, boil, call, db, get, goods, main, method, ok, p, people, plus, post, put, r, relog, retail, runChecks, shops, soft, u, v, wr } from './seed1.mjs';
+import { A, DAYS, HH, NAME, P2, RealDate as R, S, SA, T, TODAY, at, b, boil, call, db, get, goods, main, method, ok, p, people, plus, post, put, r, relog, retail, runChecks, shops, soft, tvorogFromStock, u, v, wr } from './seed1.mjs';
 
 const rnd = (() => { let x = 12345; return (a, z) => { x = (x * 1103515245 + 12345) % 2147483648; return a + (Math.floor(x / 65536) % (z - a + 1)); }; })();
 const want = (sc = 1) => [[p.qatiq, 14 + rnd(0, 8)], [p.kefir, 6 + rnd(0, 5)], [p.smetana, 9 + rnd(0, 6)], [p.tvorog, 2 + rnd(0, 3)], [p.qaymoq, 4 + rnd(0, 3)]].map(([productId, q]) => ({ productId, qty: Math.max(1, Math.round(q * sc)) }));
@@ -62,9 +62,10 @@ async function pos(d, n) {
 }
 for (let d = -DAYS; d < 0; d++) {
   if (d % 4 === 0) { at(d, '05:30'); for (const l of Object.keys(u)) await relog(l); }
-  const c = await collect(d, rnd(0, 10));
+  const c = await collect(d, rnd(0, 10) + (d === -1 ? 110 : 0)); // the last day's extra milk goes to Qatiq 5%
   await sellDay(d);
   at(d, '08:00'); await cook(r.q, 94, 91 + rnd(0, 2)); at(d, '08:40'); await cook(r.k, 115, 112 + rnd(0, 2)); at(d, '09:20'); await cook(r.s, 32, 31); at(d, '09:50'); await cook(r.t, 140, 26 + rnd(0, 2));
+  if (d === -1) { at(d, '10:05'); await cook(r.q5, 104, 104); }
   const made = []; const U = { [p.qatiq]: 216 + rnd(0, 6), [p.kefir]: 106 + rnd(0, 4), [p.smetana]: 148, [p.tvorog]: 45 + rnd(0, 6), [p.qaymoq]: 70 + rnd(0, 6) };
   at(d, '10:30'); made.push([await fill(p.qatiq, U[p.qatiq], { workers: [u.quyuvchi, u.quyuvchi2] }), ['incubator', 'cold', 'cap']]); at(d, '11:20'); made.push([await fill(p.kefir, U[p.kefir]), ['cold']]); at(d, '11:50'); made.push([await fill(p.smetana, U[p.smetana], { who: 'quyuvchi2' }), ['cold', 'cap']]);
   at(d, '12:00');
@@ -95,6 +96,7 @@ console.log('before today', JSON.stringify(Object.fromEntries(await Promise.all(
 // ---------------------------------------------------------------- today: every person has something to do
 at(0, '05:30'); for (const l of Object.keys(u)) await relog(l);
 at(0, '05:40'); await put(b(), `/api/erp/prod/plans/${TODAY}`, { lines: [[p.qatiq, 260], [p.kefir, 120], [p.smetana, 160], [p.tvorog, 50], [p.qaymoq, 70]].map(([productId, qty]) => ({ productId, qty })) });
+await tvorogFromStock();
 await collect(0, 0, false); // closed, waits for the storekeeper
 at(0, '07:10'); await cook(r.q, 110, 108); at(0, '07:30'); await cook(r.k, 120, 118); at(0, '07:45'); await cook(r.t, 140, 27);
 at(0, '07:50'); await fill(p.qatiq, 100, { workers: [u.quyuvchi, u.quyuvchi2] }); // waits for Issiqxona

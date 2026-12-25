@@ -76,23 +76,23 @@ export default {
  "kas1": {
   "t": "Kassa: kirim, chiqim va o'tkazma",
   "d": 78,
-  "ver": "e17421da8a",
+  "ver": "f7c176cd33",
   "n": [
    1746,
    283659,
    232740,
-   247357,
-   219744,
-   189748,
-   242852,
-   396855,
-   417827,
-   250972,
-   99167
+   248163,
+   213829,
+   190211,
+   243147,
+   392994,
+   427271,
+   254604,
+   100493
   ],
   "q": [
    {
-    "at": 70.98,
+    "at": 71.13,
     "q": "Seh kassadan asosiy kassaga 500 000 olib keldingiz. Qanday yozasiz?",
     "a": [
      "Chiqim va kirim",
@@ -106,23 +106,23 @@ export default {
  "kas2": {
   "t": "Balanslar: kim kimga qarzdor",
   "d": 79,
-  "ver": "ca6470d15c",
+  "ver": "b0f78e6998",
   "n": [
    1746,
    178272,
    271872,
-   235914,
-   260081,
-   333790,
-   297464,
-   255670,
-   198881,
-   126935,
-   124442
+   240034,
+   264244,
+   331997,
+   301704,
+   258075,
+   182213,
+   123459,
+   127088
   ],
   "q": [
    {
-    "at": 52.09,
+    "at": 52.07,
     "q": "Balanslardan 704 400 to'ladingiz. Yana Kassada chiqim yozasizmi?",
     "a": [
      "Ha",
@@ -136,23 +136,23 @@ export default {
  "kirish": {
   "t": "Monoblokka kirish",
   "d": 79,
-  "ver": "c74dfcfc35",
+  "ver": "5afddbd080",
   "n": [
    1746,
-   114484,
-   209275,
-   172861,
-   182505,
-   254031,
-   244048,
-   252023,
-   200615,
-   155784,
-   133680
+   114345,
+   200182,
+   181451,
+   185932,
+   250977,
+   230966,
+   281451,
+   197448,
+   162937,
+   135997
   ],
   "q": [
    {
-    "at": 59.72,
+    "at": 59.9,
     "q": "Ishni tugatib ketyapsiz. Oxirgi bosadigan tugmangiz qaysi?",
     "a": [
      "Hech narsa, o'zi yopiladi",
@@ -166,28 +166,28 @@ export default {
  },
  "omb1": {
   "t": "Tayyor mahsulotni omborga qabul qilish",
-  "d": 105,
-  "ver": "d016c2bf83",
+  "d": 106,
+  "ver": "a7125db6bc",
   "n": [
    1746,
-   116263,
-   330145,
-   269723,
-   293711,
-   161782,
-   277614,
-   194961,
-   293840,
-   195470,
-   304431,
-   320987,
-   344179,
-   205742,
-   38994
+   116323,
+   329084,
+   262441,
+   301836,
+   168468,
+   284195,
+   200980,
+   293634,
+   173697,
+   336630,
+   343322,
+   346210,
+   208396,
+   46432
   ],
   "q": [
    {
-    "at": 59.57,
+    "at": 60.08,
     "q": "Quyuvchi 60 deb xato yozgan, aslida 59 ta quygan. Qaysi tugma?",
     "a": [
      "Haqiqatda yo'qolgan",
@@ -197,7 +197,7 @@ export default {
     "why": "Hech narsa yo'qolmagan, faqat raqam xato."
    },
    {
-    "at": 89.37,
+    "at": 89.98,
     "q": "Kulrang partiya nimani bildiradi?",
     "a": [
      "U hali bosqichlardan o'tmagan",
@@ -212,27 +212,27 @@ export default {
  "omb2": {
   "t": "Agent buyurtmalarini tasdiqlash",
   "d": 107,
-  "ver": "d1a0800165",
+  "ver": "1b36a84e11",
   "n": [
    1746,
-   115344,
-   345760,
-   173762,
-   121768,
-   320038,
-   402407,
-   252632,
-   320891,
-   199267,
-   242633,
-   323916,
-   199715,
-   319814,
-   79065
+   115186,
+   353543,
+   173018,
+   123043,
+   338985,
+   345662,
+   256639,
+   341173,
+   169767,
+   241965,
+   332578,
+   199415,
+   318050,
+   78387
   ],
   "q": [
    {
-    "at": 63.54,
+    "at": 63.39,
     "q": "Do'kon 180 ta so'radi, omborda 36 ta bor. Eng tez yo'l?",
     "a": [
      "Buyurtmani bekor qilaman",
@@ -243,7 +243,7 @@ export default {
     "why": "Keyin «Saqlab tasdiqlash» va agentga xabar."
    },
    {
-    "at": 91.55,
+    "at": 91.74,
     "q": "Omborda 137 ta kefir bor, 72 tasi band. Yangi mijozga nechta va'da qila olasiz?",
     "a": [
      "137",
@@ -257,30 +257,30 @@ export default {
  },
  "omb3": {
   "t": "Agentga yuklama va zaxira",
-  "d": 123,
-  "ver": "5c0e80658d",
+  "d": 124,
+  "ver": "00fd5b9992",
   "n": [
    1746,
-   116338,
-   262484,
-   369271,
-   225577,
-   231385,
-   334933,
-   345405,
-   278429,
-   265991,
-   447357,
-   250903,
-   375741,
-   225376,
-   212501,
-   160991,
-   83991
+   116361,
+   260574,
+   370110,
+   216520,
+   222651,
+   332987,
+   266473,
+   345321,
+   262314,
+   467834,
+   193682,
+   401742,
+   243223,
+   204211,
+   163993,
+   88470
   ],
   "q": [
    {
-    "at": 55.04,
+    "at": 55.5,
     "q": "Buyurtma 34 ta, zaxira 10 ta. Mashinaga nechta ortasiz?",
     "a": [
      "34",
@@ -291,7 +291,7 @@ export default {
     "why": "Doim «Jami» ustuniga qarab ortiladi."
    },
    {
-    "at": 116.19,
+    "at": 116.71,
     "q": "«Agentga yuborish»ni bosdingiz. Ish tugadimi?",
     "a": [
      "Ha",
@@ -305,25 +305,25 @@ export default {
  "omb4": {
   "t": "Agentdan qaytgan yukni qabul qilish",
   "d": 93,
-  "ver": "4e92153116",
+  "ver": "0f2829e5cd",
   "n": [
    1746,
    119416,
-   248305,
-   336800,
-   192573,
-   143092,
-   148285,
-   258655,
-   221851,
-   273767,
-   347318,
-   175456,
-   129064
+   248465,
+   346875,
+   190692,
+   142470,
+   147341,
+   270678,
+   221950,
+   271250,
+   317095,
+   172978,
+   129557
   ],
   "q": [
    {
-    "at": 67.12,
+    "at": 67.14,
     "q": "Ekranda 11 ta savat, sanasangiz 9 ta. Nima qilasiz?",
     "a": [
      "Qabul qilaman, keyin gaplashamiz",
@@ -337,20 +337,20 @@ export default {
  "omb5": {
   "t": "Qoldiq va mahsulot tarixi",
   "d": 81,
-  "ver": "612f9a9c95",
+  "ver": "cd3ef335f4",
   "n": [
    1746,
    287130,
    215367,
    441527,
    152655,
-   226999,
-   144145,
-   269884,
-   254100,
-   271283,
-   198526,
-   39640
+   227106,
+   144496,
+   282838,
+   258405,
+   267427,
+   199055,
+   40237
   ],
   "q": [
    {
@@ -398,20 +398,20 @@ export default {
  },
  "omb7": {
   "t": "Singan va muddati o'tgan mahsulot",
-  "d": 79,
-  "ver": "908102f3df",
+  "d": 80,
+  "ver": "26f4b73bc7",
   "n": [
    1746,
    118628,
    201179,
-   376758,
-   377159,
-   151796,
-   296382,
-   480389,
-   380665,
-   151520,
-   161677
+   375396,
+   383250,
+   148945,
+   302879,
+   478592,
+   385377,
+   151707,
+   170734
   ],
   "q": [
    {
@@ -425,7 +425,7 @@ export default {
     "why": "Idish va etiketka yuvilgan bo'lib omborga qaytadi."
    },
    {
-    "at": 72.08,
+    "at": 72.46,
     "q": "5 ta qatiqning muddati o'tdi. Qaysi tugma?",
     "a": [
      "Hisobdan chiqarish",
@@ -439,17 +439,17 @@ export default {
  "omb8": {
   "t": "Sut smenasini qabul qilish",
   "d": 60,
-  "ver": "b2bb776a76",
+  "ver": "616100aff6",
   "n": [
    1746,
    194091,
-   313344,
-   211479,
-   215724,
-   186453,
-   328910,
-   262958,
-   68377
+   312886,
+   212657,
+   215606,
+   186598,
+   327272,
+   264206,
+   64336
   ],
   "q": [
    {
@@ -467,23 +467,23 @@ export default {
  "omb9": {
   "t": "Agentdan pul va xarajatni qabul qilish",
   "d": 76,
-  "ver": "3b7e246106",
+  "ver": "41d6655dee",
   "n": [
    1746,
-   112069,
-   486737,
-   235406,
-   377251,
-   573380,
-   378264,
-   355931,
-   354645,
-   192865,
-   82281
+   112032,
+   426107,
+   260652,
+   384906,
+   593754,
+   404063,
+   354087,
+   368007,
+   192000,
+   86258
   ],
   "q": [
    {
-    "at": 53.1,
+    "at": 53.27,
     "q": "Agent 1 600 000 yozgan, siz 1 550 000 sanadingiz. Nima qilasiz?",
     "a": [
      "Tasdiqlayman, ertaga olib keladi",
@@ -616,26 +616,27 @@ export default {
  },
  "quy3": {
   "t": "Multi quyish: bitta quymadan ikki xil idish",
-  "d": 94,
-  "ver": "944a22f915",
+  "d": 103,
+  "ver": "8ae4f6d9a9",
   "n": [
    1746,
-   123602,
-   195210,
-   262779,
-   248277,
-   335134,
-   228087,
-   187910,
-   318657,
-   404376,
-   199101,
-   241175,
-   118089
+   119456,
+   200430,
+   278568,
+   218509,
+   197652,
+   266205,
+   225233,
+   246124,
+   358938,
+   284326,
+   246307,
+   152224,
+   136865
   ],
   "q": [
    {
-    "at": 38.55,
+    "at": 45.49,
     "q": "Multi quyishni qanday boshlaysiz?",
     "a": [
      "Birinchi mahsulotni 1,5 soniya ushlab turaman",
@@ -646,8 +647,8 @@ export default {
     "why": "Birinchisi ushlab turiladi, keyingilari oddiy bosiladi."
    },
    {
-    "at": 87.14,
-    "q": "Umumiy 71 kg ketdi. Uni kim bo'ladi?",
+    "at": 95.74,
+    "q": "Bankaga va ko'zaga umumiy 81 kg ketdi. Uni kim bo'ladi?",
     "a": [
      "Men qog'ozda hisoblayman",
      "Ilova o'zi, vazniga qarab"
@@ -659,24 +660,25 @@ export default {
  },
  "quy4": {
   "t": "Qadoqlash: ro'yxatda yo'q mahsulot",
-  "d": 67,
-  "ver": "ccc89cd7b7",
+  "d": 73,
+  "ver": "1bad6d1e27",
   "n": [
    1746,
-   125504,
-   216797,
-   212396,
-   348770,
-   207200,
-   340545,
-   283828,
-   186628,
-   62563
+   125403,
+   198848,
+   196566,
+   317370,
+   219893,
+   316686,
+   342215,
+   132850,
+   192172,
+   44844
   ],
   "q": [
    {
-    "at": 58.86,
-    "q": "Qaymoq ro'yxatda ko'rinmayapti. Nima qilasiz?",
+    "at": 65.21,
+    "q": "Tvorog ro'yxatda ko'rinmayapti. Nima qilasiz?",
     "a": [
      "Texnologni kutaman",
      "+ Qo'shish ni bosaman",
@@ -720,24 +722,24 @@ export default {
  "rah1": {
   "t": "Rahbar kuni: besh daqiqada butun korxona",
   "d": 83,
-  "ver": "548ce186aa",
+  "ver": "350c4f5ac4",
   "n": [
    1746,
-   230022,
-   151612,
-   288789,
-   269108,
-   156901,
-   254381,
-   229539,
-   259271,
-   185056,
-   175167,
-   72816
+   229996,
+   151772,
+   286112,
+   260356,
+   155521,
+   253111,
+   232647,
+   268460,
+   184007,
+   186784,
+   66369
   ],
   "q": [
    {
-    "at": 28.99,
+    "at": 29.08,
     "q": "Ertalab Dashboard bo'm-bo'sh. Nega?",
     "a": [
      "Ilova ishlamayapti",
