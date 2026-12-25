@@ -126,7 +126,7 @@ export default async function mobileRoutes(app, { db }) {
       if (n) tasks.push({ key: 'approve', title: `${n} ta limitdan chiqqan ish`, sub: 'Ishlab chiqarish · tasdiqlash (panelda)', action: null, go: null, warn: true });
     }
     for (const b of limitRejected(db, req.me.id)) {
-      tasks.push({ key: `limit-${b.id}`, title: `${b.label} ${b.product}: sonini tuzating`, sub: `Rahbar rad etdi: ${b.limit_answer ?? ''}`, action: 'Ochish', go: 'prod', stageId: b.stage_id, warn: true });
+      tasks.push({ key: `limit-${b.id}`, title: `${b.label} ${b.product}: sonini tuzating`, sub: `Rahbar rad etdi: ${b.limit_answer ?? ''}`, action: 'Ochish', go: 'prod', log: true, stageId: b.stage_id, warn: true });
     }
     if (p.has('prod.work')) {
       const open = db.prepare("SELECT 1 FROM prod_shifts WHERE user_id = ? AND status = 'open'").get(req.me.id);

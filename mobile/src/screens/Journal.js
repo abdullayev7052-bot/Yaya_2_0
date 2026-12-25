@@ -7,8 +7,9 @@ import { C, fmtQty, s } from '../ui';
 import { CardList } from './Production';
 
 // "What I did lately" screens (Ruxsatlar):
-// - 3.10 Ishlab chiqarish → Oxirgi ishlarim: my finished / cancelled tasks at every stage;
-//   one opens the task (what went in, what came out, Bekor qilish with 3.11);
+// - 3.10 Ishlab chiqarish → Oxirgi ishlarim: the counts I wrote on Partiya cards — changed until the
+//   storekeeper accepts, only read after that. Work without a card (the technologist's, Tayyorlash,
+//   Qayta ishlash) follows as tasks: one opens it (what went in, what came out, Bekor qilish with 3.11);
 // - 4.3 Ombor → Qabul qilinganlar: finished goods that came into my warehouses, wherever
 //   from (production, a customer's or an agent's return, a hand-over);
 // - 4.4 Ombor → Hujjatlar: documents of my warehouses and my own; one opens with its
@@ -20,17 +21,26 @@ export const canProdJournal = () => api.canAny('prod.history_own', 'prod.view');
 export const canReceived = () => api.canAny('stock.received', 'stock.view_all');
 export const canDocs = () => api.canAny('stock.docs_own', 'stock.view_all');
 
-// onCard: correct a count the storekeeper has not accepted yet ("Yozganlarim")
-export function ProdJournal({ tick, onTask, onCard }) {
-  const { data, err, busy, load } = useLoad(() => api.erp('GET', '/prod/journal'), [tick]);
-  const mine = useLoad(() => api.erp('GET', '/prod/journal/mine'), [tick]);
-  const cards = mine.data ?? [];
+// onCard(stage, item): correct a count the storekeeper has not accepted yet; onAccepted: the storekeeper's own
+export function ProdJournal({ tick, onTask, onCard, onAccepted }) {
+  const { data: all, err, busy, load } = useLoad(() => api.erp('GET', '/prod/journal/mine?all=1'), [tick]);
+  const data = all?.tasks; const open = all?.open ?? []; const done = all?.done ?? []; const acc = all?.accepted;
   return (
-    <ScrollView contentContainerStyle={{ padding: 12, gap: 8, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={() => { load(); mine.load(); }} />}>
-      <Err err={err ?? mine.err} />
-      {cards.length > 0 && (
+    <ScrollView contentContainerStyle={{ padding: 12, gap: 8, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
+      <Err err={err} />
+      {open.length > 0 && (
         <View style={[s.card, { paddingTop: 4 }]}>
-          <CardList stages title="Yozganlarim — omborchi qabul qilguncha tuzatish mumkin" items={cards} onPick={onCard} />
+          <CardList stages title="Omborchi hali qabul qilmagan — sonini tuzatish mumkin" items={open} onPick={onCard} />
+        </View>
+      )}
+      {acc?.items.length > 0 && (
+        <View style={[s.card, { paddingTop: 4 }]}>
+          <CardList title="Omborga qabul qilganlarim — tuzatish mumkin" items={acc.items} onPick={(x) => onAccepted(acc.stage, x)} />
+        </View>
+      )}
+      {done.length > 0 && (
+        <View style={[s.card, { paddingTop: 4 }]}>
+          <CardList stages title="Omborchi qabul qilgan" items={done} />
         </View>
       )}
       {(data ?? []).map((t) => {
@@ -50,7 +60,7 @@ export function ProdJournal({ tick, onTask, onCard }) {
           </Pressable>
         );
       })}
-      {data && mine.data && !data.length && !cards.length && <Text style={[s.muted, { padding: 12 }]}>Hali ish yo'q</Text>}
+      {all && !data.length && !open.length && !done.length && !acc?.items.length && <Text style={[s.muted, { padding: 12 }]}>Hali ish yo'q</Text>}
     </ScrollView>
   );
 }

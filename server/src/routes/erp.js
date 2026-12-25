@@ -40,6 +40,7 @@ export function stripCosts(v) {
   return v;
 }
 
+const nameKey = (s) => String(s ?? '').trim().toLowerCase();
 export default async function erpRoutes(app, { db }) {
   const need = makeGuard(app, db);
   const str = (v, max = 200) => (v == null ? null : String(v).trim().slice(0, max) || null);
@@ -105,9 +106,10 @@ export default async function erpRoutes(app, { db }) {
     lotStatuses: LOT_STATUSES,
     stageTypes: STAGE_TYPES,
     // is_staff: only people of the company are offered for "kim bilan", "kim hisobiga"
-    // (agents are customers, not staff)
+    // (agents are customers, not staff). worker 0: not offered for "Kim bilan qildingiz" — another login
+    // of an agent (the same name, e.g. an agent who also collects milk)
     staff: ((ag) => db.prepare('SELECT id, COALESCE(name, login) AS name, COALESCE(is_staff, 1) AS is_staff FROM users WHERE active = 1 AND is_test = 0 ORDER BY name').all()
-      .map((u) => (ag.has(u.id) ? { ...u, is_staff: 0 } : u)))(new Set(agentIds(db))),
+      .map((u, i, all) => (ag.has(u.id) ? { ...u, is_staff: 0 } : all.some((x) => ag.has(x.id) && nameKey(x.name) === nameKey(u.name)) ? { ...u, worker: 0 } : u)))(new Set(agentIds(db))),
     reasons: db.prepare("SELECT id, name, charge FROM stock_reasons WHERE active = 1 AND section = 'warehouse' ORDER BY sort, id").all(),
     techReasons: db.prepare("SELECT id, name, COALESCE(effect, 'company') AS effect, limit_qty, limit_base FROM stock_reasons WHERE active = 1 AND section = 'tech' ORDER BY sort, id").all(),
     reasonSections: REASON_SECTIONS, reasonEffects: REASON_EFFECTS,

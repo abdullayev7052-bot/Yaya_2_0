@@ -414,3 +414,50 @@ test('The till marks the quyma the technologist passes to the pourers (it warns 
   await ok(call(app, 'POST', '/api/erp/sales/pos/sale', b, { lines: [{ productId: q, qty: 4 }], payments: [{ method: 'cash', amount: 80000 }] }), 'sale');
   assert.equal(x.bal(S.produce, q).q, 36);
 });
+
+test('A correction before the acceptance is never a new job for the next stage; Oxirgi ishlarim and Partiya of a worker', async () => {
+  const x = await plant();
+  const { app, db, b, T, S, B, g } = x;
+  await x.ok(call(app, 'PUT', '/api/erp/prod/unit-limits', b, { items: [{ productId: g, min: 390, max: 420 }] }), 'limit');
+  const board = async (h) => x.ok(call(app, 'GET', '/api/erp/prod/board', h), 'board');
+  const waits = async (h, c) => (await board(h)).stages.find((s) => s.id === S[c]).waiting.length;
+  const jobs = async (h) => (await x.ok(call(app, 'GET', '/api/mobile/today', h), 'today')).tasks.filter((t) => t.batchId).length;
+  const cards = async () => (await x.ok(call(app, 'GET', `${B}?status=all`, b), 'all')).map((c) => [c.label, c.steps.map((s) => s.qty)]);
+  // 50 poured, 50 at Issiqxona, 51 capped; then the pourer puts 51: the same card, no work for anyone
+  const p = await x.pour(50, 20);
+  await x.step(p.id, 'incubator', 50); await x.step(p.id, 'cap', 51);
+  const e = await x.post(T.pour, B, { batchId: p.id, units: 51, force: true });
+  assert.deepEqual(e.inputs.map((l) => [l.productId, l.qty]), [[x.q, 20], [x.jar, 51]], 'the kg stays');
+  assert.deepEqual([await waits(T.inc, 'incubator'), await waits(T.cap, 'cap'), await jobs(T.inc), await jobs(T.cap)], [0, 0, 0, 0]);
+  await x.step(p.id, 'incubator', 51);
+  assert.deepEqual(await cards(), [['P-1', [51, 51, 51]]]);
+  // corrected while the next one had the old count on the screen: what they saw counts, nothing is left over
+  const p2 = await x.pour(40, 16);
+  await x.post(T.pour, B, { batchId: p2.id, units: 41, force: true });
+  await x.step(p2.id, 'incubator', 40, { seen: 40 });
+  assert.ok((await x.no(T.cap, `${B}/${p2.id}/step`, { stageId: S.cap, qty: 39, seen: 40 })).details.askRest, 'really fewer is still asked');
+  await x.step(p2.id, 'cap', 40, { seen: 40 });
+  assert.deepEqual((await cards())[0], ['P-2', [41, 40, 40]]);
+  assert.deepEqual([await jobs(T.inc), await jobs(T.cap)], [0, 0]);
+  // the pourer's own list: kg and the allowed count; the board keeps today's finished work
+  const mine = async (h) => x.ok(call(app, 'GET', '/api/erp/prod/journal/mine?all=1', h), 'mine');
+  let m = await mine(T.pour);
+  assert.deepEqual(m.open.map((c) => [c.label, c.qty, c.kg, c.range.min, c.range.max]).sort(), [['P-1', 51, 20, 48, 51], ['P-2', 41, 16, 39, 41]]);
+  assert.deepEqual([m.done.length, m.tasks.length, m.accepted], [0, 0, null]);
+  assert.deepEqual((await board(T.pour)).batches.today.map((c) => [c.label, c.qty, c.kg, c.done]).sort(), [['P-1', 51, 20, false], ['P-2', 41, 16, false]]);
+  assert.equal((await board(T.cap)).batches.today.every((c) => c.stage_id === S.cap && c.kg === undefined), true);
+  await x.post(T.keep, `${B}/${p.id}/accept`, { qty: 51 });
+  await x.no(T.pour, B, { batchId: p.id, units: 50, force: true });
+  m = await mine(T.pour);
+  assert.deepEqual([m.open.map((c) => c.label), m.done.map((c) => [c.label, c.kg]), m.tasks.length], [['P-2'], [['P-1', 20]], 0], 'no TQ papers');
+  grant(db, x.u.keep, 'prod.history_own');
+  assert.equal((await mine(T.keep)).accepted.items.length, 1);
+});
+
+test('"Kim bilan qildingiz": neither an agent nor another login of the same agent', async () => {
+  const { app, db, b, ok } = await plant();
+  const add = (l, name, code) => Number(db.prepare('INSERT INTO users (login, name, password_hash, role_id) VALUES (?, ?, ?, ?)').run(l, name, 'x', roleIdByCode(db, code)).lastInsertRowid);
+  const ag = add('ag', 'Barkamol', 'agent'); const same = add('col', 'barkamol ', 'collector'); const other = add('oth', 'Zargul', 'pourer');
+  const by = Object.fromEntries((await ok(call(app, 'GET', '/api/erp/meta', b), 'meta')).staff.map((u) => [u.id, [u.is_staff, u.worker]]));
+  assert.deepEqual([by[ag], by[same], by[other]], [[0, undefined], [1, 0], [1, undefined]]);
+});

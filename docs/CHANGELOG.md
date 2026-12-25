@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Quyuvchi va keyingi bosqichlar: "Partiya", "Oxirgi ishlarim", tuzatish va limit, 2026-12-25
+- "Smena" bo'limi endi "Partiya" (texnologda "Smena" qoladi): kutayotgan ishlar va "Bugun tugallangan". Tuzatish ro'yxati bu yerdan olindi.
+- "Oxirgi ishlarim": yozilgan partiyalar soni va quyilgan kg bilan. Omborchi qabul qilguncha faqat soni tuzatiladi (kg o'zgarmaydi), keyin faqat ko'rinadi. TQ hujjatlari quyuvchi va keyingi bosqichlarda ko'rinmaydi; texnolog, Tayyorlash va Qayta ishlashda qoladi.
+- Oldingi bosqich sonini tuzatsa, keyingi bosqichga yangi ish tushmaydi, keyingisining ekranida eski son turgan bo'lsa ham.
+- Vazn limiti: ogohlantirish "Boshlash"dan oldin, yakunlashda va tuzatishda darrov chiqadi. 3 soniya kutish va "Baribir saqlash" olib tashlandi, "Yakunlash" bir marta bosiladi. Limitdan chiqqan partiyani omborga qabul qilish uchun rahbar tasdig'i qoladi.
+- "Kim bilan qildingiz?": agentlar va agent bilan bir xil nomdagi ikkinchi hisob (sut yig'uvchi) chiqmaydi.
+
 ## Yangi bosqich "Tayyorlash" va Tex kartada "Partiya: Ochiq / Ombordan", 2026-12-25
 - Tayyorlash (Ishlab chiqarishdan keyin): smenasiz va qo'shimcha ruxsatsiz, bosqich mas'uli bo'lgan har kim ishlaydi. Istalgan xomashyoni olib tashlash, o'zgartirish va boshqasini qo'shish mumkin, "asosiy xomashyo" yo'q; chiqadigan mahsulot tarkib bo'yicha. "Boshlash"dan keyin shu ishning o'zida chiqqan kg yoziladi va yakunlanadi.
 - Xomashyo umumiy ombordan (kg dagi tayyor mahsulot ham) olinadi, chiqqan quyma darrov haqiqiy tannarxi bilan omborga tushadi. Chegaradan chiqsa rahbar tasdig'i.

@@ -17,7 +17,7 @@ import {
   recipeDetail, setShiftCream, shiftToSale, keepToStore, setShiftKeep, toSaleProducts, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, listUnitLimits, saveUnitLimits,
 } from '../erp/production.js';
 import { getStage, isKeeper, keptWarehouses, prevStage, productMap, saveStage, setBatchFrom, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
-import { acceptBatch, acceptedCards, answerLimit, limitWaiting, batchDetail, batchReady, batchesOn, cancelBatch, correctBatch, fillOf, finishPour, freeQty, listBatches, myCards, myDone, pourBatch, setBatchMode, stepBatch } from '../erp/batches.js';
+import { acceptBatch, acceptedCards, answerLimit, limitWaiting, batchDetail, batchReady, batchesOn, cancelBatch, correctBatch, fillOf, finishPour, freeQty, listBatches, myCards, myDone, todayDone, pourBatch, setBatchMode, stepBatch } from '../erp/batches.js';
 import { stripCosts } from './erp.js';
 import { cancelReprocess, finishReprocess, isReprocess, listReprocess, reprocessDetail, reprocessProducts, reprocessStages, startReprocess } from '../erp/reprocess.js';
 import { deletePlan, listPlans, planOf, planReport, planView, savePlan, today } from '../erp/plans.js';
@@ -39,6 +39,7 @@ export default async function productionRoutes(app, { db }) {
   const manager = (req) => has(req, 'prod.manage') || has(req, 'stock.manage');
   // A stage is run by its keepers (and managers).
   const runs = (req, stageId) => manager(req) || isKeeper(db, req.me.id, Number(stageId));
+  const finishedId = () => db.prepare("SELECT id FROM warehouses WHERE stage_code = 'finished' AND is_stage = 1").get()?.id;
   const myStages = (req) => keptWarehouses(db, req.me.id).filter((id) => getStage(db, id));
   const taskOf = (id) => db.prepare('SELECT * FROM prod_tasks WHERE id = ?').get(Number(id));
 
@@ -120,7 +121,7 @@ export default async function productionRoutes(app, { db }) {
     // hidden while the panel says so (Reja → "Ishlab chiqarishda ko'rsatish").
     plan: planShown(db) ? planView(db) : { day: today(), tech: [], pour: [], suggest: false },
     // Partiya cards: the counts I wrote and, for the storekeeper, the last accepted ones.
-    ...(batchesOn(db) ? { batches: { mine: myCards(db, req.me.id), done: myDone(db, req.me.id), accepted: runs(req, finishedId()) ? acceptedCards(db) : [] } } : {}),
+    ...(batchesOn(db) ? { batches: { mine: myCards(db, req.me.id), done: myDone(db, req.me.id), today: todayDone(db, myStages(req)), accepted: runs(req, finishedId()) ? acceptedCards(db) : [] } } : {}),
     // My unfinished tasks (started, waiting for a manager, or sent back).
     tasks: db.prepare("SELECT id FROM prod_tasks WHERE user_id = ? AND status IN ('open','approval') ORDER BY id DESC").all(req.me.id).map((t) => taskDetail(db, t.id)),
   }));
@@ -152,7 +153,20 @@ export default async function productionRoutes(app, { db }) {
     return map;
   }));
   // "Oxirgi ishlarim" starts with the counts that can still be corrected
-  app.get('/journal/mine', need(), async (req, reply) => (viewAll(req) || has(req, 'prod.history_own') ? (batchesOn(db) ? myCards(db, req.me.id) : []) : deny(reply)));
+  app.get('/journal/mine', need(), async (req, reply) => {
+    if (!viewAll(req) && !has(req, 'prod.history_own')) return deny(reply);
+    const on = batchesOn(db);
+    const open = on ? myCards(db, req.me.id) : [];
+    if (req.query.all !== '1') return open;
+    // the whole "Oxirgi ishlarim": the cards still open, the accepted ones, and the work no card stands
+    // for (the technologist's, Tayyorlash, Qayta ishlash; every stage while the cards are off)
+    const own = (code) => !on || ['produce', 'prep', 'reprocess_ok', 'reprocess_bad'].includes(code);
+    return {
+      open, done: on ? myDone(db, req.me.id) : [],
+      accepted: on && runs(req, finishedId()) ? { stage: { ...getStage(db, finishedId()), code: 'finished' }, items: acceptedCards(db) } : null,
+      tasks: stageJournal(db, { userId: req.me.id }).filter((t) => own(getStage(db, t.stage_id)?.stage_code)),
+    };
+  });
   app.get('/journal', need(), async (req, reply) => {
     const stageId = Number(req.query.stageId) || null;
     if (!viewAll(req) && !has(req, 'prod.history_own')) return deny(reply);
@@ -282,7 +296,6 @@ export default async function productionRoutes(app, { db }) {
   const OLD_APP = 'Ish tartibi yangilandi — ilovani yangilang';
   const NOT_YOURS = { error: "Siz bu bosqichga mas'ul emassiz" };
   const codeOf = (id) => getStage(db, id)?.stage_code;
-  const finishedId = () => db.prepare("SELECT id FROM warehouses WHERE stage_code = 'finished' AND is_stage = 1").get()?.id;
   const who = (req) => ({ actor: req.actor, userId: req.me.id });
   const stagePerm = (req, stageId) => runs(req, stageId) && (manager(req) || !['incubator', 'cold'].includes(codeOf(stageId)) || has(req, `prod.${codeOf(stageId)}`));
   const sees = (req, b) => viewAll(req) || b.user_id === req.me.id || runs(req, finishedId()) || b.steps.some((s) => runs(req, s.stage_id));

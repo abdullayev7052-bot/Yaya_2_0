@@ -48,7 +48,8 @@ const SECTIONS = [
     ['mypays', "To'lovlarim", () => api.can('payments.view_own') && !api.can('debts.view'), "o'z to'lovlarim"],
   ] },
   { key: 'prod', no: 3, name: 'Ishlab chiqarish', sub: 'smena, qayta ishlash', screens: [
-    ['prod', 'Smena', canProduce, 'texnolog smenasi, topshiriqlar'], ['reprocess', 'Qayta ishlash', canReprocess, 'qayta ishlash'],
+    // the technologist works by shifts; everyone after them by partiyas
+    ['prod', () => (api.can('prod.work') ? 'Smena' : 'Partiya'), canProduce, () => (api.can('prod.work') ? 'texnolog smenasi, topshiriqlar' : 'bugungi partiyalar')], ['reprocess', 'Qayta ishlash', canReprocess, 'qayta ishlash'],
     ['prodLog', 'Oxirgi ishlarim', () => canProduce() && canProdJournal(), "o'zim bajargan ishlar"],
   ] },
   { key: 'stock', no: 4, name: 'Ombor', sub: 'qoldiq, topshirish, sanash', screens: [
@@ -309,7 +310,7 @@ export default function Home({ tick, refresh, onLogout }) {
   const tabsKey = `agentTabs:${api.me()?.id ?? 0}`;
   const [agentTabs, setAgentTabs] = useState(() => api.getLocal(tabsKey, []));
   const place = (k) => { const i = agentTabs.indexOf(k); return i < 0 ? 99 : i; };
-  const sections = SECTIONS.map((sec) => ({ ...sec, list: sec.screens.filter((x) => x[2]()) })).filter((sec) => sec.list.length)
+  const sections = SECTIONS.map((sec) => ({ ...sec, list: sec.screens.filter((x) => x[2]()).map((x) => x.map((v, i) => (i !== 2 && typeof v === 'function' ? v() : v))) })).filter((sec) => sec.list.length)
     .map((sec) => (sec.key === 'agent' && agentTabs.length ? { ...sec, list: [...sec.list].sort((a, b) => place(a[0]) - place(b[0])) } : sec));
   const collector = api.can('collect.shift');
   // monoblok (15.6") / computer: sidebar layout
@@ -380,6 +381,7 @@ export default function Home({ tick, refresh, onLogout }) {
     else if (t.go === 'orders') { openSection('agent', 'orders'); if (t.id) setOrdersFor({ agent: t.id, only: t.only ?? 'auto', n: Date.now() }); } else if (t.go === 'agentCash') openSection('agent', 'agentCash');
     else if (t.to === 'returns') { openSection('agent', 'returns'); setBackAgent(t.id); } else if (t.go === 'loading') openSection('agent', 'loading');
     else if (t.go === 'prod') {
+      if (t.log && canProdJournal()) { openSection('prod', 'prodLog'); return; } // a count to correct
       openSection('prod', 'prod');
       if (t.focus) setProdFocus({ stageId: t.stageId, key: t.focus });
       // straight to the quantity: a keep stage's product (Qopqoq yopish, Sovuqxona...) or a quyma
@@ -463,7 +465,7 @@ export default function Home({ tick, refresh, onLogout }) {
     else if (screen === 'prod') inner = <Production tick={tick} focus={prodFocus} onAll={() => setProdFocus(null)} onNew={(x) => setProdView({ screen: 'new', ...x })} onMove={(x) => setProdView({ screen: 'move', ...x })} onTask={(id) => setProdView({ screen: 'task', id })} onClose={() => setProdView({ screen: 'close' })} />;
     else if (screen === 'stock') inner = <Stock tick={tick} onForm={(type, docId) => setStockForm({ type, docId })} />;
     else if (screen === 'mypays') inner = <MyPayments />;
-    else if (screen === 'prodLog') inner = <ProdJournal tick={tick} onTask={(id) => setProdView({ screen: 'task', id })} onCard={(x) => setProdView({ screen: 'move', stage: { id: x.stage_id, name: x.stage }, item: { ...x, edit: true } })} />;
+    else if (screen === 'prodLog') inner = <ProdJournal tick={tick} onTask={(id) => setProdView({ screen: 'task', id })} onCard={(x) => setProdView({ screen: 'move', stage: { id: x.stage_id, name: x.stage }, item: { ...x, edit: true } })} onAccepted={(stage, x) => setProdView({ screen: 'move', stage, item: x, correct: true })} />;
     else if (screen === 'received' || screen === 'docs') inner = <StockDocs key={screen} tick={tick} kind={screen} onDone={(m) => { say(m); refresh(); }} />;
     const dragTabs = sec.key === 'agent' && (
       <DragTabs pill={desk} items={sec.list} active={screen} onPick={(k) => { setOrdersFor(null); setScreens((x) => ({ ...x, agent: k })); }}

@@ -5,7 +5,7 @@ import * as api from '../api';
 import { ask, notify } from '../dialog';
 import { Btn, Chip, Err, Header, fmtDT, toNumber, useLoad, FORM } from '../components';
 import { C, fmtQty, s } from '../ui';
-import { Num, Workers, myTeam } from './Production';
+import { Num, PourWarn, Workers, myTeam } from './Production';
 
 // "Partiya" cards (2026-12-16): between Quyish and the Tayyor mahsulot ombori a stage only
 // confirms the count it was shown or writes another one. No stock, no shortfall field: the
@@ -40,7 +40,7 @@ function AskRest({ left, unit, onLater, onAll, busy }) {
 }
 
 // ---------------------------------------------------------------- a stage writes its count
-// item.edit: a count written before is corrected (Yozganlarim); item.sort 0 is the pour itself.
+// item.edit: a count written before is corrected (Oxirgi ishlarim); item.sort 0 is the pour itself.
 export function BatchStep({ stage, item, onBack, onDone }) {
   const { data: meta } = useLoad(() => api.erp('GET', '/meta'), []);
   const [qty, setQty] = useState(String(item.qty));
@@ -51,19 +51,16 @@ export function BatchStep({ stage, item, onBack, onDone }) {
   const q = toNumber(qty || 0);
   const pour = item.edit && item.sort === 0;
   const change = (v) => { setQty(v); setAsking(false); };
-  const save = async (rest, force) => {
+  const save = async (rest) => {
     if (!item.edit && q < item.qty - EPS && !rest) { setAsking(true); return; }
     setBusy(true);
     try {
       const label = `${stage.name}: ${item.product} ${fmtQty(q)} ${item.unit}`;
       const r = pour
-        ? await api.send('POST', '/api/erp/prod/batches', { uuid, batchId: item.batch_id, units: q, ...(force ? { force: true } : {}) }, label)
-        : await api.send('POST', `/api/erp/prod/batches/${item.batch_id}/step`, { uuid, stageId: stage.id, qty: q, ...(rest ? { rest } : {}), ...(workers || !item.edit ? { workers: workers ?? myTeam() } : {}) }, label);
+        ? await api.send('POST', '/api/erp/prod/batches', { uuid, batchId: item.batch_id, units: q, force: true }, label)
+        : await api.send('POST', `/api/erp/prod/batches/${item.batch_id}/step`, { uuid, stageId: stage.id, qty: q, ...(item.edit ? {} : { seen: item.qty }), ...(rest ? { rest } : {}), ...(workers || !item.edit ? { workers: workers ?? myTeam() } : {}) }, label);
       onDone(r.queued ? `${stage.name}: ${Q}` : `${item.label} · ${label}${rest === 'later' ? ` · qolgan ${fmtQty(r3(item.qty - q))} keyin` : ''}`);
-    } catch (e) {
-      if (e.details?.pourLimit && !force) ask('Vazni limitdan tashqarida', e.message, 'Baribir saqlash', () => save(rest, true));
-      else notify('Xatolik', e.message);
-    } finally { setBusy(false); }
+    } catch (e) { notify('Xatolik', e.message); } finally { setBusy(false); }
   };
   const cancel = () => ask('Bekor qilish', `${item.label} bekor qilinsinmi? Quyma va idish bo'shaydi.`, 'Ha', async () => {
     try { await api.erp('POST', `/prod/batches/${item.batch_id}/cancel`, { reason: 'Xodim bekor qildi' }); onDone(`${item.label} bekor qilindi`); } catch (e) { notify('Xatolik', e.message); }
@@ -75,6 +72,7 @@ export function BatchStep({ stage, item, onBack, onDone }) {
         <View style={[s.card, { gap: 8 }]}>
           <Text style={[s.text, { fontWeight: '700' }]}>{item.product}</Text>
           <Text style={s.muted}>{item.label} · {item.edit ? `siz yozgansiz: ${fmtQty(item.qty)} ${item.unit}` : `${item.from_name}: ${fmtQty(item.qty)} ${item.unit}`}</Text>
+          {item.kg > 0 && <Text style={s.text}>Quyma: <Text style={{ fontWeight: '700' }}>{fmtQty(item.kg)} kg</Text> <Text style={s.muted}>— o'zgarmaydi, faqat soni tuzatiladi</Text></Text>}
           {!item.edit && !item.ready && <Text style={{ color: C.warn }}>{item.wait_for.join(', ')} hali sonini yozmagan</Text>}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Text style={s.text}>{item.edit ? "To'g'ri soni" : 'Nechta?'}</Text>
@@ -82,6 +80,7 @@ export function BatchStep({ stage, item, onBack, onDone }) {
           </View>
           {!item.edit && q > item.qty + EPS && <Text style={s.muted}>Oldingi bosqich yozganidan {fmtQty(r3(q - item.qty))} ta ko'p — omborchi qabul qilayotganda aniqlaydi</Text>}
         </View>
+        {pour && <PourWarn lim={item.range} kg={item.kg} count={q} />}
         {!!item.paid && !item.edit && <Workers staff={meta?.staff} team={workers ?? myTeam()} setTeam={setWorkers} />}
         {asking ? <AskRest left={r3(item.qty - q)} unit={item.unit} busy={busy} onLater={() => save('later')} onAll={() => save('done')} />
           : <Btn title={busy ? '...' : item.edit ? 'Tuzatish' : 'Tasdiqlash'} onPress={() => save()}

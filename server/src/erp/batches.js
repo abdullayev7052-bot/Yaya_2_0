@@ -321,23 +321,38 @@ export function cardsFor(db, stage) {
     };
   }).sort((a, b) => Number(b.ready) - Number(a.ready) || a.batch_id - b.batch_id);
 }
-// "Yozganlarim": the open cards this person wrote a count on, to correct it before acceptance.
+// What went into a poured / packed card by weight (not its containers), and the count allowed for it.
+function pouredOf(db, x) {
+  if (x.sort !== 0 || x.kind === 'made') return {};
+  const kg = r3((J(x.inputs) ?? []).filter((l) => !isPack(db, l.productId)).reduce((a, l) => a + weightKg(productOf(db, l.productId), l.qty), 0));
+  return { kg, range: pourRange(unitLimit(db, x.product_id), kg) };
+}
+// "Oxirgi ishlarim": the open cards this person wrote a count on, to correct it before acceptance.
 export function myCards(db, userId) {
-  return db.prepare(`SELECT s.batch_id, s.stage_id, s.sort, s.qty, s.at, w.name AS stage, b.number, b.part, b.limit_state, b.limit_answer, p.name AS product, p.unit,
+  return db.prepare(`SELECT s.batch_id, s.stage_id, s.sort, s.qty, s.at, w.name AS stage, b.number, b.part, b.kind, b.inputs, b.product_id, b.limit_state, b.limit_answer, p.name AS product, p.unit,
       NOT EXISTS (SELECT 1 FROM prod_batch_steps n WHERE n.batch_id = s.batch_id AND n.sort > s.sort AND n.qty IS NOT NULL) AS last
     FROM prod_batch_steps s JOIN prod_batches b ON b.id = s.batch_id JOIN products p ON p.id = b.product_id JOIN warehouses w ON w.id = s.stage_id
-    WHERE b.status = 'open' AND s.user_id = ? AND s.qty IS NOT NULL AND NOT (b.kind = 'made' AND s.sort = 0) ORDER BY s.at DESC LIMIT 60`).all(userId).map((x) => ({ ...x, label: batchLabel(x), last: !!x.last }));
+    WHERE b.status = 'open' AND s.user_id = ? AND s.qty IS NOT NULL AND NOT (b.kind = 'made' AND s.sort = 0) ORDER BY s.at DESC LIMIT 60`).all(userId).map(({ inputs, ...x }) => ({ ...x, ...pouredOf(db, { ...x, inputs }), label: batchLabel(x), last: !!x.last }));
 }
 // "Oxirgi ishlarim": counts this person wrote on cards the storekeeper has accepted since,
 // with the count as it was settled (was: what the person wrote, when it was changed).
 export function myDone(db, userId, days = 7) {
-  return db.prepare(`SELECT s.batch_id, s.stage_id, s.sort, s.qty, s.at, b.number, b.part, b.result, p.name AS product, p.unit
-    FROM prod_batch_steps s JOIN prod_batches b ON b.id = s.batch_id JOIN products p ON p.id = b.product_id
+  return db.prepare(`SELECT s.batch_id, s.stage_id, s.sort, s.qty, s.at, w.name AS stage, b.number, b.part, b.kind, b.inputs, b.product_id, b.result, p.name AS product, p.unit
+    FROM prod_batch_steps s JOIN prod_batches b ON b.id = s.batch_id JOIN products p ON p.id = b.product_id JOIN warehouses w ON w.id = s.stage_id
     WHERE b.status = 'accepted' AND s.user_id = ? AND s.qty IS NOT NULL AND s.at >= ? AND NOT (b.kind = 'made' AND s.sort = 0) ORDER BY s.at DESC LIMIT 60`)
-    .all(userId, new Date(Date.now() - days * 86400e3).toISOString()).map(({ result, ...x }) => {
+    .all(userId, new Date(Date.now() - days * 86400e3).toISOString()).map(({ result, inputs, ...x }) => {
       const qty = J(result)?.counts?.find((c) => c.stageId === x.stage_id)?.qty ?? x.qty;
-      return { ...x, label: batchLabel(x), qty, was: Math.abs(qty - x.qty) > EPS ? x.qty : null, done: true };
+      return { ...x, kg: pouredOf(db, { ...x, inputs }).kg, label: batchLabel(x), qty, was: Math.abs(qty - x.qty) > EPS ? x.qty : null, done: true };
     });
+}
+// "Partiya" → Bugun tugallangan: what was counted today at these stages, by anyone.
+export function todayDone(db, stageIds) {
+  if (!stageIds.length) return [];
+  return db.prepare(`SELECT s.batch_id, s.stage_id, s.sort, s.qty, s.at, u.name AS user_name, b.number, b.part, b.kind, b.inputs, b.product_id, b.status, b.result, p.name AS product, p.unit
+    FROM prod_batch_steps s JOIN prod_batches b ON b.id = s.batch_id JOIN products p ON p.id = b.product_id LEFT JOIN users u ON u.id = s.user_id
+    WHERE b.status IN ('open', 'accepted') AND s.qty IS NOT NULL AND s.stage_id IN (${stageIds.map(() => '?').join(',')}) AND date(s.at, '+5 hours') = date('now', '+5 hours')
+      AND NOT (b.kind = 'made' AND s.sort = 0) ORDER BY s.at DESC LIMIT 200`)
+    .all(...stageIds).map(({ result, inputs, ...x }) => ({ ...x, qty: J(result)?.counts?.find((c) => c.stageId === x.stage_id)?.qty ?? x.qty, kg: pouredOf(db, { ...x, inputs }).kg, label: batchLabel(x), done: x.status === 'accepted' }));
 }
 // The last accepted cards, for the storekeeper's corrections.
 export const acceptedCards = (db, days = 3) => db.prepare(`SELECT id FROM prod_batches WHERE status = 'accepted' AND accepted_at >= ? ORDER BY accepted_at DESC LIMIT 60`)
@@ -402,7 +417,9 @@ function askRest(db, b, qty, shown, rest, actor) {
 }
 
 // A stage writes its count (or corrects it, until the card is accepted).
-export function stepBatch(db, id, { uuid, stageId, qty, rest, workers }, { actor, userId }) {
+// seen: the count that was on the worker's screen. When the stage before has corrected its own since,
+// the correction is not a new job for this one: nothing is asked and nothing is split off for it.
+export function stepBatch(db, id, { uuid, stageId, qty, rest, workers, seen }, { actor, userId }) {
   return db.transaction(() => {
     const done = seenLog(db, uuid);
     if (done) return batchDetail(db, done);
@@ -411,7 +428,8 @@ export function stepBatch(db, id, { uuid, stageId, qty, rest, workers }, { actor
     const s = steps.find((x) => x.stage_id === Number(stageId));
     if (!s || s.sort === 0) fail("Bu partiya bu bosqichdan o'tmaydi");
     const q = posQty(qty, productOf(db, b.product_id));
-    const shown = steps.filter((x) => x.sort < s.sort && x.qty != null).at(-1).qty;
+    const before = steps.filter((x) => x.sort < s.sort && x.qty != null).at(-1).qty;
+    const shown = seen > 0 ? Math.min(before, r3(seen)) : before;
     // a later stage has counted already, or this is a correction: nothing to split off
     const whole = s.qty != null || steps.some((x) => x.sort > s.sort && x.qty != null);
     const restId = askRest(db, b, q, shown, whole ? 'done' : rest, actor);
