@@ -698,7 +698,7 @@ function taskRow(db, t) {
   return {
     id: t.id, uuid: t.uuid, number: t.number, label: `TQ-${t.number}`, shift_id: t.shift_id, stage_id: t.stage_id, stage: stage?.name ?? null, stage_type: stage?.stage_type ?? null,
     user_id: t.user_id, user_name: t.user_id ? holderName(db, { userId: t.user_id }) : null,
-    recipe_id: t.recipe_id, recipe, kind: t.kind, status: t.status, product_id: plan.productId ?? null, product: out?.name ?? null, product_unit: out?.unit ?? null,
+    recipe_id: t.recipe_id, recipe, kind: t.kind, status: t.status, multi: plan.multi ?? null, product_id: plan.productId ?? null, product: out?.name ?? null, product_unit: out?.unit ?? null,
     factor: plan.factor ?? 1, plan: (plan.lines ?? []).map((l) => ({ ...l, product: product(db, l.productId)?.name, unit: product(db, l.productId)?.unit, product_kind: product(db, l.productId)?.kind })),
     result, outputs, milk_qty: t.milk_qty, doc_id: t.doc_id, created_at: t.created_at, done_at: t.done_at,
     workers: (result?.workers ?? []).map((id) => ({ id, name: holderName(db, { userId: id }) })),

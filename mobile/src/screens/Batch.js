@@ -72,7 +72,7 @@ export function BatchStep({ stage, item, onBack, onDone }) {
         <View style={[s.card, { gap: 8 }]}>
           <Text style={[s.text, { fontWeight: '700' }]}>{item.product}</Text>
           <Text style={s.muted}>{item.label} · {item.edit ? `siz yozgansiz: ${fmtQty(item.qty)} ${item.unit}` : `${item.from_name}: ${fmtQty(item.qty)} ${item.unit}`}</Text>
-          {item.kg > 0 && <Text style={s.text}>Quyma: <Text style={{ fontWeight: '700' }}>{fmtQty(item.kg)} kg</Text> <Text style={s.muted}>— o'zgarmaydi, faqat soni tuzatiladi</Text></Text>}
+          {item.kg > 0 && <Text style={s.text}>Quyma: <Text style={{ fontWeight: '700' }}>{fmtQty(item.kg)} kg</Text></Text>}
           {!item.edit && !item.ready && <Text style={{ color: C.warn }}>{item.wait_for.join(', ')} hali sonini yozmagan</Text>}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Text style={s.text}>{item.edit ? "To'g'ri soni" : 'Nechta?'}</Text>

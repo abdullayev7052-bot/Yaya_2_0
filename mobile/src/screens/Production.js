@@ -6,6 +6,7 @@ import { ask, notify } from '../dialog';
 import { Btn, Chip, Err, Header, Keypad, Pill, READABLE, PickSheet, fmtDT, kioskField, textMatch, toNumber, useLoad, FORM } from '../components';
 import * as store from '../db';
 import { C, fmtQty, s } from '../ui';
+import { HoldChip, PackTable, PourTable, StockBtn, shortText } from './Pour';
 
 // Stages (Yaya 2.0, stage 10): every person runs the stages they are responsible
 // for. A stage shows what is waiting in the stage before it; a "change" stage makes
@@ -61,7 +62,7 @@ export function Workers({ staff, team, setTeam }) {
 }
 
 // ---------------------------------------------------------------- my stages
-export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove }) {
+export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove, onMulti, onMultiNew }) {
   const wide = useWindowDimensions().width >= 900;
   const { data, err, busy, load } = useLoad(() => prod('GET', '/board'), [tick]);
   // today's plan for a product (pourer)
@@ -77,6 +78,10 @@ export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove 
   const [adding, setAdding] = useState(null); // the produce stage while "+ Qo'shish" is open
   const [creamOpen, setCreamOpen] = useState(false);
   const [more, setMore] = useState({}); // stage id → its "+ Qo'shish" part is open
+  const [pick, setPick] = useState(null); // "Multi quyish": { stageId, key: the quyma, ids } — products marked by holding one
+  const quymaKey = (w) => (w.waiting ? `${w.waiting.product_id}:${w.waiting.from}` : null);
+  // started multi pours: their tasks stand as one row
+  const multis = Object.values((data?.tasks ?? []).filter((t) => t.multi && t.status === 'open').reduce((g, t) => { (g[t.multi] ??= { id: t.multi, tasks: [] }).tasks.push(t); return g; }, {}));
   return (
     <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...READABLE }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}>
       <Err err={err} />
@@ -149,7 +154,16 @@ export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove 
           </View>
         </View>
       )}
-      {(focused ? [] : data?.tasks ?? []).map((t) => (
+      {(focused ? [] : multis).map((m) => (
+        <Pressable key={m.id} onPress={() => onMulti(m.id)} style={({ pressed }) => [s.card, { gap: 4, backgroundColor: C.warnSoft, borderColor: C.warnSoft }, pressed && { opacity: 0.6 }]}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <Text style={[s.text, { fontWeight: '700', flex: 1 }]}>Multi quyish: {m.tasks.slice().reverse().map((t) => t.product).join(' + ')}</Text>
+            <Badge map={TASK} status="open" />
+          </View>
+          <Text style={s.muted}>{m.tasks.slice().reverse().map((t) => `${fmtQty(t.factor)} dona`).join(' + ')} · {fmtQty(m.tasks.reduce((a, t) => a + t.plan.filter((l) => !PACK.has(l.product_kind)).reduce((b, l) => b + l.qty, 0), 0))} kg</Text>
+        </Pressable>
+      ))}
+      {(focused ? [] : (data?.tasks ?? []).filter((t) => !(t.multi && t.status === 'open'))).map((t) => (
         <Pressable key={t.id} onPress={() => onTask(t.id)} style={({ pressed }) => [s.card, { gap: 4, backgroundColor: C.warnSoft, borderColor: C.warnSoft }, pressed && { opacity: 0.6 }]}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <Text style={[s.text, { fontWeight: '700', flex: 1 }]}>{data.batches && (t.kind === 'pour' || t.kind === 'pack') ? '' : `${t.label} · `}{t.product ?? t.recipe ?? t.stage}</Text>
@@ -193,26 +207,47 @@ export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove 
                 const k = w.waiting ? `${w.waiting.product_id}:${w.waiting.from}${w.stock ? ':s' : ''}` : `x${w.product_id}`;
                 (g[k] ??= { head: w.waiting, stock: !!w.stock, items: [] }).items.push(w);
                 return g;
-              }, {})).filter((grp) => !focused || (!grp.stock && grp.head && `${grp.head.product_id}:${grp.head.from}` === focused.key));
+              }, {})).filter((grp) => !focused || ((!grp.stock || (pick && pick.key === focused.key)) && grp.head && `${grp.head.product_id}:${grp.head.from}` === focused.key));
+              const mark = pick?.stageId === st.id ? pick : null;
+              const flip = (w) => setPick((o) => { const ids = o.ids.includes(w.product_id) ? o.ids.filter((x) => x !== w.product_id) : [...o.ids, w.product_id]; return ids.length ? { ...o, ids } : null; });
+              const openMulti = () => {
+                const items = mark.ids.map((pid) => st.waiting.find((w) => w.product_id === pid)).filter(Boolean);
+                const h = items[0].waiting;
+                onMultiNew({ stageId: st.id, items, avail: h.qty, waiting: { ...h, common: st.common } });
+              };
               const live = (grp) => !grp.stock && grp.head && grp.head.qty > 0.0005;
               const shown = focused || more[st.id] ? groups : groups.filter(live);
               const hidden = focused ? 0 : groups.length - groups.filter(live).length;
               return [...shown.map((grp, gi) => (
               <View key={gi} style={{ borderTopWidth: 1, borderColor: C.line, paddingTop: 8, gap: 6 }}>
                 {grp.head ? <Text style={{ color: grp.head.qty > 0 ? C.ok : C.muted, fontWeight: '600' }}>{grp.head.product}: {fmtQty(grp.head.qty)} {grp.head.unit} — {grp.head.from_name}da</Text> : null}
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                   {grp.items.slice().sort((x, y) => (planOf(y)?.plan ?? 0) - (planOf(x)?.plan ?? 0)).map((w) => {
                     const pl = planOf(w);
                     const left = pl ? Math.max(0, r3(pl.plan - pl.made)) : null;
+                    const on = !!mark?.ids.includes(w.product_id);
                     return (
-                      <Pressable key={w.product_id} onPress={() => onNew({ stageId: st.id, recipeId: w.recipe_id, productId: w.product_id, productName: w.product, planUnits: left || null, planHint: data?.plan?.suggest !== false, avail: grp.head?.qty ?? null, waiting: grp.head ? { productId: grp.head.product_id, from: grp.head.from, common: st.common } : null })}
-                        style={({ pressed }) => [{ borderWidth: 1, borderColor: pl ? C.accent : C.line, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', gap: 6, alignItems: 'center' }, pressed && { opacity: 0.6 }]}>
-                        <Text style={s.text}>{w.product}</Text>
+                      <HoldChip key={w.product_id} on={on} dim={!!pick && (!mark || quymaKey(w) !== mark.key)} holdable={!pick && !!data.batches && !!w.waiting && weightKg(w.waiting.unit, 1) === 1}
+                        onHold={() => setPick({ stageId: st.id, key: quymaKey(w), ids: [w.product_id] })}
+                        onPress={() => (mark ? flip(w) : onNew({ stageId: st.id, recipeId: w.recipe_id, productId: w.product_id, productName: w.product, planUnits: left || null, planHint: data?.plan?.suggest !== false, avail: grp.head?.qty ?? null, waiting: grp.head ? { productId: grp.head.product_id, from: grp.head.from, common: st.common, stock: !!w.stock } : null }))}
+                        style={{ borderWidth: 1, borderColor: pl ? C.accent : C.line, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                        <Text style={[s.text, on && { color: C.accentText, fontWeight: '700' }]}>{on ? '✓ ' : ''}{w.product}</Text>
                         {pl && <View style={{ backgroundColor: C.accent, borderRadius: 99, paddingHorizontal: 6 }}><Text style={{ color: C.accentText, fontSize: 12, fontWeight: '700' }}>{fmtQty(left)}</Text></View>}
-                      </Pressable>
+                      </HoldChip>
                     );
                   })}
                 </View>
+                {!!mark && mark.ids.length > 1 && grp.items.some((w) => w.product_id === mark.ids[0]) && (
+                  <Pressable onPress={openMulti} accessibilityLabel="Multi quyishga o'tish" style={({ pressed }) => [{ backgroundColor: C.accent, borderRadius: 14, paddingHorizontal: 18, paddingVertical: 12, flexDirection: 'row', gap: 8, alignItems: 'center' }, pressed && { opacity: 0.6 }]}>
+                    <Text style={{ color: C.accentText, fontWeight: '700', fontSize: 16 }}>{mark.ids.length} ta</Text>
+                    <Text style={{ color: C.accentText, fontWeight: '800', fontSize: 22 }}>→</Text>
+                  </Pressable>
+                )}
+                </View>
+                {!!mark && grp.items.some((w) => w.product_id === mark.ids[0]) && (
+                  <Pressable onPress={() => setPick(null)} hitSlop={6} style={{ alignSelf: 'flex-start', paddingVertical: 4 }}><Text style={{ color: C.err }}>Tanlashni bekor qilish</Text></Pressable>
+                )}
               </View>
             )), ...(hidden ? [<Pressable key="more" onPress={() => setMore((m) => ({ ...m, [st.id]: !m[st.id] }))}
                 style={({ pressed }) => [{ borderTopWidth: 1, borderColor: C.line, paddingVertical: 10 }, pressed && { opacity: 0.6 }]}>
@@ -295,12 +330,12 @@ export function CardList({ title, items, onPick, stages }) {
 
 // The count does not fit the product's weight limit: a warning only, nothing is stopped or waited for.
 // lim: { min, max } units; kg: the quyma used; count: units written. card: true — a Partiya card.
-export function PourWarn({ lim, kg, count, card = true }) {
+export function PourWarn({ lim, kg, count, card = true, name, tail = true }) {
   if (!lim || !(kg > 0) || !(count > 0) || (count >= lim.min && (lim.max == null || count <= lim.max))) return null;
   return (
     <View style={[s.card, { borderColor: C.err, borderWidth: 2, gap: 4 }]}>
-      <Text style={{ color: C.err, fontWeight: '700' }}>⚠️ Limitdan tashqarida: {fmtQty(kg)} kg dan {lim.min} – {lim.max ?? '∞'} dona chiqishi kerak. Hozir 1 donaga {Math.round((kg * 1000) / count)} gr to'g'ri kelyapti{lim.lo != null || lim.hi != null ? ` (ruxsat ${lim.lo ?? 0}–${lim.hi ?? '∞'} gr)` : ''}.</Text>
-      <Text style={s.muted}>Soni yoki kg to'g'riligini tekshiring. {card ? "Keyingi bosqichga o'taveradi, omborga qabul qilish uchun rahbar tasdiqlaydi." : 'Yakunlansa, rahbar tasdig\'iga boradi.'}</Text>
+      <Text style={{ color: C.err, fontWeight: '700' }}>⚠️ {name ? `${name}: l` : 'L'}imitdan tashqarida. {fmtQty(kg)} kg dan {lim.max == null ? `${lim.min} – ∞` : lim.min === lim.max ? lim.min : `${Math.min(lim.min, lim.max)} – ${Math.max(lim.min, lim.max)}`} dona chiqishi kerak. Siz {fmtQty(count)} dona yozdingiz, hozir 1 donaga {Math.round((kg * 1000) / count)} gr to'g'ri kelyapti{lim.lo != null || lim.hi != null ? ` (ruxsat ${lim.lo ?? 0}–${lim.hi ?? '∞'} gr)` : ''}.</Text>
+      {tail && <Text style={s.muted}>Soni yoki kg to'g'riligini tekshiring. {card ? "Keyingi bosqichga o'taveradi, omborga qabul qilish uchun rahbar tasdiqlaydi." : 'Yakunlansa, rahbar tasdig\'iga boradi.'}</Text>}
     </View>
   );
 }
@@ -315,6 +350,8 @@ function useToday() {
 }
 
 // ---------------------------------------------------------------- start a task at a 'change' stage
+// only "Omborda qoldirish" is filled in, nothing is poured
+const keepOnly_ = (can, f, qty) => can && !(f > 0) && qty > 0;
 export function NewTask({ stageId, recipeId, productId, productName, planKg, planUnits, planHint = true, avail, waiting = null, onBack, onDone }) {
   // pouring a product: its Tex karta's container and label come in place of the recipe's
   const { data, err } = useLoad(() => Promise.all([prod('GET', `/recipes/${recipeId}${productId ? `?productId=${productId}` : ''}`), api.erp('GET', '/products?stock=1')]), [recipeId, productId]);
@@ -389,8 +426,15 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
   const pourLim = r?.kind === 'pour' || r?.kind === 'pack' ? pourRangeOf(r.pour_limit, r.out_netto_g, pourKg) : null;
   // pouring: the quyma used is typed by hand (the grey number is only a hint)
   const semiMissing = perUnit && lines.some((x) => x.semi && x.typed === '');
+  const isPour = r?.kind === 'pour' || r?.kind === 'pack';
+  // "Partiya: Ochiq": never more than the open partiya holds (the server checks it again)
+  const fromOpen = isPour && waiting && waiting.common && !waiting.stock && avail != null ? lines.find((x) => x.pid === waiting.productId) : null;
+  const short = fromOpen && f > 0 && fromOpen.used > avail + 0.0005 ? shortText(fromOpen.name, avail, fromOpen.used, fromOpen.unit) : null;
+  const packs = isPour ? lines.filter((x) => x.pack) : [];
+  const washedTyped = packs.map((x) => over[x.l.id]?.washed).find((v) => v != null);
+  const startBtn = <StockBtn title={busy ? '...' : keepOnly_(canKeep, f, keepQty) ? "Omborga o'tkazish" : 'Boshlash'} short={short} onPress={() => start()} disabled={busy || (!keepOnly_(canKeep, f, keepQty) && (!(f > 0) || semiMissing)) || (prep && !lines.some((x) => x.used > 0) && !extra.some((e) => toNumber(e.qty || 0) > 0))} />;
   const found = search.trim().length >= 2 ? products.filter((x) => textMatch(x.name, search) && !lines.some((l) => l.pid === x.id) && !extra.some((e) => e.productId === x.id)).slice(0, 8) : [];
-  const keepOnly = canKeep && !(f > 0) && keepQty > 0;
+  const keepOnly = keepOnly_(canKeep, f, keepQty);
   const sendKeep = () => api.send('POST', '/api/erp/prod/keep-store', { uuid: randomUUID(), stageId, productId: waiting.productId, fromId: waiting.from, qty: keepQty },
     `Omborda qoldirish: ${fmtQty(keepQty)} kg`);
   const start = async () => {
@@ -426,10 +470,15 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
       <Header title={productName ?? (r ? r.name : 'Topshiriq')} onBack={onBack} />
       <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <Err err={err} />
+        {isPour && (
+          <PourTable rows={[{ key: 0, name: productName ?? r.product ?? r.name, src: r, units, hint: sug && planUnitsS ? planUnitsS : null, kg: pourKg }]} onUnits={(_, v) => setUnits(v)}>
+            {!!planUnits && <Text style={s.muted}>Reja: {fmtQty(planUnits)} dona</Text>}
+          </PourTable>
+        )}
         {r && (
           <View style={[s.card, { gap: 8 }]}>
             {!!planKg && <Text style={{ color: C.accent, fontWeight: '600' }}>Reja: {fmtQty(planKg)} kg {r.product}</Text>}
-            {perUnit && (
+            {perUnit && !isPour && (
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <Text style={s.text}>Nechta dona?{planUnits ? ` (reja: ${fmtQty(planUnits)})` : ''}</Text>
                 <Num value={units} onChange={setUnits} unit="dona" placeholder={sug && planUnitsS ? String(planUnitsS) : '0'} />
@@ -442,7 +491,7 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
               </View>
             )}
             <Text style={s.muted}>{perUnit ? (sug ? "Sarflanadi — xira raqamlar tavsiya, bosib o'zgartirasiz:" : 'Sarflanadi — miqdorlarni kiriting:') : sug ? "Tarkib — xira raqamlar tavsiya, bosib o'zgartirasiz:" : 'Tarkib — sarflangan miqdorlarni kiriting:'}</Text>
-            {lines.map((x) => x.removed ? (
+            {lines.filter((x) => !(isPour && x.pack)).map((x) => x.removed ? (
               <View key={x.l.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 6, borderBottomWidth: 1, borderColor: C.line }}>
                 <Text style={[s.muted, { textDecorationLine: 'line-through', flex: 1 }]}>{x.name} — ishlatilmaydi</Text>
                 <Pressable onPress={() => setOver((o) => ({ ...o, [x.l.id]: { ...(o[x.l.id] ?? {}), removed: false } }))} hitSlop={8}><Text style={{ color: C.accent }}>↺ Qaytarish</Text></Pressable>
@@ -521,9 +570,12 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
               </View>
             )}
             {semiMissing && f > 0 && <Text style={{ color: C.warn }}>Sarflangan quyma miqdorini kiriting</Text>}
-            <Btn title={busy ? '...' : keepOnly ? "Omborga o'tkazish" : 'Boshlash'} onPress={start} disabled={busy || (!keepOnly && (!(f > 0) || semiMissing)) || (prep && !lines.some((x) => x.used > 0) && !extra.some((e) => toNumber(e.qty || 0) > 0))} />
+            {!isPour && startBtn}
           </View>
         )}
+        <PackTable groups={[{ key: 0, name: '', used: f, washed: washedTyped, lines: packs.map((x) => ({ id: x.l.id, name: x.name, swap: x.l.alts.length > 0 || x.variants.length > 0, pick: x.variants.length > 0 && !x.variants.some((v) => v.id === x.pid) })) }]}
+          onWashed={(_, v) => setWashed(v)} onSwap={(_, id) => setAltFor(packs.find((x) => x.l.id === id))} />
+        {isPour && startBtn}
         <PourWarn lim={pourLim} kg={pourKg} count={f} />
         <PickSheet visible={!!altFor} title={altFor ? `${altFor.l.product} — o'rniga` : ''} placeholder="🔍  Xomashyo nomi"
           items={altFor ? altOptions(altFor) : []}
@@ -541,7 +593,7 @@ const PACK = new Set(['pack', 'label']);
 const NEW_C = '#16a34a';
 const STAGE_C = '#ca8a04'; // "Bosqichda: X kg" — yellow, bold
 const WASHED = '#2563eb';
-function PackBadge({ used, washed }) {
+export function PackBadge({ used, washed }) {
   const fresh = Math.max(0, (used || 0) - (washed || 0));
   const tag = (t, c) => <Text key={t} style={{ color: c, borderColor: c, borderWidth: 1, borderRadius: 6, paddingHorizontal: 5, fontSize: 11, fontWeight: '700' }}>{t}</Text>;
   return (
@@ -552,7 +604,7 @@ function PackBadge({ used, washed }) {
 }
 
 // The allowed number of units for this much quyma (same as the server's pourRange).
-function pourRangeOf(lim, nettoG, quymaKg) {
+export function pourRangeOf(lim, nettoG, quymaKg) {
   if (!lim || !(nettoG > 0) || !(quymaKg > 0)) return null;
   const lo = lim.minus != null ? nettoG - lim.minus : null;
   const hi = lim.plus != null ? nettoG + lim.plus : null;
@@ -560,7 +612,7 @@ function pourRangeOf(lim, nettoG, quymaKg) {
   return { lo, hi, min: hi ? Math.ceil(g / hi - 1e-9) : 1, max: lo > 0 ? Math.floor(g / lo + 1e-9) : null };
 }
 
-function altOptions(x) {
+export function altOptions(x) {
   const out = [];
   for (const a of [{ product_id: x.l.product_id, product: x.l.product, variants: x.l.variants ?? [] }, ...x.l.alts]) {
     const vs = a.variants ?? [];
@@ -583,14 +635,15 @@ export function TaskScreen({ id, onBack, onDone }) {
   const [out, setOut] = useState({});
   const [busy, setBusy] = useState(false);
   const [drain, setDrain] = useState(false); // "Quyma tugadi"
+  const [wash, setWash] = useState(null); // washed containers typed here; null: as at the start
   const t = data?.t; const r = data?.r; const meta = data?.meta;
   const perUnit = r && PER_UNIT.has(r.kind);
   const team = workers ?? myTeam();
   const outCount = perUnit && t ? toNumber(out[t.product_id ?? r?.product_id] ?? String(t.factor)) : 0;
   // pouring / packing: containers and labels are as many as came out (washed ones kept)
   const inputs = useMemo(() => (t ? t.plan.map((l) => (perUnit && PACK.has(l.product_kind)
-    ? { ...l, qty: String(outCount), fixed: true, washed: l.washed ? Math.min(l.washed, outCount) : 0 }
-    : { ...l, qty: qty[l.productId] ?? String(l.qty) })) : []), [t, qty, perUnit, outCount]);
+    ? { ...l, qty: String(outCount), fixed: true, washed: Math.min(wash ? toNumber(wash.v || 0) : l.washed ?? 0, outCount) }
+    : { ...l, qty: qty[l.productId] ?? String(l.qty) })) : []), [t, qty, perUnit, outCount, wash]);
   // what went in by weight (quyma, or the kg product being packed) — not the containers / labels
   const quymaKg = inputs.filter((l) => !PACK.has(l.product_kind)).reduce((a, l) => a + weightKg(l.unit, toNumber(l.qty || 0)), 0);
   if (!t) return <View style={{ flex: 1 }}><Header title="Topshiriq" onBack={onBack} /><Err err={err} /></View>;
@@ -617,6 +670,10 @@ export function TaskScreen({ id, onBack, onDone }) {
   // Partiya: what is left of the quyma after this pour; a small rest may go into its cost
   const fillQty = t.fill ? toNumber(inputs.find((l) => l.productId === t.fill.productId)?.qty || 0) : 0;
   const fillLeft = t.fill ? r3(t.fill.free - fillQty) : 0;
+  const short = t.fill?.held && fillLeft < -0.0005 ? shortText(t.plan.find((l) => l.productId === t.fill.productId)?.product, t.fill.free, fillQty) : null;
+  const isPour = editable && (r?.kind === 'pour' || r?.kind === 'pack');
+  const packs = isPour ? inputs.filter((l) => PACK.has(l.product_kind)) : [];
+  const washedAt = Math.max(0, ...packs.map((l) => t.plan.find((x) => x.productId === l.productId)?.washed ?? 0));
   const canDrain = !!t.batch_mode && fillQty > 0 && fillLeft > 0.0005 && fillLeft <= fillQty * t.fill.max + 0.0005;
 
   // the pouring / packing limit: grams a unit around the netto weight
@@ -648,7 +705,7 @@ export function TaskScreen({ id, onBack, onDone }) {
         {!!t.approval_note && <Text style={{ color: t.status === 'open' ? C.err : C.muted }}>Rahbar: {t.approval_note}</Text>}
         <View style={[s.card, { gap: 4 }]}>
           <Text style={[s.muted, { marginBottom: 4 }]}>Ishlatildi (ombordan o'zi ayriladi)</Text>
-          {inputs.map((l) => (
+          {inputs.filter((l) => !packs.includes(l)).map((l) => (
             <View key={l.productId} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4 }}>
               <View style={{ flex: 1 }}>
                 {PACK.has(l.product_kind) && <PackBadge used={toNumber(l.qty || 0)} washed={Math.min(l.washed ?? 0, toNumber(l.qty || 0))} />}
@@ -660,7 +717,10 @@ export function TaskScreen({ id, onBack, onDone }) {
             </View>
           ))}
         </View>
-        <View style={[s.card, { gap: 6 }]}>
+        {isPour && <PourTable rows={[{ key: outId, name: outs[0].name, src: r, units: out[outId] ?? String(t.factor), kg: quymaKg }]} onUnits={(k, v) => setOut((x) => ({ ...x, [k]: v }))} />}
+        <PackTable groups={[{ key: 0, name: '', used: outCount, washed: wash ? wash.v : washedAt > 0 ? String(washedAt) : undefined, lines: packs.map((l) => ({ id: l.productId, name: l.product })) }]}
+          onWashed={(_, v) => setWash({ v })} />
+        {!isPour && <View style={[s.card, { gap: 6 }]}>
           <Text style={s.muted}>{multi || r?.stage_code === 'prep' ? 'Nima chiqdi (tarozida)' : perUnit ? 'Nechta chiqdi' : 'Tayyor quyma og\'irligi (tarozida)'}</Text>
           {t.status === 'done' ? t.outputs.map((o, i) => <Text key={o.product_id} style={s.text}>{o.product}: <Text style={{ fontWeight: '700' }}>{fmtQty(i === 0 && t.fixes?.length ? t.final_qty : o.qty)} {o.unit}</Text>{i === 0 && t.fixes?.length ? <Text style={s.muted}> (avval {fmtQty(o.qty)}, tuzatilgan)</Text> : null}</Text>) : outs.map((o) => (
             <View key={o.productId} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -673,7 +733,7 @@ export function TaskScreen({ id, onBack, onDone }) {
           ))}
           {range && editable && <Text style={{ color: outside ? C.err : C.muted }}>Ruxsat etilgan: {fmtQty(range.min ?? 0)} – {range.max == null ? '∞' : fmtQty(range.max)} kg{range.rule ? ` (shartli: ${range.rule})` : ''}{outside ? ' — chegaradan tashqarida, rahbar tasdiqlaydi' : ''}</Text>}
           {t.status === 'approval' && <Text style={{ color: C.warn }}>Chiqish chegaradan tashqarida. Rahbar tasdiqlashini kuting.</Text>}
-        </View>
+        </View>}
         {editable && paid && <Workers staff={meta?.staff} team={team} setTeam={setWorkers} />}
         {t.batch_mode && !!t.fill && fillLeft > 0.0005 && (canDrain ? (
           <View style={[s.card, { gap: 8 }]}>
@@ -683,7 +743,7 @@ export function TaskScreen({ id, onBack, onDone }) {
         ) : <Text style={s.muted}>Quymadan {fmtQty(fillLeft)} kg qoladi</Text>)}
         {pr && editable && <Text style={{ color: pourBad ? C.err : C.muted }}>Ruxsat: {pr.min} – {pr.max ?? '∞'} dona ({pr.lo ?? 0}–{pr.hi ?? '∞'} gr donasiga)</Text>}
         {editable && <PourWarn lim={pr} kg={quymaKg} count={outCount} card={!!t.batch_mode} />}
-        {editable && <Btn title={busy ? '...' : 'Yakunlash'} onPress={finish}
+        {editable && <StockBtn title={busy ? '...' : 'Yakunlash'} short={short} onPress={finish}
           disabled={busy || !(outWeight > 0 || outs.some((o) => toNumber(out[o.productId] || 0) > 0))} />}
         {t.fixable && (t.user_id === me?.id || api.can('prod.approve')) && <FixCard t={t} onDone={onDone} />}
         {t.card && <Text style={s.muted}>Bu ish partiyadan yozilgan. Xato bo'lsa, omborchi partiyaning o'zida tuzatadi.</Text>}

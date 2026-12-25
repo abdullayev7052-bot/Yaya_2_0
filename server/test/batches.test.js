@@ -158,6 +158,9 @@ test('Partiya: correcting after acceptance, also when part of it has left alread
 test('Partiya: a quyma or jars not entered yet never stop the work; switching needs empty stages', async () => {
   const x = await plant({ quyma: 0, jars: 0 });
   const { S, T, B, g, db } = x;
+  // "Partiya: Ochiq" takes no more than the open partiya holds; "Ombordan" goes on as before
+  assert.match((await x.no(T.pour, B, { stageId: S.pour, productId: g, units: 100, lines: x.line(40) })).error, /Ochiq partiyada yetarli mahsulot yo'q/);
+  db.prepare("UPDATE products SET batch_from = 'stock' WHERE id = ?").run(g);
   const p = await x.pour(100, 40);
   await x.step(p.id, 'incubator', 100); await x.step(p.id, 'cap', 100);
   await x.post(T.keep, `${B}/${p.id}/accept`, { qty: 100 });
@@ -460,4 +463,79 @@ test('"Kim bilan qildingiz": neither an agent nor another login of the same agen
   const ag = add('ag', 'Barkamol', 'agent'); const same = add('col', 'barkamol ', 'collector'); const other = add('oth', 'Zargul', 'pourer');
   const by = Object.fromEntries((await ok(call(app, 'GET', '/api/erp/meta', b), 'meta')).staff.map((u) => [u.id, [u.is_staff, u.worker]]));
   assert.deepEqual([by[ag], by[same], by[other]], [[0, undefined], [1, 0], [1, undefined]]);
+});
+
+test('Multi quyish: one kg shared out by the weights inside the limits, a card a product; the open partiya never goes below zero', async () => {
+  const x = await plant({ quyma: 60 });
+  const { app, db, b, T, S, B, g, q, jar, u } = x;
+  const P = async (d) => (await x.post(b, '/api/erp/products', d)).id;
+  const cook = db.prepare("SELECT id FROM recipes WHERE name = 'Qatiq'").get().id;
+  const wage = db.prepare("SELECT id FROM wage_types WHERE name = 'Quyish'").get().id;
+  const tex = (id) => x.ok(call(app, 'PUT', `/api/erp/prod/map/${id}`, b, { packId: jar, stages: ['produce', 'pour', 'finished'].map((c) => ({ stageId: S[c], ...(c === 'produce' ? { recipeId: cook } : c === 'pour' ? { wageTypeId: wage } : {}) })) }), 'map');
+  const big = await P({ name: 'Qatiq 1000 g', kind: 'finished', unit: 'dona', netto_g: 1000 }); await tex(big);
+  const cup = await P({ name: 'Kosa', kind: 'finished', unit: 'dona', netto_g: 330 }); await tex(cup);
+  db.prepare("UPDATE products SET batch_from = 'stock' WHERE id = ?").run(cup);
+  await x.ok(call(app, 'PUT', '/api/erp/prod/unit-limits', b, { items: [{ productId: g, min: 390, max: 420 }, { productId: big, min: 990, max: 1020 }] }), 'limits');
+  const M = '/api/erp/prod/multi';
+  const jarLine = (pid) => db.prepare('SELECT l.id FROM recipe_lines l JOIN product_stages ps ON ps.recipe_id = l.recipe_id WHERE ps.product_id = ? AND ps.stage_id = ? AND l.product_id = ?').get(pid, S.pour, jar)?.id ?? -1;
+  const it = (pid, units, washed) => ({ productId: pid, units, lines: washed ? [{ lineId: jarLine(pid), productId: jar, washed }] : [] });
+  const fillOf = (c) => c.inputs.find((l) => l.productId === q).qty;
+  // refused: one product, more than the open partiya holds, no kg, somebody else
+  await x.no(T.pour, M, { stageId: S.pour, qty: 10, items: [it(big, 10)] });
+  assert.match((await x.no(T.pour, M, { stageId: S.pour, qty: 61, items: [it(big, 20), it(g, 100)] })).error, /Ochiq partiyada yetarli mahsulot yo'q/);
+  await x.no(T.pour, M, { stageId: S.pour, items: [it(big, 20), it(g, 100)] });
+  assert.equal((await call(app, 'POST', M, T.cap, { stageId: S.pour, qty: 40, items: [it(big, 20), it(g, 50)] })).status, 403);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM prod_tasks').get().n, 0);
+  // 20 x 1000 + 50 x 400 = 40 kg by the standard; 40,6 is shared in proportion; sent twice, made once
+  const body = { uuid: 'multi-1', stageId: S.pour, qty: 40.6, items: [it(big, 20, 5), it(g, 50)] };
+  const m = await x.post(T.pour, M, body);
+  assert.equal((await x.post(T.pour, M, body)).items.length, 2);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM prod_tasks').get().n, 2);
+  assert.deepEqual([m.qty, m.paid, m.held, m.fill.free], [40.6, true, true, 60]);
+  assert.deepEqual(m.items.map((t) => t.plan.find((l) => l.productId === q).qty), [20.3, 20.3]);
+  // finished with other numbers: one card a product, the workers and the washed jars on each
+  assert.equal((await call(app, 'POST', `${M}/${m.id}/complete`, T.cap, {})).status, 403);
+  await x.no(T.pour, `${M}/${m.id}/complete`, { qty: 61, items: [] });
+  const done = { qty: 41, workers: [u.pour, u.cap], items: [{ productId: big, units: 20, washed: 7 }, { productId: g, units: 50, washed: 0 }] };
+  const r = await x.post(T.pour, `${M}/${m.id}/complete`, done);
+  assert.deepEqual(r.batches.map((c) => c.label), ['P-1', 'P-2']);
+  assert.equal(Math.round(r.batches.reduce((a, c) => a + fillOf(c), 0) * 1000), 41000);
+  assert.ok(fillOf(r.batches[0]) <= 20.4 && fillOf(r.batches[1]) <= 21, 'each inside its own limit');
+  assert.deepEqual(r.batches.map((c) => [c.limit_state, c.steps[0].workers.length, c.inputs.find((l) => l.productId === jar).washed ?? 0]), [[null, 2, 7], [null, 2, 0]]);
+  assert.equal((await x.post(T.pour, `${M}/${m.id}/complete`, done)).batches.length, 2);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM prod_batches').get().n, 2);
+  // an ordinary acceptance: goods and piece wages of each product
+  await x.post(T.keep, `${B}/${r.batches[0].id}/accept`, { qty: 20 });
+  assert.equal(x.bal(S.finished, big).q, 20);
+  assert.equal(x.owed(u.pour), -1700);
+  // out of the limits: every product has its own approval; the "Ombordan" one may stand with an open one
+  const m2 = await x.post(T.pour, M, { stageId: S.pour, qty: 19, items: [it(big, 10), it(cup, 20)] });
+  const r2 = await x.post(T.pour, `${M}/${m2.id}/complete`, { qty: 19, items: [] });
+  assert.equal(r2.batches[0].limit_state, 'wait');
+  assert.equal(await x.ok(call(app, 'GET', `${B}/free/${q}`, T.pour), 'free').then((f) => f.free), 0);
+  // nothing left: neither one product nor a correction with more kg; dropping a multi drops all of it
+  assert.match((await x.no(T.pour, '/api/erp/prod/tasks', { stageId: S.pour, productId: g, units: 1 })).error, /Ochiq partiyada/);
+  await x.no(T.pour, B, { batchId: r.batches[1].id, units: 50, lines: [{ lineId: r.batches[1].inputs.find((l) => l.productId === q).lineId, qty: 30 }], force: true });
+  await x.post(T.pour, B, { batchId: r.batches[1].id, units: 51, force: true });
+  db.prepare("UPDATE products SET batch_from = 'stock' WHERE id = ?").run(big);
+  const m3 = await x.post(T.pour, M, { stageId: S.pour, qty: 13, items: [it(big, 10), it(cup, 10)] });
+  await x.post(T.pour, `${M}/${m3.id}/cancel`, { reason: 'Xato' });
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM prod_tasks WHERE status = 'open'").get().n, 0);
+});
+
+test('Multi quyish: the shares add up to the gram and stay inside the limits whenever the total allows it', async () => {
+  const { shareFill } = await import('../src/erp/fillshare.js');
+  const { readFileSync } = await import('node:fs');
+  assert.equal(readFileSync(new URL('../src/erp/fillshare.js', import.meta.url), 'utf8'), readFileSync(new URL('../../mobile/src/fillshare.js', import.meta.url), 'utf8'));
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 4000; i++) {
+    const rows = Array.from({ length: 2 + Math.floor(rnd() * 3) }, () => { const g = 200 + Math.floor(rnd() * 9) * 100; return { n: 1 + Math.floor(rnd() * 200), g, lo: rnd() < 0.15 ? null : g - 10, hi: rnd() < 0.15 ? null : g + 20 }; });
+    const all = rows.every((x) => x.lo != null && x.hi != null);
+    const lo = rows.reduce((a, x) => a + x.n * (x.lo ?? x.g), 0); const hi = rows.reduce((a, x) => a + x.n * (x.hi ?? x.g), 0);
+    const kg = Math.round(lo * 0.9 + rnd() * (hi * 1.1 - lo * 0.9)) / 1000;
+    const out = shareFill(rows, kg);
+    assert.equal(Math.round(out.reduce((a, x) => a + x, 0) * 1000), Math.round(kg * 1000));
+    assert.ok(out.every((x) => x > 0));
+    if (all && kg * 1000 >= lo && kg * 1000 <= hi) out.forEach((x, k) => assert.ok(x * 1000 >= rows[k].n * rows[k].lo - 0.01 && x * 1000 <= rows[k].n * rows[k].hi + 0.01));
+  }
 });

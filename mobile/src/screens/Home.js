@@ -8,6 +8,7 @@ import { MyPayments, ShiftDetail, Shifts, Today } from './Office';
 import Dashboard from './Dashboard';
 import { PaymentForm, SupplierCard } from './Supplier';
 import { InventoryForm, Stock, StockForm, canStock } from './Stock';
+import { MultiNew, MultiTask } from './Pour';
 import { CloseShift, MoveScreen, NewTask, Production, TaskScreen, ToSaleForm, KeepForm, canProduce, loadPrepMine } from './Production';
 import { BatchAccept, BatchStep } from './Batch';
 import { AgentOrder, AgentShop, AgentShops, AgentWriteoff, canAgent } from './Agent';
@@ -400,7 +401,7 @@ export default function Home({ tick, refresh, onLogout }) {
             const w = items[0];
             const pl = (b?.plan?.pour ?? []).find((x) => x.product_id === w.product_id);
             const left = pl ? Math.max(0, Math.round((pl.plan - pl.made) * 1000) / 1000) : null;
-            setProdView({ screen: 'new', stageId: st.id, recipeId: w.recipe_id, productId: w.product_id, productName: w.product, planUnits: left || null, planHint: b?.plan?.suggest !== false, avail: w.waiting?.qty ?? null, waiting: w.waiting ? { productId: w.waiting.product_id, from: w.waiting.from } : null });
+            setProdView({ screen: 'new', stageId: st.id, recipeId: w.recipe_id, productId: w.product_id, productName: w.product, planUnits: left || null, planHint: b?.plan?.suggest !== false, avail: w.waiting?.qty ?? null, waiting: w.waiting ? { productId: w.waiting.product_id, from: w.waiting.from, common: st.common } : null });
           }
         }).catch(() => { /* no internet: the list opens as before */ });
       }
@@ -426,6 +427,8 @@ export default function Home({ tick, refresh, onLogout }) {
     body = <Card stage={prodView.stage} item={prodView.item} correct={prodView.correct} onBack={() => setProdView(null)} onDone={prodDone} />;
   } else if (prodView?.screen === 'move') body = <MoveScreen stage={prodView.stage} item={prodView.item} onBack={() => setProdView(null)} onDone={prodDone} />;
   else if (prodView?.screen === 'task') body = <TaskScreen id={prodView.id} onBack={() => { setProdView(null); refresh(); }} onDone={prodDone} />;
+  else if (prodView?.screen === 'multiNew') body = <MultiNew {...prodView.for} onBack={() => setProdView(null)} onDone={(id) => setProdView({ screen: 'multi', id })} />;
+  else if (prodView?.screen === 'multi') body = <MultiTask id={prodView.id} onBack={() => { setProdView(null); refresh(); }} onDone={prodDone} />;
   else if (prodView?.screen === 'close') body = <CloseShift onBack={() => setProdView(null)} onDone={prodDone} />;
   else if (stockForm?.type === 'keep') body = <KeepForm onBack={() => setStockForm(null)} onDone={stockDone} />;
   else if (stockForm?.type === 'tosale') body = <ToSaleForm onBack={() => setStockForm(null)} onDone={stockDone} />;
@@ -462,7 +465,7 @@ export default function Home({ tick, refresh, onLogout }) {
     else if (screen === 'today') inner = <Today onShift={setShiftId} />;
     else if (screen === 'dashboard') inner = <Dashboard />;
     else if (screen === 'shifts') inner = <Shifts onShift={setShiftId} tick={tick} />;
-    else if (screen === 'prod') inner = <Production tick={tick} focus={prodFocus} onAll={() => setProdFocus(null)} onNew={(x) => setProdView({ screen: 'new', ...x })} onMove={(x) => setProdView({ screen: 'move', ...x })} onTask={(id) => setProdView({ screen: 'task', id })} onClose={() => setProdView({ screen: 'close' })} />;
+    else if (screen === 'prod') inner = <Production tick={tick} focus={prodFocus} onAll={() => setProdFocus(null)} onNew={(x) => setProdView({ screen: 'new', ...x })} onMove={(x) => setProdView({ screen: 'move', ...x })} onTask={(id) => setProdView({ screen: 'task', id })} onMulti={(id) => setProdView({ screen: 'multi', id })} onMultiNew={(x) => setProdView({ screen: 'multiNew', for: x })} onClose={() => setProdView({ screen: 'close' })} />;
     else if (screen === 'stock') inner = <Stock tick={tick} onForm={(type, docId) => setStockForm({ type, docId })} />;
     else if (screen === 'mypays') inner = <MyPayments />;
     else if (screen === 'prodLog') inner = <ProdJournal tick={tick} onTask={(id) => setProdView({ screen: 'task', id })} onCard={(x) => setProdView({ screen: 'move', stage: { id: x.stage_id, name: x.stage }, item: { ...x, edit: true } })} onAccepted={(stage, x) => setProdView({ screen: 'move', stage, item: x, correct: true })} />;

@@ -15,9 +15,10 @@
 // - Off until the switch-over day (setting 'erp_batches').
 import { randomUUID } from 'node:crypto';
 import { getSetting, setSetting } from '../settings.js';
-import { StockError, addAlert, cancelDocTx, createDoc, getDoc, insertMove, nextNumber, pnl, productBalance, r2, r3, revalueLot, setReservedBy, stageLeftovers, statusBalance, takeOut } from './stock.js';
-import { cleanWorkers, completeTask, createTask, closeAlerts, keepTask, pourRange, setOnMade, unitLimit, weightKg } from './production.js';
-import { getStage, prevStage, productMap, stageByCode } from './stages.js';
+import { StockError, addAlert, cancelDocTx, commonStore, createDoc, getDoc, homeOf, insertMove, nextNumber, pnl, productBalance, r2, r3, revalueLot, setReservedBy, stageLeftovers, statusBalance, takeOut } from './stock.js';
+import { cancelTask, cleanWorkers, completeTask, createTask, closeAlerts, keepTask, pourLimit, pourRange, recipeDetail, setOnMade, taskDetail, texApply, unitLimit, weightKg } from './production.js';
+import { getStage, prevStage, productMap, stageByCode, texRecipe } from './stages.js';
+import { shareFill } from './fillshare.js';
 
 const EPS = 0.0005;
 const nowIso = () => new Date().toISOString();
@@ -143,6 +144,33 @@ function planOf(db, { stageId, productId, units, lines, extra }, who) {
   } finally { db.prepare('ROLLBACK TO batch_plan').run(); db.prepare('RELEASE batch_plan').run(); }
 }
 
+// "Partiya: Ochiq" on the Tex karta: the quyma comes from the open partiya of the stage before, so a
+// pour never takes more than is there (user rule 2026-12-25). "Ombordan" products are not held.
+// lines: [{ productId, qty }]; except: a card being corrected; was: what that card already took.
+export function checkOpen(db, { stageId, productId, lines, except = null, was = [] }) {
+  if (productOf(db, productId)?.batch_from === 'stock') return;
+  const from = prevStage(db, productId, stageId);
+  if (!from) return;
+  for (const l of lines) {
+    const p = productOf(db, l.productId);
+    if (!p || isPack(db, p.id) || !(p.kind === 'semi' || homeOf(db, p.id) === from)) continue;
+    const need = r3(l.qty);
+    if (need <= (was.find((x) => x.productId === p.id)?.qty ?? 0) + EPS) continue;
+    const free = r3(productBalance(db, { warehouseId: from }, p.id) - (reserved(db, { except }).get(p.id) ?? 0));
+    if (need <= free + EPS) continue;
+    // with separate warehouses a quyma kept in one of them may give it all
+    if (!commonStore(db) && db.prepare(`SELECT 1 FROM stock_moves m JOIN warehouses w ON w.id = m.warehouse_id WHERE m.product_id = ? AND w.id NOT IN (?, ?)
+      AND w.kind NOT IN ('vehicle', 'expired') GROUP BY w.id HAVING SUM(m.qty) >= ?`).get(p.id, from, stageId, need - EPS)) continue;
+    fail(`Ochiq partiyada yetarli mahsulot yo'q. ${p.name}: bosqichda ${Math.max(0, free)} ${p.unit}, kerak ${need} ${p.unit}`, { openShort: { productId: p.id, free, need } });
+  }
+}
+// Boshlash of one product: the task is made and the open partiya is checked in one go.
+export const startPour = (db, body, who) => db.transaction(() => {
+  const t = createTask(db, body, who);
+  if (batchesOn(db) && START.has(t.kind) && t.status === 'open') { const plan = J(t.plan); checkOpen(db, { stageId: t.stage_id, productId: plan.productId, lines: plan.lines }); }
+  return t;
+})();
+
 // Quyish / Qadoqlash: opens the card (or, with batchId, corrects an open one).
 // drain: "Quyma tugadi" — what is left of the quyma goes into this card's cost.
 export function pourBatch(db, body, { actor, userId }) {
@@ -163,6 +191,7 @@ export function pourBatch(db, body, { actor, userId }) {
     const drain = body.drain ?? was.some((l) => l.drain);
     const plan = planOf(db, { stageId: st.id, productId, units, lines, extra }, { actor, userId });
     const fills = plan.lines.filter((l) => !isPack(db, l.productId));
+    checkOpen(db, { stageId: st.id, productId, lines: fills, except: old?.id, was });
     const kg = r3(fills.reduce((a, l) => a + weightKg(productOf(db, l.productId), l.qty), 0));
     // the product's weight limit: first a warning; confirmed ("force") the stages go on, but the
     // storekeeper cannot accept the card until the leader approves the weight
@@ -297,12 +326,109 @@ export function finishPour(db, task, body, { actor, userId }) {
     return b;
   })();
 }
+// ---------------------------------------------------------------- "Multi quyish"
+// Several products of one quyma poured / packed in one go: one weighed kg, shared out by the
+// products' standard weights inside their limits. Each product is an ordinary started task (they
+// share plan.multi) and becomes its own card, so stages, wages and reports know nothing new.
+const multiTasks = (db, id) => db.prepare("SELECT * FROM prod_tasks WHERE json_extract(plan, '$.multi') = ? ORDER BY id").all(String(id));
+const gramsOf = (db, productId) => {
+  const lim = unitLimit(db, productId);
+  const g = productOf(db, productId).netto_g || (lim ? ((lim.min ?? lim.max) + (lim.max ?? lim.min)) / 2 : 0);
+  if (!(g > 0)) fail(`"${productOf(db, productId).name}": vazni (netto) yozilmagan, shuning uchun taqsimlab bo'lmaydi`);
+  return { g, lo: lim?.min ?? null, hi: lim?.max ?? null };
+};
+function multiShare(db, rows, qty) {
+  const kg = r3(qty);
+  if (!(kg > 0)) fail('Sarflangan quyma miqdorini kiriting');
+  return shareFill(rows.map((x) => ({ n: x.units, ...gramsOf(db, x.productId) })), kg);
+}
+export function startMulti(db, body, { actor, userId }) {
+  return db.transaction(() => {
+    if (!batchesOn(db)) fail('Partiya tartibi hali yoqilmagan');
+    const id = String(body.uuid || randomUUID()).slice(0, 60);
+    if (multiTasks(db, id).length) return multiDetail(db, id); // sent twice
+    const st = getStage(db, body.stageId);
+    if (!st || !START.has(st.stage_code)) fail('Quyish yoki Qadoqlash bosqichini tanlang');
+    const items = Array.isArray(body.items) ? body.items : [];
+    if (items.length < 2 || new Set(items.map((x) => Number(x.productId))).size !== items.length) fail('Kamida ikkita har xil mahsulot tanlang');
+    const rows = items.map((x) => {
+      const productId = Number(x.productId);
+      const p = productOf(db, productId) ?? fail('Mahsulot topilmadi');
+      const rid = texRecipe(db, productId, st.id) ?? fail(`"${p.name}" Tex kartasida bu bosqich uchun tarkib tanlanmagan`);
+      const fills = texApply(db, recipeDetail(db, rid), productId).lines.filter((l) => !PACKS.has(l.product_kind));
+      if (fills.length !== 1 || !(weightKg(productOf(db, fills[0].product_id), 1) === 1)) fail(`"${p.name}": faqat bitta quymadan (kg) chiqadigan mahsulot birga quyiladi`);
+      return { productId, units: posQty(x.units, p), fill: fills[0], lines: (Array.isArray(x.lines) ? x.lines : []).filter((l) => Number(l.lineId) !== fills[0].id) };
+    });
+    if (new Set(rows.map((x) => `${x.fill.product_id}:${prevStage(db, x.productId, st.id)}`)).size !== 1) fail("Faqat bitta quymadan chiqadigan mahsulotlarni birga quyish mumkin");
+    const kg = multiShare(db, rows, body.qty);
+    multiOpen(db, st.id, rows, rows[0].fill.product_id, body.qty);
+    rows.forEach((x, i) => {
+      const t = createTask(db, { uuid: `${id}-${x.productId}`, stageId: st.id, productId: x.productId, units: x.units,
+        lines: [...x.lines.map(({ qty, ...l }) => l), { lineId: x.fill.id, qty: kg[i] }] }, { actor, userId });
+      db.prepare("UPDATE prod_tasks SET plan = json_set(plan, '$.multi', ?) WHERE id = ?").run(id, t.id);
+    });
+    return multiDetail(db, id);
+  })();
+}
+// one "Ochiq" product among them is enough: the whole kg must be in the open partiya
+function multiOpen(db, stageId, rows, fillId, qty) {
+  const open = rows.find((x) => productOf(db, x.productId).batch_from !== 'stock');
+  if (open) checkOpen(db, { stageId, productId: open.productId, lines: [{ productId: fillId, qty: r3(qty) }] });
+}
+const fillLine = (db, t) => J(t.plan).lines.find((l) => !isPack(db, l.productId));
+export function multiDetail(db, id) {
+  const all = multiTasks(db, id);
+  if (!all.length) return null;
+  const open = all.filter((t) => t.status === 'open');
+  const list = open.length ? open : all;
+  const fillId = fillLine(db, list[0]).productId;
+  const from = prevStage(db, J(list[0].plan).productId, list[0].stage_id);
+  return {
+    id: String(id), status: open.length ? 'open' : 'closed', stage_id: list[0].stage_id, user_id: list[0].user_id,
+    qty: r3(list.reduce((a, t) => a + fillLine(db, t).qty, 0)), held: list.some((t) => productOf(db, J(t.plan).productId).batch_from !== 'stock'),
+    fill: { productId: fillId, product: productOf(db, fillId).name, unit: productOf(db, fillId).unit, free: from ? freeAt(db, from, fillId) : null, common: !!commonStore(db) },
+    paid: list.some((t) => !!db.prepare('SELECT 1 FROM recipe_rates WHERE recipe_id = ? LIMIT 1').get(t.recipe_id)),
+    items: list.map((t) => { const d = taskDetail(db, t.id); return { ...d, ...pourLimit(db, d.product_id) }; }),
+  };
+}
+export function finishMulti(db, id, body, { actor }) {
+  return db.transaction(() => {
+    const all = multiTasks(db, id);
+    if (!all.length) fail('Topshiriq topilmadi');
+    const open = all.filter((t) => t.status === 'open');
+    if (!open.length) { // sent twice
+      const cards = all.map((t) => J(t.result)?.card).filter(Boolean);
+      return cards.length ? cards.map((c) => batchDetail(db, c)) : fail('Topshiriq yopiq');
+    }
+    const given = new Map((Array.isArray(body?.items) ? body.items : []).map((x) => [Number(x.productId), x]));
+    const rows = open.map((t) => {
+      const plan = J(t.plan); const g = given.get(plan.productId) ?? {};
+      return { t, plan, productId: plan.productId, units: posQty(g.units ?? plan.factor, productOf(db, plan.productId)), washed: g.washed };
+    });
+    const fillId = fillLine(db, open[0]).productId;
+    const qty = body?.qty ?? open.reduce((a, t) => a + fillLine(db, t).qty, 0);
+    const kg = multiShare(db, rows, qty);
+    multiOpen(db, open[0].stage_id, rows, fillId, qty);
+    return rows.map((x, i) => finishPour(db, x.t, {
+      outputQty: x.units, workers: body?.workers, force: true, // the limit is only a warning; the leader answers each card
+      lines: x.plan.lines.map((l) => (isPack(db, l.productId) ? { productId: l.productId, qty: l.qty, washed: x.washed ?? l.washed ?? 0 } : { productId: l.productId, qty: kg[i] })),
+    }, { actor, userId: x.t.user_id }));
+  })();
+}
+export const cancelMulti = (db, id, actor, reason) => db.transaction(() => {
+  const open = multiTasks(db, id).filter((t) => t.status === 'open');
+  if (!open.length) fail('Topshiriq yopiq');
+  for (const t of open) cancelTask(db, t.id, actor, reason);
+  return { ok: true };
+})();
+
 // The quyma this pour takes: how much is free for it (for "Quyma tugadi" and "Qoladi").
 export function fillOf(db, task) {
   const pid = J(task.plan)?.productId;
   const l = (J(task.plan)?.lines ?? []).find((x) => productOf(db, x.productId)?.kind === 'semi');
   const from = l && prevStage(db, pid, task.stage_id);
-  return from ? { productId: l.productId, free: freeAt(db, from, l.productId), max: DRAIN_MAX } : null;
+  // held: "Partiya: Ochiq" — never below zero
+  return from ? { productId: l.productId, free: freeAt(db, from, l.productId), max: DRAIN_MAX, held: productOf(db, pid)?.batch_from !== 'stock' && !!commonStore(db) } : null;
 }
 export const freeAt = (db, warehouseId, productId) => r3(productBalance(db, { warehouseId }, productId) - (reserved(db).get(Number(productId)) ?? 0));
 

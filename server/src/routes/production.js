@@ -13,11 +13,11 @@ import { makeGuard } from '../auth.js';
 import { StockError, clearStageItems, stageLeftovers } from '../erp/stock.js';
 import { TEX_STAGES, syncTexRecipes } from '../erp/tex.js';
 import {
-  approvals, approveShift, approveTask, cancelTask, closeShift, correctTask, completeTask, createTask, deleteActiveWork, keepTask, listRecipes, listShifts, milkShifts, myShift, openShift,
+  approvals, approveShift, approveTask, cancelTask, closeShift, correctTask, completeTask, deleteActiveWork, keepTask, listRecipes, listShifts, milkShifts, myShift, openShift,
   recipeDetail, setShiftCream, shiftToSale, keepToStore, setShiftKeep, toSaleProducts, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, listUnitLimits, saveUnitLimits,
 } from '../erp/production.js';
 import { getStage, isKeeper, keptWarehouses, prevStage, productMap, saveStage, setBatchFrom, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
-import { acceptBatch, acceptedCards, answerLimit, limitWaiting, batchDetail, batchReady, batchesOn, cancelBatch, correctBatch, fillOf, finishPour, freeQty, listBatches, myCards, myDone, todayDone, pourBatch, setBatchMode, stepBatch } from '../erp/batches.js';
+import { acceptBatch, acceptedCards, answerLimit, limitWaiting, batchDetail, batchReady, batchesOn, cancelBatch, correctBatch, cancelMulti, fillOf, finishMulti, finishPour, freeQty, multiDetail, startMulti, startPour, listBatches, myCards, myDone, todayDone, pourBatch, setBatchMode, stepBatch } from '../erp/batches.js';
 import { stripCosts } from './erp.js';
 import { cancelReprocess, finishReprocess, isReprocess, listReprocess, reprocessDetail, reprocessProducts, reprocessStages, startReprocess } from '../erp/reprocess.js';
 import { deletePlan, listPlans, planOf, planReport, planView, savePlan, today } from '../erp/plans.js';
@@ -380,9 +380,46 @@ export default async function productionRoutes(app, { db }) {
       if (pid && !prevStage(db, pid, stageId) && !has(req, 'prod.pack_store')) return reply.code(403).send({ error: "Ombordan olib qadoqlashga ruxsat yo'q" });
     }
     return run(reply, () => {
-      const t = createTask(db, { ...req.body, stageId }, { actor: req.actor, userId: req.me.id });
+      const t = startPour(db, { ...req.body, stageId }, { actor: req.actor, userId: req.me.id });
       log(req, 'prod.task.create', { id: t.id, number: t.number, stageId });
       return taskDetail(db, t.id);
+    });
+  });
+  // "Multi quyish": several products of one quyma in one go (erp/batches.js)
+  app.post('/multi', need(), async (req, reply) => {
+    const stageId = Number(req.body?.stageId);
+    if (!runs(req, stageId)) return reply.code(403).send(NOT_YOURS);
+    if (codeOf(stageId) === 'pack' && !manager(req) && !has(req, 'prod.pack_store') && (req.body?.items ?? []).some((x) => !prevStage(db, Number(x.productId), stageId))) {
+      return reply.code(403).send({ error: "Ombordan olib qadoqlashga ruxsat yo'q" });
+    }
+    return run(reply, () => {
+      const m = startMulti(db, req.body ?? {}, who(req));
+      log(req, 'prod.multi.start', { id: m.id, stageId, qty: m.qty, products: m.items.map((x) => x.product_id) });
+      return m;
+    });
+  });
+  // the author (or a manager) finishes and drops it, like any started task
+  const multiOf = (req, reply, look = false) => {
+    const m = multiDetail(db, req.params.id);
+    if (!m) { reply.code(404).send({ error: 'Topilmadi' }); return null; }
+    if (m.user_id !== req.me.id && !manager(req) && !(look && (viewAll(req) || runs(req, m.stage_id)))) { deny(reply); return null; }
+    return m;
+  };
+  app.get('/multi/:id', need(), async (req, reply) => multiOf(req, reply, true) ?? reply);
+  app.post('/multi/:id/complete', need(), async (req, reply) => {
+    if (!multiOf(req, reply)) return reply;
+    return run(reply, () => {
+      const batches = finishMulti(db, req.params.id, req.body ?? {}, { actor: req.actor });
+      log(req, 'prod.multi.done', { id: req.params.id, qty: req.body?.qty, cards: batches.map((b) => b.id) });
+      return { batches };
+    });
+  });
+  app.post('/multi/:id/cancel', need(), async (req, reply) => {
+    if (!multiOf(req, reply)) return reply;
+    return run(reply, () => {
+      const r = cancelMulti(db, req.params.id, req.actor, req.body?.reason);
+      log(req, 'prod.multi.cancel', { id: req.params.id, reason: req.body?.reason });
+      return r;
     });
   });
   // A 'keep' stage: one step (move qty on from the previous stage).

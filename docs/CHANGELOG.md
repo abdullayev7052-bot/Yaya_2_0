@@ -2,6 +2,12 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Multi quyish va ochiq partiya manfiyga tushmasligi, 2026-12-25
+- Multi quyish (Quyish va Qadoqlash): mahsulot 1,5 soniya bosib turilsa belgilanadi, shu quymadan chiqadigan boshqalari ham tanlanadi, "→" bilan bitta oynada soni va umumiy kg yoziladi. Tizim kg ni standart vazn va limitlar bo'yicha taqsimlaydi. Yakunlanganda har mahsulot alohida partiya bo'ladi: limiti, rahbar tasdig'i va ish haqi ham alohida. Oddiy quyish o'z holicha qoladi.
+- Oddiy quyishda ham "1 donaga" ustuni (normada yashil, tashqarida qizil) va "Idish va etiketkalar" jadvali. Yuvilgan idish soni yoziladi, qolgani yangi hisoblanadi.
+- "Partiya: Ochiq" mahsulotda quyma noldan pastga tushmaydi: bosqichdagidan ko'p yozilsa "Boshlash" va "Yakunlash" yopiq, bosilsa "Ochiq partiyada yetarli mahsulot yo'q" chiqadi. "Ombordan" mahsulotlar ushlanmaydi.
+- Soni tuzatiladigan oynadan "o'zgarmaydi, faqat soni tuzatiladi" yozuvi olindi.
+
 ## Quyuvchi va keyingi bosqichlar: "Partiya", "Oxirgi ishlarim", tuzatish va limit, 2026-12-25
 - "Smena" bo'limi endi "Partiya" (texnologda "Smena" qoladi): kutayotgan ishlar va "Bugun tugallangan". Tuzatish ro'yxati bu yerdan olindi.
 - "Oxirgi ishlarim": yozilgan partiyalar soni va quyilgan kg bilan. Omborchi qabul qilguncha faqat soni tuzatiladi (kg o'zgarmaydi), keyin faqat ko'rinadi. TQ hujjatlari quyuvchi va keyingi bosqichlarda ko'rinmaydi; texnolog, Tayyorlash va Qayta ishlashda qoladi.
