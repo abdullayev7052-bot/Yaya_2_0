@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Video darslar namuna saytida (/demo/), 2026-12-25
+- Har xodimning o'z bo'limi: lavozimini tanlaydi, video darslarini ko'radi, keyin "Ilovada ishlab ko'rish" bilan xuddi shuni namuna korxonada qiladi. 26 ta dars: monoblokka kirish, quyish va multi quyish, limit, xatoni tuzatish, bosqichdan bosqichga topshirish, qadoqlash, texnolog (quyma, smenani yopish, Tayyorlash), qayta ishlash, omborchi (sut va partiya qabuli, buyurtmani tasdiqlash, yuklama va zaxira, qaytarish, agent puli, qoldiq tarixi, sanoq, hisobdan chiqarish), sotuvchi, kassa va balanslar, rahbar. Dars ichida savollar bor.
+- Videolar shifrlangan holda turadi (`demo/page/v`), qurilmada ham shifrlangan nusxasi saqlanadi va qayta yuklanmaydi. Kaliti faqat internet orqali, sahifaning o'ziga beriladi: `POST /demo/kalit/:id`, Railway'dagi `VIDEO_KEY` o'zgaruvchisidan. O'zgaruvchi bo'lmasa, namuna ishlayveradi, darslar ochilmaydi.
+- Namunada Tayyorlash bosqichi, Qatiq 1 kg, ombordan olinadigan qaymoq va bitta xomashyodan ikki mahsulot (saryoq va do'lta) qo'shildi.
+
 ## Desktop ilova 1.0.2, 2026-12-25
 - Windows ilovasi qayta yig'ildi. Oynalardagi o'zgarishlar serverdan keladi, ilovaning o'zida yangi narsa yo'q.
 

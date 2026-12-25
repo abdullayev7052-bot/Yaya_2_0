@@ -82,13 +82,20 @@ await tex(p.kefir, p.b1, p.lk, ['produce', 'pour', 'cold', 'finished', 'returns'
 await tex(p.smetana, p.i200, p.ls, ['produce', 'pour', 'cold', 'cap', 'finished', 'returns', 'reprocess_bad'], { produce: { recipeId: r.s.id }, ...re });
 await tex(p.tvorog, p.pk, p.lt, ['produce', 'pack', 'finished', 'returns', 'reprocess_bad'], { produce: { recipeId: r.t.id }, ...re });
 await tex(p.qaymoq, p.i200, p.lc, ['pack', 'finished', 'returns', 'reprocess_bad'], { pack: { fillId: p.cream, wageTypeId: wage.pack }, ...re });
-await put(b(), '/api/erp/prod/unit-limits', { items: [{ productId: p.qatiq, min: 390, max: 420 }, { productId: p.kefir, min: 980, max: 1040 }, { productId: p.smetana, min: 195, max: 212 }, { productId: p.tvorog, min: 490, max: 520 }, { productId: p.qaymoq, min: 195, max: 212 }] });
+// two products of one quyma (Multi quyish), the stage Tayyorlash and a packed product taken from the stock
+await put(b(), `/api/erp/prod/stages/${S.prep}`, { keepers: [u.texnolog] });
+p.qatiq1 = await P('Qatiq 1 kg', 'finished', 'dona', { netto_g: 1000, dwell_hours: 4 }); p.i1000 = await P('Idish 1 kg (qopqoqli)', 'pack', 'dona'); p.saryoq = await P('Saryoq KG', 'semi', 'kg'); p.dolta = await P("Do'lta KG", 'semi', 'kg', { forSale: true });
+await tex(p.qatiq1, p.i1000, p.lq, ['produce', 'pour', 'incubator', 'cold', 'cap', 'finished', 'returns', 'reprocess_ok', 'reprocess_bad'], { produce: { recipeId: r.q.id }, ...re });
+r.sd = await rec("Saryoq va Do'lta", null, [{ productId: p.cream, qty: 20 }], { kind: 'split', stageId: S.prep, outputs: [{ productId: p.saryoq, costMode: 'fixed', costValue: 82000, outMin: 7, outMax: 11 }, { productId: p.dolta, costMode: 'rest', outMin: 8, outMax: 12 }] });
+{ const q = `/api/erp/prod/map/${p.qaymoq}`; await put(b(), q, { packId: p.i200, labelId: p.lc, batchFrom: 'stock', stages: ['pack', 'finished', 'returns', 'reprocess_bad'].map((c) => ({ stageId: S[c], ...(c === 'pack' ? { fillId: p.cream, wageTypeId: wage.pack } : {}), ...(re[c] ?? {}) })) }); }
+await put(b(), '/api/erp/prod/unit-limits', { items: [{ productId: p.qatiq, min: 390, max: 420 }, { productId: p.qatiq1, min: 980, max: 1040 }, { productId: p.kefir, min: 980, max: 1040 }, { productId: p.smetana, min: 195, max: 212 }, { productId: p.tvorog, min: 490, max: 520 }, { productId: p.qaymoq, min: 195, max: 212 }] });
 
 // ---------------------------------------------------------------- opening stock, money, suppliers
 const open = (wh, lines) => post(b(), '/api/erp/docs', { type: 'opening', to: { warehouseId: wh }, lines: lines.map(([productId, qty, unitCost]) => ({ productId, qty, unitCost })) });
 await open(w.milk, [[milk, 260, 5400]]);
 await open(w.raw, [[p.cream, 40, 42000], [p.yog, 600, 45], [p.kef, 600, 50], [p.tz, 500, 60], [skim, 40, 2200]]);
 await open(w.pack, [[p.i400, 1500, 780], [p.b1, 900, 1150], [p.i200, 2000, 520], [p.pk, 500, 350], [p.lq, 2500, 60], [p.lk, 2000, 70], [p.ls, 2000, 50], [p.lt, 1500, 55], [p.lc, 1500, 50]]);
+await open(w.pack, [[p.i1000, 400, 1500]]);
 await open(S.finished, [[p.qatiq, 260, 3500], [p.kefir, 150, 7100], [p.smetana, 160, 7000], [p.tvorog, 70, 14800], [p.qaymoq, 90, 9300]]);
 await put(b(), '/api/erp/prod/batches/mode', { on: true });
 await put(b(), '/api/erp/common', { viewers: [u.omborchi] });
@@ -107,7 +114,7 @@ export const A = [u.agent1, u.agent2, u.agent3]; export const SA = '/api/erp/sal
 export const goods = [p.qatiq, p.kefir, p.smetana, p.tvorog, p.qaymoq];
 const P1 = { [p.qatiq]: 5000, [p.kefir]: 9500, [p.smetana]: 9000, [p.tvorog]: 17500, [p.qaymoq]: 11500 }; export const P2 = { [p.qatiq]: 6000, [p.kefir]: 11000, [p.smetana]: 10500, [p.tvorog]: 20000, [p.qaymoq]: 13500 };
 for (const a of A) await put(b(), `${SA}/agents/${a}/prices`, { items: goods.map((g) => ({ productId: g, price1: P1[g], onSale1: true, min: P1[g], max: Math.round(P2[g] * 1.15), price2: P2[g], onSale2: true })) });
-export const retail = { [p.qatiq]: 6500, [p.kefir]: 12000, [p.smetana]: 11500, [p.tvorog]: 22000, [p.qaymoq]: 14500, [p.tkg]: 40000, [p.cream]: 55000, [p.qq]: 14000 };
+export const retail = { [p.qatiq]: 6500, [p.kefir]: 12000, [p.smetana]: 11500, [p.tvorog]: 22000, [p.qaymoq]: 14500, [p.qatiq1]: 14000, [p.tkg]: 40000, [p.cream]: 55000, [p.qq]: 14000 };
 const key = { target: 'default', targets: [], name: 'Chakana narx' };
 const pt = (await get(b(), `${SA}/price-types`)).list.find((x) => x.name === key.name) ?? await post(b(), `${SA}/price-types`, key);
 await put(b(), `${SA}/price-types/${pt.id}`, { ...key, items: Object.entries(retail).map(([id, price]) => ({ productId: Number(id), price, onSale: true })) });

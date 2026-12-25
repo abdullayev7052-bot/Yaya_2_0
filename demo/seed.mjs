@@ -65,7 +65,7 @@ for (let d = -DAYS; d < 0; d++) {
   const c = await collect(d, rnd(0, 10));
   await sellDay(d);
   at(d, '08:00'); await cook(r.q, 94, 91 + rnd(0, 2)); at(d, '08:40'); await cook(r.k, 115, 112 + rnd(0, 2)); at(d, '09:20'); await cook(r.s, 32, 31); at(d, '09:50'); await cook(r.t, 140, 26 + rnd(0, 2));
-  const made = []; const U = { [p.qatiq]: 216 + rnd(0, 6), [p.kefir]: 110 + rnd(0, 4), [p.smetana]: 148, [p.tvorog]: 46 + rnd(0, 6), [p.qaymoq]: 70 + rnd(0, 6) };
+  const made = []; const U = { [p.qatiq]: 216 + rnd(0, 6), [p.kefir]: 106 + rnd(0, 4), [p.smetana]: 148, [p.tvorog]: 45 + rnd(0, 6), [p.qaymoq]: 70 + rnd(0, 6) };
   at(d, '10:30'); made.push([await fill(p.qatiq, U[p.qatiq], { workers: [u.quyuvchi, u.quyuvchi2] }), ['incubator', 'cold', 'cap']]); at(d, '11:20'); made.push([await fill(p.kefir, U[p.kefir]), ['cold']]); at(d, '11:50'); made.push([await fill(p.smetana, U[p.smetana], { who: 'quyuvchi2' }), ['cold', 'cap']]);
   at(d, '12:00');
   for (const m of db.prepare("SELECT id FROM prod_batches WHERE status = 'open' AND kind = 'made'").all()) { const bd = await get(T.omborchi, `${B}/${m.id}`); await soft(post(T.omborchi, `${B}/${m.id}/accept`, { qty: bd.steps[0].qty })); }

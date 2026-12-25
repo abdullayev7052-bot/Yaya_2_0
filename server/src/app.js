@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
 import fastifyJwt from '@fastify/jwt';
 import fastifyStatic from '@fastify/static';
+import { createHmac } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,8 +80,10 @@ export function buildApp({ db, jwtSecret, logger = false, rateLimit = true, repe
       reply.header('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob: https://*.tile.openstreetmap.org; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://nominatim.openstreetmap.org; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'");
     }
     if (req.url.startsWith('/demo')) {
-      // no 'self' in connect-src: the browser itself keeps the sample away from the live API
-      reply.header('Content-Security-Policy', "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src data:; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'");
+      // connect-src names only the lessons' files and keys: the browser itself keeps the sample away from the live API
+      const host = /^[\w.-]+(:\d+)?$/.test(req.host ?? '') ? `${req.protocol === 'https' ? 'https' : 'http'}://${req.host}/demo/` : null;
+      const lessons = host ? ` ${host}v/ ${host}kalit/` : '';
+      reply.header('Content-Security-Policy', `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src 'self' data:; connect-src data:${lessons}; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`);
     }
     if (req.url.startsWith('/api/') && !req.url.startsWith('/api/public/logo') && !req.url.startsWith('/api/public/img/')) reply.header('Cache-Control', 'no-store');
   });
@@ -118,9 +121,21 @@ export function buildApp({ db, jwtSecret, logger = false, rateLimit = true, repe
       } });
   }
   if (existsSync(join(DEMO_DIR, 'index.html'))) {
+    // Video lessons: the files are encrypted (demo/page/v), their keys are given only here and only
+    // to the page itself, so a copy kept on a device does not open without the internet.
+    const keys = createRateLimiter({ max: 240, windowMs: 60_000 });
+    app.post('/demo/kalit/:id', async (req, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const site = req.headers['sec-fetch-site'];
+      if (req.headers['x-dars'] !== '1' || (site && site !== 'same-origin') || !/^[a-z0-9]{2,20}$/.test(req.params.id)) return reply.code(403).send({ error: 'Ruxsat yo\'q' });
+      if (!keys.allow(req.ip)) return reply.code(429).send({ error: 'Bir daqiqadan keyin urinib ko\'ring.' });
+      const secret = process.env.VIDEO_KEY;
+      if (!secret) return reply.code(503).send({ error: 'Darslar hali sozlanmagan' });
+      return reply.type('application/octet-stream').send(createHmac('sha256', secret).update(`dars:${req.params.id}`).digest());
+    });
     app.get('/demo', (_req, reply) => reply.redirect('/demo/'));
     app.register(fastifyStatic, { root: DEMO_DIR, prefix: '/demo/', decorateReply: false, cacheControl: false,
-      setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') });
+      setHeaders: (res, path) => res.setHeader('Cache-Control', /-[0-9a-f]{10}\.bin$/.test(path) ? 'no-store' : 'no-cache') });
   }
   app.get('/', (_req, reply) => reply.redirect('/admin/'));
   return app;

@@ -1,3 +1,5 @@
+import { D, seen, mmss, prefetch, show, hide } from './pleyer.js';
+
 const $ = (i) => document.getElementById(i);
 const P = {
   omborchi: ['Aziz', 'Omborchi'], sotuvchi: ['Nilufar', 'Sotuvchi'], buxgalter: ['Sevara', 'Buxgalter'], rahbar: ['Barcha ruxsatlar bilan', 'Rahbar'],
@@ -45,12 +47,21 @@ const JOBS = [
     ['buxgalter', "«Moliya»: kassalardagi pul, kirim va chiqim. «Balanslar»: kim bizga, biz kimga qarzmiz."],
     ['rahbar', "«Dashboard»: kun bo'yicha ishlab chiqarish, ombor, savdo va foyda bitta joyda. Yuqoridagi ‹ belgisi bilan kechagi kunni oching."]] },
 ];
+// Har xodimning o'z darslari. Yig'uvchi va agentlar telefonda ishlaydi: ularniki keyin qo'shiladi.
+const OMB = ['omb8', 'omb1', 'omb2', 'omb3', 'omb4', 'omb9', 'omb5', 'omb7', 'omb6'];
+const LES = {
+  omborchi: [...OMB, 'kirish'], sotuvchi: ['sot1', 'sot2'], buxgalter: ['kas1', 'kas2', 'omb9'],
+  rahbar: ['rah1', 'kas1', 'kas2', ...OMB, 'tex1', 'tex2', 'tex3', 'quy1', 'quy2', 'quy3', 'quy4', 'quy5', 'bos1', 'bos2', 'qay1', 'sot1', 'sot2', 'kirish'],
+  texnolog: ['tex1', 'tex2', 'tex3', 'kirish'], quyuvchi: ['kirish', 'quy1', 'quy2', 'quy3', 'quy5'], qadoqlovchi: ['kirish', 'quy4', 'quy2', 'quy5'],
+  issiqxona: ['kirish', 'bos1', 'bos2', 'quy5'], qopqoq: ['kirish', 'bos1', 'bos2', 'quy5'], qayta: ['kirish', 'qay1'],
+};
+const lessons = (k) => (LES[k] ?? []).filter((id) => D[id]);
 const isAgent = (k) => k.startsWith('agent');
 const ini = (n) => n.slice(0, 1);
-$('people').innerHTML = GROUPS.map(([t, l], i) => `${i ? `<h3>${t}</h3>` : `<h2>Xodimlar</h2><h3>${t}</h3>`}<div class="people">${l.map((k) => `<button data-k="${k}"><i>${ini(k === 'rahbar' ? 'R' : P[k][0])}</i><span><strong>${P[k][1]}</strong><span>${P[k][0]}</span></span></button>`).join('')}</div>`).join('');
+$('people').innerHTML = GROUPS.map(([t, l], i) => `${i ? `<h3>${t}</h3>` : `<h2>Xodimlar</h2><h3>${t}</h3>`}<div class="people">${l.map((k) => `<button data-k="${k}"><i>${ini(k === 'rahbar' ? 'R' : P[k][0])}</i><span><strong>${P[k][1]}</strong><span>${P[k][0]}${lessons(k).length ? `, ${lessons(k).length} ta dars` : ''}</span></span></button>`).join('')}</div>`).join('');
 $('jobs').innerHTML = JOBS.map((j, i) => `<button data-j="${i}"><strong>${j.t}</strong><span>${j.s}</span></button>`).join('');
 
-let api = null; let seed = null; let frame = null; let cur = null; let guide = null;
+let api = null; let seed = null; let frame = null; let cur = null; let guide = null; let role = null;
 const say = (t, v) => { $('lText').textContent = t; if (v != null) $('lBar').value = v; };
 async function boot(fresh) {
   $('load').hidden = false;
@@ -63,15 +74,27 @@ async function boot(fresh) {
   } catch (e) { console.error(e); say("Namuna ochilmadi. Sahifani yangilang yoki boshqa brauzerda (Chrome, Edge) ochib ko'ring."); $('lBar').hidden = true; }
 }
 const close = () => { frame?.remove(); frame = null; cur = null; };
-function home() { close(); guide = null; paint(); }
+function home() { close(); hide(); guide = null; role = null; paint(); }
+/** Xodimning bo'limi: darslari va ilovaning o'zi. */
+function section(k) {
+  close(); hide(); guide = null; role = k; const l = lessons(k); const s = seen(); const left = l.filter((id) => !s[id]);
+  $('les').innerHTML = `<div class="role"><div class="rh"><h1>${P[k][1]}: video darslar</h1><button class="btn" data-app>Ilovada ishlab ko'rish</button></div><div class="ls">${l.map((id) => `<button data-v="${id}"><span class="im"><img src="v/${id}.jpg" alt="" loading="lazy"><span>${mmss(D[id].d)}</span></span><strong>${D[id].t}</strong><em>${s[id] ? "✓ Ko'rilgan" : id === left[0] && left.length < l.length ? 'Davom eting' : 'Yangi'}</em></button>`).join('')}</div></div>`;
+  $('les').scrollTop = 0; paint(); prefetch(l);
+}
+function lesson(id) {
+  const l = lessons(role); const next = l[l.indexOf(id) + 1] ?? null;
+  $('les').innerHTML = `<div class="vw"><div class="vh"><button class="btn alt" data-back>← Darslar</button><h1>${D[id].t}</h1></div><div id="pl"></div></div>`; $('les').scrollTop = 0;
+  show($('pl'), id, { next, onNext: lesson, onTry: () => open(role) });
+}
+$('les').onclick = (e) => { const v = e.target.closest('[data-v]'); if (v) lesson(v.dataset.v); if (e.target.closest('[data-app]')) open(role); if (e.target.closest('[data-back]')) section(role); };
 function paint() {
-  const on = !!cur; $('home').hidden = on; $('stage').style.display = on ? (isAgent(cur) ? 'flex' : 'block') : 'none'; $('stage').className = on && isAgent(cur) ? 'phone' : '';
-  $('bHome').hidden = !on; $('who').textContent = on ? cur === 'rahbar' ? 'Rahbar' : `${P[cur][0]}, ${P[cur][1].toLowerCase()}` : 'Namuna korxona'; if (on) $('pName').textContent = `${P[cur][0]}ning telefoni`;
+  const on = !!cur; $('home').hidden = on || !!role; $('les').hidden = on || !role; $('bLes').hidden = !on || !lessons(cur).length; $('stage').style.display = on ? (isAgent(cur) ? 'flex' : 'block') : 'none'; $('stage').className = on && isAgent(cur) ? 'phone' : '';
+  $('bHome').hidden = !on && !role; $('who').textContent = !on && role ? P[role][1] : on ? cur === 'rahbar' ? 'Rahbar' : `${P[cur][0]}, ${P[cur][1].toLowerCase()}` : 'Namuna korxona'; if (on) $('pName').textContent = `${P[cur][0]}ning telefoni`;
   $('guide').hidden = !guide; if (guide) { const j = JOBS[guide.j]; const s = j.steps[guide.i]; $('gTop').textContent = `${j.t}: ${guide.i + 1}-qadam, jami ${j.steps.length}. ${P[s[0]][1].split(',')[0]}${s[0] === 'rahbar' ? '' : ` (${P[s[0]][0]})`}`; $('gText').textContent = s[1]; $('gPrev').disabled = !guide.i; $('gNext').textContent = guide.i === j.steps.length - 1 ? 'Tugatish' : 'Keyingi'; }
 }
 function open(k, again) {
   if (cur === k && frame && !again) { paint(); return; }
-  close(); cur = k; frame = document.createElement('iframe'); frame.title = `${P[k][1]} ilovasi`; frame.src = isAgent(k) ? 'agent.html' : 'app.html'; $('stage').append(frame); paint();
+  close(); hide(); cur = k; if (lessons(k).length) role = k; frame = document.createElement('iframe'); frame.title = `${P[k][1]} ilovasi`; frame.src = isAgent(k) ? 'agent.html' : 'app.html'; $('stage').append(frame); paint();
 }
 const step = (j, i) => { if (i >= JOBS[j].steps.length) { home(); return; } guide = { j, i }; open(JOBS[j].steps[i][0]); };
 addEventListener('message', async (e) => {
@@ -81,7 +104,8 @@ addEventListener('message', async (e) => {
   if (m.t === 'out') home();
   if (m.t === 'err') (window.__frameErrors ??= []).push(m.text);
 });
-$('people').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { guide = null; open(b.dataset.k); } };
+$('people').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { guide = null; if (lessons(b.dataset.k).length) section(b.dataset.k); else open(b.dataset.k); } };
+$('bLes').onclick = () => section(cur);
 $('jobs').onclick = (e) => { const b = e.target.closest('[data-j]'); if (b) step(Number(b.dataset.j), 0); };
 $('bHome').onclick = home; $('gPrev').onclick = () => step(guide.j, guide.i - 1); $('gNext').onclick = () => step(guide.j, guide.i + 1); $('gEnd').onclick = () => { guide = null; paint(); };
 $('bReset').onclick = () => $('ask').showModal(); $('aNo').onclick = () => $('ask').close();

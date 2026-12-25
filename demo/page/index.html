@@ -23,7 +23,7 @@ header button:hover{background:#ffffff38}
 .guide button{min-height:44px;padding:0 16px;border-radius:10px;background:#1d1a0518;font-weight:600;white-space:nowrap}
 .guide .next{background:#1d1a05;color:#fff}.guide button:disabled{opacity:.35;cursor:default}
 main{flex:1;min-height:0;position:relative}
-#home{height:100%;overflow:auto}
+#home,#les{height:100%;overflow:auto}
 .in{max-width:1240px;margin:0 auto;padding:28px 20px 48px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:40px}
 h1{font-size:34px;line-height:1.1;margin:0 0 6px;grid-column:1/-1}
 .lead{grid-column:1/-1;margin:-26px 0 -8px;color:var(--soft);max-width:70ch}
@@ -45,6 +45,36 @@ h2{font-size:20px;margin:0 0 12px}h3{font-size:15px;margin:20px 0 8px;color:var(
 #load progress{width:min(320px,80vw);accent-color:var(--act);margin:0 auto}
 dialog{border:0;border-radius:18px;padding:24px;max-width:440px;background:var(--bg);color:var(--ink)}dialog::backdrop{background:#100e3c88}
 dialog div{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}dialog button{min-height:46px;padding:0 20px;border-radius:12px;border:1px solid var(--line);font-weight:600}dialog .go{background:var(--blue);color:#fff}
+.role{max-width:1240px;margin:0 auto;padding:24px 20px 56px}
+.rh{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;margin-bottom:20px}.rh h1{flex:1 1 300px;margin:0;grid-column:auto}
+.btn{min-height:48px;padding:0 22px;border-radius:12px;background:var(--blue);color:#fff;font-weight:600}.btn.alt{background:var(--tint);color:var(--ink)}
+.ls{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:18px}
+.ls button{padding:0;border-radius:14px;background:var(--tint);overflow:hidden;display:flex;flex-direction:column}
+.ls button:hover{box-shadow:0 0 0 2px var(--act)}
+.ls .im{position:relative;aspect-ratio:16/9;display:block;background:#e4e3f8}.ls img{width:100%;height:100%;display:block;object-fit:cover}
+.ls .im span{position:absolute;right:8px;bottom:8px;background:#15163ae0;color:#fff;font-size:13px;padding:1px 8px;border-radius:7px;font-variant-numeric:tabular-nums}
+.ls strong{padding:11px 14px 0;line-height:1.3}.ls em{font-style:normal;color:var(--soft);font-size:14px;padding:2px 14px 13px}
+.vw{max-width:min(1240px,calc((100vh - 170px)*16/9));margin:0 auto;padding:12px 16px 40px}
+.vh{display:flex;align-items:center;gap:14px;margin-bottom:10px}.vh h1{font-size:22px;margin:0;flex:1}.vw .btn{min-height:42px;padding:0 16px}
+.pl{position:relative;aspect-ratio:16/9;background:#15163a;border-radius:14px;overflow:hidden;color:#fff;outline:none;user-select:none;-webkit-user-select:none;container-type:inline-size}
+.pl:fullscreen{border-radius:0;aspect-ratio:auto;width:100%;height:100%}
+.pl video{width:100%;height:100%;display:block}.pl svg{width:24px;height:24px;fill:currentColor;display:block}
+.pl .big{position:absolute;inset:0;margin:auto;width:92px;height:92px;border-radius:50%;background:var(--blue);display:grid;place-items:center}.pl .big svg{width:46px;height:46px}
+.pl .wait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#15163ae6;padding:12px 20px;border-radius:12px;text-align:center}
+.pl .wait button{display:block;margin:10px auto 0;min-height:42px;padding:0 16px;border-radius:10px;background:#fff;color:#15163a;font-weight:600}
+.bar{position:absolute;inset:auto 0 0;display:flex;align-items:center;gap:6px;padding:26px 12px 8px;background:linear-gradient(#15163a00,#15163ae0);opacity:0;transition:opacity .2s}
+.pl.on .bar,.bar:focus-within{opacity:1}.pl:not(.on){cursor:none}
+.bar button{min-width:44px;min-height:44px;border-radius:10px;display:grid;place-items:center;font-weight:600;white-space:nowrap;padding:0 8px}.bar button:hover{background:#ffffff2b}
+.tm{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:15px;padding:0 6px}
+.tl{position:relative;flex:1;height:44px}.tl::before,.bf,.fl{content:"";position:absolute;left:0;top:19px;height:6px;border-radius:3px;width:100%;background:#ffffff40}.bf{width:0}.fl{width:0;background:#ffd166}
+.tl i{position:absolute;top:16px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#fff;border:3px solid #ff8a1f}
+.tl input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.tl:focus-within{outline:2px solid #ffb703;border-radius:8px}
+.qz{position:absolute;inset:0;background:#15163ae6;display:grid;place-items:center;padding:16px;overflow:auto;cursor:default}
+.qz>div{background:#fff;color:#15163a;border-radius:18px;padding:24px 28px;width:min(640px,100%)}.qz small{color:#5a5c7c}.qz h3{color:#15163a;font-size:22px;line-height:1.25;margin:2px 0 16px}
+.ans{display:grid;gap:10px}.qz button{min-height:50px;padding:10px 18px;border-radius:12px;background:#ecebfb;font-weight:600}.qz button:hover:not(:disabled){background:#dcdaf8}
+.qz .ok,.qz .ok:hover{background:#0b8f5a!important;color:#fff}.qz .no{background:#fbe3e1;color:#a3221b;text-decoration:line-through}.qz .go{background:#1b10a3!important;color:#fff}
+.why{margin:14px 0 0;min-height:24px}.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+@container (max-width:560px){.qz>div{padding:14px 16px}.qz h3{font-size:17px;margin-bottom:10px}.qz button{min-height:44px}.bar [data-a=b10],.bar [data-a=sp]{display:none}}
 [hidden]{display:none!important}
 @media(max-width:900px){.in{grid-template-columns:minmax(0,1fr);gap:28px;padding-top:20px}.lead{margin:-18px 0 0}h1{font-size:28px}#stage.phone aside{display:none}#stage.phone{padding:0}#stage.phone iframe{max-height:none;border-radius:0;box-shadow:none;width:100%}}
 @media(max-width:600px){header b{display:none}header .who{padding:0}.guide{flex-wrap:wrap;gap:8px}.guide p{flex-basis:100%}}
@@ -52,15 +82,16 @@ dialog div{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}dialog
 </head>
 <body>
 <header><b>Yaya 2.0</b><span class="who" id="who">Namuna korxona</span>
-<button id="bHome" hidden>Xodimni almashtirish</button><button id="bReset">Boshidan boshlash</button></header>
+<button id="bLes" hidden>Video darslar</button><button id="bHome" hidden>Xodimni almashtirish</button><button id="bReset">Boshidan boshlash</button></header>
 <div class="guide" id="guide" hidden><p><small id="gTop"></small><span id="gText"></span></p><button id="gPrev">Oldingi</button><button id="gNext" class="next">Keyingi</button><button id="gEnd">Yopish</button></div>
 <main>
 <div id="home"><div class="in">
-<h1>Kim bo'lib ishlab ko'ramiz?</h1>
-<p class="lead">Bu ilovaning o'zi, faqat ichidagi korxona, do'kon va odamlar namuna. Bemalol bosing, yozing, o'chiring: haqiqiy ma'lumotlarga tegmaydi.</p>
+<h1>Siz kimsiz?</h1>
+<p class="lead">O'z ishingizni tanlang: avval video darsni ko'rasiz, keyin xuddi shuni ilovada o'zingiz qilib ko'rasiz. Korxona, do'kon va odamlar namuna, bemalol bosavering: haqiqiy ma'lumotlarga tegmaydi.</p>
 <section id="people"></section>
 <section><h2>Jarayonlarni ketma-ket ko'rish</h2><div class="jobs" id="jobs"></div></section>
 </div></div>
+<div id="les" hidden></div>
 <div id="stage"><aside><h2 id="pName"></h2><p>Agent bu ilovani telefonida ochadi. Qolgan xodimlar monoblok yoki kompyuterda ishlaydi.</p></aside></div>
 <div id="load"><strong id="lText">Namuna korxona tayyorlanmoqda</strong><progress id="lBar" max="4" value="0"></progress></div>
 </main>
