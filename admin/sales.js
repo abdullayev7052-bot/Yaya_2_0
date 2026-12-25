@@ -1611,6 +1611,40 @@ const EV_ST = { sent: ['Qabul kutilmoqda', 'pending'], accepted: ['Qabul qilindi
 const evBadge = (st) => `<span class="badge ${EV_ST[st]?.[1] ?? ''}">${EV_ST[st]?.[0] ?? esc(st ?? '')}</span>`;
 const STATUS = { new: 'Yangi', expired: "Muddati o'tgan" };
 
+// Agent → "To'lov va xarajatlarni tasdiqlash": the agents' cash hand-overs, expenses and card / bank
+// payments that wait for a decision, of every day and agent in one place.
+views['agent-approve'] = async (v) => {
+  const [money, nc] = await Promise.all([
+    salesApi('GET', '/agent-work?what=money&days=1').then((r) => r.rows.filter((x) => x.status === 'sent').sort((a, b) => a.created_at.localeCompare(b.created_at))),
+    can('sales.manage') ? salesApi('GET', '/noncash?status=sent') : []]); // card / bank: the leader only
+  const path = (x) => `${x.kind === 'cash' ? 'handovers' : 'expenses'}/${x.id}`;
+  const card = (title, list, hint, head, row) => `<div class="card"><h2>${title} <span class="${list.length ? 'warn' : 'muted'}">(${list.length})</span></h2><p class="muted">${hint}</p>
+    ${list.length ? `<div class="table-wrap"><table><thead><tr><th>Vaqt</th><th>Agent</th>${head}<th>Izoh</th><th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : `<p class="muted">Tasdiq kutayotgani yo'q.</p>`}</div>`;
+  const btns = (p, ok) => `<td class="row"><button class="small" data-yes="${p}">${ok}</button><button class="ghost small" data-no="${p}">Rad etish</button></td>`;
+  const row = (x, mid, p, ok) => `<tr><td>${fmtDate(x.created_at ?? x.at)}</td><td>${esc(x.agent ?? '')}</td>${mid}<td class="muted">${esc(x.note ?? '')}</td>${btns(p, ok)}</tr>`;
+  const sum = (n) => `<td class="num">${n ? `<b>${fmtMoney(n)}</b>` : ''}</td>`;
+  v.innerHTML = card('Naqd pul (kassa topshirish)', money.filter((x) => x.kind === 'cash'), 'Pulni sanab olgach qabul qiling: asosiy kassaga tushadi va agent qarzi kamayadi.', '<th class="num">Summa</th>',
+    (x) => row(x, sum(x.amount), path(x), 'Qabul qilish'))
+    + (can('sales.manage') ? card("Karta va bank to'lovlari", nc, "Pul hisobga tushganini tekshirib qabul qiling: do'kon va agent qarzidan ayiriladi, asosiy kassaga tushadi. Rad etilsa do'kon qarzi o'zgarmaydi.", `<th>Do'kon</th><th class="num">Karta</th><th class="num">Bank</th>`,
+      (x) => row(x, `<td>${esc(x.shop ?? '')}</td>${sum(x.card)}${sum(x.bank)}`, `noncash/${x.id}`, 'Qabul qilish')) : '')
+    + card('Xarajatlar', money.filter((x) => x.kind === 'expense'), 'Tasdiqlansa agent kassasidan chiqadi, agent qarzi kamayadi va kompaniya xarajatiga yoziladi.', '<th>Turi</th><th class="num">Summa</th>',
+      (x) => row(x, `<td>${esc(x.type ?? '')}</td>${sum(x.amount)}`, path(x), 'Tasdiqlash'));
+  const what = (p) => {
+    const m = money.find((x) => path(x) === p);
+    if (m) return `${m.agent}: ${m.kind === 'cash' ? 'naqd' : `xarajat (${m.type})`} ${fmtMoney(m.amount)} so'm`;
+    const n = nc.find((x) => `noncash/${x.id}` === p);
+    return `${n.agent}, ${n.shop}: ${fmtMoney((n.card || 0) + (n.bank || 0))} so'm (karta / bank)`;
+  };
+  $$('[data-yes]', v).forEach((b) => { b.onclick = act(async () => {
+    if (!confirm(`${what(b.dataset.yes)}\n\nTasdiqlaysizmi?`)) return;
+    await salesApi('POST', `/${b.dataset.yes}/accept`, {}); flash('Tasdiqlandi'); route();
+  }); });
+  $$('[data-no]', v).forEach((b) => { b.onclick = act(async () => {
+    const reason = prompt(`${what(b.dataset.no)}\n\nRad etish sababi (agent ko'radi):`); if (!reason?.trim()) return;
+    await salesApi('POST', `/${b.dataset.no}/reject`, { reason }); flash('Rad etildi'); route();
+  }); });
+};
+
 views.closing = async (v) => {
   const q = hashParams();
   const day = q.get('day') || todayLocal();
@@ -1897,6 +1931,7 @@ PAGES.push(
   ['agents', 'Agentlar', SALES_VIEW, 'agent'], ['shops', "Do'konlar", SALES_VIEW, 'agent'], ['orders', 'Buyurtmalar', SALES_VIEW, 'agent'],
   ['order-confirm', 'Buyurtmalarni tasdiqlash', ['sales.load', 'sales.manage'], 'agent'],
   ['loading', 'Agentga sotuv', [...SALES_VIEW, 'sales.load'], 'agent'], ['closing', "Agentdan qaytarish va to'lov", [...SALES_VIEW, 'sales.load', 'sales.cash'], 'agent'],
+  ['agent-approve', "To'lov va xarajatlarni tasdiqlash", ['sales.cash', 'sales.manage'], 'agent'],
   ['crates', 'Savatlar', [...SALES_VIEW, 'sales.load'], 'agent'], ['agent-inv', 'Inventar', SALES_VIEW, 'agent'],
   ['agent-stock', 'Ombor va kassa', SALES_VIEW, 'agent'], ['agent-prices', 'Narxlar (1-narx, 2-narx)', SALES_VIEW, 'agent'], ['agent-expense-types', 'Xarajat turlari', SALES_VIEW, 'agent'], ['agent-perms', 'Agent ruxsatlari', SALES_VIEW, 'agent'], ['agent-push', 'Push xabarlar', SALES_VIEW, 'agent'], ['agent-updates', 'Ilova yangilanishlari', SALES_VIEW, 'agent'],
   ['agent-history', 'Amallar tarixi', SALES_VIEW, 'agent'], ['unvisited', "Borilmagan do'konlar", [...SALES_VIEW, 'reports.view'], 'agent'],

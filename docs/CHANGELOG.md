@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Panel: agent to'lovi va xarajatlarini tasdiqlash sahifasi, 2026-12-25
+- Agent → "To'lov va xarajatlarni tasdiqlash": hamma agentlarning kutayotgan naqd topshirishi, karta / bank to'lovlari va xarajatlari bitta sahifada; qabul qilish yoki sababi bilan rad etish. 6.3 yoki 6.5 ruxsati bilan (karta / bank faqat 6.5).
+
 ## Takror yozuvdan himoya: ikki marta bosish va bir to'lovni qayta kiritish, 2026-12-23
 - Sabab (jonli loglar): Shukurjon (TR-120 / TR-121) va Farrux (TR-74 / TR-75, TR-100 / TR-101) to'lovlari tizimda o'zi takrorlanmagan — har biri monoblokda (Ahad aka) forma qaytadan ochilib, 1–6 daqiqa keyin alohida saqlangan, server har birini bir marta, millisekundlarda qabul qilgan.
 - Bir xil kontragentga (kontragentsiz turda — o'sha turga) bir xil yo'nalishda bir xil summa 10 daqiqa ichida qayta yozilsa: "Bu to'lov N daqiqa oldin yozilgan: TR-… — kim, summa (kim yozgan). Ikkinchi marta yozilsinmi?" — "Yo'q"da yozilmaydi, "Ha"da yoziladi. Bekor qilingan / rad etilgani hisobga olinmaydi. Admin panel va Yaya 2.0 ilovasi (monoblok ham).
