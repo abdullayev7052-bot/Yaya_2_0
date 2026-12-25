@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Desktop ilova 1.0.2, 2026-12-25
+- Windows ilovasi qayta yig'ildi. Oynalardagi o'zgarishlar serverdan keladi, ilovaning o'zida yangi narsa yo'q.
+
 ## Multi quyish va ochiq partiya manfiyga tushmasligi, 2026-12-25
 - Multi quyish (Quyish va Qadoqlash): mahsulot 1,5 soniya bosib turilsa belgilanadi, shu quymadan chiqadigan boshqalari ham tanlanadi, "→" bilan bitta oynada soni va umumiy kg yoziladi. Tizim kg ni standart vazn va limitlar bo'yicha taqsimlaydi. Yakunlanganda har mahsulot alohida partiya bo'ladi: limiti, rahbar tasdig'i va ish haqi ham alohida. Oddiy quyish o'z holicha qoladi.
 - Oddiy quyishda ham "1 donaga" ustuni (normada yashil, tashqarida qizil) va "Idish va etiketkalar" jadvali. Yuvilgan idish soni yoziladi, qolgani yangi hisoblanadi.
