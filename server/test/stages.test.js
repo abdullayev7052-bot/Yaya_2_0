@@ -87,14 +87,14 @@ const near = (a, b, what, eps = 0.05) => assert.ok(Math.abs(a - b) < eps, `${wha
 test('stages: the stages in order, stages are warehouses, maps decide the previous stage, a new stage can be placed between two', async () => {
   const { app, db, b, S, p, ok } = await plant();
   const stages = (await call(app, 'GET', '/api/erp/prod/stages', b)).body;
-  assert.deepEqual(stages.map((s) => s.code), ['produce', 'pour', 'pack', 'incubator', 'cold', 'cap', 'finished', 'returns', 'reprocess_ok', 'reprocess_bad']);
+  assert.deepEqual(stages.map((s) => s.code), ['produce', 'prep', 'pour', 'pack', 'incubator', 'cold', 'cap', 'finished', 'returns', 'reprocess_ok', 'reprocess_bad']);
   const capRow = (await call(app, 'GET', `/api/erp/prod/tex/${p.qatiq}`, b)).body.stages.find((s) => s.code === 'cap');
   assert.equal(capRow.wage_type_id != null, true, 'capping cost is on the Tex karta');
   assert.ok((await call(app, 'GET', '/api/erp/warehouses', b)).body.filter((w) => w.is_stage).every((w) => w.kind_label === 'Bosqich'));
   // a new 'keep' stage between the incubator and the cold room
   const st = await ok(call(app, 'POST', '/api/erp/prod/stages', b, { name: 'Sovutish tunneli', type: 'keep', after: S.incubator }), 'new stage');
   const order = (await call(app, 'GET', '/api/erp/prod/stages', b)).body.map((s) => s.name);
-  assert.deepEqual(order.slice(3, 6), ['Issiqxona', 'Sovutish tunneli', 'Sovuqxona']);
+  assert.deepEqual(order.slice(4, 7), ['Issiqxona', 'Sovutish tunneli', 'Sovuqxona']);
   // maps: the stage before the cold room is the incubator; with the incubator off, pouring
   const map = (await call(app, 'GET', `/api/erp/prod/map/${p.qatiq}`, b)).body.map((s) => s.code);
   assert.deepEqual(map, ['produce', 'pour', 'incubator', 'cold', 'cap', 'finished', 'returns']);

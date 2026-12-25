@@ -11,7 +11,6 @@ export const TEX_STAGES = new Set(['pour', 'pack']);
 const fail = (msg) => { throw new StockError(msg); };
 
 const stageOf = (db, id) => db.prepare('SELECT * FROM warehouses WHERE id = ? AND is_stage = 1').get(id);
-const produceStage = (db) => db.prepare("SELECT id FROM warehouses WHERE stage_code = 'produce' AND is_stage = 1").get()?.id ?? null;
 
 // Remove (or, when tasks used it, switch off) a hidden recipe that is no longer on any map.
 function dropAuto(db, rid) {
@@ -25,13 +24,14 @@ function dropAuto(db, rid) {
 export function syncTexRecipes(db, productId, { strict = true } = {}) {
   const p = db.prepare('SELECT * FROM products WHERE id = ?').get(productId);
   if (!p) return;
-  const prod = produceStage(db);
-  const quymaId = prod ? db.prepare('SELECT r.product_id FROM product_stages ps JOIN recipes r ON r.id = ps.recipe_id WHERE ps.product_id = ? AND ps.stage_id = ?').get(p.id, prod)?.product_id : null;
+  // its quyma: the recipe on Tayyorlash, else on Ishlab chiqarish
+  const quymaId = db.prepare(`SELECT r.product_id FROM product_stages ps JOIN recipes r ON r.id = ps.recipe_id JOIN warehouses w ON w.id = ps.stage_id
+    WHERE ps.product_id = ? AND w.is_stage = 1 AND w.stage_code IN ('produce', 'prep') ORDER BY w.stage_code = 'prep' DESC LIMIT 1`).get(p.id)?.product_id ?? null;
   const rows = db.prepare(`SELECT ps.stage_id, ps.recipe_id, ps.wage_type_id, ps.fill_id, w.stage_code, w.name AS stage FROM product_stages ps JOIN warehouses w ON w.id = ps.stage_id
     WHERE ps.product_id = ? AND w.stage_code IN ('pour', 'pack')`).all(p.id);
   for (const row of rows) {
     const fill = row.fill_id ?? quymaId;
-    const why = !fill ? `"${row.stage}" uchun nima quyilishini tanlang (yoki Ishlab chiqarish bosqichida quyma tarkibini)`
+    const why = !fill ? `"${row.stage}" uchun nima quyilishini tanlang (yoki Ishlab chiqarish / Tayyorlash bosqichida quyma tarkibini)`
       : !p.netto_g ? `"${p.name}": netto og'irligi yozilmagan (${row.stage} uchun kerak)`
         : !p.pack_id ? `"${row.stage}" uchun idishini tanlang` : null;
     if (why) {

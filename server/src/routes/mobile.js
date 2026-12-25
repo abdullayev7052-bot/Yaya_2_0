@@ -139,7 +139,7 @@ export default async function mobileRoutes(app, { db }) {
     const fq = (n) => String(Math.round(n * 1000) / 1000);
     for (const wid of keptWarehouses(db, req.me.id)) {
       const st = getStage(db, wid);
-      if (!st || !st.active || st.stage_code === 'produce') continue;
+      if (!st || !st.active || ['produce', 'prep'].includes(st.stage_code)) continue;
       const waiting = stageWaiting(db, st);
       if (st.stage_type === 'keep') {
         for (const w of waiting) {
@@ -155,7 +155,7 @@ export default async function mobileRoutes(app, { db }) {
       // change (Quyish, Qadoqlash...): one task per waiting quyma / kg product, with what can be made of it
       const groups = new Map();
       for (const w of waiting) {
-        if (!w.waiting || !(w.waiting.qty > 0.0005)) continue;
+        if (w.stock || !w.waiting || !(w.waiting.qty > 0.0005)) continue; // "Ombordan" is never a task by itself
         const k = `${w.waiting.product_id}:${w.waiting.from}`;
         if (!groups.has(k)) groups.set(k, { head: w.waiting, items: [] });
         groups.get(k).items.push(w.product);

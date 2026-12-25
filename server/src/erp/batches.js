@@ -235,7 +235,8 @@ function madeLots(db, task, actor) {
   }
 }
 setOnMade({
-  done: (db, task, actor) => { if (batchesOn(db) && getStage(db, task.stage_id)?.stage_code === 'produce' && task.doc_id) madeLots(db, task, actor); },
+  route: (db, productId, stageId) => (batchesOn(db) ? madeRoute(db, productId, stageId) : null),
+  done: (db, task, actor) => { if (batchesOn(db) && ['produce', 'prep'].includes(getStage(db, task.stage_id)?.stage_code) && task.doc_id) madeLots(db, task, actor); },
   cancelled: (db, task, actor, reason) => {
     for (const b of db.prepare("SELECT * FROM prod_batches WHERE kind = 'made' AND status = 'open'").all().filter((x) => madeLine(x).taskId === task.id)) {
       db.prepare("UPDATE prod_batches SET status = 'cancelled', cancel_reason = ? WHERE id = ?").run(String(reason).slice(0, 300), b.id);

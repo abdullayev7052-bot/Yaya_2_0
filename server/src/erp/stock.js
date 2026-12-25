@@ -90,7 +90,7 @@ export const commonStore = (db) => Number(getSetting(db, 'erp_common_store')) ||
 const stageIdOf = (db, code) => db.prepare('SELECT id FROM warehouses WHERE stage_code = ? AND is_stage = 1 AND active = 1').get(code)?.id ?? null;
 export function commonPlaces(db) {
   const s = commonStore(db);
-  return s ? [...new Set([s, stageIdOf(db, 'finished'), milkWarehouse(db), stageIdOf(db, 'produce'), stageIdOf(db, 'returns')].filter(Boolean))] : [];
+  return s ? [...new Set([s, stageIdOf(db, 'finished'), milkWarehouse(db), stageIdOf(db, 'produce'), stageIdOf(db, 'returns'), stageIdOf(db, 'prep')].filter(Boolean))] : [];
 }
 export function homeOf(db, productId, status = 'new') {
   const kind = db.prepare('SELECT kind FROM products WHERE id = ?').get(productId)?.kind;

@@ -8,7 +8,7 @@ import { MyPayments, ShiftDetail, Shifts, Today } from './Office';
 import Dashboard from './Dashboard';
 import { PaymentForm, SupplierCard } from './Supplier';
 import { InventoryForm, Stock, StockForm, canStock } from './Stock';
-import { CloseShift, MoveScreen, NewTask, Production, TaskScreen, ToSaleForm, KeepForm, canProduce } from './Production';
+import { CloseShift, MoveScreen, NewTask, Production, TaskScreen, ToSaleForm, KeepForm, canProduce, loadPrepMine } from './Production';
 import { BatchAccept, BatchStep } from './Batch';
 import { AgentOrder, AgentShop, AgentShops, AgentWriteoff, canAgent } from './Agent';
 import { LoadingDay, LoadingSheet, ReturnSheet, ReturnsDay, canLoad, canReturns } from './Loading';
@@ -303,6 +303,7 @@ export default function Home({ tick, refresh, onLogout }) {
   const [, setReady] = useState(0);
   useEffect(() => { loadOxliqPlaces().then(() => setReady((n) => n + 1)); }, []);
   useEffect(() => { loadReprocessStages().then(() => setReady((n) => n + 1)); }, []);
+  useEffect(() => { loadPrepMine().then(() => setReady((n) => n + 1)); }, []);
   useEffect(() => { loadCash().then(() => setReady((n) => n + 1)); }, []);
   // the tabs of Agent stand as this person put them on this device; the first one opens first
   const tabsKey = `agentTabs:${api.me()?.id ?? 0}`;
@@ -392,7 +393,7 @@ export default function Home({ tick, refresh, onLogout }) {
             if (w) setProdView({ screen: 'move', stage: st, item: w });
             return;
           }
-          const items = st.waiting.filter((w) => w.waiting && `${w.waiting.product_id}:${w.waiting.from}` === t.focus);
+          const items = st.waiting.filter((w) => !w.stock && w.waiting && `${w.waiting.product_id}:${w.waiting.from}` === t.focus);
           if (items.length === 1) {
             const w = items[0];
             const pl = (b?.plan?.pour ?? []).find((x) => x.product_id === w.product_id);

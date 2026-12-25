@@ -95,7 +95,7 @@ export function productMap(db, productId) {
 // product or for any product; reprocessing → the recipes that take this product.
 export function texRecipes(db, productId, stage) {
   if (TEX_STAGES.has(stage.stage_code)) return []; // set by the container, label and wage instead
-  if (stage.stage_code === 'produce') {
+  if (stage.stage_code === 'produce' || stage.stage_code === 'prep') {
     return db.prepare("SELECT r.id, r.name, r.product_id, p.name AS product FROM recipes r LEFT JOIN products p ON p.id = r.product_id WHERE r.stage_id = ? AND r.kind = 'cook' AND r.active = 1 ORDER BY r.name").all(stage.id);
   }
   return db.prepare(`SELECT r.id, r.name, r.product_id, p.name AS product FROM recipes r LEFT JOIN products p ON p.id = r.product_id
@@ -146,13 +146,20 @@ export function setProductMap(db, productId, entries) {
       if (st.stage_type !== 'change') throw new StockError(`"${st.name}" — o'zgarmas bosqich, unda tarkib bo'lmaydi`);
       if (!texRecipes(db, productId, st).some((r) => r.id === e.recipeId)) throw new StockError(`"${st.name}" uchun bu tarkibni tanlab bo'lmaydi`);
     }
-    rows.push({ stageId: st.id, recipeId: e.recipeId, wageTypeId: st.stage_code === 'produce' ? null : wtKeep });
+    rows.push({ stageId: st.id, recipeId: e.recipeId, wageTypeId: ['produce', 'prep'].includes(st.stage_code) ? null : wtKeep });
   }
   db.transaction(() => {
     db.prepare('DELETE FROM product_stages WHERE product_id = ?').run(productId);
     for (const r of rows) db.prepare('INSERT INTO product_stages (product_id, stage_id, recipe_id, wage_type_id, fill_id) VALUES (?, ?, ?, ?, ?)').run(productId, r.stageId, r.recipeId, r.wageTypeId ?? null, r.fillId ?? null);
   })();
   return productMap(db, productId);
+}
+// Tex karta "Partiya": Ochiq — its quyma shows to the pourer / packer by itself; Ombordan — they
+// take it from the stock themselves.
+export const BATCH_FROM = { open: 'Ochiq', stock: 'Ombordan' };
+export function setBatchFrom(db, productId, v) {
+  if (!Object.hasOwn(BATCH_FROM, String(v))) throw new StockError("Partiya: Ochiq yoki Ombordan bo'ladi");
+  db.prepare('UPDATE products SET batch_from = ? WHERE id = ?').run(v, productId);
 }
 // The container and label on a finished product's Tex karta.
 export function setProductPack(db, productId, { packId, labelId }) {
@@ -174,7 +181,10 @@ const chain = (db, productId, stageId) => (SIDE.has(getStage(db, stageId)?.stage
 export function prevStage(db, productId, stageId) {
   const map = chain(db, productId, stageId);
   const i = map.findIndex((s) => s.id === Number(stageId));
-  return i > 0 ? map[i - 1].id : null;
+  if (!(i > 0)) return null;
+  // one common stock: the quyma made at Tayyorlash lies with every other quyma, never at that stage
+  if (map[i - 1].code === 'prep' && TEX_STAGES.has(map[i].code) && commonStore(db)) return stageByCode(db, 'produce')?.id ?? map[i - 1].id;
+  return map[i - 1].id;
 }
 export function nextStage(db, productId, stageId) {
   const map = chain(db, productId, stageId);
@@ -198,19 +208,20 @@ export function stageWaiting(db, stage) {
         return { product_id: p.id, product: p.name, unit: p.unit, from, from_name: from ? holderName(db, { warehouseId: from }) : null, qty, paid };
       }).filter((x) => x.from && x.qty > EPS);
   }
-  if (stage.stage_code !== 'produce') {
+  if (stage.stage_code !== 'produce' && stage.stage_code !== 'prep') {
     // One row per finished product whose Tex karta has a recipe here; what waits is
     // the recipe's quyma (or other main input) in the stage before on that product's
     // map. Several products may share one quyma: the worker chooses what to make
     // (later the plan / orders will say).
-    return db.prepare(`SELECT ps.product_id, p.name AS product, p.unit, r.id AS recipe_id, r.name AS recipe, r.kind FROM product_stages ps
+    // stock: "Partiya: Ombordan" on its Tex karta — never shown by itself, only behind "+ Qo'shish"
+    return db.prepare(`SELECT ps.product_id, p.name AS product, p.unit, p.batch_from, r.id AS recipe_id, r.name AS recipe, r.kind FROM product_stages ps
       JOIN products p ON p.id = ps.product_id JOIN recipes r ON r.id = ps.recipe_id WHERE ps.stage_id = ? AND p.active = 1 AND r.active = 1 ORDER BY p.name`).all(stage.id)
-      .map((x) => {
+      .map(({ batch_from: bf, ...x }) => {
         const from = prevStage(db, x.product_id, stage.id);
         const lines = db.prepare('SELECT l.product_id, p.name, p.unit, p.kind FROM recipe_lines l JOIN products p ON p.id = l.product_id WHERE l.recipe_id = ? ORDER BY l.sort, l.id').all(x.recipe_id);
         const main = lines.find((l) => from && productBalance(db, { warehouseId: from }, l.product_id) > EPS) ?? lines.find((l) => l.kind === 'semi') ?? lines[0];
         const qty = from && main ? (cards ? freeAt(db, from, main.product_id) : productBalance(db, { warehouseId: from }, main.product_id)) : 0;
-        return { ...x, waiting: from && main ? { product_id: main.product_id, product: main.name, unit: main.unit, from, from_name: holderName(db, { warehouseId: from }), qty } : null };
+        return { ...x, stock: bf === 'stock', waiting: from && main ? { product_id: main.product_id, product: main.name, unit: main.unit, from, from_name: holderName(db, { warehouseId: from }), qty } : null };
       });
   }
   // the main separation is entered in the technologist's shift, not started as a task

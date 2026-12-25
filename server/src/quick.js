@@ -13,6 +13,8 @@ export const QUICK_MAX = 6;
 const any = (u, ...p) => p.some((x) => u.perms.has(x));
 const cashKeeper = (db, u, action) => any(u, 'finance.cash') || db.prepare('SELECT kind, actions FROM cashbox_keepers WHERE user_id = ?').all(u.id)
   .some((k) => k.kind === 'full' || !action || JSON.parse(k.actions || '[]').includes(action));
+// responsible for Tayyorlash: no other permission is needed for it
+const keepsPrep = (db, u) => !!db.prepare("SELECT 1 FROM warehouse_keepers k JOIN warehouses w ON w.id = k.warehouse_id WHERE k.user_id = ? AND w.stage_code = 'prep' AND w.active = 1").get(u.id);
 const whKeeper = (db, u, action) => any(u, 'stock.manage') || db.prepare('SELECT kind, actions FROM warehouse_keepers WHERE user_id = ?').all(u.id)
   .some((k) => k.kind === 'full' || JSON.parse(k.actions || '[]').includes(action));
 
@@ -36,7 +38,7 @@ export const QUICK_ACTIONS = [
   { key: 'inventory', name: 'Inventarizatsiya', icon: 'clipboard-check-outline', group: 'Ombor', need: (u, db) => any(u, 'stock.inventory') || whKeeper(db, u, 'inventory') },
   { key: 'stock', name: "Ombor (bo'lim)", icon: 'warehouse', group: 'Ombor', need: (u) => any(u, 'stock.transfer', 'stock.writeoff', 'stock.inventory', 'stock.view_all', 'stock.expire') },
   // Ishlab chiqarish
-  { key: 'prod', name: 'Ishlab chiqarish smenasi', icon: 'factory', group: 'Ishlab chiqarish', need: (u) => any(u, 'prod.work', 'prod.pour', 'prod.pack', 'prod.cap', 'prod.reprocess', 'prod.manage', 'stock.transfer') },
+  { key: 'prod', name: 'Ishlab chiqarish smenasi', icon: 'factory', group: 'Ishlab chiqarish', need: (u, db) => any(u, 'prod.work', 'prod.pour', 'prod.pack', 'prod.cap', 'prod.reprocess', 'prod.manage', 'stock.transfer') || keepsPrep(db, u) },
   { key: 'reprocess', name: 'Qayta ishlash', icon: 'autorenew', group: 'Ishlab chiqarish', need: (u) => any(u, 'prod.reprocess', 'prod.manage') },
   // Boshqa
   { key: 'shifts', name: "Sut smenalari", icon: 'water-outline', group: 'Boshqa', need: (u) => any(u, 'shifts.view_all') },

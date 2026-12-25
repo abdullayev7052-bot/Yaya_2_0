@@ -16,7 +16,7 @@ import {
   approvals, approveShift, approveTask, cancelTask, closeShift, correctTask, completeTask, createTask, deleteActiveWork, keepTask, listRecipes, listShifts, milkShifts, myShift, openShift,
   recipeDetail, setShiftCream, shiftToSale, keepToStore, setShiftKeep, toSaleProducts, rejectShiftApproval, rejectTaskApproval, saveRecipe, separateShift, setShiftMilk, shiftDetail, stageJournal, taskDetail, texApply, pourLimit, listUnitLimits, saveUnitLimits,
 } from '../erp/production.js';
-import { getStage, isKeeper, keptWarehouses, prevStage, productMap, saveStage, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
+import { getStage, isKeeper, keptWarehouses, prevStage, productMap, saveStage, setBatchFrom, setProductMap, setProductPack, stageBoard, stageList, texRecipes } from '../erp/stages.js';
 import { acceptBatch, acceptedCards, answerLimit, limitWaiting, batchDetail, batchReady, batchesOn, cancelBatch, correctBatch, fillOf, finishPour, freeQty, listBatches, myCards, myDone, pourBatch, setBatchMode, stepBatch } from '../erp/batches.js';
 import { stripCosts } from './erp.js';
 import { cancelReprocess, finishReprocess, isReprocess, listReprocess, reprocessDetail, reprocessProducts, reprocessStages, startReprocess } from '../erp/reprocess.js';
@@ -110,6 +110,8 @@ export default async function productionRoutes(app, { db }) {
     log(req, 'stage.update', { id, name: req.body?.name });
     return stageList(db, { all: true }).find((s) => s.id === id);
   }));
+  // Is this person responsible for Tayyorlash (it needs no other permission)?
+  app.get('/prep/mine', need(), async (req) => ({ mine: myStages(req).some((id) => { const w = getStage(db, id); return w.stage_code === 'prep' && !!w.active; }) }));
   // My stages with what is in them and what is waiting (managers: all with ?all=1).
   app.get('/board', need(), async (req) => ({
     stages: stageBoard(db, req.me.id, { all: req.query.all === '1' && viewAll(req) }),
@@ -125,7 +127,7 @@ export default async function productionRoutes(app, { db }) {
   app.get('/map/:productId', need(), async (req) => productMap(db, Number(req.params.productId)));
   // The Tex karta editor: every stage, whether it is on, its recipe and the recipes it may use.
   app.get('/tex/:productId', need(), async (req, reply) => {
-    const p = db.prepare('SELECT id, name, kind, pack_id, label_id FROM products WHERE id = ?').get(Number(req.params.productId));
+    const p = db.prepare('SELECT id, name, kind, pack_id, label_id, batch_from FROM products WHERE id = ?').get(Number(req.params.productId));
     if (!p) return reply.code(404).send({ error: 'Topilmadi' });
     const on = new Map(productMap(db, p.id).map((s) => [s.id, s]));
     const list = (kind) => db.prepare('SELECT id, name FROM products WHERE kind = ? AND active = 1 AND has_variants = 0 ORDER BY name').all(kind);
@@ -140,12 +142,13 @@ export default async function productionRoutes(app, { db }) {
     const map = db.transaction(() => {
       if (req.body && ('packId' in req.body || 'labelId' in req.body)) setProductPack(db, Number(req.params.productId), req.body);
       setProductMap(db, Number(req.params.productId), req.body?.stages ?? req.body?.stageIds);
+      if (req.body?.batchFrom !== undefined) setBatchFrom(db, Number(req.params.productId), req.body.batchFrom);
       // Quyish / Qadoqlash: the hidden recipe from the quyma, container, label and wage
       // strict (refuse what is missing) when saved from the Tex karta editor (it sends the container)
       syncTexRecipes(db, Number(req.params.productId), { strict: !!req.body && 'packId' in req.body });
       return productMap(db, Number(req.params.productId));
     })();
-    log(req, 'product.map', { productId: Number(req.params.productId), stages: map.map((s) => s.name) });
+    log(req, 'product.map', { productId: Number(req.params.productId), stages: map.map((s) => s.name), ...(req.body?.batchFrom !== undefined ? { batchFrom: req.body.batchFrom } : {}) });
     return map;
   }));
   // "Oxirgi ishlarim" starts with the counts that can still be corrected

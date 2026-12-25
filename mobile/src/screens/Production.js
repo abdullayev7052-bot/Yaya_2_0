@@ -17,7 +17,10 @@ import { C, fmtQty, s } from '../ui';
 
 const Q = "Internet yo'q — navbatga qo'yildi, internet chiqqanda o'zi yuboriladi (yuqoridagi ⏳ belgisida ko'rinadi)";
 const prod = (method, path, body, opts) => api.erp(method, `/prod${path}`, body, opts);
-export const canProduce = () => api.canAny('prod.work', 'prod.pour', 'prod.pack', 'prod.cap', 'prod.incubator', 'prod.cold', 'prod.reprocess', 'prod.manage', 'stock.transfer');
+// Responsible for "Tayyorlash": the stage's own list says so, no permission is needed (asked once).
+let prepMine = false;
+export async function loadPrepMine() { try { prepMine = !!(await prod('GET', '/prep/mine')).mine; } catch { prepMine = false; } }
+export const canProduce = () => prepMine || api.canAny('prod.work', 'prod.pour', 'prod.pack', 'prod.cap', 'prod.incubator', 'prod.cold', 'prod.reprocess', 'prod.manage', 'stock.transfer');
 const PER_UNIT = new Set(['pour', 'pack', 'cap', 'reprocess']);
 
 const TASK = { open: ['Jarayonda', 'warn'], approval: ['Rahbar tasdig\'ini kutmoqda', 'warn'], done: ['Bajarildi', 'ok'], cancelled: ['Bekor qilingan', 'err'] };
@@ -163,8 +166,8 @@ export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove 
             <Text style={[s.h2, { flex: 1 }]}>{st.name}</Text>
             <Pill text={st.type_label} />
           </View>
-          {st.type === 'change' && st.code === 'produce' ? (
-            // Few details on the technologist's screen: only what was added for today
+          {st.type === 'change' && (st.code === 'produce' || st.code === 'prep') ? (
+            // Few details on the technologist's screen (Tayyorlash is the same): only what was added for today
             // (besides the plan above), and "+ Qo'shish" to pick another quyma by search.
             <>
               {today.list.map((rid) => {
@@ -186,11 +189,12 @@ export function Production({ tick, focus, onAll, onTask, onNew, onClose, onMove 
             // What has nothing waiting (made from a warehouse, a quyma at 0 or below) sits behind "+ Qo'shish".
             (() => {
               const groups = Object.values(st.waiting.reduce((g, w) => {
-                const k = w.waiting ? `${w.waiting.product_id}:${w.waiting.from}` : `x${w.product_id}`;
-                (g[k] ??= { head: w.waiting, items: [] }).items.push(w);
+                // "Partiya: Ombordan" products stand apart: never shown by themselves
+                const k = w.waiting ? `${w.waiting.product_id}:${w.waiting.from}${w.stock ? ':s' : ''}` : `x${w.product_id}`;
+                (g[k] ??= { head: w.waiting, stock: !!w.stock, items: [] }).items.push(w);
                 return g;
-              }, {})).filter((grp) => !focused || (grp.head && `${grp.head.product_id}:${grp.head.from}` === focused.key));
-              const live = (grp) => grp.head && grp.head.qty > 0.0005;
+              }, {})).filter((grp) => !focused || (!grp.stock && grp.head && `${grp.head.product_id}:${grp.head.from}` === focused.key));
+              const live = (grp) => !grp.stock && grp.head && grp.head.qty > 0.0005;
               const shown = focused || more[st.id] ? groups : groups.filter(live);
               const hidden = focused ? 0 : groups.length - groups.filter(live).length;
               return [...shown.map((grp, gi) => (
@@ -325,20 +329,22 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
   const sug = r?.suggest !== 0;
   const planKgS = planHint ? planKg : null;
   const planUnitsS = planHint ? planUnits : null;
-  // Main raw materials (milk, skim milk) lead; the rest follow their total.
-  const mains = r ? r.lines.filter((l) => l.product_kind === 'main_raw') : [];
+  // Main raw materials (milk, skim milk) lead; the rest follow their total. Tayyorlash has none:
+  // every line stands alone at the recipe's own amount and may be removed.
+  const prep = r?.stage_code === 'prep';
+  const mains = r && !prep ? r.lines.filter((l) => l.product_kind === 'main_raw') : [];
   const expected = r ? (r.out_min != null && r.out_max != null ? (r.out_min + r.out_max) / 2 : r.base_weight) : 0;
   const mainSuggest = (l) => (sug && planKgS && r.base_milk > 0 && expected > 0 ? r3((planKgS * r.base_milk / expected) * (l.qty / r.base_milk)) : null);
   const mainVal = (l) => (over[l.id]?.qty ?? '') !== '' ? toNumber(over[l.id].qty) : (mainSuggest(l) ?? 0);
   const mainTotal = mains.reduce((a, l) => a + mainVal(l), 0);
-  const f = !r ? 0 : perUnit ? toNumber(units || (sug ? planUnitsS ?? 0 : 0)) : r.base_milk > 0 ? mainTotal / r.base_milk : toNumber(units || 1);
+  const f = !r ? 0 : prep ? 1 : perUnit ? toNumber(units || (sug ? planUnitsS ?? 0 : 0)) : r.base_milk > 0 ? mainTotal / r.base_milk : toNumber(units || 1);
   const lines = r ? r.lines.map((l) => {
     const o = over[l.id] ?? {};
     const pid = o.productId ?? l.product_id;
     const alt = l.alts.find((a) => a.product_id === pid || a.variants.some((v) => v.id === pid));
     const base = alt ?? l;
     const variant = base.variants?.find((v) => v.id === pid);
-    const main = l.product_kind === 'main_raw';
+    const main = !prep && l.product_kind === 'main_raw';
     const suggest = !sug ? null : main ? mainSuggest(l) : r3((alt?.qty ?? l.qty) * f);
     const typed = o.qty ?? '';
     // containers / labels: how many are washed ("Yuvilgan"); the rest are new
@@ -383,7 +389,7 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
     try {
       const t = await api.send('POST', '/api/erp/prod/tasks', {
         uuid: randomUUID(), stageId, recipeId: r.id, ...(productId ? { productId } : {}),
-        ...(perUnit ? { units: f } : r.base_milk > 0 ? { milkQty: r3(mainTotal) } : { factor: f }),
+        ...(prep ? { factor: 1 } : perUnit ? { units: f } : r.base_milk > 0 ? { milkQty: r3(mainTotal) } : { factor: f }),
         // without suggestions an empty line means nothing of it was used
         lines: lines.map((x) => ({ lineId: x.l.id, productId: x.pid, ...(x.removed ? { qty: 0 } : x.typed !== '' ? { qty: toNumber(x.typed) } : x.main || !sug ? { qty: x.suggest ?? 0 } : {}), ...(x.washed > 0 ? { washed: x.washed } : {}) })),
         extra: extra.filter((e) => toNumber(e.qty || 0) > 0).map((e) => ({ productId: e.productId, qty: toNumber(e.qty) })),
@@ -411,7 +417,7 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
                 <Num value={units} onChange={setUnits} unit="dona" placeholder={sug && planUnitsS ? String(planUnitsS) : '0'} />
               </View>
             )}
-            {!perUnit && !(r.base_milk > 0) && (
+            {!perUnit && !prep && !(r.base_milk > 0) && (
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <Text style={s.text}>Necha partiya?</Text>
                 <Num value={units} onChange={setUnits} unit="×" placeholder="1" />
@@ -497,7 +503,7 @@ export function NewTask({ stageId, recipeId, productId, productName, planKg, pla
               </View>
             )}
             {semiMissing && f > 0 && <Text style={{ color: C.warn }}>Sarflangan quyma miqdorini kiriting</Text>}
-            <Btn title={busy ? '...' : keepOnly ? "Omborga o'tkazish" : 'Boshlash'} onPress={start} disabled={busy || (!keepOnly && (!(f > 0) || semiMissing))} />
+            <Btn title={busy ? '...' : keepOnly ? "Omborga o'tkazish" : 'Boshlash'} onPress={start} disabled={busy || (!keepOnly && (!(f > 0) || semiMissing)) || (prep && !lines.some((x) => x.used > 0) && !extra.some((e) => toNumber(e.qty || 0) > 0))} />
           </View>
         )}
         <PickSheet visible={!!altFor} title={altFor ? `${altFor.l.product} — o'rniga` : ''} placeholder="🔍  Xomashyo nomi"
@@ -642,7 +648,7 @@ export function TaskScreen({ id, onBack, onDone }) {
           ))}
         </View>
         <View style={[s.card, { gap: 6 }]}>
-          <Text style={s.muted}>{multi ? 'Nima chiqdi (tarozida)' : perUnit ? 'Nechta chiqdi' : 'Tayyor quyma og\'irligi (tarozida)'}</Text>
+          <Text style={s.muted}>{multi || r?.stage_code === 'prep' ? 'Nima chiqdi (tarozida)' : perUnit ? 'Nechta chiqdi' : 'Tayyor quyma og\'irligi (tarozida)'}</Text>
           {t.status === 'done' ? t.outputs.map((o, i) => <Text key={o.product_id} style={s.text}>{o.product}: <Text style={{ fontWeight: '700' }}>{fmtQty(i === 0 && t.fixes?.length ? t.final_qty : o.qty)} {o.unit}</Text>{i === 0 && t.fixes?.length ? <Text style={s.muted}> (avval {fmtQty(o.qty)}, tuzatilgan)</Text> : null}</Text>) : outs.map((o) => (
             <View key={o.productId} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <View style={{ flex: 1 }}>
@@ -908,6 +914,7 @@ export function CloseShift({ onBack, onDone }) {
           {sm.to_sale_milk > 0 && sm.to_sale_skim > 0 && <Row label="Yog'li sut" value={`${fmtQty(sm.to_sale_milk)} kg`} sub />}
           {sm.to_sale_milk > 0 && sm.to_sale_skim > 0 && <Row label="Yog'siz sut" value={`${fmtQty(sm.to_sale_skim)} kg`} sub />}
           {(sm.writeoffs ?? []).map((w) => <Row key={w.reason} label={`Hisobdan chiqarildi (${w.reason})`} value={`${fmtQty(w.qty)} kg`} />)}
+          {sm.prep_milk > 0 && <Row label={'"Tayyorlash"ga ishlatildi'} value={`${fmtQty(sm.prep_milk)} kg`} />}
           {sm.kept > 0 && <Row label="Omborda qoldi" value={`${fmtQty(sm.kept)} kg`} />}
           <Row label="Jami" value={`${fmtQty(sm.total)} kg`} bold />
           <Row label="Yo'qotish" value={`${fmtQty(sm.loss_qty)} kg`} bold color={sm.loss_qty < -0.0005 ? C.err : C.warn} />

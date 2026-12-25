@@ -159,11 +159,13 @@ export function posOrdered(db, list) {
 export const posViewProducts = (db) => posOrdered(db, priceableProducts(db)).map((p) => ({ id: p.id, name: p.name, unit: p.unit, photo: p.photo, kind: p.kind }));
 
 // The quyma the technologist cooks and passes on to the pourers / packers (made by an active Tayyorlash
-// recipe, a line of a Quyish / Qadoqlash one): the till warns before selling it, so that they know their
-// quantity went down. Not what is packed from the warehouse (bought tvorog, Toza qaymoq of the separation).
+// or Ajratish recipe, a line of a Quyish / Qadoqlash one): the till warns before selling it, so that they
+// know their quantity went down. A quyma only "Partiya: Ombordan" products are made of gives no warning. Not what is packed from the warehouse (bought tvorog, Toza qaymoq of the separation).
 const pouredQuyma = (db) => new Set(db.prepare(`SELECT DISTINCT l.product_id AS id FROM recipe_lines l JOIN recipes r ON r.id = l.recipe_id JOIN products p ON p.id = l.product_id
-  WHERE r.kind IN ('pour','pack') AND r.active = 1 AND p.kind = 'semi'
-    AND EXISTS (SELECT 1 FROM recipes c WHERE c.kind = 'cook' AND c.active = 1 AND c.product_id = p.id)`).all().map((x) => x.id));
+    LEFT JOIN products f ON f.id = r.product_id
+  WHERE r.kind IN ('pour','pack') AND r.active = 1 AND p.kind = 'semi' AND COALESCE(f.batch_from, 'open') <> 'stock'
+    AND (EXISTS (SELECT 1 FROM recipes c WHERE c.kind = 'cook' AND c.active = 1 AND c.product_id = p.id)
+      OR EXISTS (SELECT 1 FROM recipe_outputs o JOIN recipes c ON c.id = o.recipe_id WHERE c.kind = 'split' AND c.active = 1 AND o.product_id = p.id))`).all().map((x) => x.id));
 
 export function posProducts(db, { personId = null, any = false, allTypes = false } = {}) {
   const prices = pricesFor(db, personId ? { personId: Number(personId) } : {});

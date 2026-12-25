@@ -2,6 +2,14 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yangi bosqich "Tayyorlash" va Tex kartada "Partiya: Ochiq / Ombordan", 2026-12-25
+- Tayyorlash (Ishlab chiqarishdan keyin): smenasiz va qo'shimcha ruxsatsiz, bosqich mas'uli bo'lgan har kim ishlaydi. Istalgan xomashyoni olib tashlash, o'zgartirish va boshqasini qo'shish mumkin, "asosiy xomashyo" yo'q; chiqadigan mahsulot tarkib bo'yicha. "Boshlash"dan keyin shu ishning o'zida chiqqan kg yoziladi va yakunlanadi.
+- Xomashyo umumiy ombordan (kg dagi tayyor mahsulot ham) olinadi, chiqqan quyma darrov haqiqiy tannarxi bilan omborga tushadi. Chegaradan chiqsa rahbar tasdig'i.
+- Tarkibda "Ajratish" endi Tayyorlash bosqichida ham bo'ladi.
+- Tayyorlashda sut ishlatilsa, texnologning smena yakunida "Tayyorlash"ga ishlatildi qatori chiqadi va u yo'qotish hisoblanmaydi.
+- Tex karta → Partiya: Ochiq (standart) — quymasi quyuvchi / qadoqlovchiga o'zi ko'rinadi; Ombordan — faqat "+ Qo'shish" ortida, yozilgach keyingi bosqichlarga odatdagidek o'tadi.
+- Quyma sotishdagi ogohlantirish: hamma mahsuloti "Ombordan" bo'lgan quymada chiqmaydi; Ajratishdan chiqqan quymada (Saryoq KG kabi) endi chiqadi.
+
 ## Desktop ilova: tasdiqlash, yuklama, Buyurtmalar bo'limi, mahsulot tarixi, rahbar boti, 2026-12-25
 - Tasdiqlash: "Barcha tasdiqni olish" (qizil, kichik) — tanlangan kun va agent bo'yicha hamma tasdiqni birdan oladi, yuklab bo'lingani qoladi. Har safar "Bugun" ochiladi; "Bugungi ishlar"da ham faqat bugungi (va o'tib ketgan) buyurtmalar.
 - Agent puli (kassa topshirish, xarajat): endi faqat 6.3 ruxsati bilan. Ilgari 6.5 (agentlarni boshqarish) ham ochib berardi, shuning uchun 6.3 olib tashlansa ham ko'rinib turardi. Panelda: "To'lov va xarajatlarni tasdiqlash" sahifasi.

@@ -1047,6 +1047,9 @@ export const PRODUCT_COLUMNS = [['photo', 'TEXT'],
   ['has_variants', 'INTEGER NOT NULL DEFAULT 0'],
   // Yashikdagi soni: how many of it (in its own unit) one box holds — erp/box.js
   ['box_qty', 'INTEGER'],
+  // Tex karta "Partiya": 'open' (Ochiq) = its quyma shows to the pourer / packer by itself;
+  // 'stock' (Ombordan) = they take it from the stock themselves, behind "+ Qo'shish"
+  ['batch_from', "TEXT NOT NULL DEFAULT 'open'"],
 ];
 
 // Added to lots: qty0 = quantity the lot was created with; provisional = cost not
@@ -1091,6 +1094,7 @@ export const WAREHOUSE_KINDS = {
 export const STAGE_TYPES = { change: "O'zgaradigan", keep: "O'zgarmas" };
 export const STAGE_SEED = [
   ['produce', 'Ishlab chiqarish', 'change'],
+  ['prep', 'Tayyorlash', 'change'],
   ['pour', 'Quyish', 'change'],
   ['pack', 'Qadoqlash', 'change'],
   ['incubator', 'Issiqxona', 'keep'],
@@ -1100,6 +1104,13 @@ export const STAGE_SEED = [
   ['returns', 'Vozvrat ombori', 'keep'],
   ['reprocess_ok', 'Yaroqli qayta ishlash', 'change'],
 ];
+
+// "Tayyorlash" (2026-12-25) joins a system that already has its stages, right after Ishlab chiqarish.
+export function ensurePrepStage(db) {
+  if (!db.prepare('SELECT 1 FROM warehouses WHERE is_stage = 1 LIMIT 1').get() || db.prepare("SELECT 1 FROM warehouses WHERE stage_code = 'prep'").get()) return;
+  const after = db.prepare("SELECT sort FROM warehouses WHERE stage_code = 'produce' AND is_stage = 1").get()?.sort ?? 0;
+  db.prepare("INSERT INTO warehouses (name, kind, is_stage, stage_code, stage_type, sort, allow_negative, warn_negative) VALUES ('Tayyorlash', 'stage', 1, 'prep', 'change', ?, 1, 1)").run(after + 5);
+}
 
 export const SHAPES = { round: 'Dumaloq', rect: 'To\'rtburchak', other: 'Boshqa' };
 
@@ -1236,6 +1247,8 @@ export function setupErp(db, addColumn) {
   // shift whose left milk this shift took in ("Ombordan olindi")
   addColumn('prod_shifts', 'keep_qty', 'REAL');
   addColumn('prod_shifts', 'carry_from', 'INTEGER REFERENCES prod_shifts(id)');
+  // Tayyorlash: the technologist's shift whose close counted this work's milk
+  addColumn('prod_tasks', 'milk_shift_id', 'INTEGER REFERENCES prod_shifts(id)');
   addColumn('product_stages', 'wage_type_id', 'INTEGER REFERENCES wage_types(id)');
   // what is poured / packed when it is not the production stage's quyma (a bought product...)
   addColumn('product_stages', 'fill_id', 'INTEGER REFERENCES products(id)');
@@ -1429,6 +1442,7 @@ export function seedErp(db) {
   }
   retireSellers(db);
   seedStages(db);
+  ensurePrepStage(db);
   seedMainRaw(db);
   fillTexCards(db);
   if (!db.prepare('SELECT 1 FROM cashboxes WHERE is_main = 1').get()) db.prepare("INSERT INTO cashboxes (name, is_main, kind) VALUES ('Asosiy kassa', 1, 'main')").run();

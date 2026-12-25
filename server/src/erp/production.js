@@ -72,7 +72,7 @@ export function weightKg(p, qty) {
 
 // ---------------------------------------------------------------- recipes
 export function recipeDetail(db, id) {
-  const r = db.prepare('SELECT r.*, p.name AS product, p.unit, w.name AS stage FROM recipes r LEFT JOIN products p ON p.id = r.product_id LEFT JOIN warehouses w ON w.id = r.stage_id WHERE r.id = ?').get(id);
+  const r = db.prepare('SELECT r.*, p.name AS product, p.unit, w.name AS stage, w.stage_code FROM recipes r LEFT JOIN products p ON p.id = r.product_id LEFT JOIN warehouses w ON w.id = r.stage_id WHERE r.id = ?').get(id);
   if (!r) return null;
   const lines = db.prepare(`SELECT l.*, p.name AS product, p.unit, p.kind AS product_kind, p.netto_g, p.has_variants FROM recipe_lines l JOIN products p ON p.id = l.product_id
     WHERE l.recipe_id = ? ORDER BY l.sort, l.id`).all(id).map((l) => ({
@@ -194,7 +194,8 @@ export function saveRecipe(db, id, b) {
   if (!stageId) stageId = stageByCode(db, DEFAULT_STAGE[kind])?.id ?? null;
   const st = stageId ? getStage(db, stageId) : null;
   if (st && st.stage_type !== 'change') throw new StockError(`"${st.name}" — o'zgarmas bosqich; unda tarkib bo'lmaydi`);
-  if (kind === 'split' && st?.stage_code !== 'produce') throw new StockError("Ajratish Ishlab chiqarish bosqichida bajariladi");
+  if (kind === 'separation' && st?.stage_code === 'prep') throw new StockError("Asosiy separatsiya Ishlab chiqarish bosqichida bo'ladi");
+  if (kind === 'split' && !['produce', 'prep'].includes(st?.stage_code)) throw new StockError("Ajratish Ishlab chiqarish yoki Tayyorlash bosqichida bajariladi");
   // One product, one recipe per stage: the worker never has to choose.
   if (!multi && !generic && stageId && (b.active === undefined || b.active)
     && db.prepare('SELECT 1 FROM recipes WHERE stage_id = ? AND product_id = ? AND active = 1 AND id <> ?').get(stageId, productId, id ?? 0)) {
@@ -257,7 +258,8 @@ export function saveRecipe(db, id, b) {
     return { productId: p.id, qty, alts };
   });
   if (!lines.length && kind !== 'separation') throw new StockError('Kamida bitta xomashyo kiriting');
-  if (kind === 'cook' && !lines.some((l) => product(db, l.productId)?.kind === 'main_raw')) {
+  // Tayyorlash has no "asosiy xomashyo": anything of the stock may be the whole recipe
+  if (kind === 'cook' && st?.stage_code !== 'prep' && !lines.some((l) => product(db, l.productId)?.kind === 'main_raw')) {
     throw new StockError("Tayyorlash tarkibida kamida bitta asosiy xomashyo (Yog'li sut yoki Yog'siz sut) bo'lishi shart");
   }
   const outputs = kind === 'reprocess' ? (Array.isArray(b.outputs) ? b.outputs : []).map((o) => {
@@ -424,6 +426,17 @@ export function setShiftMilk(db, shiftId, ids, userId) {
   return shiftDetail(db, s.id);
 }
 
+// Whole milk Tayyorlash took from the stock: it is neither the technologist's work nor their loss.
+// Each work is counted once, in the first technologist's shift closed after it.
+const prepMilkTasks = (db, s) => {
+  if (s.status === 'closed') return db.prepare('SELECT id, doc_id FROM prod_tasks WHERE milk_shift_id = ?').all(s.id);
+  const list = db.prepare(`SELECT t.id, t.doc_id FROM prod_tasks t JOIN warehouses w ON w.id = t.stage_id
+    WHERE w.stage_code = 'prep' AND t.status = 'done' AND t.milk_shift_id IS NULL AND t.doc_id IS NOT NULL`).all();
+  // waiting for the leader: the figures the technologist sent stay
+  const sent = s.status === 'approval' ? J(s.close_data)?.prep_tasks : null;
+  return sent ? list.filter((t) => sent.includes(t.id)) : list;
+};
+
 // Everything the end of the shift needs: received, used (milk directly, skim milk),
 // cream from separation, total, and the loss = received − total.
 export function shiftSummary(db, s) {
@@ -456,8 +469,13 @@ export function shiftSummary(db, s) {
   const kept = r3(s.keep_qty ?? 0);
   const carry = s.carry_from ? db.prepare('SELECT id, number, keep_qty FROM prod_shifts WHERE id = ?').get(s.carry_from) : null;
   const carryIn = r3(carry?.keep_qty ?? 0);
-  const total = r3(milkDirect + soldMilk + writtenOff + kept + (sepTask ? sepMilk : skimUsed + soldSkim + creamInput));
+  const own = r3(milkDirect + soldMilk + writtenOff + kept + (sepTask ? sepMilk : skimUsed + soldSkim + creamInput));
   const available = r3(received + carryIn);
+  // "Tayyorlash"ga ishlatildi: never more than what is left unexplained (that milk may have been older stock)
+  const prepTasks = prepMilkTasks(db, s);
+  const prepUsed = r3(prepTasks.reduce((a, t) => a + db.prepare("SELECT COALESCE(SUM(-qty), 0) q FROM stock_moves WHERE doc_id = ? AND product_id = ? AND qty < 0 AND kind = 'consume'").get(t.doc_id, milkId).q, 0));
+  const prepMilk = r3(Math.min(prepUsed, Math.max(0, available - own)));
+  const total = r3(own + prepMilk);
   // the cream share of the separated milk against the main separation's limit (percent)
   const creamQty = sepTask ? cream : creamInput;
   const sepTotal = sepTask ? sepMilk : r3(skimUsed + soldSkim + creamInput);
@@ -465,7 +483,7 @@ export function shiftSummary(db, s) {
   const creamLimit = sep && (sep.cream_min_pct != null || sep.cream_max_pct != null) ? { min: sep.cream_min_pct, max: sep.cream_max_pct } : null;
   const creamOutside = creamShare != null && !!creamLimit && ((creamLimit.min != null && creamShare < creamLimit.min - 1e-9) || (creamLimit.max != null && creamShare > creamLimit.max + 1e-9));
   return {
-    milk_shifts: ids, received, carry_in: carryIn, carry_from: carry ? `TS-${carry.number}` : null, available, written_off: writtenOff, writeoffs: written, kept,
+    milk_shifts: ids, received, carry_in: carryIn, carry_from: carry ? `TS-${carry.number}` : null, available, prep_milk: prepMilk, prep_tasks: prepTasks.map((t) => t.id), written_off: writtenOff, writeoffs: written, kept,
     milk_direct: milkDirect, skim_used: skimUsed, cream: sepTask ? cream : null, sep_milk: sepMilk, total,
     cream_input: sepTask ? null : creamInput, sep_input: input, to_sale_milk: soldMilk, to_sale_skim: soldSkim, to_sale: r3(soldMilk + soldSkim),
     cream_share: creamShare, cream_limit: creamLimit, cream_outside: creamOutside,
@@ -764,7 +782,7 @@ export function createTask(db, { uuid, stageId, recipeId, productId, factor, mil
   if (r.kind === 'separation') throw new StockError("Asosiy separatsiya topshiriq emas: qaymoq smenada kiritiladi. Boshqa mahsulotlar uchun \"Ajratish\" tarkibini tanlang");
   if (!r.product_id && r.kind !== 'split' && !outProduct) throw new StockError(`"${r.name}" umumiy tarkib — qaysi tayyor mahsulot chiqishini tanlang`);
   if (r.kind === 'reprocess') outProduct = null;
-  const shift = st.stage_code === 'produce' ? ensureShift(db, userId) : null;
+  const shift = st.stage_code === 'produce' ? ensureShift(db, userId) : null; // Tayyorlash works without a shift
   let f = Number(factor) || 1;
   if (PER_UNIT.has(r.kind) && units != null) f = Number(units);
   if (milkQty != null && milkQty !== '' && !PER_UNIT.has(r.kind)) {
@@ -856,6 +874,19 @@ function inputSource(db, { t, r, productId, qty, status = null }) {
   const isStage = (id) => !!db.prepare('SELECT is_stage FROM warehouses WHERE id = ?').get(id)?.is_stage;
   const out = J(t.plan)?.productId ?? r.product_id;
   const prevs = [...new Set([prevStage(db, productId, t.stage_id), out ? prevStage(db, out, t.stage_id) : null].filter(Boolean))];
+  // Tayyorlash takes from the stock only, with no shift behind it
+  if (getStage(db, t.stage_id)?.stage_code === 'prep') {
+    const home = stageByCode(db, 'produce')?.id; // where quyma and the separator's outputs lie
+    if (p?.kind === 'main_raw' && productId !== rawMilkProduct(db) && sepProducts(db).has(productId)) {
+      // skim milk is separated only at the end of the technologist's shift: only what is there already
+      const at = [sepWarehouse(db, t.user_id), milkWarehouse(db)].find((id) => id && bal(id) >= qty - EPS);
+      if (!at) throw new StockError(`${p.name}: omborda yetarli emas (bor: ${Math.max(0, bal(sepWarehouse(db, t.user_id)))}, kerak: ${qty})`);
+      return { h: { warehouseId: at } };
+    }
+    if (p?.kind !== 'main_raw' && sepProducts(db).has(productId) && bal(sepWarehouse(db, t.user_id)) >= qty - EPS) return { h: { warehouseId: sepWarehouse(db, t.user_id) } };
+    if (p?.kind === 'finished') return { h: { warehouseId: homeOf(db, productId) ?? t.stage_id } };
+    if (p?.kind === 'semi' && home) prevs.push(home);
+  }
   // Stages never hold milk, raw materials, containers or labels (user rule 2026-12-04):
   // those always come from their own warehouses, never from a stage.
   if (p?.kind === 'main_raw') {
@@ -954,7 +985,7 @@ export function cleanWorkers(db, list, fallback) {
 // Out of the scaled range → it waits for a manager (unless approve is set).
 // A finished product whose Tex karta has no Quyish / Qadoqlash leaves the technologist's hands
 // as it is: its Partiya card opens here and goes with its task (set by batches.js).
-let made = { done: () => {}, cancelled: () => {} };
+let made = { route: () => null, done: () => {}, cancelled: () => {} };
 export const setOnMade = (fns) => { made = fns; };
 export function completeTask(db, taskId, body, { actor, approve = false }) {
   return db.transaction(() => {
@@ -971,6 +1002,7 @@ export function completeTask(db, taskId, body, { actor, approve = false }) {
     const r = recipeDetail(db, t.recipe_id);
     const plan = J(t.plan);
     const inputs = cleanQtyLines(db, b?.lines ?? plan.lines, 'Xomashyo').map((l) => resolveVariant(db, t, r, l));
+    if (!inputs.length && getStage(db, t.stage_id)?.stage_code === 'prep') throw new StockError('Ishlatilgan xomashyo miqdorini kiriting');
     let outputs;
     let shortfall = [];
     let outsideOut = null;
@@ -1100,6 +1132,8 @@ const fmtSum = (n) => Math.round(n).toLocaleString('ru-RU').replace(/ /g, ' ');
 
 function outputPlace(db, t, r, o) {
   if (commonStore(db) && product(db, o.productId)?.kind !== 'finished') return { warehouseId: placeOf(db, o.productId) };
+  // Tayyorlash: ready goods go straight into the stock too, unless their Tex karta has more stages
+  if (commonStore(db) && getStage(db, t.stage_id)?.stage_code === 'prep' && !made.route(db, o.productId, t.stage_id)) return { warehouseId: homeOf(db, o.productId) };
   if (r.kind === 'separation') return { warehouseId: sepWarehouse(db, t.user_id) };
   if (r.kind === 'reprocess' && o.container) {
     const pack = db.prepare("SELECT id FROM warehouses WHERE kind = 'pack' AND active = 1 AND is_stage = 0 ORDER BY sort, id LIMIT 1").get();
@@ -1549,6 +1583,8 @@ export function closeShift(db, shiftId, body, { actor, approve = false }) {
     db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ? WHERE id = ?").run(actor, nowIso(), docId);
     const insUsed = db.prepare('INSERT OR REPLACE INTO prod_shift_milk (shift_id, prod_shift_id) VALUES (?, ?)');
     for (const id of sum.milk_shifts) insUsed.run(id, s.id);
+    const insPrep = db.prepare('UPDATE prod_tasks SET milk_shift_id = ? WHERE id = ?');
+    for (const id of sum.prep_tasks) insPrep.run(s.id, id);
     // The shift's lots — and everything made from them — are final now (unless they
     // still wait for a shortage to be settled).
     db.prepare(`WITH RECURSIVE d(id) AS (SELECT id FROM lots WHERE shift_id = ? UNION SELECT ls.lot_id FROM lot_sources ls JOIN d ON ls.source_lot_id = d.id)
