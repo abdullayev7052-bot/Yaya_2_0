@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Video darslar: bosh sahifaga qaytish, 2026-12-26
+- Darslar ro'yxati va video oynasida chap tepada "← Bosh sahifa" tugmasi: xodim tanlanadigan sahifaga qaytaradi.
+
 ## Video darslar: talaffuz va yangi misollar, 2026-12-26
 - 14 ta dars yangilandi: "seh" yumshoq "h" bilan, "agent" o'zbekcha aytiladi. Buyurtmalarni tasdiqlash darsida "agent xijolat bo'lib qoladi".
 - Multi quyish darsi Banka va Ko'za misolida (ikkalasi ham 5% quymadan); smetana bilan qatiq birga quyilmasligi alohida aytilgan. Qadoqlash darsida tvorog ombordan "+ Qo'shish" bilan olinadi, smetana ro'yxatda o'zi turadi.

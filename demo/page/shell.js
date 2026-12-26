@@ -89,7 +89,7 @@ function lesson(id) {
 $('les').onclick = (e) => { const v = e.target.closest('[data-v]'); if (v) lesson(v.dataset.v); if (e.target.closest('[data-app]')) open(role); if (e.target.closest('[data-back]')) section(role); };
 function paint() {
   const on = !!cur; $('home').hidden = on || !!role; $('les').hidden = on || !role; $('bLes').hidden = !on || !lessons(cur).length; $('stage').style.display = on ? (isAgent(cur) ? 'flex' : 'block') : 'none'; $('stage').className = on && isAgent(cur) ? 'phone' : '';
-  $('bHome').hidden = !on && !role; $('who').textContent = !on && role ? P[role][1] : on ? cur === 'rahbar' ? 'Rahbar' : `${P[cur][0]}, ${P[cur][1].toLowerCase()}` : 'Namuna korxona'; if (on) $('pName').textContent = `${P[cur][0]}ning telefoni`;
+  $('bHome').hidden = !on && !role; $('bBack').hidden = on || !role; $('who').textContent = !on && role ? P[role][1] : on ? cur === 'rahbar' ? 'Rahbar' : `${P[cur][0]}, ${P[cur][1].toLowerCase()}` : 'Namuna korxona'; if (on) $('pName').textContent = `${P[cur][0]}ning telefoni`;
   $('guide').hidden = !guide; if (guide) { const j = JOBS[guide.j]; const s = j.steps[guide.i]; $('gTop').textContent = `${j.t}: ${guide.i + 1}-qadam, jami ${j.steps.length}. ${P[s[0]][1].split(',')[0]}${s[0] === 'rahbar' ? '' : ` (${P[s[0]][0]})`}`; $('gText').textContent = s[1]; $('gPrev').disabled = !guide.i; $('gNext').textContent = guide.i === j.steps.length - 1 ? 'Tugatish' : 'Keyingi'; }
 }
 function open(k, again) {
@@ -107,7 +107,7 @@ addEventListener('message', async (e) => {
 $('people').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { guide = null; if (lessons(b.dataset.k).length) section(b.dataset.k); else open(b.dataset.k); } };
 $('bLes').onclick = () => section(cur);
 $('jobs').onclick = (e) => { const b = e.target.closest('[data-j]'); if (b) step(Number(b.dataset.j), 0); };
-$('bHome').onclick = home; $('gPrev').onclick = () => step(guide.j, guide.i - 1); $('gNext').onclick = () => step(guide.j, guide.i + 1); $('gEnd').onclick = () => { guide = null; paint(); };
+$('bHome').onclick = home; $('bBack').onclick = home; $('gPrev').onclick = () => step(guide.j, guide.i - 1); $('gNext').onclick = () => step(guide.j, guide.i + 1); $('gEnd').onclick = () => { guide = null; paint(); };
 $('bReset').onclick = () => $('ask').showModal(); $('aNo').onclick = () => $('ask').close();
 $('aYes').onclick = async () => { $('ask').close(); home(); await boot(true); };
 boot(false);

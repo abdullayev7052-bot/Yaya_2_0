@@ -18,6 +18,7 @@ header b{font-size:18px;white-space:nowrap}
 header .who{flex:1;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-inline-start:10px}
 header button{min-height:40px;padding:0 14px;border-radius:10px;background:#ffffff1f;white-space:nowrap}
 header button:hover{background:#ffffff38}
+#bBack{display:flex;align-items:center;gap:8px;min-height:44px;margin-inline-end:8px;font-weight:600}#bBack svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 .guide{display:flex;align-items:center;gap:14px;background:#ffd166;color:#1d1a05;padding:8px 16px;flex:none}
 .guide p{margin:0;flex:1}.guide small{display:block;font-size:13px;opacity:.8}
 .guide button{min-height:44px;padding:0 16px;border-radius:10px;background:#1d1a0518;font-weight:600;white-space:nowrap}
@@ -77,11 +78,11 @@ dialog div{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}dialog
 @container (max-width:560px){.qz>div{padding:14px 16px}.qz h3{font-size:17px;margin-bottom:10px}.qz button{min-height:44px}.bar [data-a=b10],.bar [data-a=sp]{display:none}}
 [hidden]{display:none!important}
 @media(max-width:900px){.in{grid-template-columns:minmax(0,1fr);gap:28px;padding-top:20px}.lead{margin:-18px 0 0}h1{font-size:28px}#stage.phone aside{display:none}#stage.phone{padding:0}#stage.phone iframe{max-height:none;border-radius:0;box-shadow:none;width:100%}}
-@media(max-width:600px){header b{display:none}header .who{padding:0}.guide{flex-wrap:wrap;gap:8px}.guide p{flex-basis:100%}}
+@media(max-width:600px){header b,#bBack span{display:none}#bBack:not([hidden])~#bHome{display:none}header .who{padding:0}.guide{flex-wrap:wrap;gap:8px}.guide p{flex-basis:100%}}
 </style>
 </head>
 <body>
-<header><b>Yaya 2.0</b><span class="who" id="who">Namuna korxona</span>
+<header><button id="bBack" aria-label="Bosh sahifa: xodimlar ro'yxati" title="Bosh sahifa" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 5l-7 7 7 7"/></svg><span>Bosh sahifa</span></button><b>Yaya 2.0</b><span class="who" id="who">Namuna korxona</span>
 <button id="bLes" hidden>Video darslar</button><button id="bHome" hidden>Xodimni almashtirish</button><button id="bReset">Boshidan boshlash</button></header>
 <div class="guide" id="guide" hidden><p><small id="gTop"></small><span id="gText"></span></p><button id="gPrev">Oldingi</button><button id="gNext" class="next">Keyingi</button><button id="gEnd">Yopish</button></div>
 <main>
