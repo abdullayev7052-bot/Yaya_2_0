@@ -218,3 +218,34 @@ test('Birlashtirish: two cards of one person become one — receipts, payments, 
   const st2 = await ok(call(app, 'POST', `${S}/counterparties`, b, { name: 'Boshqa', roles: ['staff'] }), 'staff 2');
   assert.match((await call(app, 'POST', `${S}/counterparties/${staff.key}/merge`, b, { with: st2.key })).body.error, /xodim/);
 });
+
+test("A customer's balance at the till is the whole Kontragent balance; who is not a customer is not listed", async () => {
+  const { app, db, b, T, ok, p1, main } = await base();
+  const S = '/api/erp/sales'; const F = '/api/erp/finance';
+  const c = await ok(call(app, 'POST', `${S}/counterparties`, b, { name: 'Orif', phone: '901110022', roles: ['person', 'agent', 'household'] }), 'cp');
+  await ok(call(app, 'POST', `${S}/counterparties`, b, { name: 'Orif xodim', roles: ['staff'] }), 'staff only');
+  const id = (r) => c.members.find((m) => m.role === r).id;
+  db.prepare("INSERT INTO party_entries (party_type, party_id, amount, kind, at) VALUES ('agent', ?, 50000, 'load', '2026-12-01T10:00:00Z')").run(id('agent'));
+  db.prepare('UPDATE suppliers SET opening_balance = 20000 WHERE id = ?').run(id('household'));
+  const till = async () => ok(call(app, 'GET', `${S}/pos/persons?q=Orif`, T), 'till');
+  const card = async () => (await ok(call(app, 'GET', `${S}/counterparties/${c.key}`, b), 'card')).balance;
+  let l = await till();
+  assert.deepEqual(l.map((x) => [x.name, x.balance]), [['Orif', 30000]], 'the staff-only one is not listed');
+  const s1 = await ok(call(app, 'POST', `${S}/pos/sale`, T, { personId: id('person'), lines: [{ productId: p1, qty: 2 }], payments: [{ method: 'debt', amount: 24000 }] }), 'sale');
+  assert.deepEqual([s1.balance_before, s1.balance_after], [30000, 54000]);
+  const r1 = await ok(call(app, 'POST', `${S}/pos/return`, T, { personId: id('person'), kind: 'clean', lines: [{ productId: p1, qty: 1 }] }), 'return');
+  assert.deepEqual([r1.balance_before, r1.balance_after], [54000, 42000]);
+  const type = db.prepare("SELECT id FROM cash_types WHERE role = 'person' AND direction = 'in'").get().id;
+  const naqd = db.prepare("SELECT id FROM payment_methods WHERE name = 'Naqd'").get().id;
+  assert.equal((await ok(call(app, 'GET', `${F}/cash/parties?role=person&q=Orif`, b), 'parties'))[0].balance, 42000);
+  await ok(call(app, 'POST', `${F}/cash/tx`, b, { typeId: type, cashboxId: main, methodId: naqd, amount: 2000, partyId: id('person') }), 'kirim');
+  const m = JSON.parse(db.prepare("SELECT meta FROM docs WHERE type = 'cash_tx' ORDER BY id DESC LIMIT 1").get().meta);
+  assert.deepEqual([m.balance_before, m.balance_after], [42000, 40000]);
+  l = await till();
+  assert.equal(l[0].balance, 40000); assert.equal(await card(), 40000);
+  const d = await ok(call(app, 'GET', `${S}/customers/${id('person')}`, b), 'customer');
+  assert.deepEqual([d.balance, d.own_balance, d.entries[0].balance], [40000, 10000, 10000]);
+  // Balanslar keeps each section's own part, so nothing is counted twice
+  const sec = await ok(call(app, 'GET', `${F}/balances/role/person?q=Orif`, b), 'section');
+  assert.match(JSON.stringify(sec), /"balance":10000/);
+});

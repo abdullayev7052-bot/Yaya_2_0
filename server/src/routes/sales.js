@@ -554,7 +554,7 @@ export default async function salesRoutes(app, { db }) {
   // 5.8: without it a seller sells to / takes back from a customer but never sees what they owe
   // (managers and the balances rights still do); the printed receipt keeps the balance
   const seesBal = (req) => ['sales.pos_balance', 'sales.manage', 'sales.view', 'balances.customers', 'finance.view'].some((k) => has(req, k));
-  const BAL_KEYS = new Set(['balance', 'balance_before', 'balance_after', 'opening_balance']);
+  const BAL_KEYS = new Set(['balance', 'balance_before', 'balance_after', 'opening_balance', 'own_balance']);
   const noBal = (req, x) => {
     if (seesBal(req)) return x;
     const strip = (v) => (Array.isArray(v) ? v.map(strip) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !BAL_KEYS.has(k)).map(([k, y]) => [k, strip(y)])) : v);

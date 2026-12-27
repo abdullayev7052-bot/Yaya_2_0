@@ -56,8 +56,7 @@ export function setupCounterparties(db) {
 
 // ---------------------------------------------------------------- reading
 const isHidden = (db, u) => u.is_test || db.prepare('SELECT code FROM roles WHERE id = ?').get(u.role_id)?.code === 'admin';
-function membersOf(db, cpId) {
-  const agents = new Set(agentIds(db));
+function membersOf(db, cpId, agents = new Set(agentIds(db))) {
   const out = [];
   for (const p of db.prepare('SELECT id, name, phone, active FROM persons WHERE cp_id = ?').all(cpId)) out.push({ role: 'person', ...p, balance: personBalance(db, p.id) });
   for (const s of db.prepare('SELECT id, name, phone, active FROM suppliers WHERE cp_id = ?').all(cpId)) out.push({ role: 'household', ...s, balance: -r2(supplierBalance(db, s.id)) });
@@ -71,11 +70,18 @@ function membersOf(db, cpId) {
   }
   return out.map((m) => ({ ...m, role_label: CP_ROLES[m.role], active: !!m.active, balance: r2(m.balance || 0) }));
 }
-function card(db, cp) {
-  const members = membersOf(db, cp.id);
+function card(db, cp, agents) {
+  const members = membersOf(db, cp.id, agents);
   return { key: `cp:${cp.id}`, id: cp.id, cp_id: cp.id, name: cp.name, phone: cp.phone, address: cp.address, lat: cp.lat, lng: cp.lng, note: cp.note, created_at: cp.created_at,
     roles: [...new Set(members.map((m) => m.role))], active: !members.length || members.some((m) => m.active),
     balance: r2(members.reduce((a, m) => a + m.balance, 0)), members };
+}
+// A till customer's balance as ONE counterparty: what they owe as a customer together with their
+// other parts (agent, staff, supplier, household). The till, its receipts, "Mijozlar" and a
+// customer's Kirim show this one, the same as the Kontragent card (2026-12-27).
+export function personOverall(db, personId, agents) {
+  const cp = db.prepare('SELECT cp_id FROM persons WHERE id = ?').get(personId)?.cp_id;
+  return cp ? r2(membersOf(db, cp, agents).reduce((a, m) => a + m.balance, 0)) : personBalance(db, personId);
 }
 // An agent's balance with the company as ONE counterparty: their loads, what they buy at the till
 // as a customer, payments, set balances and any other part of the same card (+ = they owe).

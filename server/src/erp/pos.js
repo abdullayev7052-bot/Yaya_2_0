@@ -17,7 +17,8 @@ import { StockError, addIn, cancelDocTx, commonStore, placeOf, reservedOf, getDo
 import { returnsWarehouse } from './evening.js';
 import { posReceiptHtml } from './loads.js';
 import { priceEditRule, priceEditRules, priceFor, priceTypeFor, priceableProducts, pricesFor } from './prices.js';
-import { memberChanged, pickCounterparty } from './counterparties.js';
+import { memberChanged, personOverall, pickCounterparty } from './counterparties.js';
+import { agentIds } from './sales.js';
 import { getSetting, setSetting } from '../settings.js';
 import { methodBalance, naqdId, needCash } from './cashlimit.js';
 import { saleWarehouse } from './production.js';
@@ -35,10 +36,11 @@ export const personBalance = (db, id) => {
 export function listPersons(db, { q, limit = 50, all = false } = {}) {
   const where = [all ? '1 = 1' : 'active = 1']; const args = [];
   if (q) { where.push('(name LIKE ? OR phone LIKE ?)'); args.push(`%${q}%`, `%${String(q).replace(/[^\d]/g, '') || q}%`); }
+  const agents = new Set(agentIds(db));
   return db.prepare(`SELECT id, name, phone, note, active, created_at, cp_id,
       (SELECT MAX(d.doc_date) FROM docs d WHERE d.person_id = persons.id AND d.source = 'pos' AND d.status = 'posted') AS last_at
     FROM persons WHERE ${where.join(' AND ')} ORDER BY active DESC, name LIMIT ?`).all(...args, limit)
-    .map((p) => ({ ...p, balance: personBalance(db, p.id), price_type_id: priceTypeFor(db, { personId: p.id })?.id ?? null }));
+    .map((p) => ({ ...p, balance: personOverall(db, p.id, agents), price_type_id: priceTypeFor(db, { personId: p.id })?.id ?? null }));
 }
 export function savePerson(db, id, b) {
   const name = String(b?.name ?? '').trim().slice(0, 120);
@@ -61,14 +63,15 @@ export function savePerson(db, id, b) {
 }
 // One customer: balance, and what they bought / returned at the till (the statement).
 export function personDetail(db, id) {
-  const p = db.prepare('SELECT id, name, phone, note, active, created_at, opening_balance FROM persons WHERE id = ?').get(id);
+  const p = db.prepare('SELECT id, name, phone, note, active, created_at, opening_balance, cp_id FROM persons WHERE id = ?').get(id);
   if (!p) return null;
   const docs = db.prepare("SELECT id FROM docs WHERE person_id = ? AND source = 'pos' ORDER BY doc_date DESC, id DESC LIMIT 500").all(id).map((r) => posDoc(db, r.id));
   let run = p.opening_balance;
   const entries = db.prepare(`SELECT e.amount, e.kind, e.at, e.doc_id, d.type, d.number FROM party_entries e LEFT JOIN docs d ON d.id = e.doc_id
     WHERE e.party_type = 'person' AND e.party_id = ? ORDER BY e.at, e.id`).all(id)
     .map((e) => { run = r2(run + e.amount); return { ...e, label: e.type ? `${e.type === 'sale' ? 'S' : e.type === 'return' ? 'Q' : e.type}-${e.number}` : null, balance: run }; });
-  return { ...p, balance: personBalance(db, id), docs, entries: entries.reverse(),
+  // balance = the whole counterparty; own_balance = the customer's part, where the entries end
+  return { ...p, balance: personOverall(db, id), own_balance: personBalance(db, id), docs, entries: entries.reverse(),
     totals: { sales: r2(docs.filter((d) => d.type === 'sale' && d.status === 'posted').reduce((a, d) => a + d.total, 0)),
       returns: r2(docs.filter((d) => d.type === 'return' && d.status === 'posted').reduce((a, d) => a + d.total, 0)) } };
 }
@@ -287,7 +290,7 @@ export function posSale(db, b, { actor, userId, any = false, keepPrices = null, 
   if (Math.abs(paid - total) > 0.005) fail(`To'lov jami summaga teng bo'lishi kerak: ${total} (kiritildi ${paid})`);
   return db.transaction(() => {
     const { doc, ctx } = newDoc(db, 'sale', { uuid, actor, userId, personId: person?.id, note: b.note, at });
-    const before = person ? personBalance(db, person.id) : null;
+    const before = person ? personOverall(db, person.id) : null;
     let cost = 0;
     lines.forEach((l, i) => {
       const lid = Number(db.prepare('INSERT INTO doc_lines (doc_id, product_id, qty, price, meta, sort) VALUES (?, ?, ?, ?, ?, ?)')
@@ -304,7 +307,7 @@ export function posSale(db, b, { actor, userId, any = false, keepPrices = null, 
     }
     if (pay.debt) db.prepare("INSERT INTO party_entries (party_type, party_id, amount, kind, doc_id, at) VALUES ('person', ?, ?, 'sale', ?, ?)").run(person.id, pay.debt, doc.id, ctx.at);
     db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ?, meta = ? WHERE id = ?").run(actor, ctx.at,
-      JSON.stringify({ total, payments: pay, person: person?.name ?? null, balance_before: before, balance_after: person ? personBalance(db, person.id) : null }), doc.id);
+      JSON.stringify({ total, payments: pay, person: person?.name ?? null, balance_before: before, balance_after: person ? personOverall(db, person.id) : null }), doc.id);
     return posDoc(db, doc.id);
   })();
 }
@@ -346,7 +349,7 @@ export function posReturn(db, b, { actor, userId, keepPrices = null }) {
   }
   return db.transaction(() => {
     const { doc, ctx } = newDoc(db, 'return', { uuid, actor, userId, personId: person?.id, note: kind === 'expired' ? "Muddati o'tgan" : 'Toza' });
-    const before = person ? personBalance(db, person.id) : null;
+    const before = person ? personOverall(db, person.id) : null;
     let cost = 0;
     lines.forEach((l, i) => {
       const unit = lastUnitCost(db, l.p.id);
@@ -363,7 +366,7 @@ export function posReturn(db, b, { actor, userId, keepPrices = null }) {
       db.prepare("INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at) VALUES (?, ?, ?, ?, 'pos_return', ?, ?)").run(boxFor(db, m), -a, methodRow(db, m), doc.id, 'Oddiy sotuvdan qaytarish', ctx.at);
     }
     db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ?, meta = ? WHERE id = ?").run(actor, nowIso(),
-      JSON.stringify({ total, kind, refunds, person: person?.name ?? null, balance_before: before, balance_after: person ? personBalance(db, person.id) : null }), doc.id);
+      JSON.stringify({ total, kind, refunds, person: person?.name ?? null, balance_before: before, balance_after: person ? personOverall(db, person.id) : null }), doc.id);
     return posDoc(db, doc.id);
   })();
 }

@@ -227,7 +227,7 @@ export default async function financeRoutes(app, { db }) {
   // a till customer's balance only with 5.8 (or a manager's / balances right): Kirim is still allowed
   app.get('/cash/parties', need(), async (req, reply) => run(reply, () => {
     const role = String(req.query.role || '');
-    const list = roleParties(db, role, { q: req.query.q, limit: req.query.limit });
+    const list = roleParties(db, role, { q: req.query.q, limit: req.query.limit, overall: true });
     const sees = ['sales.pos_balance', 'sales.manage', 'sales.view', 'balances.customers', 'finance.view'].some((k) => req.me.perms.has(k));
     return role === 'person' && !sees ? list.map(({ balance: _b, ...x }) => x) : list;
   }));

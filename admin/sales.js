@@ -450,7 +450,7 @@ views.customers = async (v) => {
   const debt = list.reduce((a, x) => a + Math.max(0, x.balance), 0);
   v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Mijozlar</h2>
       ${edit ? '<button id="newC">+ Mijoz</button>' : ''}</div>
-    <p class="muted">Oddiy sotuv (monoblok) mijozlari. Balans musbat — mijoz bizga qarzdor. Jami qarz: <b>${fmtMoney(debt)}</b></p>
+    <p class="muted">Oddiy sotuv (monoblok) mijozlari. Balans Kontragent kartasidagi bilan bir xil (agent, xodim, xonadon hisoblari ham qo'shilgan); musbat — mijoz bizga qarzdor. Jami qarz: <b>${fmtMoney(debt)}</b></p>
     <div class="row"><label style="flex:2">Qidirish<input id="q" value="${esc(f.q)}" placeholder="Ism yoki telefon"></label>
       <label style="flex-direction:row;align-items:center;gap:8px;flex:none"><input type="checkbox" id="all" ${f.all ? 'checked' : ''}> Nofaollar ham</label></div></div>
     <div class="card table-wrap"><table><thead><tr><th>№</th><th>Mijoz</th><th>Telefon</th><th>Oxirgi xarid</th><th class="num">Balans</th><th></th></tr></thead><tbody>
@@ -480,14 +480,15 @@ views.customer = async (v) => {
     <div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(c.name)}${c.active ? '' : ' <span class="muted">(nofaol)</span>'}</h2>
       ${can('sales.manage') || can('sales.pos') ? '<button class="ghost" id="ed">Tahrirlash</button>' : ''}</div>
     <p>${esc(c.phone ?? '')}${c.note ? ` · ${esc(c.note)}` : ''}</p>
-    <p>Balans: <b style="font-size:20px" class="${c.balance > 0 ? 'err' : ''}">${fmtMoney(c.balance)}</b> · xaridlar ${fmtMoney(c.totals.sales)} · qaytarishlar ${fmtMoney(c.totals.returns)}</p></div>
+    <p>Balans: <b style="font-size:20px" class="${c.balance > 0 ? 'err' : ''}">${fmtMoney(c.balance)}</b> · xaridlar ${fmtMoney(c.totals.sales)} · qaytarishlar ${fmtMoney(c.totals.returns)}</p>
+    ${Math.abs(c.balance - c.own_balance) >= 0.01 ? `<p class="muted">Shundan mijoz sifatida ${fmtMoney(c.own_balance)}, boshqa hisoblari (agent, xodim, xonadon, ta'minotchi) ${fmtMoney(c.balance - c.own_balance)}${c.cp_id ? ` · <a href="#counterparty?key=cp:${c.cp_id}">Kontragent kartasi</a>` : ''}</p>` : ''}</div>
     <div class="card"><h2>Xaridlar va qaytarishlar</h2><div class="table-wrap"><table><thead><tr><th>Hujjat</th><th>Sana</th><th>Mahsulotlar</th><th>To'lov</th><th class="num">Summa</th></tr></thead><tbody>
     ${c.docs.map((d) => `<tr class="${d.status === 'posted' ? '' : 'voided'}"><td><b>${esc(d.label)}</b>${d.status === 'posted' ? '' : ' (bekor)'}<div class="muted">${d.type === 'sale' ? 'Sotuv' : 'Qaytarish'}</div></td>
       <td>${fmtDate(d.doc_date)}<div class="muted">${esc(d.seller ?? '')}</div></td><td>${d.lines.map((l) => `${esc(l.product)} × ${fmtNum(l.qty, 3)}`).join('<br>')}</td>
       <td class="muted">${Object.entries(d.payments ?? d.refunds ?? {}).filter(([, a]) => a).map(([k, a]) => `${({ cash: 'Naqd', card: 'Karta', bank: 'Bank', debt: 'Qarz', balance: 'Balansdan' })[k] ?? k} ${fmtMoney(a)}`).join(', ')}</td>
       <td class="num"><b>${fmtMoney(d.total)}</b></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Yo\'q</td></tr>'}
     </tbody></table></div></div>
-    <div class="card"><h2>Balans harakati</h2><div class="table-wrap"><table><thead><tr><th>Sana</th><th>Hujjat</th><th class="num">Summa</th><th class="num">Balans</th></tr></thead><tbody>
+    <div class="card"><h2>Balans harakati${Math.abs(c.balance - c.own_balance) >= 0.01 ? ' (faqat mijoz sifatida)' : ''}</h2><div class="table-wrap"><table><thead><tr><th>Sana</th><th>Hujjat</th><th class="num">Summa</th><th class="num">Balans</th></tr></thead><tbody>
     ${c.entries.map((e) => `<tr><td>${fmtDate(e.at)}</td><td>${esc(e.label ?? e.kind)}</td><td class="num">${fmtMoney(e.amount)}</td><td class="num">${fmtMoney(e.balance)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Yo\'q</td></tr>'}
     </tbody></table></div></div>`;
   $('#ed', v)?.addEventListener('click', () => customerForm(c));

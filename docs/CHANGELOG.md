@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Mijoz balansi Kontragent balansi bilan bir xil, 2026-12-27
+- Oddiy savdo, uning cheklari va tarixi, "Mijozlar" va mijozdan Kirim: mijozning balansi endi Kontragent kartasidagi jami balans (mijoz, agent, xodim, ta'minotchi, xonadon hisoblari birga). Oldin faqat mijoz sifatidagi qismi ko'rinardi.
+- Mijoz bo'lmagan kontragent savdo oynasidagi ro'yxatda avvalgidek chiqmaydi. Eski cheklardagi "oldin / keyin" o'zgarmaydi.
+- Paneldagi mijoz sahifasida farq bo'lsa, qancha qismi mijoz sifatida ekani alohida yoziladi. Balanslar bo'limida har bo'lim avvalgidek o'z hisobini ko'rsatadi.
+
 ## Tex kartada Ajratish retsepti, 2026-12-27
 - Tayyorlash va Ishlab chiqarish bosqichida Ajratish retsepti ham tanlanadi, har chiqadigan mahsuloti alohida qatorda: "Saryoq+Do'lta → Saryoq KG", "Saryoq+Do'lta → Do'lta KG". Tanlangani shu mahsulotning quymasi bo'ladi, "Nima quyiladi" bo'sh qolsa ham.
 

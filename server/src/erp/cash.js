@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { DOC_TYPES, StockError, cancelDocTx, getDoc, holderName, nextNumber, pnl, r2 } from './stock.js';
 import { staffBalance, vendorBalance } from './finance.js';
 import { personBalance } from './pos.js';
+import { personOverall } from './counterparties.js';
 import { agentIds, ensureAgentCashbox } from './sales.js';
 import { supplierBalance } from '../ledger.js';
 import { getSetting, setSetting } from '../settings.js';
@@ -164,6 +165,8 @@ export function roleBalance(db, role, id) {
   if (role === 'household') return r2(-supplierBalance(db, id));
   return 0;
 }
+// what a Kirim / Chiqim shows: a customer's balance is the whole counterparty's, as at the till
+const shownBalance = (db, role, id) => (role === 'person' ? personOverall(db, id) : roleBalance(db, role, id));
 const isHidden = (db, u) => u.is_test || db.prepare('SELECT code FROM roles WHERE id = ?').get(u.role_id)?.code === 'admin';
 function roleRows(db, role) {
   if (role === 'person') return db.prepare('SELECT id, name, phone FROM persons WHERE active = 1 ORDER BY name').all();
@@ -175,11 +178,11 @@ function roleRows(db, role) {
     .filter((u) => !isHidden(db, u) && (role === 'agent' ? agents.has(u.id) : !agents.has(u.id) && (u.is_staff || Math.abs(staffBalance(db, u.id)) >= 0.01)))
     .map(({ id, name, phone }) => ({ id, name, phone }));
 }
-export function roleParties(db, role, { q = '', limit = 50 } = {}) {
+export function roleParties(db, role, { q = '', limit = 50, overall = false } = {}) {
   if (!CASH_ROLES[role]) fail("Bo'lim noto'g'ri");
   const qq = String(q || '').trim().toLowerCase(); const digits = qq.replace(/\D/g, '');
   return roleRows(db, role).filter((r) => !qq || r.name.toLowerCase().includes(qq) || (digits.length >= 2 && String(r.phone ?? '').includes(digits)))
-    .slice(0, Math.min(Number(limit) || 50, 300)).map((r) => ({ ...r, balance: roleBalance(db, role, r.id) }));
+    .slice(0, Math.min(Number(limit) || 50, 300)).map((r) => ({ ...r, balance: (overall ? shownBalance : roleBalance)(db, role, r.id) }));
 }
 const partyRow = (db, role, id) => roleRows(db, role).find((r) => r.id === Number(id));
 
@@ -214,7 +217,7 @@ function writeTx(db, id, x, actor, extra = {}) {
   const at = nowIso();
   const d = getDoc(db, id);
   const ctx = { doc: d, at, touched: new Set() };
-  const before = p ? roleBalance(db, t.role, p.id) : null;
+  const before = p ? shownBalance(db, t.role, p.id) : null;
   const cashIns = db.prepare('INSERT INTO cash_entries (cashbox_id, amount, method_id, doc_id, kind, note, at, payment_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   const party = (type, amt) => db.prepare('INSERT INTO party_entries (party_type, party_id, amount, kind, doc_id, note, at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .run(type, p.id, r2(amt), t.direction === 'in' ? 'cash_in' : 'cash_out', id, t.name, at);
@@ -236,7 +239,7 @@ function writeTx(db, id, x, actor, extra = {}) {
     if (Math.abs(own) >= 0.005) cashIns.run(ensureAgentCashbox(db, p.id), own, method.id, id, 'cash_tx', `${t.name}: ${box.name}`, at, null);
   }
   if (!t.role && t.pnl) pnl(db, ctx, { kind: t.direction === 'in' ? 'income' : 'expense', name: t.name }, amount, note ?? t.name);
-  const meta = { ...txMeta(x), paymentId, balance_before: before, balance_after: p ? roleBalance(db, t.role, p.id) : null, ...extra };
+  const meta = { ...txMeta(x), paymentId, balance_before: before, balance_after: p ? shownBalance(db, t.role, p.id) : null, ...extra };
   db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ?, meta = ? WHERE id = ?").run(actor, at, JSON.stringify(meta), id);
 }
 const txMeta = ({ t, box, method, amount, p }) => ({ direction: t.direction, typeId: t.id, type: t.name, role: t.role, pnl: !t.role && !!t.pnl, partyId: p?.id ?? null,
@@ -290,7 +293,7 @@ export function createCashTx(db, b, { actor, userId, owner = false }) {
     if (wait) {
       // Kutilmoqda: nothing moves yet; the request is kept to be written when accepted.
       const meta = { ...txMeta(x), pending: true, request: { typeId: t.id, cashboxId: x.box.id, methodId: x.method.id, amount: x.amount, partyId: p?.id ?? null, note },
-        balance_before: p ? roleBalance(db, t.role, p.id) : null };
+        balance_before: p ? shownBalance(db, t.role, p.id) : null };
       db.prepare("UPDATE docs SET status = 'sent', meta = ? WHERE id = ?").run(JSON.stringify(meta), id);
     } else writeTx(db, id, x, actor);
     return getDoc(db, id);
