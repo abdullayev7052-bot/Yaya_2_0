@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Video darslar: Tayyorlash bosqichi, suzma, 2026-12-27
+- Qayta ishlovchi bo'limiga yangi dars: "Bochkaga"dan Suzma KG tayyorlash, keyin odatdagidek quyish va qopqoq yopish. Jami 27 ta dars.
+- Namuna korxonada ham shu yo'l bor: Bochkaga, Suzma KG va Suzma 400 gr (Tayyorlash, Quyish, Qopqoq yopish, Tayyor). Qayta ishlovchi ham Tayyorlash bosqichida ishlaydi.
+
 ## Video darslar: bosh sahifaga qaytish, 2026-12-26
 - Darslar ro'yxati va video oynasida chap tepada "← Bosh sahifa" tugmasi: xodim tanlanadigan sahifaga qaytaradi.
 

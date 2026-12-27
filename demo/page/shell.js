@@ -51,9 +51,9 @@ const JOBS = [
 const OMB = ['omb8', 'omb1', 'omb2', 'omb3', 'omb4', 'omb9', 'omb5', 'omb7', 'omb6'];
 const LES = {
   omborchi: [...OMB, 'kirish'], sotuvchi: ['sot1', 'sot2'], buxgalter: ['kas1', 'kas2', 'omb9'],
-  rahbar: ['rah1', 'kas1', 'kas2', ...OMB, 'tex1', 'tex2', 'tex3', 'quy1', 'quy2', 'quy3', 'quy4', 'quy5', 'bos1', 'bos2', 'qay1', 'sot1', 'sot2', 'kirish'],
+  rahbar: ['rah1', 'kas1', 'kas2', ...OMB, 'tex1', 'tex2', 'tex3', 'quy1', 'quy2', 'quy3', 'quy4', 'quy5', 'bos1', 'bos2', 'qay1', 'suz1', 'sot1', 'sot2', 'kirish'],
   texnolog: ['tex1', 'tex2', 'tex3', 'kirish'], quyuvchi: ['kirish', 'quy1', 'quy2', 'quy3', 'quy5'], qadoqlovchi: ['kirish', 'quy4', 'quy2', 'quy5'],
-  issiqxona: ['kirish', 'bos1', 'bos2', 'quy5'], qopqoq: ['kirish', 'bos1', 'bos2', 'quy5'], qayta: ['kirish', 'qay1'],
+  issiqxona: ['kirish', 'bos1', 'bos2', 'quy5'], qopqoq: ['kirish', 'bos1', 'bos2', 'quy5'], qayta: ['kirish', 'qay1', 'suz1'],
 };
 const lessons = (k) => (LES[k] ?? []).filter((id) => D[id]);
 const isAgent = (k) => k.startsWith('agent');

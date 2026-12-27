@@ -812,6 +812,52 @@ export default {
    }
   ]
  },
+ "suz1": {
+  "t": "Tayyorlash bosqichi: suzma",
+  "d": 114,
+  "ver": "6c996efc5e",
+  "n": [
+   1746,
+   117726,
+   209476,
+   219224,
+   243107,
+   232779,
+   127849,
+   179877,
+   150293,
+   200547,
+   223789,
+   316619,
+   234732,
+   264978,
+   181471,
+   52275
+  ],
+  "q": [
+   {
+    "at": 44.84,
+    "q": "Bochkadagi yaxshi qatiqdan suzma qilyapsiz. Qayerda yozasiz?",
+    "a": [
+     "Qayta ishlashda",
+     "Tayyorlashda"
+    ],
+    "ok": 1,
+    "why": "Qayta ishlash faqat muddati o'tib qaytgan mahsulot uchun."
+   },
+   {
+    "at": 86.11,
+    "q": "80 kg qatiq oldingiz, tarozida 36 kg suzma chiqdi. «Nima chiqdi»ga nima yozasiz?",
+    "a": [
+     "80",
+     "40, taxminan yarmi",
+     "36"
+    ],
+    "ok": 2,
+    "why": "Faqat tarozidagi son yoziladi. Quyuvchi shu suzmani quyadi."
+   }
+  ]
+ },
  "tex1": {
   "t": "Quyma tayyorlash",
   "d": 80,
