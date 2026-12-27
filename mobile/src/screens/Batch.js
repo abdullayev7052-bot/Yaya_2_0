@@ -92,30 +92,35 @@ export function BatchStep({ stage, item, onBack, onDone }) {
 }
 
 // ---------------------------------------------------------------- the storekeeper accepts
-const CHARGE = [['company', 'Kompaniya zarari'], ['staff', 'Xodim hisobiga'], ['cost', "Tannarxga qo'shilsin"]];
+// "Sababli": what happened to the missing units; done as the ordinary document of that name
+const ACTIONS = [['writeoff', 'Hisobdan chiqarish'], ['expired', "Yaroqsizga o'tkazish"], ['oxliq', 'Oxliq']];
+// how older cards were settled (before 2026-12-27), only to be shown on a correction
+const OLD_CHARGE = { company: 'kompaniya zarari', staff: 'xodim hisobiga', cost: "tannarxga qo'shilgan" };
+const lossOf = ({ qty, ...l }) => l;
 
 // correct: the card was accepted already; its counts are put right (a reason is required).
 export function BatchAccept({ stage, item, correct, onBack, onDone }) {
-  const { data, err } = useLoad(() => Promise.all([api.erp('GET', `/prod/batches/${item.batch_id}`), api.erp('GET', '/meta')]), [item.batch_id]);
-  const [b, meta] = data ?? [];
+  const { data, err } = useLoad(() => api.erp('GET', `/prod/batches/${item.batch_id}`), [item.batch_id]);
+  const b = data;
   return (
     <View style={{ flex: 1 }}>
       <Header title={correct ? `${item.label} — tuzatish` : stage.name} onBack={onBack} />
       <ScrollView contentContainerStyle={{ padding: 12, gap: 12, ...FORM }} keyboardShouldPersistTaps="handled">
         <Err err={err} />
-        {b && <AcceptForm b={b} staff={(meta?.staff ?? []).filter((u) => u.is_staff !== 0)} stage={stage} correct={correct} onDone={onDone} />}
+        {b && <AcceptForm b={b} stage={stage} correct={correct} onDone={onDone} />}
       </ScrollView>
     </View>
   );
 }
 
-function AcceptForm({ b, staff, stage, correct, onDone }) {
+function AcceptForm({ b, stage, correct, onDone }) {
   const old = correct ? Object.fromEntries(b.result.counts.map((c) => [c.stageId, c])) : {};
   const shown = b.steps.filter((x) => x.qty != null).at(-1).qty;
   const first = correct ? b.result.qty : shown;
   const [qty, setQty] = useState(String(first));
   const [fixed, setFixed] = useState({}); // stageId → the corrected count
-  const [losses, setLosses] = useState(() => Object.fromEntries(Object.values(old).filter((c) => c.lost).map((c) => [c.stageId, { charge: c.lost.charge, userId: c.lost.userId }])));
+  const oldLosses = Object.fromEntries(Object.values(old).filter((c) => c.lost).map((c) => [c.stageId, lossOf(c.lost)]));
+  const [losses, setLosses] = useState(oldLosses);
   const [how, setHow] = useState({}); // stageId → 'typo' | 'loss' (which answer is open)
   const [rest, setRest] = useState(correct ? 'done' : null);
   const [asking, setAsking] = useState(false);
@@ -133,12 +138,12 @@ function AcceptForm({ b, staff, stage, correct, onDone }) {
   rows.push({ id: stage.id, name: stage.name, who: 'siz sanadingiz', was: q, qty: q, final: true });
   for (let i = rows.length - 2; i >= 0; i--) rows[i].qty ??= rows[i + 1].qty;
   const gaps = rows.slice(1).map((r, i) => ({ r, p: rows[i], d: r3(r.qty - rows[i].qty) })).filter((g) => Math.abs(g.d) > EPS);
-  const settled = (g) => g.d < 0 && losses[g.r.id]?.charge && (losses[g.r.id].charge !== 'staff' || losses[g.r.id].userId);
+  const settled = (g) => g.d < 0 && !!(losses[g.r.id]?.action || losses[g.r.id]?.charge);
   const open = gaps.filter((g) => !settled(g));
   const showGaps = rest === 'done' || q >= shown - EPS;
   const change = (v) => { setQty(v); if (!correct) { setRest(null); setAsking(false); } };
   const fix = (id, v) => { if (id === stage.id) change(String(v)); else setFixed((f) => ({ ...f, [id]: v })); setHow({}); };
-  const changed = !correct || q !== first || Object.keys(fixed).length > 0 || JSON.stringify(losses) !== JSON.stringify(Object.fromEntries(Object.values(old).filter((c) => c.lost).map((c) => [c.stageId, { charge: c.lost.charge, userId: c.lost.userId }])));
+  const changed = !correct || q !== first || Object.keys(fixed).length > 0 || JSON.stringify(losses) !== JSON.stringify(oldLosses);
 
   const save = async (answer) => {
     if (!correct && q < shown - EPS && !rest && !answer) { setAsking(true); return; }
@@ -177,7 +182,7 @@ function AcceptForm({ b, staff, stage, correct, onDone }) {
 
       {q > 0 && showGaps && gaps.map((g) => {
         const few = g.d < 0;
-        const mode = how[g.r.id] ?? (losses[g.r.id]?.charge ? 'loss' : few ? null : 'typo');
+        const mode = how[g.r.id] ?? (settled(g) ? 'loss' : few ? null : 'typo');
         const l = losses[g.r.id] ?? {};
         const setLoss = (x) => setLosses((v) => ({ ...v, [g.r.id]: x }));
         return (
@@ -186,7 +191,7 @@ function AcceptForm({ b, staff, stage, correct, onDone }) {
             {few && (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 <Chip label="Noto'g'ri yozilgan" on={mode === 'typo'} onPress={() => { setLoss({}); setHow((h) => ({ ...h, [g.r.id]: 'typo' })); }} />
-                <Chip label="Haqiqatda yo'qolgan" on={mode === 'loss'} onPress={() => setHow((h) => ({ ...h, [g.r.id]: 'loss' }))} />
+                <Chip label="Sababli" on={mode === 'loss'} onPress={() => setHow((h) => ({ ...h, [g.r.id]: 'loss' }))} />
               </View>
             )}
             {mode === 'typo' && (
@@ -198,18 +203,12 @@ function AcceptForm({ b, staff, stage, correct, onDone }) {
             )}
             {mode === 'loss' && (
               <View style={{ gap: 6 }}>
-                <Text style={s.muted}>Zarar nimaga yozilsin?</Text>
+                <Text style={s.muted}>{fmtQty(-g.d)} {b.unit} nima qilindi?</Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                  {CHARGE.map(([k, t]) => <Chip key={k} label={t} on={l.charge === k} onPress={() => setLoss({ charge: k })} />)}
+                  {ACTIONS.filter(([k]) => k !== 'oxliq' || !b.oxliq_why).map(([k, t]) => <Chip key={k} label={t} on={l.action === k} onPress={() => setLoss({ action: k })} />)}
                 </View>
-                {l.charge === 'staff' && (
-                  <>
-                    <Text style={l.userId ? s.muted : s.err}>Kimning hisobiga?</Text>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                      {staff.map((u) => <Chip key={u.id} label={u.name} on={l.userId === u.id} onPress={() => setLoss({ charge: 'staff', userId: u.id })} />)}
-                    </View>
-                  </>
-                )}
+                {!!b.oxliq_why && <Text style={s.muted}>Oxliqqa berib bo'lmaydi: {b.oxliq_why}</Text>}
+                {!!l.charge && <Text style={s.muted}>Avval hal qilingan: {OLD_CHARGE[l.charge]}</Text>}
               </View>
             )}
           </View>

@@ -387,8 +387,8 @@ export function revalueLot(db, ctx, lotId, amount, depth = 0) {
 }
 
 // Move qty from one holder to another, keeping lot identity and cost.
-export function moveStock(db, ctx, { productId, from, to, qty, lineId = null, kind = null, only = null }) {
-  const taken = takeOut(db, ctx, { productId, h: from, qty, lineId, kind, only });
+export function moveStock(db, ctx, { productId, from, to, qty, lineId = null, kind = null, only = null, lot = null }) {
+  const taken = takeOut(db, ctx, { productId, h: from, qty, lineId, kind, only, lot });
   for (const t of taken) addIn(db, ctx, { productId, h: to, qty: t.qty, cost: t.cost, lotId: t.lotId, lineId, kind });
   return taken;
 }
@@ -498,7 +498,7 @@ export function createDoc(db, input, { actor, userId = null, lot = null }) {
   } else if (type === 'transfer') {
     if (!from || !to) throw new StockError('Kimdan va kimga topshirilishini tanlang');
     if (holderKey(from) === holderKey(to)) throw new StockError('O\'ziga topshirib bo\'lmaydi');
-    lines = cleanLines(db, input.lines);
+    lines = cleanLines(db, input.lines).map((l) => (lot ? { ...l, meta: { lot } } : l));
     status = 'sent';
     // "Ko'chirish" (admin panel): warehouse → warehouse, posted at once, each line of one status
     if (input.direct === true) {
@@ -668,7 +668,7 @@ function postDocTx(db, id, actor, opts = {}) {
     for (const l of lines) {
       const st = d.source === 'move' ? meta(l.meta).status ?? null : null;
       if (st) moveBan(db, from.warehouseId, to.warehouseId, l.product_id, st);
-      moveStock(db, ctx, { productId: l.product_id, from, to, qty: l.qty, lineId: l.id, only: st ? bookStatus(db, from.warehouseId, l.product_id, st) : null });
+      moveStock(db, ctx, { productId: l.product_id, from, to, qty: l.qty, lineId: l.id, only: st ? bookStatus(db, from.warehouseId, l.product_id, st) : null, lot: meta(l.meta).lot ?? null });
     }
   } else if (d.type === 'writeoff') {
     const from = fromOf(d);
@@ -831,7 +831,8 @@ export function cancelDoc(db, id, actor, reason) {
 
 // Reverse a document inside the caller's transaction (also used by production).
 // force: the caller posts it again right after (a corrected partiya), so no balance check here.
-export function cancelDocTx(db, d, actor, reason, { force = false } = {}) {
+// exact: everything goes back to the very place it was taken from (a Partiya card posted again)
+export function cancelDocTx(db, d, actor, reason, { force = false, exact = false } = {}) {
   const id = d.id;
   {
     if (d.status === 'posted') {
@@ -839,7 +840,7 @@ export function cancelDocTx(db, d, actor, reason, { force = false } = {}) {
       const moves = db.prepare('SELECT * FROM stock_moves WHERE doc_id = ? ORDER BY id').all(id);
       // One common stock: goods sold or written off from a stage before it was switched on come
       // back into the common stock — stages hold nothing any more.
-      const common = ['sale', 'writeoff'].includes(d.type) && commonStore(db) ? commonPlaces(db) : null;
+      const common = !exact && (['sale', 'writeoff', 'oxliq'].includes(d.type) || d.source === 'expire') && commonStore(db) ? commonPlaces(db) : null;
       const isStage = (wh) => !!db.prepare('SELECT 1 FROM warehouses WHERE id = ? AND is_stage = 1').get(wh);
       const backTo = (m) => {
         if (!common || m.qty >= 0 || common.includes(m.warehouse_id) || !isStage(m.warehouse_id)) return m.warehouse_id;
@@ -1220,12 +1221,15 @@ export function docDetail(db, id) {
   };
 }
 
+// "Sababli" at the acceptance of a Partiya: the stage where the units went missing
+export const stageOfDoc = (db, d) => (meta(d.meta).at_stage ? db.prepare('SELECT name FROM warehouses WHERE id = ?').get(meta(d.meta).at_stage)?.name ?? null : null);
+
 function summarize(db, d) {
   const from = fromOf(d); const to = toOf(d);
   return {
     id: d.id, uuid: d.uuid, type: d.type, type_label: d.source === 'expire' ? "Yaroqsizga o'tkazish" : d.source === 'move' ? "Ko'chirish" : DOC_TYPES[d.type]?.label ?? d.type, number: d.number, label: docLabel(d), status: d.status,
     doc_date: d.doc_date, mode: d.mode, kinds: d.type === 'inventory' ? meta(d.meta).kinds ?? null : undefined, note: d.note, source: d.source,
-    from, to, from_name: holderName(db, from), to_name: d.type === 'inventory' && !to ? "Har mahsulot o'z omborida (eski sanoq)" : holderName(db, to),
+    from, to, from_name: stageOfDoc(db, d) ?? holderName(db, from), to_name: d.type === 'inventory' && !to ? "Har mahsulot o'z omborida (eski sanoq)" : holderName(db, to),
     created_by: d.created_by, created_at: d.created_at, posted_by: d.posted_by, posted_at: d.posted_at,
     rejected_at: d.rejected_at, reject_reason: d.reject_reason, cancelled_at: d.cancelled_at, cancel_reason: d.cancel_reason,
   };

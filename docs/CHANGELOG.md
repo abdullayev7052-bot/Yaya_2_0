@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Qabulda "Sababli": hisobdan chiqarish, yaroqsiz, Oxliq, 2026-12-27
+- Omborchi partiyani qabul qilayotganda bosqichlar farq qilsa, "Haqiqatda yo'qolgan" va zararni kimga yozish (kompaniya / xodim / tannarx) o'rniga "Sababli" chiqadi: Hisobdan chiqarish, Yaroqsizga o'tkazish yoki Oxliq.
+- Tanlangan amal odatdagi hujjat bo'lib o'tadi (HC, topshirish, OX), izohida partiya raqami va farq chiqqan bosqich turadi. Netto og'irligi yoki idishi yozilmagan mahsulotda Oxliq chiqmaydi.
+- Har bosqich o'zi yozgan songa ish haqi oladi. Quyish soni tuzatilsa, tannarx ham, ish haqi ham tuzatilgan songa hisoblanadi.
+- Qabuldan keyin tuzatilsa, bu hujjatlar bekor bo'lib, qayta yoziladi. Oxliq yoki yaroqsiz mahsulot ishlatib bo'lingan bo'lsa, tuzatib bo'lmaydi.
+- Umumiy omborda hisobdan chiqarishi bor partiya tuzatilganda bitta mahsulot noto'g'ri joyga qaytishi mumkin edi, tuzatildi.
+
 ## Video darslar: saryoq va do'lta, 2026-12-27
 - "Tayyorlash: saryoq va do'lta" darsi qaytadan qilindi va Texnologdan Qayta ishlovchi bo'limiga o'tdi: qaymoqdan ikki mahsulot, har biri alohida tortiladi, keyin Qadoqlash va ombor.
 - Namuna korxonada ham shu yo'l bor: Saryoq 200 gr va Do'lta 180 gr (Tayyorlash, Qadoqlash, Tayyor).

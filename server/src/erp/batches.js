@@ -6,7 +6,8 @@
 //   count never stops the next stage.
 // - What a card will use (quyma, containers) is reserved: stock on hand − open cards = free.
 // - When the storekeeper accepts, every difference is settled first (a typing mistake: the
-//   count is corrected; a real loss: company / staff / into the cost). Only then is everything
+//   count is corrected; "Sababli": the missing units are written off, moved to Muddati o'tgan or
+//   given to Oxliq, as the ordinary documents do it; who pays is not asked any more, 2026-12-27). Only then is everything
 //   posted, by the ordinary tasks (pour → stages → Tayyor mahsulot ombori) in one go, so
 //   costs, wages and reports come out of the same code as before.
 // - A finished product with no Quyish / Qadoqlash (Ishlab chiqarish -> Sovuqxona -> Tayyor, e.g.
@@ -15,10 +16,12 @@
 // - Off until the switch-over day (setting 'erp_batches').
 import { randomUUID } from 'node:crypto';
 import { getSetting, setSetting } from '../settings.js';
-import { StockError, addAlert, cancelDocTx, commonStore, createDoc, getDoc, homeOf, insertMove, nextNumber, pnl, productBalance, r2, r3, revalueLot, setReservedBy, stageLeftovers, statusBalance, takeOut } from './stock.js';
+import { StockError, addAlert, cancelDocTx, commonStore, createDoc, docLabel, getDoc, homeOf, insertMove, nextNumber, pnl, productBalance, r2, r3, revalueLot, setReservedBy, stageLeftovers, statusBalance, takeOut } from './stock.js';
 import { cancelTask, cleanWorkers, completeTask, createTask, closeAlerts, keepTask, pourLimit, pourRange, recipeDetail, setOnMade, taskDetail, texApply, unitLimit, weightKg } from './production.js';
 import { getStage, prevStage, productMap, stageByCode, texRecipe } from './stages.js';
 import { shareFill } from './fillshare.js';
+import { createOxliq, oxliqWhy } from './oxliq.js';
+import { expireFromStage } from './expire.js';
 
 const EPS = 0.0005;
 const nowIso = () => new Date().toISOString();
@@ -70,7 +73,7 @@ export function batchDetail(db, id) {
   for (const s of steps) { s.shown = last; s.diff = s.qty != null && last != null ? r3(s.qty - last) : null; if (s.qty != null) last = s.qty; }
   return {
     ...b, label: batchLabel(b), inputs: (J(b.inputs) ?? []).map((l) => ({ ...l, product: productOf(db, l.productId)?.name, unit: productOf(db, l.productId)?.unit })), result: J(b.result),
-    product: p?.name, unit: p?.unit, steps, current: last, differs: steps.some((s) => s.diff), missing: steps.filter((s) => s.qty == null).map((s) => s.stage),
+    product: p?.name, unit: p?.unit, oxliq_why: p ? oxliqWhy(p) : null, steps, current: last, differs: steps.some((s) => s.diff), missing: steps.filter((s) => s.qty == null).map((s) => s.stage),
     log: db.prepare('SELECT action, data, actor, at FROM prod_batch_log WHERE batch_id = ? ORDER BY id').all(b.id).map((x) => ({ ...x, data: J(x.data) })),
   };
 }
@@ -580,9 +583,12 @@ export function cancelBatch(db, id, reason, actor) {
 
 // ---------------------------------------------------------------- acceptance
 // body.qty: what the storekeeper counted; counts: [{ stageId, qty }] — the corrected counts
-// (the ones not given stay); losses: [{ stageId, charge: 'company' | 'staff' | 'cost', userId }]
-// — what happened to the units missing at that stage (the last stage: the Tayyor ombori).
+// (the ones not given stay); losses: [{ stageId, action: 'writeoff' | 'expired' | 'oxliq' }] — what
+// happened to the units missing at that stage (the last stage: the Tayyor ombori). Every stage is
+// paid for its own count. charge ('company' | 'staff' | 'cost', userId): cards settled before
+// 2026-12-27 and phones not updated yet.
 // Unsettled differences are refused with details.settle: which stages differ and by how much.
+const LOSS_ACTIONS = new Set(['writeoff', 'expired', 'oxliq']);
 function settleCounts(db, b, body, finId) {
   const p = productOf(db, b.product_id);
   const given = new Map((Array.isArray(body.counts) ? body.counts : []).map((c) => [Number(c.stageId), posQty(c.qty, p)]));
@@ -596,6 +602,12 @@ function settleCounts(db, b, body, finId) {
     const d = r3(rows[i - 1].qty - rows[i].qty);
     if (Math.abs(d) <= EPS) continue;
     const l = losses.get(rows[i].stageId);
+    if (d > 0 && l && LOSS_ACTIONS.has(l.action)) {
+      const why = l.action === 'oxliq' ? oxliqWhy(p) : null;
+      if (why) fail(`Oxliqqa berib bo'lmaydi. "${p.name}": ${why}`);
+      rows[i].loss = { qty: d, action: l.action };
+      continue;
+    }
     if (!(d > 0 && l && ['company', 'staff', 'cost'].includes(l.charge))) {
       open.push({ stageId: rows[i].stageId, stage: rows[i].stage, beforeId: rows[i - 1].stageId, before: rows[i - 1].stage, had: rows[i - 1].qty, now: rows[i].qty, diff: r3(-d) });
       continue;
@@ -648,6 +660,18 @@ function postBatch(db, b, rows, { actor, userId }) {
     if (!r.loss) continue;
     const from = rows[i - 1].stageId;
     const note = `${label}: ${rows[i - 1].stage} → ${r.stage} kamchilik`;
+    if (r.loss.action) {
+      const at = { uuid: `${key}-lost-${r.stageId}`, note: `${label}: ${r.stage}` };
+      const line = { productId: b.product_id, qty: r.loss.qty };
+      if (r.loss.action === 'oxliq') out.docs.push(createOxliq(db, { ...at, lines: [line] }, { actor, userId, from: { stageId: from, lot, atStage: r.stageId } }).id);
+      else if (r.loss.action === 'expired') out.docs.push(expireFromStage(db, { ...at, ...line, stageId: from, atStage: r.stageId, lot }, { actor, userId }));
+      else {
+        const id = createDoc(db, { ...at, type: 'writeoff', from: { warehouseId: from }, reasonId: lossReason(db), chargeCompany: true, lines: [line] }, { actor, userId, lot }).id;
+        db.prepare("UPDATE docs SET meta = json_set(COALESCE(meta, '{}'), '$.at_stage', ?) WHERE id = ?").run(r.stageId, id);
+        out.docs.push(id);
+      }
+      continue;
+    }
     if (r.loss.charge !== 'cost') {
       out.docs.push(createDoc(db, { type: 'writeoff', uuid: `${key}-lost-${r.stageId}`, from: { warehouseId: from }, reasonId: lossReason(db),
         ...(r.loss.userId ? { chargeUserId: r.loss.userId } : { chargeCompany: true }), lines: [{ productId: b.product_id, qty: r.loss.qty }], note }, { actor, userId, lot }).id);
@@ -713,8 +737,9 @@ export function correctBatch(db, id, body, { actor, userId }) {
     const rows = settleCounts(db, b, { qty: body.qty ?? old.qty, counts, losses }, finId);
     const reason = `Tuzatish: ${String(body.note).slice(0, 200)}`;
     const docs = [...old.docs, ...old.tasks.map((t) => docOfTask(db, t))].sort((x, y) => y - x);
+    for (const d of old.docs) checkUnused(db, d);
     for (const d of docs) {
-      cancelDocTx(db, getDoc(db, d), actor, reason, { force: true });
+      cancelDocTx(db, getDoc(db, d), actor, reason, { force: true, exact: true });
       db.prepare('DELETE FROM lot_sources WHERE doc_id = ?').run(d);
       db.prepare('DELETE FROM neg_links WHERE doc_id = ?').run(d);
     }
@@ -728,6 +753,16 @@ export function correctBatch(db, id, body, { actor, userId }) {
     log(db, body.uuid, b.id, 'correct', { note: body.note, from: old.counts, counts: settledOf(rows) }, actor);
     return batchDetail(db, b.id);
   })();
+}
+// What a "Sababli" document of the card gave (Oxliq, washed jars, Muddati o'tgan) must still be there.
+function checkUnused(db, id) {
+  const d = getDoc(db, id);
+  if (d.status === 'cancelled') fail(`${docLabel(d)} alohida bekor qilingan, shuning uchun bu partiyani tuzatib bo'lmaydi`);
+  if (d.type !== 'oxliq' && d.source !== 'expire') return;
+  for (const m of db.prepare('SELECT product_id, warehouse_id, lot_id, SUM(qty) q FROM stock_moves WHERE doc_id = ? AND qty > 0 GROUP BY product_id, warehouse_id, lot_id').all(id)) {
+    const left = db.prepare('SELECT ROUND(COALESCE(SUM(qty), 0), 3) q FROM stock_moves WHERE product_id = ? AND warehouse_id = ? AND lot_id IS ?').get(m.product_id, m.warehouse_id, m.lot_id).q;
+    if (left < m.q - EPS) fail(`Bu partiyani tuzatib bo'lmaydi: ${docLabel(d)} dagi "${productOf(db, m.product_id).name}" allaqachon ishlatilgan`);
+  }
 }
 // What happened to the old lot since (sales, loads, transfers) now belongs to the new one.
 function carryOver(db, oldLot, res, ownDocs) {

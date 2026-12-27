@@ -539,3 +539,64 @@ test('Multi quyish: the shares add up to the gram and stay inside the limits whe
     if (all && kg * 1000 >= lo && kg * 1000 <= hi) out.forEach((x, k) => assert.ok(x * 1000 >= rows[k].n * rows[k].lo - 0.01 && x * 1000 <= rows[k].n * rows[k].hi + 0.01));
   }
 });
+
+test('Sababli: the missing units are written off, moved to Muddati o\'tgan or given to Oxliq from that stage; each stage is paid for its own count; corrected cleanly', async () => {
+  for (const common of [false, true]) {
+    const x = await plant({ quyma: 200 });
+    const { app, db, b, S, T, B, g, u } = x;
+    if (common) await x.ok(call(app, 'PUT', '/api/erp/common', b, { viewers: [] }), 'common');
+    const ret = db.prepare("SELECT id FROM warehouses WHERE stage_code = 'returns'").get().id;
+    const all = (pid) => db.prepare('SELECT ROUND(COALESCE(SUM(qty), 0), 3) q, ROUND(COALESCE(SUM(cost), 0), 2) c FROM stock_moves WHERE product_id = ?').get(pid);
+    const ox = () => db.prepare("SELECT id FROM products WHERE name = 'Oxliq'").get()?.id ?? 0;
+    for (const action of ['writeoff', 'expired', 'oxliq']) {
+      const s0 = { pnl: x.pnl(), pour: x.owed(u.pour), cap: x.owed(u.cap), fin: x.bal(S.finished, g), ret: x.bal(ret, g), jar: all(x.jar), ox: all(ox()), value: x.value() };
+      const d = (a, k) => Math.round((a - k) * 100) / 100;
+      const p = await x.pour(60, 24); // 4 970 each at Quyish
+      await x.step(p.id, 'incubator', 60); await x.step(p.id, 'cap', 59, { rest: 'done' });
+      const r = await x.post(T.keep, `${B}/${p.id}/accept`, { qty: 59, losses: [{ stageId: S.cap, action }] });
+      assert.deepEqual(r.result.counts.find((c) => c.stageId === S.cap).lost, { qty: 1, action });
+      assert.deepEqual([d(x.owed(u.pour), s0.pour), d(x.owed(u.cap), s0.cap)], [-60 * 170, -59 * 50], 'paid for the own count');
+      assert.deepEqual([x.bal(S.finished, g).q - s0.fin.q, d(x.bal(S.finished, g).c, s0.fin.c)], [59, 59 * 5020]);
+      assert.equal(d(x.pnl(), s0.pnl), action === 'writeoff' ? 4970 : 0);
+      assert.deepEqual([x.bal(ret, g).q - s0.ret.q, d(x.bal(ret, g).c, s0.ret.c)], action === 'expired' ? [1, 4970] : [0, 0]);
+      assert.deepEqual([d(all(ox()).q, s0.ox.q), d(all(ox()).c, s0.ox.c)], action === 'oxliq' ? [0.4, 4170] : [0, 0]);
+      assert.equal(all(x.jar).q - s0.jar.q, action === 'oxliq' ? -59 : -60, 'Oxliq gives the jar back washed');
+      x.empty();
+      const doc = db.prepare('SELECT * FROM docs WHERE id = ?').get(r.result.docs[0]);
+      assert.equal(doc.note, `${p.label}: Qopqoq yopish`);
+      const seen = action === 'oxliq' ? (await x.ok(call(app, 'GET', `/api/erp/oxliq/${doc.id}`, b), 'ox')).warehouse : (await x.ok(call(app, 'GET', `/api/erp/docs/${doc.id}`, b), 'doc')).from_name;
+      assert.equal(seen, 'Qopqoq yopish');
+      // corrected afterwards: nothing was lost, the capper had mistyped
+      await x.post(T.keep, `${B}/${p.id}/correct`, { qty: 60, note: 'topildi', counts: [{ stageId: S.cap, qty: 60 }] });
+      assert.deepEqual([d(x.pnl(), s0.pnl), d(x.owed(u.cap), s0.cap), x.bal(S.finished, g).q - s0.fin.q, x.bal(ret, g).q - s0.ret.q, d(all(ox()).q, s0.ox.q), all(x.jar).q - s0.jar.q], [0, -3000, 60, 0, 0, -60], `${action} ${common}`);
+      x.empty();
+      assert.equal(d(x.value(), s0.value), 60 * 170 + 60 * 50);
+    }
+  }
+});
+
+test('Sababli: the pour itself corrected (60 → 59): the cost and the wage are shared over 59; no Oxliq without a weight; used Oxliq stops a correction', async () => {
+  const x = await plant({ quyma: 200 });
+  const { app, db, b, S, T, B, g, u } = x;
+  const p = await x.pour(60, 24);
+  await x.step(p.id, 'incubator', 59, { rest: 'done' }); await x.step(p.id, 'cap', 59);
+  await x.post(T.keep, `${B}/${p.id}/accept`, { qty: 59, counts: [{ stageId: S.pour, qty: 59 }] });
+  assert.equal(x.owed(u.pour), -59 * 170);
+  // the whole quyma, the jars of 59, the wages of 59
+  assert.equal(x.bal(S.finished, g).q, 59);
+  assert.equal(x.bal(S.finished, g).c, 240000 + 59 * 800 + 59 * 170 + 59 * 50);
+  const c = await x.pour(60, 24);
+  await x.step(c.id, 'incubator', 60); await x.step(c.id, 'cap', 60);
+  const last = { qty: 58, losses: [{ stageId: S.finished, action: 'oxliq' }] };
+  db.prepare('UPDATE products SET netto_g = NULL WHERE id = ?').run(g);
+  assert.match((await x.ok(call(app, 'GET', `${B}/${c.id}`, T.keep), 'card')).oxliq_why, /netto/);
+  assert.match((await x.no(T.keep, `${B}/${c.id}/accept`, last)).error, /Oxliqqa berib bo'lmaydi/);
+  assert.equal(db.prepare('SELECT status FROM prod_batches WHERE id = ?').get(c.id).status, 'open');
+  db.prepare('UPDATE products SET netto_g = 400 WHERE id = ?').run(g);
+  await x.no(T.keep, `${B}/${c.id}/accept`, { qty: 58, rest: 'done', losses: [{ stageId: S.finished, action: 'x' }] });
+  await x.post(T.keep, `${B}/${c.id}/accept`, last);
+  const ox = db.prepare("SELECT id FROM products WHERE name = 'Oxliq'").get().id;
+  const wh = db.prepare('SELECT warehouse_id w FROM stock_moves WHERE product_id = ?').get(ox).w;
+  await x.post(b, '/api/erp/docs', { type: 'writeoff', from: { warehouseId: wh }, reasonId: db.prepare("SELECT id FROM stock_reasons WHERE section = 'warehouse' AND charge = 'company' LIMIT 1").get().id, lines: [{ productId: ox, qty: 0.5 }] });
+  assert.match((await x.no(T.keep, `${B}/${c.id}/correct`, { qty: 60, note: 'x' })).error, /allaqachon ishlatilgan/);
+});

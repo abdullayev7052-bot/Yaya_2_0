@@ -22,6 +22,15 @@ export const isFinishedPlace = (db, warehouseId) => Number(warehouseId) !== Numb
 export const freshQty = (db, warehouseId, productId) => r3(productBalance(db, { warehouseId }, productId)
   - lotBalances(db, { warehouseId }, productId).filter((l) => l.status === 'expired' && l.qty > EPS).reduce((a, l) => a + l.qty, 0));
 
+// The same move for units of a Partiya card gone at a stage (batches.js).
+export function expireFromStage(db, { uuid, stageId, atStage, lot, productId, qty, note }, { actor, userId }) {
+  const ret = returnsWarehouse(db) ?? fail('Vozvrat ombori topilmadi');
+  const d = createDoc(db, { type: 'transfer', uuid, from: { warehouseId: stageId }, to: { warehouseId: ret }, lines: [{ productId, qty }], note }, { actor, userId, lot });
+  db.prepare("UPDATE docs SET source = 'expire', meta = ? WHERE id = ?").run(JSON.stringify({ at_stage: atStage }), d.id);
+  postDoc(db, d.id, actor);
+  return d.id;
+}
+
 export function toExpired(db, input, { actor, userId }) {
   const b = input ?? {};
   const uuid = String(b.uuid || randomUUID()).slice(0, 80);

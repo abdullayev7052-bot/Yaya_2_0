@@ -744,7 +744,7 @@ views['prod-journal'] = async (v) => {
 // "Partiyalar": the cards between Quyish and the Tayyor mahsulot ombori. Open ones are in
 // work (no stock, cost or wage yet); accepted ones show how every difference was settled.
 const PBATCH = { open: ['Jarayonda', 'pending'], accepted: ['Qabul qilingan', 'sent'], cancelled: ['Bekor qilingan', 'error'] };
-const LOSS_TO = { company: 'kompaniya zarari', staff: 'xodim hisobiga', cost: "tannarxga qo'shildi" };
+const LOSS_TO = { writeoff: 'hisobdan chiqarildi', expired: "yaroqsizga o'tkazildi", oxliq: 'Oxliqqa berildi', company: 'kompaniya zarari', staff: 'xodim hisobiga', cost: "tannarxga qo'shildi" };
 const byName = (a) => esc(String(a ?? '').replace(/^user:/, ''));
 views['prod-batches'] = async (v) => {
   const q = hashParams();
@@ -816,8 +816,8 @@ async function batchDialog(id) {
     ${b.limit_note ? `<p class="warn">Vazni chegaradan tashqarida: ${esc(b.limit_note)}${LIMIT_ST[b.limit_state] ? ` — <b>${LIMIT_ST[b.limit_state]}</b>${b.limit_by ? ` (${byName(b.limit_by)}${b.limit_answer ? `: ${esc(b.limit_answer)}` : ''})` : ''}` : ''}</p>` : ''}
     <div class="table-wrap"><table><thead><tr><th>Bosqich</th><th>Kim yozdi</th><th class="num">Yozilgan</th>${b.result ? '<th class="num">Yakuniy</th><th>Farq</th>' : ''}</tr></thead><tbody>
     ${b.steps.map((s) => { const c = done[s.stage_id]; return `<tr><td>${esc(s.stage)}</td><td>${esc(s.user_name ?? '')}</td><td class="num ${s.diff ? 'err' : ''}">${s.qty == null ? '—' : fmtNum(s.qty, 3)}</td>
-      ${b.result ? `<td class="num"><b>${c?.skipped ? '—' : fmtNum(c?.qty, 3)}</b></td><td>${c?.lost ? LOSS_TO[c.lost.charge] : ''}</td>` : ''}</tr>`; }).join('')}
-    ${b.result ? `<tr><td>Omborda</td><td>${byName(b.accepted_by)}</td><td></td><td class="num"><b>${fmtNum(b.result.qty, 3)}</b></td><td>${b.result.counts.at(-1).lost ? LOSS_TO[b.result.counts.at(-1).lost.charge] : ''}</td></tr>` : ''}
+      ${b.result ? `<td class="num"><b>${c?.skipped ? '—' : fmtNum(c?.qty, 3)}</b></td><td>${c?.lost ? `${fmtNum(c.lost.qty, 3)} ta ${LOSS_TO[c.lost.action ?? c.lost.charge]}` : ''}</td>` : ''}</tr>`; }).join('')}
+    ${b.result ? `<tr><td>Omborda</td><td>${byName(b.accepted_by)}</td><td></td><td class="num"><b>${fmtNum(b.result.qty, 3)}</b></td><td>${b.result.counts.at(-1).lost ? `${fmtNum(b.result.counts.at(-1).lost.qty, 3)} ta ${LOSS_TO[b.result.counts.at(-1).lost.action ?? b.result.counts.at(-1).lost.charge]}` : ''}</td></tr>` : ''}
     </tbody></table></div>
     <h3>Nimadan</h3><p>${b.inputs.map((l) => `${esc(l.product)}: ${fmtNum(l.qty, 3)} ${esc(l.unit)}${l.drain ? ` + qolgani ${fmtNum(l.drain, 3)}` : ''}`).join('<br>')}</p>
     <h3>Tarix</h3><p>${b.log.map((x) => `<span class="muted">${fmtDate(x.at)} · ${byName(x.actor)}</span> — ${(BATCH_ACT[x.action] ?? (() => esc(x.action)))(x.data)}`).join('<br>')}</p>

@@ -9,7 +9,7 @@
 // Cancelling reverses it exactly — refused once the Oxliq or the washed containers were used.
 import { randomUUID } from 'node:crypto';
 import { getSetting, setSetting } from '../settings.js';
-import { StockError, addIn, cancelDocTx, getDoc, washedWarehouse, lastPurchaseCost, nextNumber, r2, r3, statusBalance, takeOut } from './stock.js';
+import { StockError, addIn, cancelDocTx, getDoc, stageOfDoc, washedWarehouse, lastPurchaseCost, nextNumber, r2, r3, statusBalance, takeOut } from './stock.js';
 import { stageByCode } from './stages.js';
 
 const fail = (msg, details) => { throw new StockError(msg, details); };
@@ -38,23 +38,27 @@ export const finishedQty = (db, whId) => db.prepare("SELECT COALESCE(SUM(m.qty),
 // Where Oxliq goes: the technologist's (production) stage.
 const oxliqStage = (db) => stageByCode(db, 'produce') ?? fail("Texnolog bosqichi topilmadi");
 
+// Why a product cannot be given to Oxliq (null = it can)
+export const oxliqWhy = (p) => (!p.netto_g ? 'netto og\'irligi yozilmagan' : !p.pack_id ? 'Tex kartada idishi tanlanmagan' : null);
+
 // Finished products that can be given to Oxliq from a warehouse; qty only when the user may see it.
 export function oxliqProducts(db, warehouseId, { showStock = false } = {}) {
   return db.prepare(`SELECT p.id, p.name, p.unit, p.netto_g, p.pack_id, p.label_id, pk.name AS pack, lb.name AS label FROM products p
     LEFT JOIN products pk ON pk.id = p.pack_id LEFT JOIN products lb ON lb.id = p.label_id
     WHERE p.kind = 'finished' AND p.active = 1 AND p.has_variants = 0 ORDER BY p.name`).all().map((p) => {
     const qty = statusBalance(db, { warehouseId }, p.id, 'new');
-    const why = !p.netto_g ? 'netto og\'irligi yozilmagan' : !p.pack_id ? 'Tex kartada idishi tanlanmagan' : null;
+    const why = oxliqWhy(p);
     return { id: p.id, name: p.name, unit: p.unit, netto_g: p.netto_g, pack: p.pack, label: p.label, ready: !why, why, ...(showStock ? { qty } : {}), _has: qty > EPS };
   }).filter((p) => !showStock || p._has).map(({ _has, ...p }) => p);
 }
 
-export function createOxliq(db, b, { actor, userId }) {
+// from: { stageId, lot, atStage } — units of a Partiya card gone at a stage (batches.js): taken from there
+export function createOxliq(db, b, { actor, userId, from = null }) {
   const u = String(b?.uuid || randomUUID()).slice(0, 80);
   const ex = db.prepare("SELECT id FROM docs WHERE uuid = ? AND type = 'oxliq'").get(u);
   if (ex) return oxliqDetail(db, ex.id);
   // where finished goods stand: the finished-goods warehouse or a keep stage (Sovuqxona...)
-  const wh = db.prepare(`SELECT * FROM warehouses WHERE id = ? AND ${OXLIQ_PLACE}`).get(Number(b?.warehouseId));
+  const wh = from ? db.prepare('SELECT * FROM warehouses WHERE id = ?').get(from.stageId) : db.prepare(`SELECT * FROM warehouses WHERE id = ? AND ${OXLIQ_PLACE}`).get(Number(b?.warehouseId));
   if (!wh) fail('Tayyor mahsulot turadigan joy topilmadi');
   const stage = oxliqStage(db);
   const merged = new Map();
@@ -83,7 +87,7 @@ export function createOxliq(db, b, { actor, userId }) {
     let total = 0; let kg = 0; let sort = 0;
     for (const l of lines) {
       const lid = Number(insLine.run(id, l.p.id, l.qty, null, JSON.stringify({ role: 'in', from: wh.id, kg: l.kg }), sort++).lastInsertRowid);
-      const cost = r2(takeOut(db, ctx, { productId: l.p.id, h: { warehouseId: wh.id }, qty: l.qty, lineId: lid, kind: 'oxliq', status: 'new' }).reduce((a, x) => a + x.cost, 0));
+      const cost = r2(takeOut(db, ctx, { productId: l.p.id, h: { warehouseId: wh.id }, qty: l.qty, lineId: lid, kind: 'oxliq', status: 'new', lot: from?.lot ?? null }).reduce((a, x) => a + x.cost, 0));
       db.prepare('UPDATE doc_lines SET unit_cost = ? WHERE id = ?').run(r2(cost / l.qty), lid);
       // the container and label keep their last purchase price (never more than the product cost)
       const parts = [[l.p.pack_id, lastPurchaseCost(db, l.p.pack_id)], ...(l.p.label_id ? [[l.p.label_id, lastPurchaseCost(db, l.p.label_id)]] : [])]
@@ -108,7 +112,7 @@ export function createOxliq(db, b, { actor, userId }) {
     total = r2(total); kg = r3(kg);
     const lid = Number(insLine.run(id, oxId, kg, kg ? r2(total / kg) : 0, JSON.stringify({ role: 'out', to: stage.id }), sort++).lastInsertRowid);
     addIn(db, ctx, { productId: oxId, h: { warehouseId: stage.id }, qty: kg, cost: total, lot: { unitCost: kg ? r2(total / kg) : 0, seq: sort }, lineId: lid, kind: 'oxliq' });
-    db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ?, meta = ? WHERE id = ?").run(actor, nowIso(), JSON.stringify({ kg, cost: total }), id);
+    db.prepare("UPDATE docs SET status = 'posted', posted_by = ?, posted_at = ?, meta = ? WHERE id = ?").run(actor, nowIso(), JSON.stringify({ kg, cost: total, ...(from ? { at_stage: from.atStage } : {}) }), id);
     return oxliqDetail(db, id);
   })();
 }
@@ -124,7 +128,7 @@ export function oxliqDetail(db, id) {
   const name = (wid) => db.prepare('SELECT name FROM warehouses WHERE id = ?').get(wid)?.name ?? null;
   return {
     id: d.id, label: `OX-${d.number}`, number: d.number, status: d.status, doc_date: d.doc_date, note: d.note, created_by: d.created_by, created_by_id: d.created_by_id,
-    warehouse_id: d.from_wh, warehouse: name(d.from_wh), stage_id: d.to_wh, stage: name(d.to_wh),
+    warehouse_id: d.from_wh, warehouse: stageOfDoc(db, d) ?? name(d.from_wh), stage_id: d.to_wh, stage: name(d.to_wh),
     cancelled_by: d.cancelled_by, cancelled_at: d.cancelled_at, cancel_reason: d.cancel_reason,
     products: rows.filter((l) => l.meta.role === 'in').map((l) => ({ ...line(l), kg: l.meta.kg })),
     washed: rows.filter((l) => l.meta.status === 'washed').map((l) => ({ ...line(l), warehouse: name(l.meta.to) })),
