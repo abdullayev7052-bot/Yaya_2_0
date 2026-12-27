@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Video darslar: qabulda "Sababli", 2026-12-27
+- "Tayyor mahsulotni omborga qabul qilish" darsi va savollari yangi "Sababli" oynasiga moslandi: Hisobdan chiqarish, Yaroqsizga o'tkazish yoki Oxliq.
+
 ## Qabulda "Sababli": hisobdan chiqarish, yaroqsiz, Oxliq, 2026-12-27
 - Omborchi partiyani qabul qilayotganda bosqichlar farq qilsa, "Haqiqatda yo'qolgan" va zararni kimga yozish (kompaniya / xodim / tannarx) o'rniga "Sababli" chiqadi: Hisobdan chiqarish, Yaroqsizga o'tkazish yoki Oxliq.
 - Tanlangan amal odatdagi hujjat bo'lib o'tadi (HC, topshirish, OX), izohida partiya raqami va farq chiqqan bosqich turadi. Netto og'irligi yoki idishi yozilmagan mahsulotda Oxliq chiqmaydi.
