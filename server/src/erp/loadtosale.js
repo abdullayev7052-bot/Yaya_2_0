@@ -48,7 +48,7 @@ export function loadToSale(db, id, reason, { actor, userId }) {
     db.prepare("UPDATE sales_loads SET status = 'cancelled', reject_reason = ? WHERE id = ?").run(why, id);
     for (const o of orders) {
       db.prepare("UPDATE sales_orders SET load_id = NULL, status = CASE WHEN status = 'cancelled' THEN status ELSE 'new' END WHERE id = ?").run(o.id);
-      cancelOrder(db, o.id, why, { id: userId, name: actor, manager: true });
+      cancelOrder(db, o.id, why, { id: userId, name: actor, manager: true, system: true });
     }
     const sale = posSale(db, { uuid: `load-sale-${l.uuid}`, personId: persons[0].id, note: `Yuklama №${l.number} o'rniga`,
       lines: [...goods].map(([productId, qty]) => ({ productId, qty })), payments: [{ method: 'debt', amount: total }] },

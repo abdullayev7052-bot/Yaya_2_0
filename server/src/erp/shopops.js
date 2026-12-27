@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { StockError, getDoc, r3 } from './stock.js';
 import { agentMay, salesSettings, shopBalance } from './sales.js';
-import { openVisits, vehicleFree } from './band.js';
+import { isLapsed, openVisits, vehicleFree } from './band.js';
 import { cancelShopDoc, payOf, pname, postPayment, postReturn, postSale, qtyLines, salePrices, seenPrices } from './shopdocs.js';
 import { cancelBlock, visitBlock, visitDetail } from './visits.js';
 import { isLocked } from './orders.js';
@@ -131,7 +131,7 @@ export function actionHistory(db, { agentId, customerId, from, to, limit = 300 }
   if (agentId) { ow.push('o.agent_id = ?'); oa.push(Number(agentId)); }
   if (customerId) { ow.push('o.customer_id = ?'); oa.push(Number(customerId)); }
   for (const o of db.prepare(`SELECT o.*, c.name AS shop FROM sales_orders o JOIN customers c ON c.id = o.customer_id WHERE ${ow.join(' AND ')} ORDER BY o.id DESC LIMIT ?`).all(...oa, limit)) {
-    const why = o.status !== 'new' || o.load_id ? 'Buyurtma yuklangan yoki yopilgan' : by.manager ? null : o.confirmed_at ? 'Buyurtma tasdiqlangan' : isLocked(db, o.delivery_date) ? "Muddati o'tgan" : !agentMay(db, by.id, 'order_cancel') ? "Ruxsat yo'q" : null;
+    const why = o.status !== 'new' || o.load_id ? 'Buyurtma yuklangan yoki yopilgan' : isLapsed(db, o.id) ? "Sanasi o'tib ketgan, arxivda" : by.manager ? null : o.confirmed_at ? 'Buyurtma tasdiqlangan' : isLocked(db, o.delivery_date) ? "Muddati o'tgan" : !agentMay(db, by.id, 'order_cancel') ? "Ruxsat yo'q" : null;
     rows.push({ kind: 'order', id: o.id, number: o.number, at: new Date(`${o.created_at.replace(' ', 'T')}Z`).toISOString(), day: o.delivery_date, customer_id: o.customer_id, shop: o.shop, status: o.status, confirmed: !!o.confirmed_at,
       lines: db.prepare('SELECT l.product_id, p.name AS product, p.unit, l.qty FROM sales_order_lines l JOIN products p ON p.id = l.product_id WHERE l.order_id = ? ORDER BY l.sort, l.id').all(o.id), block: why });
   }

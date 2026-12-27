@@ -162,7 +162,7 @@ views.shops = async (v) => {
   });
 };
 
-const ORDER_ST = { new: ['Kutishda', 'pending'], loaded: ['Yuklandi', 'sent'], delivered: ['Yetkazildi', 'sent'], partial: ['Qisman', 'pending'], cancelled: ['Bekor', 'error'] };
+const ORDER_ST = { new: ['Kutishda', 'pending'], loaded: ['Yuklandi', 'sent'], delivered: ['Yetkazildi', 'sent'], partial: ['Qisman', 'pending'], cancelled: ['Bekor', 'error'], unloaded: ['Yuklanmagan (arxiv)', 'error'] };
 const orderBadge = (st) => `<span class="badge ${ORDER_ST[st]?.[1] ?? ''}">${ORDER_ST[st]?.[0] ?? esc(st)}</span>`;
 const dmy = (d) => (d ? d.split('-').reverse().join('.') : '');
 
@@ -197,6 +197,14 @@ function orderForm(o, ctx) {
   dlg.showModal();
 }
 
+// An order whose day passed without a load: the archive. The leader may only give it a new date.
+const orderNewDate = (o) => openForm({ title: `№${o.number} — ${o.shop}: yangi sana`,
+  fields: [{ name: 'day', label: `Yetkazish sanasi (edi: ${dmy(o.delivery_date)})`, type: 'date', required: true, value: todayLocal(), min: todayLocal() }],
+  onSubmit: async (d) => {
+    await salesApi('PUT', '/orders', { uuid: o.uuid, customerId: o.customer_id, deliveryDate: d.day, lines: o.lines.map((l) => ({ productId: l.product_id, qty: l.qty })) });
+    flash(`№${o.number}: ${dmy(d.day)} ga o'tkazildi, qayta tasdiqlash kerak`);
+  } });
+
 views.orders = async (v) => {
   const q = hashParams();
   const today = todayLocal();
@@ -205,11 +213,13 @@ views.orders = async (v) => {
   const [orders, totals, agents, st] = await Promise.all([salesApi('GET', `/orders?${qs}`), salesApi('GET', `/orders/totals?${qs}`), salesApi('GET', '/agents'), salesApi('GET', '/settings')]);
   const manage = can('sales.manage');
   const go = (patch) => setHash('orders', { ...f, ...patch });
+  const arch = f.status === 'unloaded';
   v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2>Buyurtmalar <span class="muted">(${orders.length})</span></h2><div class="row">${manage || can('sales.load') ? '<a href="#order-confirm">Tasdiqlash</a>' : ''}${manage ? '<button id="add">+ Buyurtma</button>' : ''}</div></div>
       <p class="muted">Agent buyurtmani do'konda keyingi tashrif uchun yozadi (ilovada). Bir do'konga bir sanaga bitta buyurtma.
         ${st.values.orders_to_plan ? `Buyurtmalar yetkazishdan <b>${st.values.plan_offset_days} kun oldingi</b> ishlab chiqarish rejasiga tushadi (<a href="#prod-plans">Reja</a>).` : '<b>Buyurtmalar rejaga aylanmaydi</b> (Savdo sozlamalari).'}
-        Agent buyurtmani ishlab chiqarish kunidan ${st.values.order_lock_hours} soat oldingacha o'zgartira oladi.</p>
-      <div class="row">
+        Agent buyurtmani ishlab chiqarish kunidan ${st.values.order_lock_hours} soat oldingacha o'zgartira oladi.
+        Yetkazish kunida yuklanmagan buyurtma ertasiga tasdiqdan chiqadi va arxivda qoladi: uni tasdiqlab bo'lmaydi, faqat sanasi o'zgartiriladi.</p>
+      <div class="row"><button type="button" class="small ${arch ? '' : 'ghost'}" id="arch" style="align-self:end">${arch ? '← Joriy buyurtmalar' : 'Yuklanmaganlar arxivi'}</button>
         <label>Yetkazish: dan<input type="date" id="from" value="${f.from}"></label><label>gacha<input type="date" id="to" value="${f.to}"></label>
         <label>Agent<select id="ag"><option value="">Hammasi</option>${agents.map((a) => `<option value="${a.id}" ${String(a.id) === f.agentId ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
         <label>Holati<select id="st" data-plain>${[['active', 'Faol (bekorsiz)'], ['', 'Hammasi'], ...Object.entries(ORDER_ST).map(([k, [t]]) => [k, t])].map(([k, t]) => `<option value="${k}" ${k === f.status ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -222,17 +232,19 @@ views.orders = async (v) => {
         <td>${esc(o.shop)}<div class="muted">${esc(o.region ?? '')}</div></td><td>${esc(o.agent ?? '—')}</td>
         <td>${o.lines.map((l) => `${esc(l.product)}: <b>${fmtNum(l.qty, 3)}</b>${l.suggested != null && Math.abs(l.suggested - l.qty) > 0.0005 ? ` <span class="${l.qty > l.suggested ? 'warn' : 'err'}">(tavsiya ${fmtNum(l.suggested, 3)})</span>` : ''}`).join('<br>')}</td>
         <td class="num">${fmtNum(o.total, 3)}</td><td class="num">${o.total_sum == null ? '—' : fmtMoney(o.total_sum)}${o.lines.some((l) => o.total_sum != null && l.price == null) ? '<div class="warn">narxsiz mahsulot bor</div>' : ''}</td>
-        <td>${o.status === 'new' && o.confirmed ? '<span class="badge sent">Tasdiqlangan</span>' : orderBadge(o.status)}${o.status === 'new' ? (o.locked ? '<div class="muted">🔒 qulflangan</div>' : `<div class="muted">${esc(o.lock_at)} gacha</div>`) : ''}${o.cancel_reason ? `<div class="err">${esc(o.cancel_reason)}</div>` : ''}</td>
+        <td>${o.lapsed ? `${orderBadge('unloaded')}<div class="muted">${o.was_confirmed ? 'tasdiqlangan edi' : 'tasdiqlanmagan edi'}</div>` : o.status === 'new' && o.confirmed ? '<span class="badge sent">Tasdiqlangan</span>' : orderBadge(o.status)}${o.status === 'new' && !o.lapsed ? (o.locked ? '<div class="muted">🔒 qulflangan</div>' : `<div class="muted">${esc(o.lock_at)} gacha</div>`) : ''}${o.cancel_reason ? `<div class="err">${esc(o.cancel_reason)}</div>` : ''}</td>
         <td class="muted">${esc((o.created_by ?? '').replace(/^user:/, ''))} · ${o.source === 'app' ? 'ilova' : 'panel'}${o.updated_by ? `<br>o'zgartirdi: ${esc(o.updated_by.replace(/^user:/, ''))}` : ''}</td>
-        <td class="row">${manage && o.status === 'new' ? `<button class="ghost small" data-edit="${o.id}">Tahrirlash</button><button class="ghost small" data-cancel="${o.id}">Bekor</button>` : ''}</td></tr>`).join('')
+        <td class="row">${manage && o.lapsed ? `<button class="ghost small" data-day="${o.id}">Sanasini o'zgartirish</button>` : manage && o.status === 'new' ? `<button class="ghost small" data-edit="${o.id}">Tahrirlash</button><button class="ghost small" data-cancel="${o.id}">Bekor</button>` : ''}</td></tr>`).join('')
         || '<tr><td colspan="10" class="muted">Bu davrda buyurtma yo\'q</td></tr>'}
     </tbody></table></div>`;
+  $('#arch', v).onclick = () => go(arch ? { from: today, to: addDays(today, 7), status: 'active' } : { from: addDays(today, -30), to: addDays(today, -1), status: 'unloaded' });
   $('#from', v).onchange = (e) => go({ from: e.target.value });
   $('#to', v).onchange = (e) => go({ to: e.target.value });
   $('#ag', v).onchange = (e) => go({ agentId: e.target.value });
   $('#st', v).onchange = (e) => go({ status: e.target.value });
   $('#q', v).onchange = (e) => go({ q: e.target.value.trim() });
   if (!manage) return;
+  $$('[data-day]', v).forEach((b) => { b.onclick = () => orderNewDate(orders.find((o) => o.id === Number(b.dataset.day))); });
   let ctx = null;
   const loadCtx = async () => ctx ?? (ctx = await Promise.all([salesApi('GET', '/shops'), salesApi('GET', '/sellable')]).then(([sh, products]) => ({ shops: sh.shops, products, settings: st.values })));
   $('#add', v).onclick = act(async () => orderForm(null, await loadCtx()));
@@ -910,7 +922,7 @@ let orderDrafts = new Map(); // quantities typed in other rows survive the redra
 views['order-confirm'] = async (v) => {
   const q = hashParams();
   const today = todayLocal();
-  const f = { from: q.get('from') || today, to: q.get('to') || addDays(today, 1), agentId: q.get('agentId') || '' };
+  const f = { from: q.get('from') > today ? q.get('from') : today, to: q.get('to') >= today ? q.get('to') : addDays(today, 1), agentId: q.get('agentId') || '' };
   const [b, all] = await Promise.all([salesApi('GET', `/orders/confirm?${new URLSearchParams(Object.entries(f).filter(([, x]) => x))}`),
     f.agentId ? salesApi('GET', `/orders/confirm?${new URLSearchParams({ from: f.from, to: f.to })}`) : null]);
   const agents = [...new Map((all ?? b).orders.filter((o) => o.agent_id).map((o) => [o.agent_id, o.agent])).entries()];
@@ -923,7 +935,7 @@ views['order-confirm'] = async (v) => {
       <p class="muted">Tasdiqlangan buyurtma mahsuloti omborda <b>band</b> bo'ladi: uni kassa, zaxira va boshqa buyurtma ololmaydi. Yuklamaga faqat tasdiqlangan buyurtmalar tushadi.
         Buyurtma faqat to'liq tasdiqlanadi. Yetmasa, miqdorini shu yerda kamaytiring.</p>
       <div class="row">${preset(today, 'Bugun')}${preset(addDays(today, 1), 'Ertagacha')}${preset(addDays(today, 3), '3 kun')}
-        <label>Yetkazish: dan<input type="date" id="from" value="${f.from}"></label><label>gacha<input type="date" id="to" value="${f.to}"></label>
+        <label>Yetkazish: dan<input type="date" id="from" min="${today}" value="${f.from}"></label><label>gacha<input type="date" id="to" min="${today}" value="${f.to}"></label>
         <label>Agent<select id="ag" data-plain><option value="">Hammasi</option>${agents.map(([id, n]) => `<option value="${id}" ${String(id) === f.agentId ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div></div>
     <div class="card"><h2>Mahsulotlar bo'yicha</h2><div class="table-wrap"><table><thead><tr><th>Mahsulot</th><th class="num">Tasdiqlangan</th><th class="num">Kutayotganlarga kerak</th><th class="num">Omborda bo'sh</th><th class="num">Yetishmaydi</th></tr></thead>
       <tbody id="tot"></tbody></table></div></div>

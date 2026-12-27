@@ -5,7 +5,7 @@
 // The history is of the same goods the stock screen counts. One common stock: its inner places
 // together, where "Muddati o'tgan" finished goods are a stock of their own (part = 'expired');
 // a move between the inner places is no in and no out. Otherwise: one warehouse.
-import { IN_LOAD, warehouseBand } from './band.js';
+import { IN_LOAD, LAPSED, warehouseBand } from './band.js';
 import { commonPlaces, commonStore, DOC_TYPES, docLabel, LOT_STATUSES, placeOf, productBalance, r3, reservedOf, StockError } from './stock.js';
 import { batchLabel } from './batches.js';
 
@@ -32,7 +32,7 @@ export function stockOnHand(db, ids) {
 export function bandFor(db, productId) {
   const rows = db.prepare(`SELECT o.agent_id, COALESCE(u.name, u.login) AS agent, o.delivery_date AS day, SUM(l.qty) AS qty, COUNT(DISTINCT o.id) AS orders
     FROM sales_orders o JOIN sales_order_lines l ON l.order_id = o.id LEFT JOIN users u ON u.id = o.agent_id
-    WHERE l.product_id = ? AND l.qty > 0 AND o.status = 'new' AND o.confirmed_at IS NOT NULL AND NOT ${IN_LOAD} GROUP BY o.agent_id, o.delivery_date`).all(productId)
+    WHERE l.product_id = ? AND l.qty > 0 AND o.status = 'new' AND o.confirmed_at IS NOT NULL AND NOT ${LAPSED} AND NOT ${IN_LOAD} GROUP BY o.agent_id, o.delivery_date`).all(productId)
     .map((r) => ({ kind: 'order', agent_id: r.agent_id, agent: r.agent ?? 'Agentsiz', day: r.day, qty: r3(r.qty), orders: r.orders }));
   const loads = db.prepare(`SELECT d.meta, d.id, SUM(l.qty) AS qty FROM docs d JOIN doc_lines l ON l.doc_id = d.id
     WHERE d.source = 'load' AND d.status = 'sent' AND l.product_id = ? GROUP BY d.id`).all(productId).map((r) => {

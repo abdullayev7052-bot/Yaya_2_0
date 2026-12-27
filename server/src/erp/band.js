@@ -11,13 +11,19 @@ export const IN_LOAD = `(o.load_id IS NOT NULL AND EXISTS (SELECT 1 FROM sales_l
   AND NOT EXISTS (SELECT 1 FROM json_each(ld.doc_ids) j JOIN docs dd ON dd.id = j.value WHERE dd.status IN ('rejected','cancelled'))))`;
 export const inLoad = (db, orderId) => !!db.prepare(`SELECT 1 FROM sales_orders o WHERE o.id = ? AND ${IN_LOAD}`).get(orderId);
 
+// Sanasi o'tgan (2026-12-27): the delivery day (Tashkent) is over and the order never got into a
+// load. It keeps no goods, is no visit, and is neither confirmed nor taken back: an archive row.
+export const TODAY = "date('now', '+5 hours')";
+export const LAPSED = `(o.status = 'new' AND o.delivery_date < ${TODAY} AND NOT ${IN_LOAD})`;
+export const isLapsed = (db, orderId) => !!db.prepare(`SELECT 1 FROM sales_orders o WHERE o.id = ? AND ${LAPSED}`).get(orderId);
+
 const addTo = (m, rows) => { for (const r of rows) m.set(r.product_id, r3((m.get(r.product_id) ?? 0) + r.q)); return m; };
 
 // product → quantity kept in the warehouse (except the given orders)
 export function warehouseBand(db, { except = [] } = {}) {
   const ids = JSON.stringify(except);
   const m = addTo(new Map(), db.prepare(`SELECT l.product_id, SUM(l.qty) q FROM sales_orders o JOIN sales_order_lines l ON l.order_id = o.id
-    WHERE o.status = 'new' AND o.confirmed_at IS NOT NULL AND NOT ${IN_LOAD} AND o.id NOT IN (SELECT value FROM json_each(?)) GROUP BY l.product_id`).all(ids));
+    WHERE o.status = 'new' AND o.confirmed_at IS NOT NULL AND o.delivery_date >= ${TODAY} AND NOT ${IN_LOAD} AND o.id NOT IN (SELECT value FROM json_each(?)) GROUP BY l.product_id`).all(ids));
   return addTo(m, db.prepare("SELECT l.product_id, SUM(l.qty) q FROM docs d JOIN doc_lines l ON l.doc_id = d.id WHERE d.source = 'load' AND d.status = 'sent' GROUP BY l.product_id").all());
 }
 // What a confirmation may still take: the stock of the product's own place, less what is
@@ -36,7 +42,7 @@ export function freeStock(db, opts = {}) {
 
 // Visits still to be made: the company's confirmed orders up to `day`, neither delivered nor
 // cancelled. An order that is not confirmed is no visit.
-export const IS_VISIT = "(o.status = 'loaded' OR (o.status = 'new' AND o.confirmed_at IS NOT NULL))";
+export const IS_VISIT = `(o.status = 'loaded' OR (o.status = 'new' AND o.confirmed_at IS NOT NULL AND NOT ${LAPSED}))`;
 export function openVisits(db, { agentId = null, customerId = null, day }) {
   const where = [IS_VISIT, 'o.delivery_date <= ?']; const args = [day];
   if (agentId) { where.push('c.agent_id = ?'); args.push(agentId); }

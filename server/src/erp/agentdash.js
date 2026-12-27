@@ -78,7 +78,7 @@ export function agentDash(db, agentId, f = {}) {
     const w = ['o.agent_id = @agent', 'o.delivery_date BETWEEN @a AND @z']; const p = { agent: agentId, a, z };
     if (f.shopId) { w.push('o.customer_id = @shop'); p.shop = Number(f.shopId); }
     const lines = db.prepare(`SELECT product_id, qty FROM sales_order_lines WHERE order_id = ?${f.productId ? ' AND product_id = ?' : ''}`);
-    const rows = db.prepare(`SELECT o.id, o.customer_id, o.status, o.confirmed_at FROM sales_orders o WHERE ${w.join(' AND ')}`).all(p)
+    const rows = db.prepare(`SELECT o.id, o.customer_id, o.status, COALESCE(o.confirmed_at, o.was_confirmed) AS confirmed_at FROM sales_orders o WHERE ${w.join(' AND ')}`).all(p)
       .map((o) => ({ ...o, sum: (f.productId ? lines.all(o.id, Number(f.productId)) : lines.all(o.id)).reduce((s, l) => s + l.qty * priceOf(o.customer_id, l.product_id), 0) }));
     const live = rows.filter((o) => o.status !== 'cancelled'); const conf = rows.filter((o) => o.confirmed_at);
     return { sum: Math.round(live.reduce((s, o) => s + o.sum, 0) * 100) / 100, count: live.length, total: rows.length, confirmed: conf.length, cancelled_after: conf.filter((o) => o.status === 'cancelled').length };

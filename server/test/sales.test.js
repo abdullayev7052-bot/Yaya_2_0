@@ -1317,7 +1317,10 @@ test('the route holds only confirmed orders of that very day; notes of money; no
   // yesterday's open visit never moves to today: it is only named
   db.prepare('UPDATE sales_orders SET delivery_date = ? WHERE customer_id = ?').run(plusDays(today, -1), shops[0]);
   assert.deepEqual(await stops(today), []);
-  assert.deepEqual((await route(today)).late.map((x) => x.shop), ['A']);
+  assert.deepEqual((await route(today)).late.map((x) => x.shop), [], 'not loaded: it is in the archive, no visit');
+  db.prepare("UPDATE sales_orders SET status = 'loaded' WHERE customer_id = ?").run(shops[0]);
+  assert.deepEqual((await route(today)).late.map((x) => x.shop), ['A'], 'its goods are in the vehicle');
+  db.prepare("UPDATE sales_orders SET status = 'new' WHERE customer_id = ?").run(shops[0]);
   db.prepare('UPDATE sales_orders SET delivery_date = ? WHERE customer_id = ?').run(today, shops[0]);
   await load(5);
   // a payment with a note, in the visit and outside it

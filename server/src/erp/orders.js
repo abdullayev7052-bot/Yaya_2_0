@@ -20,13 +20,16 @@
 //   lock, not confirmed: only the storekeeper / leader changes and confirms it), Tasdiqlangan,
 //   Bekor qilingan. When the storekeeper / leader changes an agent's order, what the agent
 //   wrote is kept (agent_lines) and the agent sees what changed.
+// - Sanasi o'tgan (2026-12-27): the day after its delivery date an order that never got into a
+//   load loses its confirmation by itself and stays as an archive row ("Yuklanmagan"). Nobody
+//   confirms, takes back, cancels or changes it; only the leader (panel) gives it a new date.
 import { randomUUID } from 'node:crypto';
 import { StockError, r2, r3 } from './stock.js';
 import { agentMay, agentSettings, priceFor, salesSettings, sellable } from './sales.js';
 import { pricesFor } from './prices.js';
 import { agentDay } from './visits.js';
 import { lastVisitSale } from './shopdocs.js';
-import { IS_VISIT, IN_LOAD, freeStock, inLoad, openVisits } from './band.js';
+import { IS_VISIT, IN_LOAD, LAPSED, TODAY, freeStock, inLoad, isLapsed, openVisits } from './band.js';
 import { suggestFor } from './shopops.js';
 import { madeAt } from './agentops.js';
 import { posOrdered } from './pos.js';
@@ -114,6 +117,10 @@ export function saveOrder(db, input, by) {
   const cur = mine ?? same ?? null;
   if (cur?.status === 'cancelled') fail('Buyurtma bekor qilingan');
   if (cur && ['delivered', 'partial'].includes(cur.status)) fail("Bu kunga tashrif qilingan — buyurtma yopilgan");
+  const lapsed = !!cur && isLapsed(db, cur.id);
+  if (lapsed && !by.leader) fail(LAPSED_MSG);
+  if (lapsed && b.confirm) fail("Avval buyurtmaning sanasini o'zgartiring, keyin tasdiqlang");
+  if (cur && same && same.id !== cur.id && cur.delivery_date !== day) fail(`${shop.name}: ${day} kuniga buyurtmasi bor`);
   if (cur && inLoad(db, cur.id)) fail("Bu buyurtma bo'yicha agentga yuklama berilgan — uni endi hech kim o'zgartira olmaydi");
   const lines = cleanLines(db, b.lines, shop.id);
   if (!lines.length) fail('Kamida bitta mahsulot va miqdor kiriting');
@@ -143,7 +150,7 @@ export function saveOrder(db, input, by) {
   } else if (b.confirm && !isLocked(db, day) && (cur?.source ?? 'panel') === 'app') {
     fail(`Yangi buyurtmani tasdiqlab bo'lmaydi: ${lockLocal(db, day)} dan keyin`);
   }
-  if (by.manager && (b.confirm || cur?.confirmed_at)) {
+  if (by.manager && !lapsed && (b.confirm || cur?.confirmed_at)) {
     const short = shortOf(db, lines.map((l) => ({ product_id: l.productId, q: l.qty })), freeStock(db, { except: cur ? [cur.id] : [] }));
     if (short.length) fail(`Omborda bo'sh mahsulot yetarli emas — ${short.map((l) => `${l.product}: bo'sh ${l.free}, kerak ${l.qty}`).join('; ')}`);
   }
@@ -157,6 +164,8 @@ export function saveOrder(db, input, by) {
         db.prepare('UPDATE sales_orders SET agent_lines = ? WHERE id = ?').run(JSON.stringify(Object.fromEntries(linesOf(db, id).map((l) => [l.product_id, l.q]))), id);
       }
       db.prepare("UPDATE sales_orders SET delivery_date = ?, note = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?").run(day, note, by.name, id);
+      // a new date for an archived order: it waits for its confirmation again
+      if (lapsed) db.prepare('UPDATE sales_orders SET confirmed_at = NULL, confirmed_by = NULL, lapsed_at = NULL, was_confirmed = NULL WHERE id = ?').run(id);
       db.prepare('DELETE FROM sales_order_lines WHERE order_id = ?').run(id);
     } else {
       const number = (db.prepare('SELECT MAX(number) n FROM sales_orders').get().n ?? 0) + 1;
@@ -170,12 +179,18 @@ export function saveOrder(db, input, by) {
   })();
 }
 
+const LAPSED_MSG = "Buyurtmaning sanasi o'tib ketgan, u arxivda. Faqat rahbar paneldan sanasini o'zgartira oladi";
+// Every minute (index.js): yesterday's orders not loaded lose their confirmation.
+export const lapseOrders = (db) => db.prepare(`UPDATE sales_orders AS o SET lapsed_at = datetime('now'), was_confirmed = o.confirmed_at, confirmed_at = NULL
+  WHERE o.lapsed_at IS NULL AND ${LAPSED}`).run().changes;
+
 export function cancelOrder(db, id, reason, by) {
   const o = db.prepare('SELECT * FROM sales_orders WHERE id = ?').get(id);
   if (!o) fail('Buyurtma topilmadi');
   if (o.status === 'cancelled') return orderDetail(db, id);
   if (inLoad(db, o.id)) fail("Bu buyurtma bo'yicha agentga yuklama berilgan — uni endi bekor qilib bo'lmaydi");
   if (o.status !== 'new') fail("Buyurtma yopilgan — bekor qilib bo'lmaydi");
+  if (!by.system && isLapsed(db, id)) fail(LAPSED_MSG);
   if (!by.manager) {
     if (o.agent_id !== by.id) fail("Bu buyurtma sizniki emas");
     if (!agentMay(db, by.id, 'order_cancel')) fail("Buyurtmani bekor qilishga ruxsatingiz yo'q");
@@ -195,7 +210,7 @@ export function cancelOrder(db, id, reason, by) {
 // ---------------------------------------------------------------- confirmation (Tasdiqlash)
 // Waiting and confirmed orders not loaded yet: the nearest delivery and the oldest order first.
 const queue = (db, { from, to, agentId, ids } = {}) => {
-  const where = ["o.status = 'new'", `NOT ${IN_LOAD}`]; const args = [];
+  const where = ["o.status = 'new'", `o.delivery_date >= ${TODAY}`, `NOT ${IN_LOAD}`]; const args = [];
   if (ids) { where.push('o.id IN (SELECT value FROM json_each(?))'); args.push(JSON.stringify(ids.map(Number))); }
   if (isDay(from)) { where.push('o.delivery_date >= ?'); args.push(from); }
   if (isDay(to)) { where.push('o.delivery_date <= ?'); args.push(to); }
@@ -231,6 +246,7 @@ export function confirmBoard(db, f = {}) {
 export function confirmOrders(db, f, by) {
   const ids = Array.isArray(f?.ids) ? f.ids : null;
   if (!ids && !isDay(f?.to)) fail('Kunni yoki buyurtmalarni tanlang');
+  if (ids?.length && ids.every((id) => isLapsed(db, id))) fail(LAPSED_MSG);
   return db.transaction(() => {
     const confirmed = []; const short = [];
     for (const o of queue(db, { ...f, ids })) {
@@ -249,6 +265,7 @@ export function unconfirmOrder(db, id) {
   const o = db.prepare('SELECT * FROM sales_orders WHERE id = ?').get(id);
   if (!o) fail('Buyurtma topilmadi');
   if (o.status !== 'new' || inLoad(db, id)) fail('Buyurtma yuklangan yoki yopilgan');
+  if (isLapsed(db, id)) fail(LAPSED_MSG);
   db.prepare('UPDATE sales_orders SET confirmed_at = NULL, confirmed_by = NULL WHERE id = ?').run(id);
   return orderDetail(db, id);
 }
@@ -273,9 +290,9 @@ const withLines = (db, o) => {
     const pr = pricesFor(db, { customerId: o.customer_id });
     for (const l of lines) { l.price = pr.get(l.product_id) ?? null; l.sum = l.price == null ? null : r2(l.price * l.qty); }
   }
-  const locked = isLocked(db, o.delivery_date);
-  return { ...o, agent_lines: undefined, confirmed: !!o.confirmed_at, lines, total_sum: open ? r2(lines.reduce((a, l) => a + (l.sum ?? 0), 0)) : null, total: r3(lines.reduce((a, l) => a + l.qty, 0)), production_day: productionDay(db, o.delivery_date), lock_at: lockLocal(db, o.delivery_date), locked,
-    state: stateOf(o, locked), changes: changesOf(db, o, lines) };
+  const locked = isLocked(db, o.delivery_date); const lapsed = o.status === 'new' && isLapsed(db, o.id);
+  return { ...o, lapsed, was_confirmed: lapsed && !!(o.was_confirmed ?? o.confirmed_at), agent_lines: undefined, confirmed: !!o.confirmed_at && !lapsed, lines, total_sum: open ? r2(lines.reduce((a, l) => a + (l.sum ?? 0), 0)) : null, total: r3(lines.reduce((a, l) => a + l.qty, 0)), production_day: productionDay(db, o.delivery_date), lock_at: lockLocal(db, o.delivery_date), locked,
+    state: lapsed ? 'unloaded' : stateOf(o, locked), changes: changesOf(db, o, lines) };
 };
 // Yangi / Tasdiqlanmagan / Tasdiqlangan / Bekor qilingan (closed: delivered or partly)
 export const stateOf = (o, locked) => (o.status === 'cancelled' ? 'cancelled' : o.status !== 'new' && o.status !== 'loaded' ? 'closed' : o.confirmed_at || o.status === 'loaded' ? 'confirmed' : locked ? 'plan' : 'new');
@@ -324,14 +341,16 @@ export function listOrders(db, { from, to, agentId, customerId, status, q } = {}
   if (agentId) { where.push('o.agent_id = ?'); args.push(Number(agentId)); }
   if (customerId) { where.push('o.customer_id = ?'); args.push(Number(customerId)); }
   if (status === 'active') where.push("o.status <> 'cancelled'");
-  else if (status) { where.push('o.status = ?'); args.push(status); }
+  else if (status === 'unloaded') where.push(LAPSED);
+  else if (status) { where.push('o.status = ?'); args.push(status); if (status === 'new') where.push(`NOT ${LAPSED}`); }
   if (q) { where.push('(c.name LIKE ? OR c.code LIKE ?)'); args.push(`%${q}%`, `%${q}%`); }
   return db.prepare(`${ORDER_SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY o.delivery_date DESC, c.name LIMIT 2000`).all(...args).map((o) => withLines(db, o));
 }
 // Totals per product of the active orders of a delivery date (or range).
-export function orderTotals(db, { from, to, agentId, finishedOnly = false } = {}) {
+export function orderTotals(db, { from, to, agentId, finishedOnly = false, unloaded = false } = {}) {
   const where = ["o.status <> 'cancelled'", 'o.delivery_date BETWEEN ? AND ?']; const args = [from, to ?? from];
   if (agentId) { where.push('o.agent_id = ?'); args.push(Number(agentId)); }
+  if (unloaded) where.push(LAPSED);
   if (finishedOnly) where.push("p.kind = 'finished'");
   return db.prepare(`SELECT l.product_id, p.name AS product, p.unit, p.kind, ROUND(SUM(l.qty), 3) AS qty, COUNT(DISTINCT o.id) AS orders
     FROM sales_orders o JOIN sales_order_lines l ON l.order_id = o.id JOIN products p ON p.id = l.product_id
@@ -346,7 +365,7 @@ export function orderSummary(db, { from, to, agentId, by } = {}) {
   const n = by === 'production' ? salesSettings(db).plan_offset_days : 0;
   const a = addDays(from, n); const b = addDays(to, n);
   const orders = db.prepare(`SELECT o.id, o.agent_id, COALESCE(u.name, u.login) AS agent FROM sales_orders o LEFT JOIN users u ON u.id = o.agent_id
-    WHERE o.status <> 'cancelled' AND o.delivery_date BETWEEN ? AND ?`).all(a, b);
+    WHERE o.status <> 'cancelled' AND NOT ${LAPSED} AND o.delivery_date BETWEEN ? AND ?`).all(a, b);
   const agents = new Map();
   for (const o of orders) { const k = o.agent_id ?? 'none'; const x = agents.get(k) ?? { id: k, name: o.agent ?? 'Agentsiz', orders: 0 }; x.orders += 1; agents.set(k, x); }
   const mine = orders.filter((o) => !agentId || String(o.agent_id ?? 'none') === String(agentId));

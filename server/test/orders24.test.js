@@ -148,3 +148,69 @@ test('a product of the stock: its history adds up, every row says why, a cancell
   assert.equal((await card(`from=${day(1)}&to=${day(1)}`)).before, 85);
   assert.equal((await call(app, 'GET', `/api/erp/stock/product/${p[0]}`, TA)).status, 403, 'an agent does not see the warehouse');
 });
+
+test("Sanasi o'tgan: not loaded on its day = out of the confirmation, an archive row; only the leader gives a new date", async () => {
+  const { app, db, b, ok, a1, TA, TK, p, shops, order } = await world();
+  const { lapseOrders } = await import('../src/erp/orders.js');
+  const o1 = await order(shops[0], [[0, 10]]); const o2 = await order(shops[1], [[0, 5]]);
+  await ok(call(app, 'POST', `${S}/orders/confirm`, TK, { ids: [o1.id] }));
+  const band = async () => (await ok(call(app, 'GET', `/api/erp/stock/product/${p[0]}`, TK), 'card')).band ?? 0;
+  assert.equal(await band(), 10);
+  assert.equal(lapseOrders(db), 0, 'today nothing lapses');
+  db.prepare('UPDATE sales_orders SET delivery_date = ?').run(day(-1)); // midnight passes
+  const bad = async (pr, re) => { const r = await pr; assert.equal(r.status, 400, JSON.stringify(r.body)); assert.match(r.body.error, re); };
+  // at once, before the minute's sweep, too
+  for (const swept of [false, true]) {
+    if (swept) { assert.equal(lapseOrders(db), 2); assert.equal(lapseOrders(db), 0); }
+    assert.equal(await band(), 0, 'its goods are free');
+    assert.deepEqual((await ok(call(app, 'GET', `${S}/orders/confirm?from=${day(-7)}&to=${day(1)}`, TK))).orders, []);
+    for (const id of [o1.id, o2.id]) for (const t of [TK, b]) {
+      await bad(call(app, 'POST', `${S}/orders/confirm`, t, { ids: [id] }), /sanasi o'tib/);
+      await bad(call(app, 'POST', `${S}/orders/${id}/unconfirm`, t, {}), /sanasi o'tib/);
+      await bad(call(app, 'POST', `${S}/orders/${id}/cancel`, t, { reason: 'x' }), /sanasi o'tib/);
+    }
+    await bad(call(app, 'POST', `${S}/loads`, TK, { agentId: a1, day: day(-1), crates: 0, lines: [{ productId: p[0], orderQty: 10 }] }), /./);
+    assert.deepEqual((await ok(call(app, 'GET', `${S}/my/route?day=${day()}`, TA))).late, []);
+    const arch = await ok(call(app, 'GET', `${S}/orders?from=${day(-7)}&to=${day()}&status=unloaded`, b), 'archive');
+    assert.deepEqual(arch.map((x) => [x.shop, x.state, x.confirmed, x.was_confirmed]), [['A', 'unloaded', false, true], ['B', 'unloaded', false, false]]);
+    assert.deepEqual(await ok(call(app, 'GET', `${S}/orders?from=${day(-7)}&to=${day()}&status=new`, b)), []);
+    assert.equal((await ok(call(app, 'GET', `${S}/orders/totals?from=${day(-7)}&to=${day()}&status=unloaded`, b)))[0].qty, 15);
+    assert.deepEqual((await ok(call(app, 'GET', `${S}/orders/summary?from=${day(-1)}&to=${day()}`, TK))).rows, []);
+  }
+  // a new date: the leader only; it waits for its confirmation again
+  const move = (t, d, x = {}) => call(app, 'PUT', `${S}/orders`, t, { uuid: o1.uuid, customerId: shops[0], deliveryDate: d, lines: [{ productId: p[0], qty: 10 }], ...x });
+  await bad(move(TK, day()), /sanasi o'tib/);
+  await bad(move(b, day(), { confirm: true }), /Avval/);
+  await bad(move(b, day(-1)), /O'tgan sanaga/);
+  const other = await order(shops[0], [[1, 2]], day(1));
+  await bad(move(b, day(1)), /buyurtmasi bor/);
+  await ok(call(app, 'POST', `${S}/orders/${other.id}/cancel`, b, { reason: 'x' }));
+  const m = await ok(move(b, day()), 'moved');
+  assert.deepEqual([m.id, m.delivery_date, m.lapsed, m.confirmed, m.was_confirmed], [o1.id, day(), false, false, false]);
+  assert.equal((await ok(call(app, 'POST', `${S}/orders/confirm`, TK, { ids: [o1.id] }))).confirmed.length, 1);
+  assert.equal(await band(), 10);
+});
+
+test("Sanasi o'tgan: a sent load keeps its orders over midnight; an offline visit of that day finds its order; older waiting orders stay in the archive", async () => {
+  const { app, db, ok, a1, TA, TK, p, shops, order } = await world();
+  const { lapseOrders } = await import('../src/erp/orders.js');
+  const o1 = await order(shops[0], [[0, 10]]);
+  await ok(call(app, 'POST', `${S}/orders/confirm`, TK, { ids: [o1.id] }));
+  const l = await ok(call(app, 'POST', `${S}/loads`, TK, { agentId: a1, crates: 0, lines: [{ productId: p[0], orderQty: 10, reserveQty: 8 }] }), 'load');
+  const back = () => db.prepare('UPDATE sales_orders SET delivery_date = ? WHERE delivery_date = ?').run(day(-1), day());
+  back();
+  assert.equal(lapseOrders(db), 0, 'in a load on its way');
+  await ok(call(app, 'POST', `${S}/loads/${l.id}/accept`, TA, {}), 'accept');
+  const st = (id) => db.prepare('SELECT status FROM sales_orders WHERE id = ?').get(id).status;
+  assert.equal(st(o1.id), 'loaded');
+  assert.equal(lapseOrders(db), 0);
+  assert.deepEqual((await ok(call(app, 'GET', `${S}/my/route?day=${day()}`, TA))).late.map((x) => x.shop), ['A']);
+  // shop B: confirmed, never loaded, sold to from the reserve yesterday; the phone sent it today
+  const o2 = await order(shops[1], [[0, 5]]);
+  await ok(call(app, 'POST', `${S}/orders/confirm`, TK, { ids: [o2.id] }));
+  back(); assert.equal(lapseOrders(db), 1);
+  const old = await order(shops[1], [[0, 3]]);
+  db.prepare('UPDATE sales_orders SET delivery_date = ? WHERE id = ?').run(day(-2), old.id);
+  await ok(call(app, 'POST', `${S}/visits`, TA, { uuid: 'late', customerId: shops[1], day: day(-1), sale: [{ productId: p[0], qty: 5 }], nextOrder: { lines: [{ productId: p[0], qty: 5 }] } }), 'offline visit');
+  assert.deepEqual([st(o2.id), st(old.id)], ['delivered', 'new']);
+});

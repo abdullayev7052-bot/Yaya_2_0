@@ -19,7 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { StockError, getDoc, r3 } from './stock.js';
 import { agentMay, agentSettings, ensureAgentCashbox, salesSettings, shopBalance } from './sales.js';
 import { listHandovers, listReturns } from './evening.js';
-import { openVisits, vehicleBand, vehicleFree, vehicleOutgoing } from './band.js';
+import { LAPSED, TODAY, openVisits, vehicleBand, vehicleFree, vehicleOutgoing } from './band.js';
 import { cancelShopDoc, dayClosedAfter, lastVisitSale, payOf, pname, postPayment, postReturn, postSale, qtyLines, salePrices, seenPrices } from './shopdocs.js';
 import { saveOrder } from './orders.js';
 
@@ -49,13 +49,15 @@ export function saveVisit(db, input, { actor, userId, manager = false }) {
   if (!v) fail('Sizga mashina biriktirilmagan');
   // the visit's order: the latest one due; older ones still open are closed with it
   const due = openVisits(db, { customerId: shop.id, day });
-  const order = due.pop() ?? null;
+  // a visit made on its day but sent after midnight still finds its order, not loaded and by now in the archive
+  const order = due.pop() ?? (day < today ? db.prepare(`SELECT o.* FROM sales_orders o WHERE o.customer_id = ? AND o.delivery_date = ? AND ${LAPSED}
+    AND COALESCE(o.was_confirmed, o.confirmed_at) IS NOT NULL`).get(shop.id, day) : null) ?? null;
   if (!order && !manager) fail("Bu do'konga bugun tashrif rejalanmagan — Savdo bo'limidan foydalaning");
   const at = b.at && !Number.isNaN(Date.parse(b.at)) ? new Date(Math.min(Date.parse(b.at), Date.now())).toISOString() : nowIso();
   const debtBefore = shopBalance(db, shop.id);
   const cancelOrderRow = db.prepare("UPDATE sales_orders SET status = 'cancelled', cancelled_by = ?, cancelled_at = datetime('now'), cancel_reason = ? WHERE id = ?");
-  // older orders of the shop the company never confirmed go with this visit, too
-  const stale = db.prepare("SELECT id FROM sales_orders WHERE customer_id = ? AND status = 'new' AND confirmed_at IS NULL AND delivery_date <= ?").all(shop.id, day);
+  // an order of today the company never confirmed goes with this visit, too (older ones are the archive)
+  const stale = db.prepare("SELECT id FROM sales_orders WHERE customer_id = ? AND status = 'new' AND confirmed_at IS NULL AND delivery_date <= ? AND delivery_date >= " + TODAY).all(shop.id, day);
   const closeOlder = () => { for (const o of [...due, ...stale]) cancelOrderRow.run(actor, 'Keyingi tashrif bilan yopildi', o.id); };
   // the next order: written with the visit, or already there
   // Ishni to'xtatish: no next order, the leader is asked (shop_stops)

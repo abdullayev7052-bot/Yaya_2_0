@@ -179,7 +179,7 @@ export default async function salesRoutes(app, { db }) {
   }));
 
   // ---------------------------------------------------------------- orders (11.2)
-  const by = (req) => ({ id: req.me.id, name: req.actor, manager: req.me.perms.has('sales.manage') || req.me.perms.has('sales.load') });
+  const by = (req) => ({ id: req.me.id, name: req.actor, leader: req.me.perms.has('sales.manage'), manager: req.me.perms.has('sales.manage') || req.me.perms.has('sales.load') });
   app.get('/orders', need(...VIEW, 'sales.load'), async (req) => listOrders(db, { from: req.query.from, to: req.query.to, agentId: req.query.agentId, customerId: req.query.customerId, status: req.query.status, q: req.query.q }));
   // confirmation (Tasdiqlash): the storekeeper / leader keeps the warehouse's goods for orders
   const CONFIRM = ['sales.load', 'sales.manage'];
@@ -206,7 +206,7 @@ export default async function salesRoutes(app, { db }) {
     const have = sees ? stockOnHand(db, r.rows.map((x) => x.product_id)) : null;
     return { ...r, sees_stock: sees, rows: r.rows.map((x) => ({ ...x, ...(have ? { stock: have.get(x.product_id) ?? 0 } : {}) })) };
   }));
-  app.get('/orders/totals', need(...VIEW, 'sales.load'), async (req) => orderTotals(db, { from: req.query.from, to: req.query.to || req.query.from, agentId: req.query.agentId }));
+  app.get('/orders/totals', need(...VIEW, 'sales.load'), async (req) => orderTotals(db, { from: req.query.from, to: req.query.to || req.query.from, agentId: req.query.agentId, unloaded: req.query.status === 'unloaded' }));
   app.get('/orders/:id', need(...VIEW, 'sales.agent', 'sales.load'), async (req, reply) => {
     const o = orderDetail(db, Number(req.params.id));
     if (!o) return reply.code(404).send({ error: 'Topilmadi' });

@@ -54,7 +54,7 @@ export function OrderConfirm({ tick, onDone, start, back }) {
   const [only, setOnly] = useState(start?.only && start.only !== 'auto' ? start.only : 'all'); // all | fit | short | done
   const [pid, setPid] = useState(null); // only the orders with this product
   const [openId, setOpenId] = useState({}); // a confirmed order is folded until pressed
-  const { data, err, busy: loading, load } = useLoad(() => api.erp('GET', `/sales/orders/confirm?from=${addDays(today, -7)}&to=${addDays(today, days)}`), [tick, days]);
+  const { data, err, busy: loading, load } = useLoad(() => api.erp('GET', `/sales/orders/confirm?from=${today}&to=${addDays(today, days)}`), [tick, days]);
   const agents = [...new Map((data?.orders ?? []).filter((o) => o.agent_id).map((o) => [o.agent_id, o.agent])).entries()]
     .map(([id, name]) => [id, name, data.orders.filter((o) => o.agent_id === id).length]);
   // all agents share the same goods: everything is counted, the agent only narrows the list
@@ -154,7 +154,7 @@ export function OrderConfirm({ tick, onDone, start, back }) {
 
       {dates.map((d) => (
         <View key={d} style={{ gap: 8 }}>
-          <Text style={s.h2}>{fmtDay(d)}{d < today ? <Text style={{ color: C.err }}>  o'tib ketgan</Text> : null}</Text>
+          <Text style={s.h2}>{fmtDay(d)}</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'flex-start' }}>
             {shown.filter((o) => o.delivery_date === d).map((o) => (o.confirmed && !o.dirty && !openId[o.id] ? (
               <Pressable key={o.id} onPress={() => setOpenId((x) => ({ ...x, [o.id]: true }))} style={({ pressed }) => [s.card, { gap: 4, flexBasis: wide ? '47%' : '100%', flexGrow: 1 }, pressed && { opacity: 0.6 }]}>

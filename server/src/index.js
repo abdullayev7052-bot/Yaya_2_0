@@ -6,6 +6,7 @@ import { pruneSafety } from './backup.js';
 import { startBots } from './integrations.js';
 import { runChecks } from './erp/watch.js';
 import { runPush } from './erp/push.js';
+import { lapseOrders } from './erp/orders.js';
 
 const {
   PORT = '3000',
@@ -44,6 +45,9 @@ setInterval(() => pruneSafety(db), 6 * 3600e3).unref();
 setInterval(() => runChecks(db), 60e3).unref();
 // Push xabarlar of the agent app: found and sent every minute.
 setInterval(() => runPush(db), 60e3).unref();
+// orders whose day passed without a load go to the archive (at start and right after midnight)
+const lapse = () => { try { lapseOrders(db); } catch (e) { console.error('lapseOrders', e.message); } };
+lapse(); setInterval(lapse, 60e3).unref();
 // Start the Telegram bots (household + backup). No-op until tokens are configured.
 startBots(db);
 

@@ -156,6 +156,7 @@ export function sendLoad(db, input, { actor, userId }) {
   // the order part is exactly the day's confirmed orders not loaded yet (or none: only a reserve)
   const orders = [...lines.values()].some((l) => l.orderQty > 0) ? db.prepare(`SELECT o.id FROM sales_orders o JOIN customers c ON c.id = o.customer_id
     WHERE o.delivery_date = ? AND c.agent_id = ? AND o.status = 'new' AND o.confirmed_at IS NOT NULL`).all(day, agentId).map((o) => o.id).filter((id) => !inLoad(db, id)) : [];
+  if (day < localDay() && [...lines.values()].some((l) => l.orderQty > 0)) fail("Sanasi o'tib ketgan buyurtmalar yuklanmaydi");
   const need = new Map(db.prepare('SELECT product_id, SUM(qty) q FROM sales_order_lines WHERE order_id IN (SELECT value FROM json_each(?)) GROUP BY product_id').all(JSON.stringify(orders)).map((r) => [r.product_id, r3(r.q)]));
   for (const pid of new Set([...lines.keys(), ...need.keys()])) {
     const got = lines.get(pid)?.orderQty ?? 0; const want = need.get(pid) ?? 0;

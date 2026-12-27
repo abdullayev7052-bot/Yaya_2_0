@@ -2,6 +2,13 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Sanasi o'tgan buyurtmalar arxivda, 2026-12-27
+- Yetkazish kunida yuklanmagan buyurtma ertasiga (soat 00:00) o'zi tasdiqdan chiqadi, band mahsuloti bo'shaydi va "Yuklanmagan" bo'lib arxivda qoladi. Tasdiqlanmay qolgani ham shunday.
+- Desktopda Tasdiqlash ro'yxatida, Bugun vazifalarida va Buyurtmalar jamida chiqmaydi. Uni hech kim tasdiqlay, tasdiqdan ola, bekor qila yoki yuklay olmaydi.
+- Panel → Buyurtmalar: "Yuklanmaganlar arxivi" va faqat rahbar uchun "Sanasini o'zgartirish". Yangi sanada u qayta tasdiqlanadi.
+- Agentga yuborilib, hali qabul qilinmagan yuklamadagi buyurtma arxivga tushmaydi. Kuni o'tgan tashrif internetsiz qolib, keyin yuborilsa ham o'z buyurtmasini topadi.
+- Do'konga tashrif qilinganda uning eski tasdiqlanmagan buyurtmalari endi bekor bo'lmaydi, arxivda qoladi.
+
 ## Mijoz balansi Kontragent balansi bilan bir xil, 2026-12-27
 - Oddiy savdo, uning cheklari va tarixi, "Mijozlar" va mijozdan Kirim: mijozning balansi endi Kontragent kartasidagi jami balans (mijoz, agent, xodim, ta'minotchi, xonadon hisoblari birga). Oldin faqat mijoz sifatidagi qismi ko'rinardi.
 - Mijoz bo'lmagan kontragent savdo oynasidagi ro'yxatda avvalgidek chiqmaydi. Eski cheklardagi "oldin / keyin" o'zgarmaydi.
