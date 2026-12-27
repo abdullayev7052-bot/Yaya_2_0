@@ -98,16 +98,19 @@ await tex(p.sm500, p.i500, p.ls, ['produce', 'pack', 'finished', 'returns', 'rep
 p.bochka = await P('Bochkaga', 'finished', 'kg', { asRaw: true }); p.suzkg = await P('Suzma KG', 'semi', 'kg'); p.suz400 = await P('Suzma 400 gr', 'finished', 'dona', { netto_g: 400 }); p.isuz = await P('Idish suzma', 'pack', 'dona');
 r.suz = await rec('Suzma', p.suzkg, [{ productId: p.bochka, qty: 100 }], { stageId: S.prep, outMin: 35, outMax: 60 });
 await tex(p.suz400, p.isuz, null, ['prep', 'pour', 'cap', 'finished'], { prep: { recipeId: r.suz.id }, pour: { fillId: p.suzkg, wageTypeId: wage.pour } });
+// Saryoq and Do'lta: weighed out at Tayyorlash, then packed as any other product
+p.sar200 = await P('Saryoq 200 gr', 'finished', 'dona', { netto_g: 200 }); p.dol180 = await P("Do'lta 180 gr", 'finished', 'dona', { netto_g: 180 }); p.isd = await P("Idish saryoq/do'lta", 'pack', 'dona');
+for (const [pid, fillId] of [[p.sar200, p.saryoq], [p.dol180, p.dolta]]) await tex(pid, p.isd, null, ['prep', 'pack', 'finished'], { prep: {}, pack: { fillId, wageTypeId: wage.pack } });
 // from today on Tvorog is packed from the stock, as Qaymoq is
 export const tvorogFromStock = () => put(b(), `/api/erp/prod/map/${p.tvorog}`, { packId: p.pk, labelId: p.lt, batchFrom: 'stock', stages: ['pack', 'finished', 'returns', 'reprocess_bad'].map((c) => ({ stageId: S[c], ...(c === 'pack' ? { fillId: p.tkg, wageTypeId: wage.pack } : {}), ...(re[c] ?? {}) })) });
-await put(b(), '/api/erp/prod/unit-limits', { items: [{ productId: p.qatiq, min: 390, max: 420 }, { productId: p.qatiq1, min: 980, max: 1040 }, { productId: p.kefir, min: 980, max: 1040 }, { productId: p.smetana, min: 195, max: 212 }, { productId: p.tvorog, min: 490, max: 520 }, { productId: p.qaymoq, min: 195, max: 212 }, { productId: p.banka, min: 490, max: 520 }, { productId: p.koza, min: 980, max: 1040 }, { productId: p.sm500, min: 490, max: 520 }, { productId: p.suz400, min: 390, max: 420 }] });
+await put(b(), '/api/erp/prod/unit-limits', { items: [{ productId: p.qatiq, min: 390, max: 420 }, { productId: p.qatiq1, min: 980, max: 1040 }, { productId: p.kefir, min: 980, max: 1040 }, { productId: p.smetana, min: 195, max: 212 }, { productId: p.tvorog, min: 490, max: 520 }, { productId: p.qaymoq, min: 195, max: 212 }, { productId: p.banka, min: 490, max: 520 }, { productId: p.koza, min: 980, max: 1040 }, { productId: p.sm500, min: 490, max: 520 }, { productId: p.suz400, min: 390, max: 420 }, { productId: p.sar200, min: 195, max: 212 }, { productId: p.dol180, min: 175, max: 190 }] });
 
 // ---------------------------------------------------------------- opening stock, money, suppliers
 const open = (wh, lines) => post(b(), '/api/erp/docs', { type: 'opening', to: { warehouseId: wh }, lines: lines.map(([productId, qty, unitCost]) => ({ productId, qty, unitCost })) });
 await open(w.milk, [[milk, 260, 5400]]);
 await open(w.raw, [[p.cream, 40, 42000], [p.yog, 600, 45], [p.kef, 600, 50], [p.tz, 500, 60], [skim, 40, 2200]]);
 await open(w.pack, [[p.i400, 1500, 780], [p.b1, 900, 1150], [p.i200, 2000, 520], [p.pk, 500, 350], [p.lq, 2500, 60], [p.lk, 2000, 70], [p.ls, 2000, 50], [p.lt, 1500, 55], [p.lc, 1500, 50]]);
-await open(w.pack, [[p.i1000, 400, 1500], [p.ib, 400, 2600], [p.ik, 200, 9000], [p.i500, 300, 1100], [p.isuz, 500, 900]]);
+await open(w.pack, [[p.i1000, 400, 1500], [p.ib, 400, 2600], [p.ik, 200, 9000], [p.i500, 300, 1100], [p.isuz, 500, 900], [p.isd, 600, 700]]);
 await open(S.finished, [[p.qatiq, 260, 3500], [p.kefir, 150, 7100], [p.smetana, 160, 7000], [p.tvorog, 70, 14800], [p.qaymoq, 90, 9300], [p.bochka, 160, 6200]]);
 await put(b(), '/api/erp/prod/batches/mode', { on: true });
 await put(b(), '/api/erp/common', { viewers: [u.omborchi] });

@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Video darslar: saryoq va do'lta, 2026-12-27
+- "Tayyorlash: saryoq va do'lta" darsi qaytadan qilindi va Texnologdan Qayta ishlovchi bo'limiga o'tdi: qaymoqdan ikki mahsulot, har biri alohida tortiladi, keyin Qadoqlash va ombor.
+- Namuna korxonada ham shu yo'l bor: Saryoq 200 gr va Do'lta 180 gr (Tayyorlash, Qadoqlash, Tayyor).
+
 ## Sanasi o'tgan buyurtmalar arxivda, 2026-12-27
 - Yetkazish kunida yuklanmagan buyurtma ertasiga (soat 00:00) o'zi tasdiqdan chiqadi, band mahsuloti bo'shaydi va "Yuklanmagan" bo'lib arxivda qoladi. Tasdiqlanmay qolgani ham shunday.
 - Desktopda Tasdiqlash ro'yxatida, Bugun vazifalarida va Buyurtmalar jamida chiqmaydi. Uni hech kim tasdiqlay, tasdiqdan ola, bekor qila yoki yuklay olmaydi.

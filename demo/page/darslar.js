@@ -166,7 +166,7 @@ export default {
  },
  "omb1": {
   "t": "Tayyor mahsulotni omborga qabul qilish",
-  "d": 106,
+  "d": 121,
   "ver": "a7125db6bc",
   "n": [
    1746,
@@ -190,14 +190,25 @@ export default {
     "at": 60.08,
     "q": "Quyuvchi 60 deb xato yozgan, aslida 59 ta quygan. Qaysi tugma?",
     "a": [
-     "Haqiqatda yo'qolgan",
+     "Sababli",
      "Noto'g'ri yozilgan"
     ],
     "ok": 1,
     "why": "Hech narsa yo'qolmagan, faqat raqam xato."
    },
    {
-    "at": 89.98,
+    "at": 96.18,
+    "q": "Bitta kefir tushib, sinib qoldi. Nimani tanlaysiz?",
+    "a": [
+     "Sababli → Hisobdan chiqarish",
+     "Sababli → Oxliq",
+     "Noto'g'ri yozilgan"
+    ],
+    "ok": 0,
+    "why": "Singan mahsulot endi yo'q, u hisobdan chiqariladi."
+   },
+   {
+    "at": 104.98,
     "q": "Kulrang partiya nimani bildiradi?",
     "a": [
      "U hali bosqichlardan o'tmagan",
@@ -924,31 +935,45 @@ export default {
   ]
  },
  "tex3": {
-  "t": "Tayyorlash: bitta xomashyodan ikki mahsulot",
-  "d": 70,
-  "ver": "ac02275fe6",
+  "t": "Tayyorlash bosqichi: saryoq va do'lta",
+  "d": 95,
+  "ver": "5a413ab8ed",
   "n": [
    1746,
-   118755,
-   210013,
-   348276,
-   250634,
-   174479,
-   185521,
-   249078,
-   156128,
-   120571
+   117874,
+   256352,
+   247520,
+   166847,
+   238944,
+   179692,
+   161895,
+   203286,
+   318858,
+   240261,
+   233271,
+   127462
   ],
   "q": [
    {
-    "at": 63.4,
-    "q": "Smena yopiq. Tayyorlashda saryoq qilsa bo'ladimi?",
+    "at": 40.97,
+    "q": "Saryoq 9 kg, do'lta 10,5 kg chiqdi. Qanday yozasiz?",
     "a": [
-     "Ha, bemalol",
-     "Yo'q, avval smena ochiladi"
+     "Birga: 19,5 kg",
+     "Har birini o'z qatoriga",
+     "Faqat saryoqni"
+    ],
+    "ok": 1,
+    "why": "Ikkalasi ikki xil mahsulot, har biri alohida qadoqlanadi."
+   },
+   {
+    "at": 69.35,
+    "q": "Yakunlashni bosdingiz. Endi saryoqni kim ko'radi?",
+    "a": [
+     "Qadoqlovchi, ro'yxatida o'zi chiqadi",
+     "Hech kim, borib aytish kerak"
     ],
     "ok": 0,
-    "why": "Tayyorlash smenaga bog'liq emas."
+    "why": "Tayyor bo'lgan saryoq va do'lta qadoqlovchining Bugungi ishlarida turadi."
    }
   ]
  }
