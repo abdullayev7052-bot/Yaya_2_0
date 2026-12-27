@@ -96,7 +96,9 @@ export function productMap(db, productId) {
 export function texRecipes(db, productId, stage) {
   if (TEX_STAGES.has(stage.stage_code)) return []; // set by the container, label and wage instead
   if (stage.stage_code === 'produce' || stage.stage_code === 'prep') {
-    return db.prepare("SELECT r.id, r.name, r.product_id, p.name AS product FROM recipes r LEFT JOIN products p ON p.id = r.product_id WHERE r.stage_id = ? AND r.kind = 'cook' AND r.active = 1 ORDER BY r.name").all(stage.id);
+    // an Ajratish recipe makes several products: one choice for each (split: 1), kept as the row's fill_id
+    return db.prepare(`SELECT r.id, r.name, p.id AS product_id, p.name AS product, r.kind = 'split' AS split FROM recipes r LEFT JOIN recipe_outputs o ON o.recipe_id = r.id AND r.kind = 'split'
+      LEFT JOIN products p ON p.id = COALESCE(o.product_id, r.product_id) WHERE r.stage_id = ? AND r.kind IN ('cook', 'split') AND r.active = 1 ORDER BY r.name, r.id, o.sort, o.id`).all(stage.id);
   }
   return db.prepare(`SELECT r.id, r.name, r.product_id, p.name AS product FROM recipes r LEFT JOIN products p ON p.id = r.product_id
     WHERE r.stage_id = ? AND r.active = 1 AND r.kind <> 'separation' AND (r.product_id = ? OR (r.product_id IS NULL AND r.kind IN ('pour','pack'))) ORDER BY r.product_id IS NULL, r.name`).all(stage.id, productId);
@@ -142,11 +144,17 @@ export function setProductMap(db, productId, entries) {
     }
     const wtKeep = e.wageTypeId !== undefined ? e.wageTypeId : before.get(st.id)?.wage_type_id ?? null;
     if (wtKeep && !db.prepare('SELECT 1 FROM wage_types WHERE id = ?').get(wtKeep)) throw new StockError("Qo'shimcha xarajat turi topilmadi");
+    let out = null; // which product of an Ajratish recipe is this one's quyma
     if (e.recipeId) {
       if (st.stage_type !== 'change') throw new StockError(`"${st.name}" — o'zgarmas bosqich, unda tarkib bo'lmaydi`);
-      if (!texRecipes(db, productId, st).some((r) => r.id === e.recipeId)) throw new StockError(`"${st.name}" uchun bu tarkibni tanlab bo'lmaydi`);
+      const may = texRecipes(db, productId, st).filter((r) => r.id === e.recipeId);
+      if (!may.length) throw new StockError(`"${st.name}" uchun bu tarkibni tanlab bo'lmaydi`);
+      if (may[0].split) {
+        out = e.fillId !== undefined ? e.fillId : before.get(st.id)?.fill_id ?? null;
+        if (!may.some((r) => r.product_id === out)) throw new StockError(`"${st.name}": "${may[0].name}" tarkibidan qaysi mahsulot olinishini tanlang`);
+      }
     }
-    rows.push({ stageId: st.id, recipeId: e.recipeId, wageTypeId: ['produce', 'prep'].includes(st.stage_code) ? null : wtKeep });
+    rows.push({ stageId: st.id, recipeId: e.recipeId, fillId: out, wageTypeId: ['produce', 'prep'].includes(st.stage_code) ? null : wtKeep });
   }
   db.transaction(() => {
     db.prepare('DELETE FROM product_stages WHERE product_id = ?').run(productId);

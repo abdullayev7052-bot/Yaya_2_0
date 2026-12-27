@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Tex kartada Ajratish retsepti, 2026-12-27
+- Tayyorlash va Ishlab chiqarish bosqichida Ajratish retsepti ham tanlanadi, har chiqadigan mahsuloti alohida qatorda: "Saryoq+Do'lta → Saryoq KG", "Saryoq+Do'lta → Do'lta KG". Tanlangani shu mahsulotning quymasi bo'ladi, "Nima quyiladi" bo'sh qolsa ham.
+
 ## Video darslar: Tayyorlash bosqichi, suzma, 2026-12-27
 - Qayta ishlovchi bo'limiga yangi dars: "Bochkaga"dan Suzma KG tayyorlash, keyin odatdagidek quyish va qopqoq yopish. Jami 27 ta dars.
 - Namuna korxonada ham shu yo'l bor: Bochkaga, Suzma KG va Suzma 400 gr (Tayyorlash, Quyish, Qopqoq yopish, Tayyor). Qayta ishlovchi ham Tayyorlash bosqichida ishlaydi.

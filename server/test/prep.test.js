@@ -163,3 +163,33 @@ test('A system with its stages already made gets Tayyorlash once, right after Is
   assert.deepEqual(db.prepare('SELECT stage_code c FROM warehouses WHERE is_stage = 1 ORDER BY sort, id LIMIT 3').all().map((r) => r.c), ['produce', 'prep', 'pour']);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM warehouses WHERE stage_code = 'prep'").get().n, 1);
 });
+
+test("Tex karta: an Ajratish recipe is chosen by the product it makes, and that product is the quyma", async () => {
+  const x = await world();
+  const { app, db, b, S, p, ok, get, post, map, start, finish, board, sarR, suzR, T } = x;
+  const prep = async (pid) => (await get(b, `/api/erp/prod/tex/${pid}`)).stages.find((s) => s.code === 'prep');
+  assert.deepEqual((await prep(p.sar200)).recipes.map((r) => [r.id, r.product, r.split]), [[sarR, 'Saryoq KG', 1], [sarR, "Do'lta KG", 1], [suzR, 'Suzma KG', 0]]);
+  const dol = (await post(b, '/api/erp/products', { name: "Do'lta", kind: 'finished', unit: 'dona', netto_g: 200 })).id;
+  const put = (pid, stages) => call(app, 'PUT', `/api/erp/prod/map/${pid}`, b, { packId: p.jar, stages });
+  // which product: must be said, and be one of the recipe's
+  for (const fillId of [undefined, null, p.suzma]) {
+    const r = await put(dol, [{ stageId: S.prep, recipeId: sarR, fillId }, { stageId: S.pack }, { stageId: S.finished }]);
+    assert.equal(r.status, 400); assert.match(r.body.error, /qaysi mahsulot/);
+  }
+  // "Nima quyiladi" left empty: each product is packed from its own quyma
+  await map(p.sar200, [{ stageId: S.prep, recipeId: sarR, fillId: p.sar }, { stageId: S.pack, fillId: null }, { stageId: S.finished }]);
+  await map(dol, [{ stageId: S.prep, recipeId: sarR, fillId: p.dol }, { stageId: S.pack, fillId: null }, { stageId: S.finished }]);
+  const quyma = (pid) => db.prepare("SELECT l.product_id id, l.qty FROM recipe_lines l JOIN recipes r ON r.id = l.recipe_id WHERE r.product_id = ? AND r.kind = 'pack' ORDER BY l.sort LIMIT 1").get(pid);
+  assert.deepEqual([quyma(p.sar200), quyma(dol)], [{ id: p.sar, qty: 0.2 }, { id: p.dol, qty: 0.2 }]);
+  assert.deepEqual([(await prep(dol)).recipe_id, (await prep(dol)).fill_id], [sarR, p.dol]);
+  // a save without the choice keeps it; another kind of recipe drops it
+  await map(dol, [S.prep, S.pack, S.finished]);
+  assert.equal((await prep(dol)).fill_id, p.dol);
+  await map(dol, [{ stageId: S.prep, recipeId: suzR }, { stageId: S.pack }, { stageId: S.finished }]);
+  assert.deepEqual([(await prep(dol)).fill_id, quyma(dol).id], [null, p.suzma]);
+  await map(dol, [{ stageId: S.prep, recipeId: sarR, fillId: p.dol }, { stageId: S.pack }, { stageId: S.finished }]);
+  // the work itself: both come to the packer
+  const t = await ok(start(sarR));
+  await ok(finish(t.id, { lines: [{ productId: p.qaymoq, qty: 100 }], outputs: [{ productId: p.sar, qty: 40 }, { productId: p.dol, qty: 50 }] }));
+  assert.deepEqual((await board(T.pack, 'pack')).waiting.filter((w) => w.waiting?.qty > 0).map((w) => [w.product, w.waiting.product, w.waiting.qty]), [["Do'lta", "Do'lta KG", 50], ['Saryoq 200 gr', 'Saryoq KG', 40]]);
+});

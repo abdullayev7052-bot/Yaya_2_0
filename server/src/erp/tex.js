@@ -24,8 +24,8 @@ function dropAuto(db, rid) {
 export function syncTexRecipes(db, productId, { strict = true } = {}) {
   const p = db.prepare('SELECT * FROM products WHERE id = ?').get(productId);
   if (!p) return;
-  // its quyma: the recipe on Tayyorlash, else on Ishlab chiqarish
-  const quymaId = db.prepare(`SELECT r.product_id FROM product_stages ps JOIN recipes r ON r.id = ps.recipe_id JOIN warehouses w ON w.id = ps.stage_id
+  // its quyma: the recipe on Tayyorlash, else on Ishlab chiqarish (of an Ajratish recipe: the product chosen there)
+  const quymaId = db.prepare(`SELECT COALESCE(ps.fill_id, r.product_id) AS product_id FROM product_stages ps JOIN recipes r ON r.id = ps.recipe_id JOIN warehouses w ON w.id = ps.stage_id
     WHERE ps.product_id = ? AND w.is_stage = 1 AND w.stage_code IN ('produce', 'prep') ORDER BY w.stage_code = 'prep' DESC LIMIT 1`).get(p.id)?.product_id ?? null;
   const rows = db.prepare(`SELECT ps.stage_id, ps.recipe_id, ps.wage_type_id, ps.fill_id, w.stage_code, w.name AS stage FROM product_stages ps JOIN warehouses w ON w.id = ps.stage_id
     WHERE ps.product_id = ? AND w.stage_code IN ('pour', 'pack')`).all(p.id);

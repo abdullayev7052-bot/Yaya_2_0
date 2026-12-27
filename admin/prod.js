@@ -582,7 +582,7 @@ async function texCard(productId) {
           <label>Nima quyiladi<select data-fill data-plain><option value="">— tarkibdagi quyma —</option>${t.fills.map((x) => `<option value="${x.id}" ${x.id === s.fill_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
           <label>Qo'shimcha xarajat (1 dona)<select data-wage data-plain><option value="">— yo'q —</option>${t.wageTypes.map((x) => `<option value="${x.id}" ${x.id === s.wage_type_id ? 'selected' : ''}>${esc(x.name)} — ${fmtNum(x.amount)} so'm</option>`).join('')}</select></label></div>`
       : s.type === 'keep' ? `<label style="flex:2">Qo'shimcha xarajat (1 dona)<select data-wage data-plain><option value="">— yo'q —</option>${t.wageTypes.map((x) => `<option value="${x.id}" ${x.id === s.wage_type_id ? 'selected' : ''}>${esc(x.name)} — ${fmtNum(x.amount)} so'm</option>`).join('')}</select></label>`
-      : s.type === 'change' ? `<label style="flex:2">${esc(HINT[s.code] ?? 'Tarkib')}<select data-recipe><option value="">— tanlang —</option>${s.recipes.map((r) => `<option value="${r.id}" ${r.id === s.recipe_id ? 'selected' : ''}>${esc(r.name)}${r.product ? ` → ${esc(r.product)}` : r.product_id ? '' : ' (umumiy)'}</option>`).join('')}</select></label>` : '<span class="muted" style="flex:2">tarkibsiz</span>'}
+      : s.type === 'change' ? `<label style="flex:2">${esc(HINT[s.code] ?? 'Tarkib')}<select data-recipe><option value="">— tanlang —</option>${s.recipes.map((r) => `<option value="${r.id}${r.split ? ':' + r.product_id : ''}" ${r.id === s.recipe_id && (!r.split || r.product_id === s.fill_id) ? 'selected' : ''}>${esc(r.name)}${r.product ? ` → ${esc(r.product)}` : r.product_id ? '' : ' (umumiy)'}</option>`).join('')}</select></label>` : '<span class="muted" style="flex:2">tarkibsiz</span>'}
     </div>`).join('')}</div>
     <div class="row" style="margin-top:10px">
       <label style="flex:1">Idishi<select name="packId" data-plain><option value="">— tanlanmagan —</option>${t.packs.map((x) => `<option value="${x.id}" ${x.id === t.product.pack_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
@@ -604,7 +604,9 @@ async function texCard(productId) {
   form.onsubmit = async (e) => {
     e.preventDefault();
     const stages = $$('[data-s]', form).filter((row) => $('[data-on]', row).checked)
-      .map((row) => ({ stageId: Number(row.dataset.s), recipeId: $('[data-recipe]', row)?.value ? Number($('[data-recipe]', row).value) : null,
+      .map((row) => ({ stageId: Number(row.dataset.s), recipeId: $('[data-recipe]', row)?.value ? Number($('[data-recipe]', row).value.split(':')[0]) : null,
+        // Ajratish: "recipe:product", which of its products is the quyma
+        ...($('[data-recipe]', row)?.value.includes(':') ? { fillId: Number($('[data-recipe]', row).value.split(':')[1]) } : {}),
         ...($('[data-wage]', row) ? { wageTypeId: $('[data-wage]', row).value || null } : {}),
         ...($('[data-fill]', row) ? { fillId: $('[data-fill]', row).value || null } : {}) }));
     try { await prodApi('PUT', `/map/${productId}`, { stages, packId: form.elements.packId.value || null, labelId: form.elements.labelId.value || null, batchFrom: form.elements.batchFrom.value }); dlg.close(); flash('Tex karta saqlandi'); route(); } catch (ex) { $('#dlgErr').textContent = ex.message; }

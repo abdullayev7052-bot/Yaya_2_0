@@ -91,8 +91,8 @@ export function deletePlan(db, day) {
 // one unit takes (its pouring / packing recipe's quyma line; else its netto weight).
 function quymaOf(db, productId) {
   const produce = stageByCode(db, 'produce');
-  const row = produce && db.prepare(`SELECT r.id, r.name, r.product_id, p.name AS quyma, p.unit FROM product_stages ps JOIN recipes r ON r.id = ps.recipe_id
-    JOIN products p ON p.id = r.product_id WHERE ps.product_id = ? AND ps.stage_id = ?`).get(productId, produce.id);
+  const row = produce && db.prepare(`SELECT r.id, r.name, p.id AS product_id, p.name AS quyma, p.unit FROM product_stages ps JOIN recipes r ON r.id = ps.recipe_id
+    JOIN products p ON p.id = COALESCE(ps.fill_id, r.product_id) WHERE ps.product_id = ? AND ps.stage_id = ?`).get(productId, produce.id);
   if (!row) return null;
   const per = db.prepare(`SELECT l.qty FROM product_stages ps JOIN recipes r ON r.id = ps.recipe_id JOIN recipe_lines l ON l.recipe_id = r.id
     WHERE ps.product_id = ? AND r.kind IN ('pour','pack') AND l.product_id = ? LIMIT 1`).get(productId, row.product_id)?.qty
@@ -121,10 +121,11 @@ export function planView(db, day = today()) {
     const made = madeOn(db, day, l.product_id);
     pour.push({ product_id: l.product_id, product: l.product, unit: l.unit, plan: l.qty, made, quyma_id: q?.quyma_id ?? null, quyma: q?.quyma ?? null });
     if (!q) continue;
-    const g = groups.get(q.recipe_id) ?? { recipe_id: q.recipe_id, recipe: q.recipe, quyma_id: q.quyma_id, quyma: q.quyma, unit: q.unit, qty: 0, products: [] };
+    const key = `${q.recipe_id}:${q.quyma_id}`; // an Ajratish recipe makes several
+    const g = groups.get(key) ?? { recipe_id: q.recipe_id, recipe: q.recipe, quyma_id: q.quyma_id, quyma: q.quyma, unit: q.unit, qty: 0, products: [] };
     g.qty = r3(g.qty + l.qty * q.per_unit);
     g.products.push({ product_id: l.product_id, product: l.product, plan: l.qty });
-    groups.set(q.recipe_id, g);
+    groups.set(key, g);
   }
   // quyma made today by the production stage
   const tech = [...groups.values()].map((g) => ({ ...g, made: r3(db.prepare(`SELECT COALESCE(SUM(dl.qty), 0) AS q FROM prod_tasks t JOIN doc_lines dl ON dl.doc_id = t.doc_id
