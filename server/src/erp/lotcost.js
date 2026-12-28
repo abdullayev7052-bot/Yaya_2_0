@@ -1,8 +1,9 @@
 // "Mahsulotlar tannarxi": every lot (partiya), where it is and what became of it.
 //
 // One row per lot × place × status:
-//   active  (Faol)        — still held: in a warehouse, at a stage or in an agent's vehicle;
-//   sold    (Sotilgan)    — gone with a sale (the seh / POS or an agent);
+//   active  (Faol)        — still held by the company: in a warehouse or at a stage;
+//   sold    (Sotilgan)    — gone with a sale (the seh / POS or an agent), or in an agent's vehicle
+//                            (sold to the agent already);
 //   used    (Ishlatilgan) — went into production (quyma into pouring, milk into a batch, Oxliq);
 //   deleted (O'chirilgan) — written off, short at an inventory, or made by a document
 //                            that was cancelled (the quantity it came in with is kept).
@@ -38,10 +39,11 @@ export function lotCostReport(db, { q = '', category = '', productId = null, war
       warehouse_id: h.warehouseId ?? null, user_id: h.userId ?? null, state: st, state_label: LOT_STATES[st], in_at: inAt.get(k) ?? at ?? lot.created_at,
       qty: r3(qty), cost_base: r2(lot.unit_cost - lot.extra_cost), unit_cost: r2(lot.unit_cost), total: r2(qty * lot.unit_cost) });
   };
+  const cars = new Set(db.prepare("SELECT id FROM warehouses WHERE kind = 'vehicle'").all().map((w) => w.id));
   // still held
   for (const x of db.prepare(`SELECT lot_id, warehouse_id, holder_id, SUM(qty) AS q FROM stock_moves WHERE lot_id IS NOT NULL
     GROUP BY lot_id, warehouse_id, holder_id HAVING SUM(qty) > ${EPS}`).all()) {
-    push(lots.get(x.lot_id), x.warehouse_id ? { warehouseId: x.warehouse_id } : { userId: x.holder_id }, 'active', x.q);
+    push(lots.get(x.lot_id), x.warehouse_id ? { warehouseId: x.warehouse_id } : { userId: x.holder_id }, cars.has(x.warehouse_id) ? 'sold' : 'active', x.q);
   }
   // gone: by the kind of document that took it (cancelled documents left nothing)
   for (const x of db.prepare(`SELECT m.lot_id, m.warehouse_id, m.holder_id, d.type, -SUM(m.qty) AS q, MAX(m.at) AS at FROM stock_moves m JOIN docs d ON d.id = m.doc_id

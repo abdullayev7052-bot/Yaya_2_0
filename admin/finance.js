@@ -84,7 +84,7 @@ views.finance = async (v) => {
       ${o.boxes.map((b) => `<tr><td><a href="#cashbox?id=${b.id}">${esc(b.name)}</a>${b.is_main ? ' <span class="muted">(asosiy)</span>' : ''}${b.allow_negative ? ' <span class="badge warn">manfiyga ruxsat</span>' : ''}</td><td class="num">${fmtMoney(b.balance)}</td>
         <td>${o.canTypes ? `<button class="ghost small" data-cb="${b.id}">Tahrirlash</button>` : ''}</td></tr>`).join('')}
     </tbody></table>
-      <p class="muted">Kompaniyada ikki kassa: Asosiy va Seh. Agentlar qo'lidagi naqd — Agent bo'limida, har agentning kartasida ("Agent to'lovi" bilan kassaga olinadi).
+      <p class="muted">Kompaniyada ikki kassa: Asosiy va Seh. Agentlar qo'lidagi naqd — Agent bo'limida, har agentning kartasida. Agent ilovasidan topshirgani qabul qilingach bu yerga "Agent to'lovi" bo'lib tushadi.
         Oddiy savdoning naqd puli Savdo sozlamalarida tanlangan kassaga tushadi; karta va o'tkazma — Asosiy kassaga.</p></div>
     ${o.canTypes ? '<div class="card" id="pmCard"></div>' : ''}
     ${o.canTypes ? `<p style="text-align:right"><a href="#cash-set${f.box ? `?box=${f.box}` : ''}" class="muted" style="font-size:13px">Kassa balansini o'rnatish →</a></p>` : ''}`;
@@ -352,7 +352,7 @@ views.cashbox = async (v) => {
     <div class="tiles"><div class="tile"><div class="k">Davr boshida</div><div class="v">${fmtMoney(c.before)}</div></div><div class="tile"><div class="k">Kirim</div><div class="v" style="color:var(--ok)">${fmtMoney(c.in)}</div></div>
       <div class="tile"><div class="k">Chiqim</div><div class="v" style="color:var(--err)">${fmtMoney(c.out)}</div></div><div class="tile"><div class="k">Davr oxirida</div><div class="v">${fmtMoney(c.after)}</div></div></div>
     <div class="card table-wrap"><table><thead><tr><th>Vaqt</th><th>Amal</th><th>To'lov turi</th><th>Izoh</th><th class="num">Summa</th><th class="num">Qoldiq</th></tr></thead><tbody>
-      ${c.entries.map((e) => `<tr><td>${fmtDate(e.at)}</td><td>${esc(TYPE[e.type] ?? KIND[e.kind] ?? e.type ?? '')}${e.kind === 'reversal' ? ' <span class="muted">(bekor)</span>' : ''}</td><td>${esc(e.method ?? '')}</td>
+      ${c.entries.map((e) => `<tr><td>${fmtDate(e.at)}</td><td>${esc(e.agent_pay ? "Agent to'lovi" : TYPE[e.type] ?? KIND[e.kind] ?? e.type ?? '')}${e.kind === 'reversal' ? ' <span class="muted">(bekor)</span>' : ''}</td><td>${esc(e.method ?? '')}</td>
         <td class="muted">${esc(e.note ?? '')}</td><td class="num">${signed(e.amount)}</td><td class="num">${fmtMoney(e.balance)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Bu davrda harakat yo\'q</td></tr>'}
     </tbody></table></div>`;
   $('#from', v).onchange = (e) => setHash('cashbox', { id, ...f, from: e.target.value });
@@ -513,14 +513,18 @@ views.pnl = async (v) => {
   const q = hashParams();
   const f = { from: q.get('from') || `${todayLocal().slice(0, 7)}-01`, to: q.get('to') || todayLocal() };
   const r = await finApi('GET', `/pnl?from=${f.from}&to=${f.to}`);
-  const rows = (kind) => r.rows.filter((x) => x.kind === kind).map((x) => `<tr><td>${esc(x.name)}</td><td class="num">${fmtMoney(x.amount)}</td></tr>`).join('') || '<tr><td class="muted">Yo\'q</td></tr>';
+  const rows = (kind) => r.rows.filter((x) => x.kind === kind).map((x) => (x.parts ? `<tr data-parts style="cursor:pointer"><td><span data-arr>▸</span> ${esc(x.name)}</td><td class="num">${fmtMoney(x.amount)}</td></tr>
+      ${x.parts.map((p) => `<tr data-part hidden><td class="muted" style="padding-left:28px">${esc(p.name)}</td><td class="num muted">${fmtMoney(p.amount)}</td></tr>`).join('')}
+      <tr data-part hidden><td colspan="2" style="padding-left:28px"><a href="#sales-reports?tab=expenses&from=${f.from}&to=${f.to}">Agentlar bo'yicha batafsil →</a></td></tr>`
+    : `<tr><td>${esc(x.name)}</td><td class="num">${fmtMoney(x.amount)}</td></tr>`)).join('') || '<tr><td class="muted">Yo\'q</td></tr>';
   v.innerHTML = `<div class="card"><div class="row"><label>Dan<input type="date" id="from" value="${f.from}"></label><label>Gacha<input type="date" id="to" value="${f.to}"></label></div></div>
     <div class="tiles"><div class="tile"><div class="k">Daromadlar</div><div class="v" style="color:var(--ok)">${fmtMoney(r.income)}</div></div>
       <div class="tile"><div class="k">Xarajatlar</div><div class="v" style="color:var(--err)">${fmtMoney(r.expense)}</div></div>
       <div class="tile"><div class="k">Sof foyda</div><div class="v">${signed(r.net)}</div></div></div>
     <div class="grid2"><div class="card"><h2>Daromadlar</h2><table><tbody>${rows('income')}</tbody></table></div><div class="card"><h2>Xarajatlar</h2><table><tbody>${rows('expense')}</tbody></table></div></div>
     <p class="muted">Sotilgan mahsulot tannarxi (sut, xomashyo, idish, ishbay haq) "Sotilgan mahsulot tannarxi" qatorida. Xonadonlarga to'lovlar sut kirimida tannarxga kiradi.
-      Kassadagi "Boshqa" daromad / xarajat turlari (Moliya → Tranzaksiya turlari) shu yerda har biri alohida qator.</p>`;
+      Kassadagi "Boshqa" daromad / xarajat turlari (Moliya → Tranzaksiya turlari) shu yerda har biri alohida qator. Agentlarning qabul qilingan xarajatlari bitta "Agent harajati" qatorida: bosilsa turlari (Yoqilg'i, Moy almashtirish...) ochiladi.</p>`;
+  $$('[data-parts]', v).forEach((tr) => { tr.onclick = () => { const on = $('[data-arr]', tr).textContent === '▸'; $('[data-arr]', tr).textContent = on ? '▾' : '▸'; for (let x = tr.nextElementSibling; x?.dataset.part !== undefined; x = x.nextElementSibling) x.hidden = !on; }; });
   $('#from', v).onchange = (e) => setHash('pnl', { ...f, from: e.target.value });
   $('#to', v).onchange = (e) => setHash('pnl', { ...f, to: e.target.value });
 };
@@ -528,13 +532,13 @@ views.pnl = async (v) => {
 
 // ------------------------------------------------------------------ Balanslar
 // Every counterparty balance in one place (+ they owe us, − we owe them). Xonadonlar,
-// Ta'minotchilar, Xodimlar: "To'lov qilish" opens the Kassa Chiqim panel preset; Mijozlar,
-// Agentlar: "Pul olish" opens the Kirim panel preset (Asosiy kassa). No "add new" here.
+// Ta'minotchilar, Xodimlar: "To'lov qilish" opens the Kassa Chiqim panel preset; Mijozlar:
+// "Pul olish" opens the Kirim panel preset (Asosiy kassa). An agent pays from their app. No "add new" here.
 const BAL_ROLES = {
   household: ['bal-households', 'Xonadonlar', 'out', "To'lov qilish", (r) => `#supplier?id=${r.id}`],
   vendor: ['bal-vendors', "Ta'minotchilar", 'out', "To'lov qilish", (r) => `#vendor?id=${r.id}`],
   person: ['bal-persons', 'Mijozlar', 'in', 'Pul olish', (r) => `#customer?id=${r.id}`],
-  agent: ['bal-agents', 'Agentlar', 'in', 'Pul olish', (r) => `#agent-statement?id=${r.id}`],
+  agent: ['bal-agents', 'Agentlar', null, null, (r) => `#agent-statement?id=${r.id}`],
   staff: ['bal-staff', 'Xodimlar', 'out', "To'lov qilish", (r) => `#staff-fin?id=${r.id}`],
 };
 const balTiles = (t) => `<div class="tiles">
@@ -548,7 +552,7 @@ for (const [role, [hash, title, dir, btn, link]] of Object.entries(BAL_ROLES)) {
     const q = hashParams();
     const f = { q: q.get('q') || '', f: q.get('f') || '' };
     const d = await finApi('GET', `/balances/role/${role}?q=${encodeURIComponent(f.q)}`);
-    const pay = can('finance.cash');
+    const pay = !!dir && can('finance.cash');
     const rows = balFilter(d.rows, f.f);
     v.innerHTML = `${balTiles(d.totals)}
       <div class="card"><div class="row" style="align-items:center"><h2 style="margin:0">${title} <span class="muted">(${rows.length})</span></h2>

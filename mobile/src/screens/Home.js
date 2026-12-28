@@ -51,7 +51,7 @@ const SECTIONS = [
   { key: 'prod', no: 3, name: 'Ishlab chiqarish', sub: 'smena, qayta ishlash', screens: [
     // the technologist works by shifts; everyone after them by partiyas
     ['prod', () => (api.can('prod.work') ? 'Smena' : 'Partiya'), canProduce, () => (api.can('prod.work') ? 'texnolog smenasi, topshiriqlar' : 'bugungi partiyalar')], ['reprocess', 'Qayta ishlash', canReprocess, 'qayta ishlash'],
-    ['prodLog', 'Oxirgi ishlarim', () => canProduce() && canProdJournal(), "o'zim bajargan ishlar"],
+    ['prodLog', 'Oxirgi ishlarim', () => (canProduce() || canReprocess()) && canProdJournal(), "o'zim bajargan ishlar"],
   ] },
   { key: 'stock', no: 4, name: 'Ombor', sub: 'qoldiq, topshirish, sanash', screens: [
     ['stock', 'Ombor', canStock, 'qoldiq, topshirish, sanash'], ['oxliq', 'Oxliq', canOxliq, 'oxliq'],
@@ -83,7 +83,6 @@ const SECTIONS = [
 const QUICK = {
   pos: { sec: ['sales', 'pos'], ok: () => canPos() }, posHist: { sec: ['sales', 'posHist'], ok: () => canPosHistory() }, customers: { sec: ['sales', 'customers'], ok: () => canPos() },
   in_person: { cash: { dir: 'in', preset: { role: 'person', title: "Mijozdan to'lov" } }, ok: () => canCash() },
-  in_agent: { cash: { dir: 'in', preset: { role: 'agent', title: "Agentdan to'lov" } }, ok: () => canCash() },
   out_staff: { cash: { dir: 'out', preset: { role: 'staff', title: "Xodimga to'lov" } }, ok: () => canCash() },
   cash_in: { cash: { dir: 'in', preset: null }, ok: () => canCash() }, cash_out: { cash: { dir: 'out', preset: null }, ok: () => canCash() },
   cash: { sec: ['cash', 'cash'], ok: () => canCash() },

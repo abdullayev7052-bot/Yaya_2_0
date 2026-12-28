@@ -3,7 +3,7 @@
 // included only for people allowed to see that part.
 import { dailyCost, todayLocal } from '../reports.js';
 import { r2, r3 } from './stock.js';
-import { balancesSummary } from './finance.js';
+import { balancesSummary, pnlLines } from './finance.js';
 
 const EPS = 0.0005;
 
@@ -37,7 +37,8 @@ export function overview(db, perms, day = todayLocal()) {
       negative: rows.filter((r) => r.q < -EPS).length,
       in_hands: rows.filter((r) => r.holder_id && r.q > EPS).length,
       expiring: db.prepare(`SELECT COUNT(*) AS n FROM (SELECT m.lot_id FROM stock_moves m JOIN lots l ON l.id = m.lot_id
-        WHERE l.expires_at IS NOT NULL AND l.expires_at <= datetime('now', '+2 days') GROUP BY m.lot_id HAVING SUM(m.qty) > ${EPS})`).get().n,
+        WHERE l.expires_at IS NOT NULL AND l.expires_at <= datetime('now', '+2 days')
+          AND (m.warehouse_id IS NULL OR m.warehouse_id NOT IN (SELECT id FROM warehouses WHERE kind = 'vehicle')) GROUP BY m.lot_id HAVING SUM(m.qty) > ${EPS})`).get().n,
       waiting_handovers: db.prepare("SELECT COUNT(*) AS n FROM docs WHERE type = 'transfer' AND status = 'sent'").get().n,
       draft_counts: db.prepare("SELECT COUNT(*) AS n FROM docs WHERE type = 'inventory' AND status = 'draft'").get().n,
     };
@@ -67,8 +68,7 @@ export function overview(db, perms, day = todayLocal()) {
   if (can('stock.costs')) {
     // This month's warehouse and production losses / gains by category.
     const month = day.slice(0, 7);
-    out.pnl = db.prepare(`SELECT e.line AS name, e.kind, ROUND(SUM(e.amount), 2) AS amount FROM pnl_entries e
-      WHERE strftime('%Y-%m', e.at, '+5 hours') = ? GROUP BY e.kind, e.line HAVING ABS(SUM(e.amount)) >= 0.01 ORDER BY ABS(SUM(e.amount)) DESC`).all(month);
+    out.pnl = pnlLines(db, "strftime('%Y-%m', e.at, '+5 hours') = ?", [month]).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
   }
   return out;
 }

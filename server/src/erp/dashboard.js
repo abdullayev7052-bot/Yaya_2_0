@@ -12,6 +12,7 @@
 import { commonPlaces, commonStore, milkWarehouse, r2, r3 } from './stock.js';
 import { listCounterparties } from './counterparties.js';
 import { CASH_ROLES } from './cash.js';
+import { AGENT_EXPENSE_LINE, IS_AGENT_EXPENSE } from './finance.js';
 import { agentTradeLines } from './agentacc.js';
 
 const EPS = 0.0005;
@@ -241,7 +242,7 @@ export const PNL_BUCKETS = {
 };
 export function dashPnl(db, { from, to }) {
   const who = people(db);
-  const rows = db.prepare(`SELECT e.kind, e.code, e.line, e.amount, e.note, e.at, d.type, d.number, d.created_by_id
+  const rows = db.prepare(`SELECT e.kind, e.code, e.line, e.amount, e.note, e.at, d.type, d.number, d.created_by_id, ${IS_AGENT_EXPENSE} AS agent
     FROM pnl_entries e LEFT JOIN docs d ON d.id = e.doc_id
     WHERE ${day('e.at')} BETWEEN ? AND ? AND (d.id IS NULL OR d.status <> 'cancelled') ORDER BY e.at`).all(from, to)
     .map((x) => {
@@ -249,7 +250,8 @@ export function dashPnl(db, { from, to }) {
       // + = what the bucket's title says (an expense bucket: money spent; income buckets: money in)
       const income = ['revenue', 'other_income'].includes(bucket);
       const amount = r2(income ? (x.kind === 'income' ? x.amount : -x.amount) : (x.kind === 'expense' ? x.amount : -x.amount));
-      return { bucket, line: x.line, amount, note: x.note ?? '', at: x.at, doc: docLabel(x.type, x.number), who: who(x.created_by_id) ?? '—' };
+      // the agents' expenses: one line, opened by their types (part)
+      return { bucket, line: x.agent ? AGENT_EXPENSE_LINE : x.line, part: x.agent ? x.line : undefined, amount, note: x.note ?? '', at: x.at, doc: docLabel(x.type, x.number), who: who(x.created_by_id) ?? '—' };
     }).filter((x) => Math.abs(x.amount) >= 0.005);
   const b = Object.fromEntries(Object.keys(PNL_BUCKETS).map((k) => [k, r2(rows.filter((x) => x.bucket === k).reduce((a, x) => a + x.amount, 0))]));
   const gross = r2(b.revenue - b.cogs);

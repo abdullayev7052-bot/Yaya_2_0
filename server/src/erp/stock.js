@@ -488,6 +488,9 @@ export function createDoc(db, input, { actor, userId = null, lot = null }) {
     if (type === 'opening') to = store;
   }
   if (from?.userId || to?.userId) throw new StockError("Mahsulot faqat ombor yoki bosqichda turadi — xodim qo'liga topshirish yo'q");
+  // goods in an agent's vehicle are the agent's own: only they write them off (agentwo.js); a load and
+  // a return to the warehouse are the only transfers (loads.js, evening.js)
+  if (type !== 'transfer' && [from, to].some((h) => h?.warehouseId && db.prepare("SELECT 1 FROM warehouses WHERE id = ? AND kind = 'vehicle'").get(h.warehouseId))) throw new StockError("Agent mashinasidagi mahsulot agentniki: uni faqat agentning o'zi hisobdan chiqaradi");
   const date = input.date && !Number.isNaN(Date.parse(input.date)) ? new Date(input.date).toISOString() : nowIso();
   const doc = { type, mode: null, reason_id: null, charge_user: null };
   let lines;
@@ -1227,7 +1230,7 @@ export const stageOfDoc = (db, d) => (meta(d.meta).at_stage ? db.prepare('SELECT
 function summarize(db, d) {
   const from = fromOf(d); const to = toOf(d);
   return {
-    id: d.id, uuid: d.uuid, type: d.type, type_label: d.source === 'expire' ? "Yaroqsizga o'tkazish" : d.source === 'move' ? "Ko'chirish" : DOC_TYPES[d.type]?.label ?? d.type, number: d.number, label: docLabel(d), status: d.status,
+    id: d.id, uuid: d.uuid, type: d.type, type_label: d.source === 'expire' ? "Yaroqsizga o'tkazish" : d.source === 'move' ? "Ko'chirish" : d.source === 'agent_cash' ? "Agent to'lovi" : DOC_TYPES[d.type]?.label ?? d.type, number: d.number, label: docLabel(d), status: d.status,
     doc_date: d.doc_date, mode: d.mode, kinds: d.type === 'inventory' ? meta(d.meta).kinds ?? null : undefined, note: d.note, source: d.source,
     from, to, from_name: stageOfDoc(db, d) ?? holderName(db, from), to_name: d.type === 'inventory' && !to ? "Har mahsulot o'z omborida (eski sanoq)" : holderName(db, to),
     created_by: d.created_by, created_at: d.created_at, posted_by: d.posted_by, posted_at: d.posted_at,

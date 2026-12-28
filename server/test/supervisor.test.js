@@ -223,3 +223,21 @@ test('the bell of the supervisor: a done task with the agent\'s answer, only to 
   assert.deepEqual((await ok(put([{ id: 2, text: 'Qarzini oling' }, { text: 'Uchinchi' }]))).rows, [{ id: 2, text: 'Qarzini oling' }, { id: 3, text: 'Uchinchi' }]); assert.equal((await get('/task-templates')).rows.length, 2);
   await bad(put([], TS), /ruxsat/, 403);
 });
+
+test('the supervisor is an employee: Xodim among the counterparties (also after being an agent, with the same balance), may be a customer too; the app says nothing of their own balance', async () => {
+  const { app, db, b, ok, a2, sv, TS, TV, load } = await world();
+  const card = async (id) => (await ok(call(app, 'GET', `${S}/counterparties?all=1`, b))).find((c) => c.members.some((m) => m.id === id && ['staff', 'agent'].includes(m.role)));
+  assert.deepEqual((await card(sv)).roles, ['staff']);
+  assert.ok(!('balance' in await ok(call(app, 'GET', '/api/erp/stock/mine', TS))));
+  // an agent with goods on their account becomes a supervisor: the "agent" tick left on does not count
+  await load(a2, 0, 10, TV);
+  assert.deepEqual([(await card(a2)).roles, (await card(a2)).balance], [['agent'], 70000]);
+  db.prepare('UPDATE users SET permissions = ? WHERE id = ?').run(JSON.stringify(['sales.agent', 'sales.supervisor']), a2);
+  const c = await card(a2);
+  assert.deepEqual([c.roles, c.balance], [['staff'], 70000]);
+  const st = await ok(call(app, 'GET', `${S}/counterparties/${c.key}/statement`, b));
+  assert.equal(st.entries.length > 0 && st.entries.every((r) => r.role === 'staff'), true);
+  assert.equal((await call(app, 'GET', `${S}/my/sync`, TV)).status, 403);
+  await ok(call(app, 'POST', `${S}/counterparties/${c.key}/roles`, b, { role: 'person' }));
+  assert.deepEqual((await card(a2)).roles.sort(), ['person', 'staff']);
+});

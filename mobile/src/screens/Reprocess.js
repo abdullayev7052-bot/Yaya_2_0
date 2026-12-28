@@ -165,7 +165,7 @@ function Missing({ what, missing, reasons, staff, val, setVal }) {
   );
 }
 
-function Finish({ id, onBack, onDone }) {
+export function Finish({ id, onBack, onDone }) {
   const { data: d, err, load } = useLoad(() => prod('GET', `/reprocess/${id}`), [id]);
   const { data: reasonsRaw } = useLoad(() => api.erp('GET', '/reasons?section=reprocess'), []);
   const { data: staffRaw } = useLoad(() => prod('GET', '/reprocess/staff'), []);

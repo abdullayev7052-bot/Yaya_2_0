@@ -7,6 +7,9 @@ import { holderName, r2, r3 } from './stock.js';
 
 const day = (col) => `date(${col}, '+5 hours')`;
 const J = (v) => (v ? JSON.parse(v) : {});
+// an agent's vehicle holds the agent's goods, not the company's
+const CARS = "(SELECT id FROM warehouses WHERE kind = 'vehicle')";
+const OWN_PLACE = `(m.warehouse_id IS NULL OR m.warehouse_id NOT IN ${CARS})`;
 const C = (key, label, type = 'text', extra = {}) => ({ key, label, type, ...extra });
 const pct = (a, b) => (b ? r2((a / b) * 100) : null);
 const sumOf = (rows, keys) => Object.fromEntries(keys.map((k) => [k, r2(rows.reduce((a, r) => a + (Number(r[k]) || 0), 0))]));
@@ -65,11 +68,12 @@ const REPORTS = {
   stock_movement: {
     title: 'Ombor — harakat (boshi, kirim, chiqim, oxiri)',
     run(db, { from, to, warehouseId }) {
-      const wh = warehouseId ? ' AND m.warehouse_id = ?' : '';
+      const wh = warehouseId ? ' AND m.warehouse_id = ?' : ` AND ${OWN_PLACE}`;
       const args = warehouseId ? [warehouseId] : [];
-      // Transfers between places cancel out when all places are counted together.
+      // Transfers between places cancel out when all places are counted together; goods in an agent's
+      // vehicle are the agent's, so a load goes out and a return to the warehouse comes in.
       // A minus closed by a later receipt is a pair of moves at one place (+ and −), not goods coming or going.
-      const notInternal = ` AND m.kind IS NOT 'settle'${warehouseId ? '' : " AND d.type <> 'transfer'"}`;
+      const notInternal = ` AND m.kind IS NOT 'settle'${warehouseId ? '' : ` AND (d.type <> 'transfer' OR d.from_wh IN ${CARS} OR d.to_wh IN ${CARS})`}`;
       const rows = db.prepare(`SELECT p.id, p.name AS product, p.unit, p.kind,
           ROUND(SUM(CASE WHEN ${day('m.at')} < ? THEN m.qty ELSE 0 END), 3) AS open_qty,
           ROUND(SUM(CASE WHEN ${day('m.at')} < ? THEN m.cost ELSE 0 END), 2) AS open_value,
@@ -85,7 +89,7 @@ const REPORTS = {
         columns: [C('product', 'Mahsulot'), C('unit', 'Birlik'), C('open_qty', 'Boshida', 'qty'), C('open_value', 'Boshida, so\'m', 'money', { cost: true }), C('in_qty', 'Kirim', 'qty'),
           C('out_qty', 'Chiqim', 'qty'), C('close_qty', 'Oxirida', 'qty'), C('close_value', 'Oxirida, so\'m', 'money', { cost: true })],
         rows, totals: sumOf(rows, ['open_value', 'close_value']),
-        note: warehouseId ? 'Tanlangan ombor bo\'yicha (topshirishlar ham kirim/chiqim).' : 'Hamma joylar birga (omborlar va xodimlar qo\'li); ichki topshirishlar hisobga kirmaydi.',
+        note: warehouseId ? 'Tanlangan ombor bo\'yicha (topshirishlar ham kirim/chiqim).' : 'Hamma joylar birga (omborlar va bosqichlar); ichki topshirishlar hisobga kirmaydi. Agentga yuklangani chiqim, agent qaytargani kirim.',
       };
     },
   },
@@ -116,7 +120,7 @@ const REPORTS = {
     run(db, { days = 3 }) {
       const rows = db.prepare(`SELECT l.id, l.number, l.expires_at, p.name AS product, p.unit, m.warehouse_id, m.holder_id, ROUND(SUM(m.qty), 3) AS qty, ROUND(SUM(m.cost), 2) AS value
         FROM stock_moves m JOIN lots l ON l.id = m.lot_id JOIN products p ON p.id = m.product_id
-        WHERE l.expires_at IS NOT NULL AND l.expires_at <= datetime('now', ?)
+        WHERE l.expires_at IS NOT NULL AND l.expires_at <= datetime('now', ?) AND ${OWN_PLACE}
         GROUP BY m.lot_id, m.warehouse_id, m.holder_id HAVING SUM(m.qty) > 0.0005 ORDER BY l.expires_at`).all(`+${Number(days) || 3} days`)
         .map((x) => ({ product: x.product, place: holderName(db, x.warehouse_id ? { warehouseId: x.warehouse_id } : { userId: x.holder_id }), lot: x.number, qty: x.qty, unit: x.unit,
           expires: x.expires_at, days_left: Math.floor((Date.parse(x.expires_at) - Date.now()) / 864e5), value: x.value }));

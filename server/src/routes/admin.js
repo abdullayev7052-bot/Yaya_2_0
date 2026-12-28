@@ -158,7 +158,7 @@ export default async function adminRoutes(app, { db }) {
         perms = cleanPerms(JSON.parse(t.permissions || '[]'));
       } else perms = [];
     }
-    try { cp = b.cpId ? pickCounterparty(db, b.cpId, perms?.includes('sales.agent') ? 'agent' : 'staff') : null; } catch (e) { return bad(reply, e.message); }
+    try { cp = b.cpId ? pickCounterparty(db, b.cpId, perms?.includes('sales.agent') && !perms.includes('sales.supervisor') ? 'agent' : 'staff') : null; } catch (e) { return bad(reply, e.message); }
     if (cp) { b.name = cp.name; b.phone = cp.phone; }
     // an ordinary staff member (or an agent) without a login: only their balance is kept
     if (b.noLogin) { b.login = `x${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`; b.password = randomUUID(); }

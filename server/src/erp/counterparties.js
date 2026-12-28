@@ -18,7 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { StockError } from './stock.js';
 import { agentIds } from './sales.js';
 import { personBalance } from './pos.js';
-import { staffBalance, vendorBalance } from './finance.js';
+import { vendorBalance } from './finance.js';
 import { agentTotal } from './cash.js';
 import { statement as householdStatement, supplierBalance } from '../ledger.js';
 
@@ -64,9 +64,9 @@ function membersOf(db, cpId, agents = new Set(agentIds(db))) {
   for (const u of db.prepare('SELECT id, COALESCE(name, login) AS name, phone, active, is_test, role_id, COALESCE(no_login, 0) AS no_login, COALESCE(is_staff, 1) AS is_staff FROM users WHERE cp_id = ?').all(cpId)) {
     if (isHidden(db, u)) continue;
     const role = agents.has(u.id) ? 'agent' : 'staff';
-    if (role === 'staff' && !u.is_staff && Math.abs(staffBalance(db, u.id)) < 0.01) continue; // a shared login, not a person
-    // an agent's balance includes the cash they hold (their cashbox) and goods at their fault
-    out.push({ role, id: u.id, name: u.name, phone: u.phone, active: u.active, no_login: !!u.no_login, balance: role === 'agent' ? agentTotal(db, u.id) : staffBalance(db, u.id) });
+    if (role === 'staff' && !u.is_staff && Math.abs(agentTotal(db, u.id)) < 0.01) continue; // a shared login, not a person
+    // wages and the agent's account together: someone who was an agent before keeps that balance as staff
+    out.push({ role, id: u.id, name: u.name, phone: u.phone, active: u.active, no_login: !!u.no_login, balance: agentTotal(db, u.id) });
   }
   return out.map((m) => ({ ...m, role_label: CP_ROLES[m.role], active: !!m.active, balance: r2(m.balance || 0) }));
 }
@@ -127,7 +127,7 @@ export function counterpartyStatement(db, key) {
       party('person', m.id, 'person', 1);
     }
     if (m.role === 'staff' || m.role === 'agent') party('staff', m.id, m.role, 1);
-    if (m.role === 'agent') party('agent', m.id, 'agent', 1);
+    if (m.role === 'staff' || m.role === 'agent') party('agent', m.id, m.role, 1);
     if (m.role === 'vendor') {
       const o = db.prepare('SELECT opening_balance FROM vendors WHERE id = ?').get(m.id)?.opening_balance;
       if (o) rows.push({ at: '0000', role: 'vendor', what: "Boshlang'ich", doc: null, amount: r2(-o) });

@@ -67,7 +67,7 @@ export function counterpartyProfile(db, key, { from = null, to = null } = {}) {
     }
     if (m.role === 'staff' || m.role === 'agent') {
       fromParty('staff', m.id, m.role, 1);
-      if (m.role === 'agent') fromParty('agent', m.id, 'agent', 1);
+      fromParty('agent', m.id, m.role, 1);
       for (const d of db.prepare("SELECT id FROM docs WHERE to_user = ? AND type IN ('staff_pay', 'cash_tx')").all(m.id)) docIds.add(d.id);
     }
     if (m.role === 'vendor') {

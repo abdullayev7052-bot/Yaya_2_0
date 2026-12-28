@@ -4,8 +4,8 @@
 //   (then a counterparty of that section is picked and their balance changes), or none —
 //   "Boshqa": then the type itself is a line of profit and loss (company income or expense);
 // - company cashboxes are only Asosiy kassa and Seh kassa; an agent's cashbox is the cash
-//   they hold — it is not listed in Kassalar but on the agent's card ("Agent to'lovi"
-//   takes the money from it);
+//   they hold — it is not listed in Kassalar but on the agent's card. "Agent to'lovi" is no type
+//   to pick (2026-12-28): it comes from the agent's own hand-over and card / bank payments;
 // - the Kassa screen shows the balance per cashbox and per payment method, and every
 //   money movement of the company cashboxes (from any section) as one feed.
 //
@@ -30,7 +30,7 @@ export const DIRS = { in: 'Kirim', out: 'Chiqim' };
 
 // ---------------------------------------------------------------- setup
 const SEED_TYPES = [
-  ["Mijoz to'lovi", 'in', 'person'], ["Agent to'lovi", 'in', 'agent'], ["Ta'minotchiga to'lov", 'out', 'vendor'],
+  ["Mijoz to'lovi", 'in', 'person'], ["Ta'minotchiga to'lov", 'out', 'vendor'],
   ["Xodimga to'lov", 'out', 'staff'], ["Xonadonga to'lov", 'out', 'household'], ['Mijozga pul qaytarish', 'out', 'person'],
 ];
 export function setupCash(db) {
@@ -64,6 +64,14 @@ export function setupCash(db) {
         db.prepare('UPDATE cash_types SET agent = 0 WHERE id = ?').run(t.id);
       }
       setSetting(db, 'agent_expense_split', '1');
+    })();
+  }
+  // an agent pays through their app only (2026-12-28): the Kirim types of the Agent section go, the
+  // used ones stay switched off for the old transactions (once)
+  if (!getSetting(db, 'agent_in_types_off')) {
+    db.transaction(() => {
+      for (const t of db.prepare("SELECT * FROM cash_types WHERE role = 'agent' AND direction = 'in'").all()) deleteCashType(db, t.id);
+      setSetting(db, 'agent_in_types_off', '1');
     })();
   }
   consolidateCashboxes(db);
@@ -115,6 +123,7 @@ export function saveCashType(db, id, b, { agent = false } = {}) {
   let role = b.role === undefined ? cur?.role ?? null : b.role || null;
   if (role && !CASH_ROLES[role]) fail("Bo'lim noto'g'ri");
   if (role === 'household' && direction === 'in') fail("Xonadon bo'limi faqat Chiqim bo'ladi (xonadonga to'lov)");
+  if (role === 'agent' && direction === 'in' && (!cur || b.active || cur.active)) fail("Agent to'lovi bu yerda yozilmaydi: agent pulni ilovasidan topshiradi");
   const dup = db.prepare('SELECT id FROM cash_types WHERE lower(name) = lower(?) AND direction = ? AND id IS NOT ? AND active = 1 AND agent = ?').get(name, direction, id ?? null, Number(agent));
   if (dup) fail('Bunday tur bor');
   const used = id && typeOut(db, cur).used;
@@ -159,8 +168,7 @@ const agentParty = (db, id) => r2(db.prepare("SELECT COALESCE(SUM(amount), 0) a 
 export const agentTotal = (db, id) => r2(staffBalance(db, id) + agentParty(db, id));
 export function roleBalance(db, role, id) {
   if (role === 'person') return personBalance(db, id);
-  if (role === 'staff') return staffBalance(db, id);
-  if (role === 'agent') return agentTotal(db, id);
+  if (role === 'staff' || role === 'agent') return agentTotal(db, id);
   if (role === 'vendor') return r2(-vendorBalance(db, id));
   if (role === 'household') return r2(-supplierBalance(db, id));
   return 0;
@@ -175,7 +183,7 @@ function roleRows(db, role) {
   const agents = new Set(agentIds(db));
   // staff: only those marked "Xodim" (a shared login is nobody's balance), unless one still holds a balance
   return db.prepare('SELECT id, COALESCE(name, login) AS name, phone, is_test, role_id, COALESCE(is_staff, 1) AS is_staff FROM users WHERE active = 1 ORDER BY name').all()
-    .filter((u) => !isHidden(db, u) && (role === 'agent' ? agents.has(u.id) : !agents.has(u.id) && (u.is_staff || Math.abs(staffBalance(db, u.id)) >= 0.01)))
+    .filter((u) => !isHidden(db, u) && (role === 'agent' ? agents.has(u.id) : !agents.has(u.id) && (u.is_staff || Math.abs(agentTotal(db, u.id)) >= 0.01)))
     .map(({ id, name, phone }) => ({ id, name, phone }));
 }
 export function roleParties(db, role, { q = '', limit = 50, overall = false } = {}) {
@@ -195,9 +203,10 @@ export const companyBox = (db, id) => {
 export const boxBalance = (db, id) => r2(db.prepare('SELECT COALESCE(SUM(amount), 0) AS a FROM cash_entries WHERE cashbox_id = ?').get(id).a);
 const HOUSE_METHOD = { Naqd: 'cash', Karta: 'card' };
 // Checks a Kirim / Chiqim request and returns what it is made of.
-function txParts(db, b) {
+function txParts(db, b, { waiting = false } = {}) {
   const t = typeRow(db, b.typeId);
-  if (!t || !t.active || t.agent) fail("To'lov turini tanlang"); // the agents' expense types are not the Kassa's
+  // (one that waited while its type was switched off is still accepted)
+  if (!t || (!t.active && !waiting) || t.agent) fail("To'lov turini tanlang"); // the agents' expense types are not the Kassa's
   if (b.direction && b.direction !== t.direction) fail(`"${t.name}" — ${DIRS[t.direction]} turi`);
   const box = companyBox(db, b.cashboxId);
   const method = db.prepare('SELECT * FROM payment_methods WHERE id = ? AND active = 1').get(Number(b.methodId));
@@ -305,7 +314,7 @@ export function acceptCashTx(db, id, actor) {
   if (!d || d.type !== 'cash_tx') fail('Topilmadi');
   if (d.status !== 'sent') fail(d.status === 'posted' ? 'Allaqachon qabul qilingan' : 'Bu kirim kutilmayapti');
   const m = J(d.meta);
-  const x = txParts(db, { ...m.request, direction: 'in' });
+  const x = txParts(db, { ...m.request, direction: 'in' }, { waiting: true });
   db.transaction(() => writeTx(db, id, x, actor, { accepted_by: actor, accepted_at: nowIso(), waited: true }))();
   return getDoc(db, id);
 }
@@ -422,6 +431,10 @@ const FIXED = { sale: 'Sotuv', return: 'Qaytarish', vendor_pay: "Ta'minotchiga t
   cash_open: "Boshlang'ich qoldiq", cash_count: "Kassa sanog'i", cash_set: "Kassa to'g'rilanishi", vendor_return: "Ta'minotchiga qaytarish", payment: "Mijozdan to'lov" };
 const PREFIX = { cash_tx: 'TR', expense: 'XR', income: 'KR', cash_move: 'KO', cash_open: 'KB', cash_count: 'KS', cash_set: 'KT', vendor_pay: 'YT', staff_pay: 'IP', purchase: 'XK' };
 const userName = (db, id) => (id ? holderName(db, { userId: id }) : null);
+// Money that came to a company cashbox from an agent: the cash they handed over, or a shop's card /
+// bank payment taken by them (it pays the agent's own debt). null = not an agent's.
+export const agentPayer = (d, m = J(d?.meta), db = null) => (d?.source === 'agent_cash' ? db?.prepare('SELECT agent_id FROM sales_handovers WHERE doc_id = ?').get(d.id)?.agent_id ?? 0
+  : d?.type === 'payment' && m.agentId ? m.agentId : null);
 function describe(db, row) {
   const d = row.doc_id ? getDoc(db, row.doc_id) : null;
   const pay = row.payment_id ? db.prepare('SELECT p.*, s.name AS supplier FROM payments p JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = ?').get(row.payment_id) : null;
@@ -429,7 +442,9 @@ function describe(db, row) {
   let type = null; let party = null; let role = null;
   if (d) {
     type = d.type === 'cash_tx' ? m.type : d.type === 'expense' || d.type === 'income' ? m.category : d.source === 'pos' ? (d.type === 'sale' ? 'Oddiy savdo' : 'Oddiy savdodan qaytarish') : FIXED[d.type] ?? DOC_TYPES[d.type]?.label ?? d.type;
-    if (d.type === 'cash_tx') { party = m.party; role = m.role; }
+    const agent = agentPayer(d, m, db);
+    if (agent != null) { type = "Agent to'lovi"; party = userName(db, agent); role = 'agent'; }
+    else if (d.type === 'cash_tx') { party = m.party; role = m.role; }
     else if (d.vendor_id) { party = db.prepare('SELECT name FROM vendors WHERE id = ?').get(d.vendor_id)?.name ?? null; role = 'vendor'; }
     else if (d.to_user) { party = userName(db, d.to_user); role = 'staff'; }
     else if (d.person_id) { party = db.prepare('SELECT name FROM persons WHERE id = ?').get(d.person_id)?.name ?? null; role = 'person'; }
@@ -514,7 +529,8 @@ export function cashTxDetail(db, key) {
   let cancel = null; let hint = null;
   const waiting = x.d?.type === 'cash_tx' && x.d.status === 'sent'; const refused = x.d?.status === 'rejected';
   if (waiting || refused) { before = null; after = null; } // nothing reached the balance yet
-  if (x.d?.type === 'cash_tx') cancel = waiting || refused ? null : 'cash_tx';
+  if (x.d && agentPayer(x.d, m, db) != null) hint = x.d.type === 'payment' ? "Agent → Amallar tarixi sahifasidan bekor qilinadi" : "Agent → Agentdan qaytarish va to'lov sahifasidan bekor qilinadi";
+  else if (x.d?.type === 'cash_tx') cancel = waiting || refused ? null : 'cash_tx';
   else if (x.d?.type === 'cash_set') cancel = 'cash_set';
   else if (x.d && FIN_CANCEL.has(x.d.type)) cancel = 'fin';
   else if (x.d?.source === 'pos') hint = "Oddiy savdo tarixidan bekor qilinadi";

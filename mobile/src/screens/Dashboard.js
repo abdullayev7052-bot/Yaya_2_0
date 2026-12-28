@@ -42,7 +42,8 @@ const M = {
 // dims: the ways to group (the person picks one at each level among those not used yet);
 // with none left, the records themselves.
 function Drill({ view, onOpen }) {
-  const { rows, dims = [], measure, row, empty } = view;
+  const { rows, measure, row, empty } = view;
+  const dims = (view.dims ?? []).filter((x) => !x.only || x.only(rows));
   const [dim, setDim] = useState(0);
   const d = dims[Math.min(dim, dims.length - 1)];
   const groups = useMemo(() => {
@@ -69,7 +70,7 @@ function Drill({ view, onOpen }) {
       {!rows.length && <Text style={[s.muted, { padding: 8 }]}>{empty ?? "Bu davrda yo'q"}</Text>}
       {d ? groups.map((g) => (
         <Line key={String(g.label)} title={String(g.label)} sub={g.m.sub} value={g.m.main} color={g.m.color} count={g.list.length}
-          onPress={() => onOpen({ ...view, title: String(g.label), rows: g.list, dims: dims.filter((x) => x !== d) })} />
+          onPress={() => onOpen({ ...view, title: String(g.label), rows: g.list, dims: view.dims.filter((x) => x !== d) })} />
       )) : rows.map((r, i) => <Record key={i} {...row(r)} />)}
     </ScrollView>
   );
@@ -111,7 +112,9 @@ const when = (r) => [fmtDT(r.at), r.doc].filter(Boolean).join(' · ');
 const qtyRow = (title) => (r) => ({ title: title(r), sub: [when(r), r.who !== '—' ? r.who : null].filter(Boolean).join(' · '), value: `${fmtQty(r.qty)} ${r.unit ?? ''}`, value2: som(r.cost) });
 const saleRow = (r) => ({ title: `${r.t === 'return' ? `Qaytarish (${r.kind_label})` : 'Sotuv'} · ${r.product}`, sub: `${when(r)} · ${r.customer} · ${r.seller}`,
   value: `${r.qty < 0 || r.t === 'return' ? '−' : ''}${fmtQty(Math.abs(r.qty))} ${r.unit ?? ''} × ${fmtMoney(r.price)}`, value2: `${signed(r.sum)} so'm · tannarx ${signed(r.cost)}` });
-const pnlRow = (r) => ({ title: r.line, sub: [when(r), r.note, r.who !== '—' ? r.who : null].filter(Boolean).join(' · '), value: `${signed(r.amount)} so'm`, color: r.amount < 0 ? C.err : undefined });
+// "Agent harajati" opens by its types (fuel, oil change...)
+const PART = { ...D('Turi', (r) => r.part), only: (rows) => rows.length > 0 && rows.every((r) => r.part) };
+const pnlRow = (r) => ({ title: r.part ?? r.line, sub: [when(r), r.note, r.who !== '—' ? r.who : null].filter(Boolean).join(' · '), value: `${signed(r.amount)} so'm`, color: r.amount < 0 ? C.err : undefined });
 
 const V = {
   milk: (d) => ({ title: 'Sarflangan sut', rows: d.milk.rows, measure: M.qtyCost, dims: [D('Sut', (r) => r.product), D('Nima uchun', (r) => r.made), D('Kim', (r) => r.who)], row: qtyRow((r) => `${r.product} → ${r.made}`) }),
@@ -129,11 +132,11 @@ const V = {
     rows: d.lines.map((x) => (x.t === 'return' ? { ...x, qty: -x.qty, sum: -x.sum, cost: -x.cost, profit: -x.profit } : x)),
     dims: [D('Mahsulot', (r) => r.product), D('Mijoz', (r) => r.customer), D('Sotuvchi', (r) => r.seller)], row: saleRow }),
 
-  bucket: (p, k) => ({ title: p.labels[k], rows: p.rows.filter((r) => r.bucket === k), measure: M.amount, sortKey: 'amount', dims: [D('Qator', (r) => r.line), D('Kim', (r) => r.who)], row: pnlRow }),
+  bucket: (p, k) => ({ title: p.labels[k], rows: p.rows.filter((r) => r.bucket === k), measure: M.amount, sortKey: 'amount', dims: [D('Qator', (r) => r.line), PART, D('Kim', (r) => r.who)], row: pnlRow }),
   gross: (p) => ({ title: 'Yalpi foyda', measure: M.signedAmount, sortKey: 'amount',
     rows: p.rows.filter((r) => r.bucket === 'revenue' || r.bucket === 'cogs').map((r) => (r.bucket === 'cogs' ? { ...r, amount: -r.amount } : r)), dims: [D('Qator', (r) => r.line)], row: pnlRow }),
   netProfit: (p) => ({ title: 'Sof foyda', measure: M.signedAmount, sortKey: 'amount',
-    rows: p.rows.map((r) => (['revenue', 'other_income'].includes(r.bucket) ? r : { ...r, amount: -r.amount })), dims: [D("Bo'lim", (r) => p.labels[r.bucket]), D('Qator', (r) => r.line)], row: pnlRow }),
+    rows: p.rows.map((r) => (['revenue', 'other_income'].includes(r.bucket) ? r : { ...r, amount: -r.amount })), dims: [D("Bo'lim", (r) => p.labels[r.bucket]), D('Qator', (r) => r.line), PART], row: pnlRow }),
 
   parties: (title, rows) => ({ title, rows, measure: M.balance, sortKey: 'balance', dims: [D('Turi', (r) => r.group)], row: (r) => ({ title: r.name, sub: r.group, value: som(r.balance) }) }),
   cash: (b) => ({ title: 'Kassa', rows: b.cashboxes, measure: M.balance, sortKey: 'balance', dims: [], row: (r) => ({ title: r.name, value: som(r.balance) }) }),
@@ -247,7 +250,7 @@ export default function Dashboard() {
 
       <Block no={2} title="Omborlar" right={st ? som(st.total) : null}>
         <Err err={stock.err} />
-        {st && <Text style={s.muted}>Hozir, tannarxda — ketma-ket: omborlar, bosqichlar, tayyor mahsulot, mashinalar</Text>}
+        {st && <Text style={s.muted}>Hozir, tannarxda — ketma-ket: omborlar, bosqichlar, tayyor mahsulot</Text>}
         {st && st.warehouses.map((w) => (
           <Fig key={w.id} label={w.name} sub={[w.stage ? 'Bosqich' : null, `${w.count} xil`, w.process.length ? `jarayonda ${w.process.length}` : null, w.madeToday.length ? `bugun ${w.madeToday.length} ish` : null].filter(Boolean).join(' · ')}
             value={som(w.cost)} onPress={() => open({ kind: 'wh', title: w.name, w })} />

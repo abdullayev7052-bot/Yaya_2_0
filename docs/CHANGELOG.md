@@ -2,6 +2,14 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Supervayzer xodim, agent mashinasi, Agent to'lovi va Agent harajati, 2026-12-28
+- Supervayzer kontragentlarda "Xodim" turida turadi, oldin agent bo'lgan bo'lsa ham (balansi yo'qolmaydi). Mijoz sifatida ham qo'shsa bo'ladi. Ilovasiga o'z balansi yuborilmaydi.
+- Ombor → Qoldiqlar, Mahsulotlar tannarxi va ombor hisobotlarida agent mashinasidagi mahsulot yo'q: u agentga sotilgan. Mahsulot harakatida yuklama chiqim, agent qaytargani kirim. Uni agentning o'zidan boshqa hech kim inventarizatsiya qila olmaydi va hisobdan chiqara olmaydi.
+- Kassa: agent topshirgan naqd va u orqali kelgan karta / bank puli "Agent to'lovi" bo'lib, agent nomi bilan ko'rinadi (oldin "Kassadan kassaga" yoki "Mijozdan to'lov"). Eski yozuvlar ham.
+- Foyda-zarar, Bosh panel va Dashboard: agentlarning qabul qilingan xarajatlari bitta "Agent harajati" qatorida, bosilsa turlari ochiladi.
+- Kassa Kirim'da "Agent to'lovi" turi olib tashlandi, Tezkor paneldagi "Agentdan to'lov olish" va Balanslar → Agentlar'dagi "Pul olish" ham. Ishlatilgan bo'lsa, eski yozuvlar uchun o'chirilgan holda qoladi.
+- "Oxirgi ishlarim"da endi qayta ishlash ishlari ham bor (QI raqami, nima kirgani va nima chiqqani). Boshlangani bosilsa, yakunlash ochiladi. 3.10 ruxsati kerak.
+
 ## Yaya Agent: hisobotda qisqa yozuv, 2026-12-28
 - Hisobotlar: "Kutilgan tashriflar" tagidagi izoh olib tashlandi, faqat soni (4 / 7) va foizi qoladi.
 

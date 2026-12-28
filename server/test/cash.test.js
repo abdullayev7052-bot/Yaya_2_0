@@ -18,7 +18,8 @@ test('Kassa: Kirim / Chiqim by transaction type — a section changes that count
   await call(app, 'POST', `${F}/cash-openings`, b, { cashboxId: main, amount: 1000000 });
   const { types } = (await call(app, 'GET', `${F}/cash-types`, b)).body;
   const T = (n) => types.find((t) => t.name === n);
-  assert.ok(T("Mijoz to'lovi") && T("Xonadonga to'lov") && T("Agent to'lovi"), 'seeded types');
+  assert.ok(T("Mijoz to'lovi") && T("Xonadonga to'lov") && !T("Agent to'lovi"), 'seeded types; an agent pays from their app only');
+  assert.equal((await call(app, 'POST', `${F}/cash-types`, b, { name: 'Agentdan pul', direction: 'in', role: 'agent' })).status, 400);
   assert.equal(T("Mijoz to'lovi").role, 'person');
 
   // a new "Boshqa" Chiqim type gets its own P&L line named after it
@@ -74,7 +75,7 @@ test('Kassa: Kirim / Chiqim by transaction type — a section changes that count
   assert.deepEqual((await call(app, 'DELETE', `${F}/cash-types/${tmp}`, b)).body, { deleted: true });
 });
 
-test("Kassa: agent cashboxes are not company cashboxes; Agent to'lovi takes the agent's cash; extra cashboxes close into Asosiy; POS cash goes to the set cashbox", async () => {
+test("Kassa: agent cashboxes are not company cashboxes; an old \"Agent to'lovi\" type is switched off and what waited is still accepted; extra cashboxes close into Asosiy; POS cash goes to the set cashbox", async () => {
   const { app, db } = setup();
   const b = await boss(app);
   const main = db.prepare('SELECT id FROM cashboxes WHERE is_main = 1').get().id;
@@ -89,8 +90,15 @@ test("Kassa: agent cashboxes are not company cashboxes; Agent to'lovi takes the 
   assert.ok(!(await call(app, 'GET', `${F}/cash`, b)).body.boxes.some((c) => c.id === box));
   const ag = (await call(app, 'GET', `${F}/cash/parties?role=agent`, b)).body.find((x) => x.id === agent);
   assert.equal(ag.balance, 70000, 'what they owe for goods; the cash they hold is not added');
-  const type = db.prepare("SELECT id FROM cash_types WHERE name = 'Agent to''lovi'").get().id;
-  const r = (await call(app, 'POST', `${F}/cash/tx`, b, { typeId: type, cashboxId: main, methodId: naqd, amount: 50000, partyId: agent })).body;
+  // the type of the time before: used once, then switched off by the setup and never on again
+  const type = Number(db.prepare("INSERT INTO cash_types (name, direction, role, active) VALUES ('Agent to''lovi', 'in', 'agent', 1)").run().lastInsertRowid);
+  const pay = { typeId: type, cashboxId: main, methodId: naqd, amount: 50000, partyId: agent };
+  const r = (await call(app, 'POST', `${F}/cash/tx`, b, pay)).body;
+  db.prepare("DELETE FROM settings WHERE key = 'agent_in_types_off'").run();
+  setupCash(db);
+  assert.equal(db.prepare('SELECT active FROM cash_types WHERE id = ?').get(type).active, 0, 'used: kept for its transaction');
+  assert.equal((await call(app, 'POST', `${F}/cash/tx`, b, pay)).status, 400);
+  assert.equal((await call(app, 'PUT', `${F}/cash-types/${type}`, b, { name: "Agent to'lovi", direction: 'in', role: 'agent', active: true })).status, 400);
   assert.deepEqual([r.balance_before, r.balance_after], [70000, 20000]);
   assert.equal(bal(db, box), 20000);
   assert.equal(bal(db, main), 50000);

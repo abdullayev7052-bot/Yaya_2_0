@@ -25,7 +25,6 @@ export const QUICK_ACTIONS = [
   { key: 'customers', name: 'Mijozlar', icon: 'account-group-outline', group: 'Savdo', need: (u) => any(u, 'sales.pos', 'sales.pos_return') },
   // Kassa
   { key: 'in_person', name: "Mijozdan to'lov olish", icon: 'hand-coin-outline', group: 'Kassa', need: (u, db) => cashKeeper(db, u, 'in') },
-  { key: 'in_agent', name: "Agentdan to'lov olish", icon: 'cash-multiple', group: 'Kassa', need: (u, db) => cashKeeper(db, u, 'in') },
   { key: 'out_staff', name: "Xodimga to'lov", icon: 'account-cash-outline', group: 'Kassa', need: (u, db) => cashKeeper(db, u, 'out') },
   { key: 'cash_in', name: 'Kassaga kirim', icon: 'cash-plus', group: 'Kassa', need: (u, db) => cashKeeper(db, u, 'in') },
   { key: 'cash_out', name: 'Kassadan chiqim', icon: 'cash-minus', group: 'Kassa', need: (u, db) => cashKeeper(db, u, 'out') },

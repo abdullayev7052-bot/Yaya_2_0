@@ -6,7 +6,8 @@ import { setup, call, login, boss, putPrice } from './helpers.js';
 import { roleIdByCode, ensureDeviceSlots } from '../src/db/index.js';
 import { agentIds, priceFor } from '../src/erp/sales.js';
 import { migrateAgentPrices, migrateForSale } from '../src/erp/prices.js';
-import { dashBalance, dashSales, dashStock } from '../src/erp/dashboard.js';
+import { dashBalance, dashPnl, dashSales, dashStock } from '../src/erp/dashboard.js';
+import { createDoc } from '../src/erp/stock.js';
 
 const localToday = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
 const plusDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -825,8 +826,13 @@ test('1-narx: the company sells to the agent; it is fixed while goods are in the
   assert.deepEqual([tr.rows[0].label, tr.rows[0].sale, tr.rows[0].cogs, tr.rows[0].profit], ['Ali', 140000, 100000, 40000]);
   const ag = (await ok(call(app, 'GET', `/api/erp/sales/reports/sales?from=${today}&to=${today}&group=agent`, b), 'agent side')).rows[0];
   assert.equal(ag.profit, 10 * 3000, "the agent's own profit: 2-narx − 1-narx");
-  // Agent to'lovi at the till lowers the debt and the cash they hold
-  const type = db.prepare("SELECT id FROM cash_types WHERE name = 'Agent to''lovi'").get().id;
+  // the Kassa: the shop's card money is the agent's payment, by the agent's name
+  const feed = await ok(call(app, 'GET', `${F}/cash/feed`, b), 'feed');
+  assert.deepEqual([feed[0].type, feed[0].role, feed[0].party, feed[0].dir, feed[0].amount], ["Agent to'lovi", 'agent', 'Ali', 'in', 30000]);
+  const fd = await ok(call(app, 'GET', `${F}/cash/feed/${feed[0].key}`, b), 'feed detail');
+  assert.ok(!fd.cancel && /Amallar tarixi/.test(fd.hint));
+  // an Agent to'lovi of the old till type lowers the debt and the cash they hold
+  const type = Number(db.prepare("INSERT INTO cash_types (name, direction, role, active) VALUES ('Agent to''lovi', 'in', 'agent', 1)").run().lastInsertRowid);
   const main = db.prepare('SELECT id FROM cashboxes WHERE is_main = 1').get().id;
   const naqd = db.prepare("SELECT id FROM payment_methods WHERE name = 'Naqd'").get().id;
   await ok(call(app, 'POST', `${F}/cash/tx`, b, { typeId: type, cashboxId: main, methodId: naqd, amount: 60000, partyId: a1 }), 'tx');
@@ -984,6 +990,12 @@ test("the agent's expenses: accepted by the cashier they lower the cash and the 
   await ok(call(app, 'POST', `${S}/expenses/${e.id}/accept`, b, {}), 'accept');
   assert.deepEqual([box(), owes(), lost(fuel.name)], [30000, 90000, 50000]);
   await bad(call(app, 'POST', `${S}/expenses/${e.id}/accept`, b, {}), /yopilgan/);
+  // the company's expenses: one line "Agent harajati", its types inside
+  const line = (rows) => rows.filter((x) => x.name === 'Agent harajati' || x.name === fuel.name);
+  const pnl = await ok(call(app, 'GET', `/api/erp/finance/pnl?from=${today}&to=${today}`, b), 'pnl');
+  assert.deepEqual(line(pnl.rows).map((x) => [x.name, x.kind, x.amount, x.parts]), [['Agent harajati', 'expense', 50000, [{ name: fuel.name, amount: 50000 }]]]);
+  assert.deepEqual(line((await ok(call(app, 'GET', '/api/erp/overview', b), 'overview')).pnl).map((x) => [x.name, x.amount]), [['Agent harajati', 50000]]);
+  assert.deepEqual(dashPnl(db, { from: today, to: today }).rows.filter((x) => x.part).map((x) => [x.line, x.part]), [['Agent harajati', fuel.name]]);
   // the trade's profit is the same; the statement has the line; the company's cashboxes did not move
   const t = await ok(call(app, 'GET', `${S}/my/today`, TA), 'today');
   assert.deepEqual([t.profit, t.cash, t.debt, t.shops_debt], [33000, 30000, 90000, 30000]);
@@ -1873,4 +1885,30 @@ test("shops: a name is unique among all shops (case and spaces do not count); th
   await bad(call(app, 'PATCH', `${S}/my/shops/${shops[0]}`, TA, { phone: '+998901234567' }), /telefoni va joylashuvini/);
   await bad(call(app, 'PATCH', `${S}/my/shops/${shops[0]}`, TA, { lat: 40.1, lng: 70.1 }), /telefoni va joylashuvini/);
   await ok(call(app, 'PATCH', `${S}/my/shops/${shops[0]}`, TA, { address: 'Navoiy 1', owner: 'Vali' }), 'the rest stays open');
+});
+
+test("what is in an agent's vehicle is not the company's stock: not in Qoldiqlar, tannarx list or reports as held; nobody but the agent counts it or writes it off", async () => {
+  const { app, b, db, ok, bad, TA, p, load, veh, today, fin, act, shops } = await world();
+  await load(0, 20);
+  const car = veh().warehouse_id;
+  const st = await ok(call(app, 'GET', '/api/erp/stock', b), 'stock');
+  const q = st.rows.filter((r) => r.product_id === p[0]);
+  assert.deepEqual([q.map((r) => r.holder.warehouseId === car), q.reduce((a, r) => a + r.qty, 0)], [[false], 80]);
+  assert.equal(st.totals.cost, 180 * 5000);
+  assert.equal((await ok(call(app, 'GET', `/api/erp/stock?warehouseId=${car}`, b), 'the vehicle itself')).rows[0].qty, 20, 'the Agent section still sees it');
+  assert.ok(!(await ok(call(app, 'GET', '/api/erp/meta', b), 'meta')).warehouses.some((w) => w.id === car || w.kind === 'vehicle'));
+  assert.equal(dashBalance(db).stock, 180 * 5000);
+  // the movement of goods: the load went out
+  const mv = async () => (await ok(call(app, 'GET', `/api/erp/reports/stock_movement?from=${today}&to=${today}`, b), 'movement')).rows.find((r) => r.product === 'Qatiq');
+  assert.deepEqual(((r) => [r.in_qty, r.out_qty, r.close_qty])(await mv()), [100, 20, 80]);
+  await ok(act({ kind: 'sale', customerId: shops[0], lines: [{ productId: p[0], qty: 5 }] }), 'sale');
+  assert.equal(((r) => r.close_qty)(await mv()), 80, "the agent's sale is not the company's movement");
+  // nobody else touches it
+  const reason = db.prepare("SELECT id FROM stock_reasons WHERE active = 1 AND charge <> 'staff' LIMIT 1").get()?.id;
+  await bad(call(app, 'POST', '/api/erp/docs', b, { type: 'writeoff', from: { warehouseId: car }, reasonId: reason, lines: [{ productId: p[0], qty: 1 }] }), /mashina/i);
+  await bad(call(app, 'POST', '/api/erp/docs', b, { type: 'inventory', to: { warehouseId: car }, lines: [{ productId: p[0], qty: 1 }] }), /./);
+  assert.throws(() => createDoc(db, { type: 'writeoff', from: { warehouseId: car }, reasonId: reason, lines: [{ productId: p[0], qty: 1 }] }, { actor: 'x' }), /agentniki/);
+  // the agent does
+  const own = (await ok(call(app, 'GET', '/api/erp/sales/my/reasons', TA), 'reasons')).find((x) => x.charge !== 'staff');
+  await ok(call(app, 'POST', '/api/erp/sales/my/writeoff', TA, { reasonId: own.id, lines: [{ productId: p[0], qty: 2, place: 'clean' }] }), 'own write-off');
 });

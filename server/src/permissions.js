@@ -315,6 +315,9 @@ export function permsOf(db, userId) {
   if (!u) return new Set();
   if (u.code === 'admin') return new Set(ADMIN_PERMS);
   const list = u.permissions != null ? u.permissions : u.role_perms;
-  return new Set(JSON.parse(list || '[]').filter((k) => PERMISSION_KEYS.has(k)));
+  const perms = new Set(JSON.parse(list || '[]').filter((k) => PERMISSION_KEYS.has(k)));
+  // a supervisor is an employee of the company, never one of the agents they look after
+  if (perms.has('sales.supervisor')) for (const k of AGENT_PERMS) perms.delete(k);
+  return perms;
 }
 export const OWNER_PERMS = ADMIN_PERMS;

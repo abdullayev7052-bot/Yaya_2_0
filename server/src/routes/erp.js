@@ -100,7 +100,8 @@ export default async function erpRoutes(app, { db }) {
     // count = an inventory / Xarid / Ko'chirish may use it (ordinary warehouses, Tayyor mahsulot and Vozvrat ombori)
     warehouses: db.prepare('SELECT id, name, kind, is_stage, stage_type, stage_code FROM warehouses WHERE active = 1 ORDER BY is_stage, sort, name').all()
       // one common stock: only "Umumiy qoldiq" and the stages (they are steps of the work, not places)
-      .filter((w) => !commonStore(db) || w.is_stage || w.id === commonStore(db) || w.kind === 'vehicle')
+      // an agent's vehicle is no place of the company: its goods are the agent's own
+      .filter((w) => w.kind !== 'vehicle' && (!commonStore(db) || w.is_stage || w.id === commonStore(db)))
       .map((w) => (commonStore(db) ? { ...w, count: w.id === commonStore(db), inv: w.id === commonStore(db) } : { ...w, count: isCountPlace(db, w.id), inv: isInventoryPlace(db, w.id) })),
     common: commonStore(db) ? { store: commonStore(db), expired: retId(), sees: seesCommon(req) } : null,
     lotStatuses: LOT_STATUSES,
@@ -532,21 +533,23 @@ export default async function erpRoutes(app, { db }) {
       return r;
     } catch (e) { return stockErr(reply, e); }
   });
-  // the company's value: an agent's vehicle holds goods already sold to the agent (1-narx)
-  const ownCost = (rows) => { const cars = new Set(db.prepare("SELECT id FROM warehouses WHERE kind = 'vehicle'").all().map((w) => w.id)); return rows.reduce((a, r) => a + (cars.has(r.holder?.warehouseId) ? 0 : r.cost), 0); };
+  // Qoldiqlar are the company's goods: what is in an agent's vehicle is sold to the agent already
+  // (1-narx), so it is not listed; one vehicle asked by its id is still answered (Agent section)
+  const companyStock = (q) => { const cars = new Set(db.prepare("SELECT id FROM warehouses WHERE kind = 'vehicle'").all().map((w) => w.id)); return stockReport(db, q).filter((r) => !cars.has(r.holder?.warehouseId)); };
+  const costOf = (rows) => rows.reduce((a, r) => a + r.cost, 0);
   app.get('/stock', need(), async (req, reply) => {
     const h = holderQuery(req.query);
     if ((req.query.warehouseId || req.query.userId) && !h) return bad(reply, 'Joy topilmadi');
     if (h && !canSee(req, h)) return reply.code(403).send({ error: 'Bu joy qoldig\'ini ko\'rishga ruxsatingiz yo\'q' });
     if (commonStore(db) && (!h || h.warehouseId === commonStore(db))) {
       const q = { productId: Number(req.query.productId) || null, kind: req.query.kind || null };
-      const rest = h ? [] : stockReport(db, q).filter((r) => !isCommon(r.holder) && canSee(req, r.holder));
+      const rest = h ? [] : companyStock(q).filter((r) => !isCommon(r.holder) && canSee(req, r.holder));
       const all = withBand(db, [...(seesCommon(req) ? commonReport(db, q) : []), ...rest]);
-      return { rows: all, totals: { cost: ownCost(all) } };
+      return { rows: all, totals: { cost: costOf(all) } };
     }
-    let rows = stockReport(db, { holder: h, productId: Number(req.query.productId) || null, kind: req.query.kind || null });
+    let rows = (h ? (q) => stockReport(db, q) : companyStock)({ holder: h, productId: Number(req.query.productId) || null, kind: req.query.kind || null });
     if (!h && !has(req, 'stock.view_all')) rows = rows.filter((r) => canSee(req, r.holder));
-    const totals = { cost: h ? rows.reduce((a, r) => a + r.cost, 0) : ownCost(rows) };
+    const totals = { cost: costOf(rows) };
     return { rows: withBand(db, rows), totals };
   });
   // What I am holding and what is in the warehouses I keep, plus hand-overs waiting for me.
@@ -563,7 +566,8 @@ export default async function erpRoutes(app, { db }) {
     // places they answer for partly: what they may do there (no stock)
     partial: partialWarehouses(db, req.me.id).filter((p) => !p.balance).map((p) => ({ ...p, name: db.prepare('SELECT name FROM warehouses WHERE id = ?').get(p.id)?.name })),
     inbox: inbox(db, req.me.id),
-    balance: staffBalance(db, req.me.id),
+    // a supervisor's app is for the agents' work: nothing of their own account
+    ...(has(req, 'sales.supervisor') ? {} : { balance: staffBalance(db, req.me.id) }),
   }));
   // "Yaroqsizga o'tkazish" (4.12): the Tayyor mahsulot ombori places this person may act for,
   // with the "Yangi" pieces of each finished product (no quantities for a partial keeper).

@@ -145,3 +145,25 @@ test('Yaroqsiz qayta ishlash: lost containers and labels — company expense or 
   // a finished one: only a manager cancels it
   assert.equal((await call(app, 'POST', `/api/erp/prod/reprocess/${d.id}/cancel`, R, { reason: 'x' })).status, 403);
 });
+
+test('"Oxirgi ishlarim": the reprocessor sees their own works (begun or finished by them), never a cost; without 3.10 nothing', async () => {
+  const { app, db, b, ok, post, p, S, recHome } = await base();
+  await recHome();
+  await ok(call(app, 'PUT', `/api/erp/prod/map/${p.qatiq}`, b, { packId: p.jar, labelId: p.label, stages: [{ stageId: S.finished }, { stageId: S.returns }, { stageId: S.reprocess_ok, fillId: p.suzma }] }), 'map');
+  const worker = async (l, perms) => {
+    const id = Number(db.prepare('INSERT INTO users (login, name, password_hash, role_id, permissions) VALUES (?, ?, ?, ?, ?)').run(l, l, bcrypt.hashSync('pass1234', 4), roleIdByCode(db, 'storekeeper'), JSON.stringify(perms)).lastInsertRowid);
+    ensureDeviceSlots(db, id); return login(app, l, 'pass1234');
+  };
+  const T1 = await worker('rep1', ['prod.reprocess', 'prod.history_own']); const T2 = await worker('rep2', ['prod.reprocess', 'prod.history_own']); const T3 = await worker('rep3', ['prod.reprocess']);
+  const mine = async (t) => (await ok(call(app, 'GET', '/api/erp/prod/journal/mine?all=1', t), 'mine')).reprocess;
+  const d = await post(T1, '/api/erp/prod/reprocess', { stageId: S.reprocess_ok, lines: [{ productId: p.qatiq, qty: 4 }] });
+  assert.deepEqual((await mine(T1)).map((x) => [x.id, x.phase]), [[d.id, 'open']]);
+  assert.deepEqual(await mine(T2), []);
+  await post(T2, `/api/erp/prod/reprocess/${d.id}/finish`, { lines: [{ lineId: d.products[0].line_id }] });
+  for (const t of [T1, T2]) {
+    const l = await mine(t);
+    assert.deepEqual(l.map((x) => [x.id, x.phase, x.products[0].fill[0].qty]), [[d.id, 'done', 1.6]]);
+    assert.ok(!/cost/.test(JSON.stringify(l)));
+  }
+  assert.equal((await call(app, 'GET', '/api/erp/prod/journal/mine?all=1', T3)).status, 403);
+});

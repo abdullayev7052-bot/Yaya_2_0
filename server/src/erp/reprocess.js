@@ -222,12 +222,13 @@ export function reprocessDetail(db, id) {
   };
 }
 
-export function listReprocess(db, { from, to, stageId = null, userId = null, phase = null } = {}) {
+// actor: with userId, also what this person finished after another began it ("Oxirgi ishlarim")
+export function listReprocess(db, { from, to, stageId = null, userId = null, actor = null, phase = null, limit = 300 } = {}) {
   const where = ["type = 'reprocess'"]; const args = [];
   if (from) { where.push("date(doc_date, '+5 hours') >= ?"); args.push(from); }
   if (to) { where.push("date(doc_date, '+5 hours') <= ?"); args.push(to); }
   if (stageId) { where.push('to_wh = ?'); args.push(stageId); }
-  if (userId) { where.push('created_by_id = ?'); args.push(userId); }
+  if (userId) { where.push(`(created_by_id = ?${actor ? " OR json_extract(meta, '$.finished_by') = ?" : ''})`); args.push(userId, ...(actor ? [actor] : [])); }
   if (phase === 'open') where.push("status = 'posted' AND meta LIKE '%\"phase\":\"open\"%'");
-  return db.prepare(`SELECT id FROM docs WHERE ${where.join(' AND ')} ORDER BY doc_date DESC, id DESC LIMIT 300`).all(...args).map((r) => reprocessDetail(db, r.id));
+  return db.prepare(`SELECT id FROM docs WHERE ${where.join(' AND ')} ORDER BY doc_date DESC, id DESC LIMIT ?`).all(...args, limit).map((r) => reprocessDetail(db, r.id));
 }

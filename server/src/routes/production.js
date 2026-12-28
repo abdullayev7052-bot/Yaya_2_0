@@ -159,12 +159,14 @@ export default async function productionRoutes(app, { db }) {
     const open = on ? myCards(db, req.me.id) : [];
     if (req.query.all !== '1') return open;
     // the whole "Oxirgi ishlarim": the cards still open, the accepted ones, and the work no card stands
-    // for (the technologist's, Tayyorlash, Qayta ishlash; every stage while the cards are off)
+    // for (the technologist's, Tayyorlash; every stage while the cards are off); Qayta ishlash is a
+    // document of its own
     const own = (code) => !on || ['produce', 'prep', 'reprocess_ok', 'reprocess_bad'].includes(code);
     return {
       open, done: on ? myDone(db, req.me.id) : [],
       accepted: on && runs(req, finishedId()) ? { stage: { ...getStage(db, finishedId()), code: 'finished' }, items: acceptedCards(db) } : null,
       tasks: stageJournal(db, { userId: req.me.id }).filter((t) => own(getStage(db, t.stage_id)?.stage_code)),
+      reprocess: listReprocess(db, { userId: req.me.id, actor: req.actor, limit: 100 }),
     };
   });
   app.get('/journal', need(), async (req, reply) => {

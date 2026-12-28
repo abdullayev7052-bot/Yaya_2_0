@@ -245,7 +245,7 @@ export function finDoc(db, id) {
   const lines = d.type === 'purchase' || d.type === 'vendor_return' ? db.prepare(`SELECT dl.product_id, p.name AS product, p.unit, dl.qty, dl.price FROM doc_lines dl JOIN products p ON p.id = dl.product_id
     WHERE dl.doc_id = ? ORDER BY dl.sort`).all(id).map((l) => ({ ...l, sum: r2(l.qty * l.price) })) : [];
   return {
-    id: d.id, type: d.type, type_label: d.type === 'cash_tx' ? `${m.direction === 'in' ? 'Kirim' : 'Chiqim'}: ${m.type}` : LABEL[d.type][1], label: `${LABEL[d.type][0]}-${d.number}`, number: d.number, status: d.status, doc_date: d.doc_date, note: d.note,
+    id: d.id, type: d.type, type_label: d.type === 'cash_tx' ? `${m.direction === 'in' ? 'Kirim' : 'Chiqim'}: ${m.type}` : d.source === 'agent_cash' ? "Agent to'lovi" : LABEL[d.type][1], label: `${LABEL[d.type][0]}-${d.number}`, number: d.number, status: d.status, doc_date: d.doc_date, note: d.note,
     created_by: d.created_by, vendor_id: d.vendor_id, staff_id: d.to_user, staff: d.to_user ? holderName(db, { userId: d.to_user }) : null,
     cancelled_at: d.cancelled_at, cancel_reason: d.cancel_reason, amount: m.amount ?? m.total ?? 0, ...m, lines,
   };
@@ -277,17 +277,29 @@ export function cashboxStatement(db, id, { from, to } = {}) {
   if (to) { where.push("date(e.at, '+5 hours') <= ?"); args.push(to); }
   const before = from ? r2(db.prepare("SELECT COALESCE(SUM(amount), 0) AS a FROM cash_entries WHERE cashbox_id = ? AND date(at, '+5 hours') < ?").get(id, from).a) : 0;
   let run = before;
-  const entries = db.prepare(`SELECT e.*, m.name AS method, d.type, d.number FROM cash_entries e LEFT JOIN payment_methods m ON m.id = e.method_id LEFT JOIN docs d ON d.id = e.doc_id
+  const entries = db.prepare(`SELECT e.*, m.name AS method, d.type, d.number,
+      (d.source = 'agent_cash' OR (d.type = 'payment' AND json_extract(d.meta, '$.agentId') IS NOT NULL)) AS agent_pay FROM cash_entries e LEFT JOIN payment_methods m ON m.id = e.method_id LEFT JOIN docs d ON d.id = e.doc_id
     WHERE ${where.join(' AND ')} ORDER BY e.at, e.id`).all(...args).map((e) => { run = r2(run + e.amount); return { ...e, balance: run }; });
   return { before, after: run, in: r2(entries.filter((e) => e.amount > 0).reduce((a, e) => a + e.amount, 0)), out: r2(-entries.filter((e) => e.amount < 0).reduce((a, e) => a + e.amount, 0)), entries: entries.reverse() };
 }
 
 export const cashboxBalance = (db, id) => r2(db.prepare('SELECT COALESCE(SUM(amount), 0) AS a FROM cash_entries WHERE cashbox_id = ?').get(id).a);
 
+// The agents' accepted expenses are one line of the company's expenses, "Agent harajati"; parts: its
+// types (fuel, oil change...), as named in Agent → Xarajat turlari.
+export const AGENT_EXPENSE_LINE = 'Agent harajati';
+export const IS_AGENT_EXPENSE = 'e.doc_id IN (SELECT doc_id FROM agent_expenses WHERE doc_id IS NOT NULL)';
+export function pnlLines(db, where, args) {
+  const all = db.prepare(`SELECT MAX(e.code) AS code, e.line AS name, e.kind, ROUND(SUM(e.amount), 2) AS amount, ${IS_AGENT_EXPENSE} AS agent FROM pnl_entries e
+    WHERE ${where} GROUP BY e.kind, e.line, agent HAVING ABS(SUM(e.amount)) >= 0.005`).all(...args);
+  const parts = all.filter((r) => r.agent).map(({ name, amount }) => ({ name, amount })).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+  const rows = all.filter((r) => !r.agent).map(({ agent, ...r }) => r);
+  if (parts.length) rows.push({ code: 'agent_expense', name: AGENT_EXPENSE_LINE, kind: 'expense', amount: r2(parts.reduce((a, p) => a + p.amount, 0)), parts });
+  return rows.sort((a, b) => b.kind.localeCompare(a.kind) || Math.abs(b.amount) - Math.abs(a.amount));
+}
 // Profit and loss for a period, by line (each entry names its own line).
 export function profitLoss(db, { from, to }) {
-  const rows = db.prepare(`SELECT MAX(e.code) AS code, e.line AS name, e.kind, ROUND(SUM(e.amount), 2) AS amount FROM pnl_entries e
-    WHERE date(e.at, '+5 hours') BETWEEN ? AND ? GROUP BY e.kind, e.line HAVING ABS(SUM(e.amount)) >= 0.005 ORDER BY e.kind DESC, ABS(SUM(e.amount)) DESC`).all(from, to);
+  const rows = pnlLines(db, "date(e.at, '+5 hours') BETWEEN ? AND ?", [from, to]);
   const income = r2(rows.filter((r) => r.kind === 'income').reduce((a, r) => a + r.amount, 0));
   const expense = r2(rows.filter((r) => r.kind === 'expense').reduce((a, r) => a + r.amount, 0));
   return { from, to, rows, income, expense, net: r2(income - expense) };
