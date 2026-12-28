@@ -11,6 +11,8 @@ import { migrateStageRates, migrateTexV2 } from './tex.js';
 import { ensureReprocessStages } from './reprocess.js';
 import { setupCash } from './cash.js';
 import { OPS_SCHEMA } from './agentops.js';
+import { SHOP_LOG_SCHEMA } from './shoplog.js';
+import { SUP_SCHEMA } from './supschema.js';
 import { migrateForSale, migratePrice2, migratePriceTypes } from './prices.js';
 import { setupCounterparties } from './counterparties.js';
 import { mergeFinishedWarehouse, clearStageStock, snapshotKindPlaces, clearMayizliMinus, clearStageLeftoversV1 } from './stock.js';
@@ -1138,6 +1140,8 @@ export function setupErp(db, addColumn) {
   migratePnlLines(db);
   db.exec(ERP_SCHEMA);
   db.exec(OPS_SCHEMA);
+  db.exec(SHOP_LOG_SCHEMA);
+  db.exec(SUP_SCHEMA);
   for (const [c, def] of PRODUCT_COLUMNS) addColumn('products', c, def);
   for (const [c, def] of LOT_COLUMNS) addColumn('lots', c, def);
   for (const [c, def] of REASON_COLUMNS) addColumn('stock_reasons', c, def);

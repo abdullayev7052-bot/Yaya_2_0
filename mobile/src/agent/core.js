@@ -79,6 +79,7 @@ function base(snap) {
     // shops of mine the company has not let in (yet): seen, never traded with
     pending: [...(snap?.pending_shops ?? [])],
     handovers: [...(snap?.handovers ?? [])], returns: [...(snap?.returns ?? [])],
+    tasks: (snap?.tasks ?? []).map((t) => ({ ...t, state: t.state !== 'done' && t.due < today ? 'late' : t.state })),
     options: snap?.options ?? { regions: [], types: [] }, history: flat(snap?.history ?? []),
   };
 }
@@ -190,6 +191,7 @@ const APPLY = {
   // Yangi orders moved to another day (Buyurtmalar / Marshrut)
   // Inventar requests wait for the leader; nothing changes in the shop until then
   invAsk(st, b, item) { st.inv.rows.unshift({ id: null, item: item.id, customer_id: b.shopId, kind: b.kind, type_id: b.typeId, type: item.ref?.type ?? '', status: 'waiting', created_at: item.at }); },
+  taskDone(st, b, item) { const t = st.tasks.find((x) => x.id === item.ref.id); if (t) Object.assign(t, { state: 'done', done_at: item.at, note: b.note || null }); },
   invUndo(st, b, item) { const r = st.inv.rows.find((x) => x.id === item.ref.id); if (r) r.status = 'cancelled'; },
   orderMove(st, b, item) { for (const s of st.shops) for (const o of s.orders) if (item.ref.ids.includes(o.id)) o.delivery_date = item.ref.day; },
   undo(st, b, item) { unbook(st, item.ref); },
@@ -366,9 +368,13 @@ async function sendAck() {
 
 const noticeSubs = new Set();
 export const onNotices = (fn) => { noticeSubs.add(fn); return () => noticeSubs.delete(fn); };
+// the supervisor has no snapshot and no queue: a refresh asks the open screens' questions again
+let stamp = 0; const isSup = () => !(api.getSession()?.user?.permissions ?? []).includes('sales.agent');
+export const touch = () => { stamp += 1; changed(); };
 let running = null; let again = false;
 // Sends what waits, one by one, then asks for the new state. Never two at the same time.
 export function sync({ refresh = true } = {}) {
+  if (isSup()) { touch(); return Promise.resolve(); }
   if (running) { again = again || refresh; return running; }
   running = (async () => {
     if (!api.getSession()) return;
@@ -394,6 +400,7 @@ export function sync({ refresh = true } = {}) {
           else patchItem(o.id, { st: 'err', err: e.message });
         }
       }
+      sendMarks();
       try { await sendAck(); } catch (e) { if (e.offline) throw e; }
       if (!refresh && !getQueue().some((x) => x.st === 'ok' && !x.settled)) return;
       const snap = await api.request('GET', `${S}/my/sync`, null, { timeoutMs: 30000, headers: { 'X-Yaya-App': appHeader() } });
@@ -464,25 +471,54 @@ export async function removeOp(id) {
 export const retryOp = (id) => { patchItem(id, { st: 'wait', err: null }); sync(); };
 export const clearSent = () => putQueue(getQueue().filter((x) => x.st !== 'ok' || !x.settled));
 
+// "Keldim": the moment goes at once, the place follows when the phone finds it (never waited for,
+// never asked again when it is refused). Not an action of the queue: a mark never holds anything up.
+// Without the internet it waits on the phone and goes before the next synchronisation.
+export function markArrive(customerId, day, place) {
+  const at = new Date().toISOString(); const id = realId(customerId); if (typeof id !== 'number') return;
+  const k = `${id}:${day}`; const old = get('marks', {})[k];
+  put('marks', { ...get('marks', {}), [k]: { customerId: id, day, at: old?.at ?? at, ...(place ? { lat: place.lat, lng: place.lng } : {}) } });
+  sendMarks();
+}
+let marking = null;
+function sendMarks() {
+  marking ??= (async () => {
+    for (let i = 0; i < 100; i += 1) {
+      const [k, m] = Object.entries(get('marks', {}))[0] ?? []; if (!k) return;
+      try { await api.request('POST', `${S}/my/arrive`, m, { timeoutMs: 15000 }); } catch (e) { if (e.offline || [401, 408, 429].includes(e.status) || e.status >= 500) return; }
+      const now = get('marks', {}); if (JSON.stringify(now[k]) === JSON.stringify(m)) { delete now[k]; put('marks', now); }
+    }
+  })().finally(() => { marking = null; });
+  return marking;
+}
+
 // Reads of reports and statements: the last answer is kept for when there is no internet.
 export function useRemote(path) {
   const [r, set] = useState({ data: null, err: null, busy: true, old: false });
-  const online = net.online;
+  const online = net.online; const asked = stamp;
   useEffect(() => {
     if (!path) { set({ data: null, err: null, busy: false, old: false }); return undefined; }
     let live = true;
     const key = `cache:ag:${uid()}:${path}`; const kept = store.getKv(key, null);
     set({ data: kept, err: null, busy: true, old: false });
     api.request('GET', S + path, null, { timeoutMs: 20000 }).then(
-      (d) => { store.setKv(key, d); if (live) set({ data: d, err: null, busy: false, old: false }); },
-      (e) => { if (live) set({ data: kept, err: kept ? null : e.message, busy: false, old: !!kept }); },
+      (d) => { if (isSup()) setNet({ online: true }); store.setKv(key, d); if (live) set({ data: d, err: null, busy: false, old: false }); },
+      (e) => { if (isSup() && e.offline) setNet({ online: false }); const gone = e.status && e.status !== 401; if (live) set({ data: gone && isSup() ? null : kept, err: kept && !(gone && isSup()) ? null : e.message, busy: false, old: !!kept && !(gone && isSup()) }); },
     );
     return () => { live = false; };
-  }, [path, online]);
+  }, [path, online, asked]);
   return r;
 }
 
 let started = false;
+let supOn = false;
+export function startSup() {
+  if (supOn) return; supOn = true;
+  const active = () => AppState.currentState !== 'background' && AppState.currentState !== 'inactive';
+  NetInfo.addEventListener((s) => { if (isSup()) setNet({ online: !!s.isConnected && s.isInternetReachable !== false }); });
+  AppState.addEventListener('change', (s) => { if (s === 'active' && isSup()) touch(); });
+  setInterval(() => { if (active() && isSup() && api.getSession()) touch(); }, 60000);
+}
 export function start() {
   // the app was closed in the middle of sending: the same number goes again
   if (getQueue().some((x) => ['send', 'hold'].includes(x.st))) putQueue(getQueue().map((x) => (['send', 'hold'].includes(x.st) ? { ...x, st: 'wait' } : x)));

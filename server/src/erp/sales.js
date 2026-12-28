@@ -11,6 +11,7 @@ import { changingShopAgent, dropPriceTarget, pricesFor } from './prices.js';
 import { agentOverall } from './counterparties.js';
 import { vehicleHolds } from './agentacc.js';
 import { ImageError, checkPhoto, setPhoto } from '../images.js';
+import { logShop, shopSnap, whoOf } from './shoplog.js';
 import { invTypeByName, saveInvType, setShopInv } from './shopinv.js';
 
 
@@ -289,7 +290,21 @@ function shopFields(db, b, cur) {
 // The shop's photo: undefined = unchanged, null = removed, a data: URL = replaced.
 const photoOk = (b) => { try { checkPhoto(b?.photo); } catch (e) { if (e instanceof ImageError) fail(e.message); throw e; } };
 const putPhoto = (db, id, b) => { try { setPhoto(db, 'customers', id, b?.photo); } catch (e) { if (e instanceof ImageError) fail(e.message); throw e; } };
-export const saveShop = (db, id, b, actor = null) => { photoOk(b); return db.transaction(() => { const sid = saveShopRow(db, id, b, actor); putPhoto(db, sid, b); return sid; })(); };
+// who: { id, role } of an agent or a supervisor (default: the panel's user, from the actor); every
+// save is written into the journal of shop data (shoplog.js)
+export const saveShop = (db, id, b, actor = null, who = null) => {
+  photoOk(b);
+  return db.transaction(() => {
+    const before = id ? shopSnap(db, id) : null;
+    const sid = saveShopRow(db, id, b, actor);
+    putPhoto(db, sid, b);
+    const after = shopSnap(db, sid);
+    const same = after.phone && after.phone !== before?.phone ? phoneTaken(db, after.phone, sid) : null;
+    logShop(db, before, sid, whoOf(db, who, actor), { dup: same ? `Telefoni "${same.name}" bilan bir xil` : null });
+    return sid;
+  })();
+};
+const NO_AGENT = "Do'kon agentsiz qolmaydi: boshqa agentni tanlang";
 // The balance is between the shop and this very agent: while there is one, the agent stays.
 function agentCanChange(db, shop) {
   if (!shop.agent_id) return;
@@ -300,6 +315,9 @@ function saveShopRow(db, id, b, actor) {
   const cur = id ? db.prepare('SELECT * FROM customers WHERE id = ?').get(id) : null;
   if (id && !cur) fail("Do'kon topilmadi");
   const f = shopFields(db, b ?? {}, cur);
+  // a shop always has its agent (2026-12-28): a new one is not opened without, and it is never left without one
+  if (!cur && !f.agentId) fail("Agentni tanlang: agentsiz do'kon ochilmaydi");
+  if (cur?.agent_id && !f.agentId) { agentCanChange(db, cur); fail(NO_AGENT); }
   const vals = [f.name, f.code, f.owner, f.phone, f.address, f.region, f.lat, f.lng, f.typeId, f.agentId, f.nextVisit, f.creditLimit, f.opening, f.note, f.active];
   if (cur) {
     const save = () => db.prepare(`UPDATE customers SET name = ?, code = ?, owner = ?, phone = ?, address = ?, region = ?, lat = ?, lng = ?, type_id = ?, agent_id = ?, next_visit = ?,
@@ -328,10 +346,28 @@ function agentFields(db, f) {
   if (f.region && !shopRegions(db).some((r) => r.toLowerCase() === String(f.region).trim().toLowerCase())) fail("Hududni ro'yxatdan tanlang");
   return f;
 }
+// what the supervisor may write about any shop (the same rules for the phone and the region)
+export const supFields = (db, b) => { const f = only(b, ['name', ...PHONE_KEYS, ...PLACE_KEYS]); return Object.keys(f).length ? agentFields(db, f) : f; };
 // konstruktor 29.8: a shop's name is unique among all shops (any agent's, the panel's): case and
 // extra spaces do not count
 const nameKey = (s) => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 export const nameTaken = (db, name, exceptId = 0) => { const k = nameKey(name); return !!k && db.prepare("SELECT id, name FROM customers WHERE (active = 1 OR approval = 'waiting') AND id <> ?").all(exceptId).some((c) => nameKey(c.name) === k); };
+// another shop with the same phone (the last nine digits): only a warning, one owner may have two shops
+export function phoneTaken(db, phone, exceptId = 0) {
+  const d = String(phone ?? '').replace(/\D/g, '').slice(-9);
+  if (d.length < 9) return null;
+  return db.prepare("SELECT c.id, c.name, c.address, COALESCE(u.name, u.login) AS agent FROM customers c LEFT JOIN users u ON u.id = c.agent_id WHERE (c.active = 1 OR c.approval = 'waiting') AND c.id <> ? AND c.phone LIKE ? ORDER BY c.id LIMIT 1").get(exceptId, `%${d}`) ?? null;
+}
+// The panel and the supervisor (2026-12-28): the same name is not saved, the same phone only after
+// "Baribir saqlash" (b.dupOk). Only what this very save changes is looked at.
+export function checkDup(db, id, b) {
+  const cur = id ? db.prepare('SELECT name, phone FROM customers WHERE id = ?').get(id) : null;
+  if (b?.name !== undefined && nameKey(b.name) !== nameKey(cur?.name) && nameTaken(db, b.name, id ?? 0)) fail('Bu nom allaqachon mavjud');
+  const nine = (v) => String(v ?? '').replace(/\D/g, '').slice(-9);
+  if (b?.dupOk || b?.phone === undefined || nine(b.phone) === nine(cur?.phone)) return;
+  const x = phoneTaken(db, b.phone, id ?? 0);
+  if (x) throw new StockError(`Bu telefon boshqa do'konda bor: ${x.name}${x.agent ? ` (${x.agent})` : ''}`, { dup: x });
+}
 export function agentAddShop(db, agentId, b) {
   if (!agentMay(db, agentId, 'shop_add')) fail("Yangi do'kon qo'shishga ruxsatingiz yo'q");
   const uuid = str(b?.uuid, 80);
@@ -344,7 +380,7 @@ export function agentAddShop(db, agentId, b) {
   return db.transaction(() => {
     // waiting for the panel: not active, so it is in no list and nothing can be done with it
     const wait = !!salesSettings(db).shop_approval;
-    const id = saveShop(db, null, { ...f, agentId, active: !wait });
+    const id = saveShop(db, null, { ...f, agentId, active: !wait }, null, { id: agentId, role: 'agent' });
     db.prepare('UPDATE customers SET app_uuid = ?, approval = ? WHERE id = ?').run(uuid, wait ? 'waiting' : null, id);
     return out(id);
   })();
@@ -356,8 +392,10 @@ export function decideShop(db, id, ok, reason, actor) {
   const why = str(reason, 300);
   if (!ok && !why) fail('Rad etish sababini yozing');
   db.transaction(() => {
+    const before = shopSnap(db, id);
     if (ok) saveShop(db, id, { active: true }, actor);
     db.prepare("UPDATE customers SET approval = ?, approval_note = ?, approval_by = ?, approval_at = datetime('now') WHERE id = ?").run(ok ? null : 'rejected', ok ? null : why, actor ?? null, id);
+    if (!ok) logShop(db, before, id, whoOf(db, null, actor));
   })();
 }
 // the agent's own shops the panel has not let in (yet)
@@ -375,13 +413,17 @@ export function agentEditShop(db, agentId, id, b) {
   if (Object.keys(place).length && !agentMay(db, agentId, 'shop_place')) fail("Do'kon manzilini o'zgartirishga ruxsatingiz yo'q");
   const f = agentFields(db, { ...phone, ...place });
   if (!Object.keys(f).length) fail("O'zgarish yo'q");
-  saveShop(db, id, f);
+  saveShop(db, id, f, null, { id: agentId, role: 'agent' });
   return f;
 }
-export function deleteShop(db, id) {
+export function deleteShop(db, id, actor = null) {
   const used = db.prepare('SELECT 1 FROM docs WHERE customer_id = ? LIMIT 1').get(id) || db.prepare("SELECT 1 FROM party_entries WHERE party_type = 'customer' AND party_id = ? LIMIT 1").get(id);
   if (used) fail("Do'konning tarixi bor — o'chirib bo'lmaydi, faqat o'chirib qo'ying (nofaol)");
   db.transaction(() => {
+    const before = shopSnap(db, id);
+    if (before) logShop(db, before, id, whoOf(db, null, actor), { action: 'delete' });
+    db.prepare('DELETE FROM sup_tasks WHERE customer_id = ?').run(id);
+    db.prepare('DELETE FROM visit_marks WHERE customer_id = ?').run(id);
     setPhoto(db, 'customers', id, null);
     dropPriceTarget(db, `c:${id}`);
     db.prepare('DELETE FROM customers WHERE id = ?').run(id);
@@ -396,7 +438,10 @@ export function assignShops(db, ids, agentId, actor = null) {
       const c = db.prepare('SELECT id, name, agent_id FROM customers WHERE id = ?').get(Number(id));
       if (!c || (c.agent_id ?? null) === (agentId || null)) continue;
       agentCanChange(db, c);
-      changingShopAgent(db, c.id, actor, () => st.run(agentId || null, c.id)); n += 1;
+      if (!agentId) fail(NO_AGENT);
+      const before = shopSnap(db, c.id);
+      changingShopAgent(db, c.id, actor, () => st.run(agentId, c.id)); n += 1;
+      logShop(db, before, c.id, whoOf(db, null, actor));
     }
   })();
   return n;
@@ -438,12 +483,12 @@ export async function shopsXlsx(db, { empty = false } = {}) {
     }
   } else {
     ws.addRow({ name: 'Namuna do\'kon', code: 'D001', owner: 'Aliyev Vali', phone: '901234567', address: "Navoiy ko'chasi 5", region: 'Markaz', type: 'Oddiy',
-      agent: '', nextVisit: '', creditLimit: 1000000, debt: 0 });
+      agent: 'Agent ismi', nextVisit: '', creditLimit: 1000000, debt: 0 });
   }
   const help = wb.addWorksheet("Yo'riqnoma");
   help.columns = [{ width: 110 }];
   [
-    "Har bir qator — bitta do'kon. Faqat \"Do'kon nomi\" majburiy.",
+    "Har bir qator — bitta do'kon. \"Do'kon nomi\" majburiy, yangi do'konda \"Agent\" ham majburiy: agentsiz do'kon ochilmaydi.",
     "Mavjud do'kon shu tartibda topiladi: Kod bo'yicha, keyin Telefon bo'yicha, keyin Nomi bo'yicha. Topilsa — yangilanadi, topilmasa — yangi qo'shiladi.",
     "Bo'sh katak — o'zgarmaydi (yangi do'konda bo'sh qoladi).",
     "Do'kon turi — yo'q bo'lsa o'zi yaratiladi. Agent — tizimdagi agentning ismi yoki logini (\"Agent\" ruxsatli xodim).",

@@ -2,6 +2,16 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent: Supervayzer, 2026-12-28
+- Yaya Agent ilovasida yangi rol: Supervayzer, o'z logini va o'z menyusi bilan (Bugun, Agentlar, Do'konlar, Vazifalar, Boshqa). Sotmaydi, qaytarish va to'lov olmaydi, agentning foydasini ko'rmaydi.
+- Bugun: savdo, yetkazilgan buyurtmalar, ish boshlagan agentlar (bugun yuklama qabul qilgan), qarz va "E'tibor kerak" ro'yxati.
+- Agent kartasi: savdo, yetkazish, qarz, Oxirgi amallari, Harakatlar tarixi, marshrut, buyurtmalar, mahsulot harakati, to'lovlar, akt sverka, do'konlari.
+- Buyurtmalar: bitta agentniki yoki hammasi, sana va holat bo'yicha (Yetkazilgan, Yetkazilmagan, Yuklanmagan, Tasdiqlanmagan, Bekor qilingan).
+- Do'kon ma'lumotini tuzatadi, yangi do'kon ochadi. Har do'konda agent bo'lishi shart, panelda ham. Bir xil nom saqlanmaydi, bir xil telefon ogohlantiradi.
+- Vazifalar: supervayzer agentga muddat bilan vazifa beradi, agent uni Asosiy oynada va xabarlarda ko'radi.
+- "Keldim" va "Yakunlash" vaqti va joyi serverga boradi. Joylashuv shart emas, masofa tekshiruvi o'chiq.
+- Panel → Agent: "Supervayzerlar" (ruxsatlar, vazifalar, Nazorat sozlamalari) va "Do'konlar jurnali" (kim, qachon, nimani nimaga o'zgartirgan). Hisobotlarda "Yangi do'konlar".
+
 ## Video darslar: qabulda "Sababli", 2026-12-27
 - "Tayyor mahsulotni omborga qabul qilish" darsi va savollari yangi "Sababli" oynasiga moslandi: Hisobdan chiqarish, Yaroqsizga o'tkazish yoki Oxliq.
 

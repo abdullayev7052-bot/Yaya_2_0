@@ -12,6 +12,7 @@ import { agentLoads, listLoads, localDay } from './loads.js';
 import { price1Log } from './agentacc.js';
 import { agentStdList, hideRange } from './prices.js';
 import { eveningSheet, listHandovers, listReturns } from './evening.js';
+import { listTasks } from './suptasks.js';
 import { approvedShops, listShopTypes, pendingShops, salesSettings, shopRegions } from './sales.js';
 
 const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -36,6 +37,8 @@ export function agentSync(db, me, actor) {
     options: { regions: shopRegions(db), types: listShopTypes(db).filter((t) => t.active).map((t) => ({ id: t.id, name: t.name })) },
     history: actionHistory(db, { agentId: id }, { id, name: actor, manager: false }),
     notices: agentNotices(db, id),
+    // the supervisor's tasks: open ones and those done in the last two weeks
+    tasks: [...listTasks(db, { agentId: id, state: 'open' }), ...listTasks(db, { agentId: id, state: 'done', limit: 60 }).filter((t) => t.done_at >= new Date(Date.now() - 14 * 864e5).toISOString())],
     pending_shops: pendingShops(db, id),
     stops: { reasons: STOP_REASONS, rows: listStops(db, { agentId: id, limit: 60 }).map(({ decided_by, ...r }) => r) },
     inv: { types: listInvTypes(db).map((t) => ({ id: t.id, name: t.name })), rows: listInvRequests(db, { agentId: id, limit: 100 }).map(({ decided_by, created_by, ...r }) => r) },

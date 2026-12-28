@@ -304,6 +304,9 @@ NEW_ROLE_PERMS.manager.push('supply.view', 'supply.manage');
 NEW_ROLE_PERMS.manager.push('sales.pos');
 NEW_ROLE_PERMS.storekeeper.push('sales.pos');
 function backfillNewPermissions(db) {
+  // the supervisor became a job of its own (2026-12-28): the old template, if nobody changed it
+  const sup = db.prepare("SELECT id, permissions FROM roles WHERE code = 'supervisor'").get();
+  if (sup?.permissions === JSON.stringify(['sales.agent', 'sales.view'])) db.prepare('UPDATE roles SET permissions = ? WHERE id = ?').run(JSON.stringify(BUILTIN_ROLES.find((r) => r.code === 'supervisor').perms), sup.id);
   for (const [code, keys] of Object.entries(NEW_ROLE_PERMS)) {
     const row = db.prepare('SELECT id, permissions FROM roles WHERE code = ?').get(code);
     if (!row) continue;

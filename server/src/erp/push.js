@@ -34,6 +34,7 @@ export const PUSH_TYPES = [
   { key: 'no_load', name: "Yuklama jo'natilmadi", when: "Marshrut kuni (bugunga buyurtma bor) belgilangan soatgacha ombor yuklama jo'natmasa", title: 'Yuklama yo\'q', text: "Bugungi ishni boshlash uchun, iltimos omborchidan yuklama jo'natishini eslating", vars: [], at: '11:00', go: 'home' },
   { key: 'car_left', name: 'Mashinada qoldiq', when: "Belgilangan soatda mashinada qoldiq bo'lsa va omborga qaytarish yuborilmagan bo'lsa", title: 'Mashinada qoldiq', text: "Mashinangizda omborga qaytarilmagan mahsulotlar bor. Iltimos Omborga qaytarish amalini qiling", vars: [], at: '23:00', go: 'back' },
   { key: 'load_wait', name: 'Yuklama qabul qilinmadi', when: "Ombor yuklama jo'natganidan keyin belgilangan vaqt ichida agent qabul qilmasa", title: 'Yuklama kutmoqda', text: 'Iltimos Yuklamani qabul qiling', vars: ['raqam'], minutes: 60, go: 'load' },
+  { key: 'task_new', name: 'Yangi vazifa', when: 'Supervayzer agentga vazifa berganda', title: 'Yangi vazifa', text: '{vazifa} (muddati {muddat})', vars: ['vazifa', 'muddat', 'dokon'], go: 'tasks' },
   // the answers the app showed before (2026-12-18), kept
   { key: 'return_no', name: 'Qaytarish rad etildi', when: 'Ombor qaytarishni rad etganda', title: 'Qaytarish rad etildi', text: 'Ombor qaytarishni rad etdi: {sabab}', vars: ['raqam', 'sabab'], go: 'back' },
   { key: 'cash_no', name: 'Pul qabul qilinmadi', when: 'Topshirilgan naqd pul rad etilganda', title: 'Pul qabul qilinmadi', text: '{summa} so\'m qabul qilinmadi: {sabab}', vars: ['summa', 'sabab'], go: 'cash' },

@@ -73,10 +73,12 @@ test('vehicles: one agent per vehicle, history kept, agent keeps its warehouse',
 
 test('shops: create, assign, import from Excel, prices by scope', async () => {
   const { app, db, add, b, ok } = await base();
-  const a1 = add('ag1', 'agent', 'Ali');
+  const a1 = add('ag1', 'agent', 'Ali'); const a0 = add('ag0', 'agent', 'Bobur');
   const tA = (await ok(call(app, 'POST', '/api/erp/sales/shop-types', b, { name: 'Supermarket' }), 'type')).id;
-  const s1 = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'Baraka', owner: 'Karim', phone: '+998 90 111-22-33', typeId: tA, region: 'Markaz', lat: 41.3, lng: 69.2 }), 'shop')).id;
-  const s2 = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'Nur' }), 'shop2')).id;
+  const s1 = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'Baraka', owner: 'Karim', phone: '+998 90 111-22-33', typeId: tA, region: 'Markaz', lat: 41.3, lng: 69.2, agentId: a0 }), 'shop')).id;
+  const s2 = (await ok(call(app, 'POST', '/api/erp/sales/shops', b, { name: 'Nur', agentId: a0 }), 'shop2')).id;
+  assert.match((await call(app, 'POST', '/api/erp/sales/shops', b, { name: 'Agentsiz' })).body.error, /Agentni tanlang/);
+  assert.match((await call(app, 'PATCH', `/api/erp/sales/shops/${s1}`, b, { agentId: null })).body.error, /agentsiz qolmaydi/);
   assert.equal((await call(app, 'POST', '/api/erp/sales/shops', b, { name: 'X', nextVisit: '12/01/2026' })).status, 400);
   await ok(call(app, 'POST', '/api/erp/sales/shops/assign', b, { ids: [s1, s2], agentId: a1 }), 'assign');
   let shops = (await ok(call(app, 'GET', `/api/erp/sales/shops?agentId=${a1}`, b), 'list')).shops;
@@ -1265,7 +1267,7 @@ test('statuses: what the agent did not sell comes back Yangi, whatever a shop ga
 });
 
 test('the agent adds a shop and changes its phone, place and prices; each is switched off by permission', async () => {
-  const { app, b, db, ok, a1, TA, p, shops, bad, perms } = await world();
+  const { app, b, db, ok, a1, TA, p, shops, bad, perms, add: add2 } = await world();
   const S = '/api/erp/sales';
   const add = (x) => call(app, 'POST', `${S}/my/shops`, TA, { name: 'Yangi', phone: '+998 90 111-22-33', ...x });
   const edit = (id, x) => call(app, 'PATCH', `${S}/my/shops/${id}`, TA, x);
@@ -1287,7 +1289,7 @@ test('the agent adds a shop and changes its phone, place and prices; each is swi
   await bad(edit(id, { lat: 41 }), /Joylashuv/);
   await bad(edit(id, { name: ' ' }), /nomi shart/);
   await bad(edit(id, { creditLimit: 5 }), /O'zgarish yo'q/);
-  const other = (await ok(call(app, 'POST', `${S}/shops`, b, { name: 'Begona' }), 'not theirs')).id;
+  const other = (await ok(call(app, 'POST', `${S}/shops`, b, { name: 'Begona', agentId: add2('ag7', 'agent', 'Begona agent') }), 'not theirs')).id;
   await bad(edit(other, { phone: '901234567' }), /biriktirilmagan/);
   const price = () => call(app, 'PUT', `${S}/my/shops/${shops[0]}/prices`, TA, { items: [{ productId: p[0], price: 10000 }] });
   await ok(price(), 'price');
@@ -1303,7 +1305,7 @@ test('the agent adds a shop and changes its phone, place and prices; each is swi
 });
 
 test('the route holds only confirmed orders of that very day; notes of money; nobody accepts their own cash; the shop photo and its statement', async () => {
-  const { app, b, db, ok, a1, TA, TK, p, shops, today, bad, order, visit, act, load } = await world();
+  const { app, b, db, ok, a1, TA, TK, p, shops, today, bad, order, visit, act, load, add: add2 } = await world();
   const S = '/api/erp/sales';
   const JPG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
   const tomorrow = plusDays(today, 1);
@@ -1352,7 +1354,7 @@ test('the route holds only confirmed orders of that very day; notes of money; no
   assert.equal(agentBefore, 0, 'only the shop changes');
   await ok(call(app, 'POST', `/api/erp/finance/balance-sets/${set.id}/cancel`, b, { reason: 'xato' }), 'undo');
   assert.equal((await ok(st(), 'all')).after, 15000);
-  const other = (await ok(call(app, 'POST', `${S}/shops`, b, { name: 'Begona' }), 'not theirs')).id;
+  const other = (await ok(call(app, 'POST', `${S}/shops`, b, { name: 'Begona', agentId: add2('ag7', 'agent', 'Begona agent') }), 'not theirs')).id;
   await bad(st('', other), /biriktirilmagan/);
   // the photo: from the agent's phone, seen on the board and the route, taken away in the panel
   const edit = (x) => call(app, 'PATCH', `${S}/my/shops/${shops[0]}`, TA, x);
@@ -1491,7 +1493,7 @@ test("a shop's balance is set from the panel and by the import; while there is o
   assert.deepEqual([debt(shops[0]), debt(shops[1])], [250000, -30000]);
   const my = (await ok(call(app, 'GET', `${S}/my`, TA), 'my')).shops;
   assert.deepEqual([shops[0], shops[1]].map((id) => my.find((x) => x.id === id).balance), [250000, -30000]);
-  const alone = (await ok(call(app, 'POST', `${S}/shops`, b, { name: 'Agentsiz' }), 'alone')).id;
+  const alone = Number(db.prepare("INSERT INTO customers (name) VALUES ('Agentsiz')").run().lastInsertRowid); // an old one
   await bad(set([{ id: alone, target: 5 }], 'bs2'), /agent biriktiring/);
   // an agent with a balance stays, whichever way it is tried
   await bad(call(app, 'PATCH', `${S}/shops/${shops[0]}`, b, { agentId: a2 }), /Balans 0/);
@@ -1572,11 +1574,12 @@ test('once, on the old data: quyma goods on sale keep the switch, the others lea
 test('shop import: a phone is taken in any form of cell and shown as it will be saved', async () => {
 
   const { importShops, shopsXlsx } = await import('../src/erp/sales.js');
-  const { db } = setup();
+  const { db, ids } = setup();
+  db.prepare('UPDATE users SET permissions = ? WHERE id = ?').run('["sales.agent"]', ids.ali);
   const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await shopsXlsx(db, { empty: true }));
   const ws = wb.worksheets[0]; ws.spliceRows(2, 1);
   const link = { text: { richText: [{ text: '9012345' }, { text: '64' }] }, hyperlink: 'tel:901234564' };
-  for (const [name, phone] of [['Matn', '901234561'], ['Son', 901234562], ["To'liq", '+998 90 123-45-63'], ['Havola', link], ['Kam', '90123456']]) ws.addRow([name, '', '', phone]);
+  for (const [name, phone] of [['Matn', '901234561'], ['Son', 901234562], ["To'liq", '+998 90 123-45-63'], ['Havola', link], ['Kam', '90123456']]) ws.addRow([name, '', '', phone, '', '', '', 'Ali']);
   const r = await importShops(db, await wb.xlsx.writeBuffer(), { dryRun: false });
   assert.deepEqual(r.rows.map((x) => x.phone), ['+998901234561', '+998901234562', '+998901234563', '+998901234564', '90123456']);
   assert.deepEqual(r.rows.map((x) => x.actions.some((a) => /DIQQAT: telefon/.test(a))), [false, false, false, false, true]);

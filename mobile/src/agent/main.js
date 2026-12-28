@@ -2,9 +2,9 @@
 // Do'konlar (and a shop's card), Savdo, Kassa, Profil, the vehicle's goods, loads.
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
-import { distanceM, fmtDistance, openRoute, startLocation, useMyLocation } from '../geo';
+import { distanceM, fmtDistance, getOnce, openRoute, startLocation, useMyLocation } from '../geo';
 import { C, onThemeChange } from '../ui';
-import { draftKey, enqueue, lateOf, nextOrderOf, openVisits, priceOf, r2, routeOf, saleMax, saveDraft, sumOf, useAgent } from './core';
+import { draftKey, enqueue, markArrive, lateOf, nextOrderOf, openVisits, priceOf, r2, routeOf, saleMax, saveDraft, sumOf, useAgent } from './core';
 import { ShopsFilterBtn, shopPass, shopsFilter, shopsFilterOn } from './inv';
 import { Badge, Btn, DayBar, Figure, Grid, HeadBtn, Icon, Muted, Row, Screen, Search, ShopPhoto, Table, Tile, Title, Tx, Warn, ask, askReason, box, choose, toast, useNav } from './kit';
 import { Empty, count, draftOf, toLines } from './forms';
@@ -56,8 +56,16 @@ export function Home() {
       <Row icon="route" label="Bugungi marshrut" sub={`${route.length ? `${route.length} ta do'kon · ${route.filter((x) => x.state !== 'open').length} tasi yopildi` : "Bugunga tashrif yo'q"}${unsure ? ` · ${unsure} ta tasdiqlanmagan` : ''}`} onPress={() => nav.tab('route')} />
       {late.length ? <Warn text={`Oldingi kundan ${late.length} ta tashrif ochiq`} onPress={() => nav.tab('route')} /> : null}
       <OrdersCard st={st} nav={nav} />
+      <TasksCard st={st} nav={nav} />
     </Screen>
   );
+}
+
+// Asosiy → Vazifalarim, right after Buyurtmalar
+function TasksCard({ st, nav }) {
+  const open = st.tasks.filter((x) => x.state !== 'done'); const late = open.filter((x) => x.state === 'late').length; const next = open[0];
+  if (!st.tasks.length) return null;
+  return <Row icon="checklist" tone={late ? 'err' : open.length ? 'warn' : undefined} label={`Vazifalarim${open.length ? ` (${open.length})` : ''}`} sub={next ? `${raw(next.text)} · ${late ? `${late} tasining muddati o'tgan` : `muddati ${dm(next.due)}`}` : 'Hammasi bajarilgan'} onPress={() => nav.go('tasks')} />;
 }
 
 // Asosiy → Buyurtmalar (konstruktor 1.15): how many orders of mine are there and in which state
@@ -166,8 +174,15 @@ export function Visit({ shopId, day }) {
     const bad = sale.find((l) => l.qty > saleMax(st, stop.order, l.productId) + 0.0005);
     if (bad) { ask({ title: 'Mashinada yetarli emas', text: `${raw(st.product[bad.productId]?.name)}: ko'pi bilan ${num(Math.max(0, saleMax(st, stop.order, bad.productId)))}`, opts: [{ t: "Sotuvni ochish", kind: 'main', fn: () => nav.go('visitSale', { shopId, day }) }] }); return; }
     const miss = [!sale.length && 'sotuv', !ret.length && !d.retDone && 'qaytarish', !paid && !d.payDone && "to'lov"].filter(Boolean);
-    const send = () => { push({ returns: ret, sale, payment: paid ? pay : undefined, confirmed: true }, 'Tashrif yakunlandi', sumOf(sale)); toast('Tashrif yakunlandi'); nav.back(); };
+    // asked while the agent reads the question; whatever is known when they answer goes along
+    let place = null; getOnce().then((p) => { place = p; }).catch(() => {});
+    const send = () => { push({ ...(place ? { place } : {}), returns: ret, sale, payment: paid ? pay : undefined, confirmed: true }, 'Tashrif yakunlandi', sumOf(sale)); toast('Tashrif yakunlandi'); nav.back(); };
     ask({ title: 'Tashrif yakunlansinmi?', text: `${miss.length ? `Yozilmagan: ${miss.join(', ')}. ` : ''}Sotuv ${som(sumOf(sale))}, qaytarish ${som(sumOf(ret))}, to'lov ${som(paid)}. Keyingi balans: ${som(after)}. ${next.stop ? `Ish to'xtatiladi: ${next.stop} (rahbar tasdig'iga)` : `Keyingi tashrif: ${dm(next.day)}`}.`, opts: [{ t: 'Yakunlash', kind: 'main', fn: send }, { t: 'Davom etish' }] });
+  };
+  // the place is wished for, never needed: the visit starts at once whatever the phone answers
+  const arrive = () => {
+    saveDraft(key, { on: true, at: new Date().toISOString() }); toast('Tashrif boshlandi'); markArrive(shop.id, day);
+    getOnce().then((p) => { if (p) markArrive(shop.id, day, p); }).catch(() => {});
   };
   const skip = () => {
     if (!next) { needNext(); return; }
@@ -186,7 +201,7 @@ export function Visit({ shopId, day }) {
           <View style={{ flexDirection: 'row', gap: 8 }}>
             {on ? <Btn kind="ghost" style={{ flex: 1 }} label="Qoralama" onPress={() => { toast('Qoralama saqlandi, hali hisobga yozilmadi'); nav.back(); }} /> : <Btn kind="red" style={{ flex: 1 }} label="Bekor qilish" onPress={skip} />}
             <Btn kind="ghost" style={{ flex: 0.8 }} icon="navigation" label="Yo'l" onPress={() => wayTo(shop)} />
-            {on ? <Btn style={{ flex: 1.2 }} label="Yakunlash" onPress={finish} /> : <Btn style={{ flex: 1.2, backgroundColor: C.ok, borderColor: C.ok }} label="Keldim" onPress={() => { saveDraft(key, { on: true, at: new Date().toISOString() }); toast('Tashrif boshlandi'); }} />}
+            {on ? <Btn style={{ flex: 1.2 }} label="Yakunlash" onPress={finish} /> : <Btn style={{ flex: 1.2, backgroundColor: C.ok, borderColor: C.ok }} label="Keldim" onPress={arrive} />}
           </View>
           {on ? <Pressable onPress={skip} style={{ alignItems: 'center', padding: 4 }}><Tx color={C.err} bold="600" size={14}>Tashrifni bekor qilish</Tx></Pressable> : null}
         </>

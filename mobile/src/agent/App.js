@@ -7,12 +7,13 @@ import { StatusBar } from 'expo-status-bar';
 import * as api from '../api';
 import Login from '../screens/Login';
 import { C, isDark, s, setTheme } from '../ui';
-import { pushRead, start, useAgent } from './core';
+import { pushRead, start, startSup, useAgent } from './core';
 import { Order, Pay, Return, Sale, VisitOrder, VisitPay, VisitReturn, VisitSale } from './forms';
-import { Hidden, Host, Icon, Nav, Tx, ask } from './kit';
+import { Hidden, Host, Icon, Nav, Tx, ask, toast } from './kit';
 import { Car, Home, Kassa, Load, Me, Route, Shop, Shops, Trade, Visit, ordered } from './main';
-import { Inbox, Back, Cash, Profit, Detail, Expense, History, MapPick, MyPrices, MyStatement, Info, ProductOrder, Settings, ShopInfo, ShopNew, ShopPrices, ShopStatement, Sync } from './more';
-import { Report } from './report';
+import { Inbox, MyTasks, Back, Cash, Profit, Detail, Expense, History, MapPick, MyPrices, MyStatement, Info, ProductOrder, Settings, ShopInfo, ShopNew, ShopPrices, ShopStatement, Sync } from './more';
+import { Report, SupReport } from './report';
+import * as Sup from './sup';
 import { OrderView, Orders, OrdersFilter } from './orders';
 import { WoView, Writeoff } from './wo';
 import { ShopsFilter } from './inv';
@@ -24,7 +25,11 @@ const TABS = [['home', 'Asosiy', 'home'], ['route', 'Marshrut', 'route'], ['shop
 const SCREENS = { home: Home, route: Route, shops: Shops, trade: Trade, kassa: Kassa, me: Me, visit: Visit, visitSale: VisitSale, visitReturn: VisitReturn, visitOrder: VisitOrder, visitPay: VisitPay, sale: Sale, return: Return, order: Order, pay: Pay,
   shop: Shop, car: Car, load: Load, report: Report, history: History, detail: Detail, shopPrices: ShopPrices, prices: MyPrices, statement: MyStatement, shopStatement: ShopStatement, cash: Cash, profit: Profit, expense: Expense, back: Back,
   shopNew: ShopNew, shopInfo: ShopInfo, map: MapPick, settings: Settings, prodOrder: ProductOrder, info: Info, sync: Sync, inbox: Inbox,
-  orders: Orders, ordersFilter: OrdersFilter, orderView: OrderView, writeoff: Writeoff, woView: WoView, shopsFilter: ShopsFilter };
+  orders: Orders, ordersFilter: OrdersFilter, orderView: OrderView, writeoff: Writeoff, woView: WoView, shopsFilter: ShopsFilter, tasks: MyTasks };
+// the supervisor's own screens (sup.js)
+const SUP = { home: Sup.Home, problem: Sup.Problem, agents: Sup.Agents, agent: Sup.Agent, route: Sup.RouteDay, timeline: Sup.Timeline, event: Sup.Event, actions: Sup.Actions, action: Sup.Action, orders: Sup.Orders, order: Sup.Order,
+  goods: Sup.AgentGoods, pays: Sup.Pays, agentStatement: Sup.AgentStatement, shopStatement: Sup.ShopStatement, entry: Sup.Entry, shops: Sup.Shops, shopList: Sup.Shops, shop: Sup.Shop, prices: Sup.Prices, shopEdit: Sup.ShopEdit, shopNew: Sup.ShopNew, orderNew: Sup.OrderNew,
+  tasks: Sup.Tasks, taskList: Sup.Tasks, task: Sup.TaskView, taskNew: Sup.TaskNew, more: Sup.Boshqa, data: Sup.Data, log: Sup.Log, report: SupReport, settings: Sup.Settings, map: MapPick };
 const isTab = (n) => TABS.some((x) => x[0] === n);
 
 class Guard extends Component {
@@ -104,6 +109,47 @@ function Main() {
     </Nav.Provider>
   );
 }
+// The same frame for the supervisor: no snapshot, no queue, no notifications of the agents.
+function SupMain() {
+  useAgent();
+  const bar = Sup.barOf();
+  const [stack, setStack] = useState(() => [{ n: bar[0][0], p: {}, k: 0 }]);
+  const keys = useRef(1);
+  const make = (n, p) => ({ n, p: p ?? {}, k: keys.current++ });
+  const first = bar[0][0]; const top = stack[stack.length - 1];
+  useEffect(() => startUpdates(), []);
+  useEffect(() => startSup(), []);
+  const nav = {
+    name: top.n, canBack: stack.length > 1 || top.n !== first,
+    go: (n, p) => (n === 'sync' ? toast("Internet yo'q. Internet kelganda o'zi yangilanadi.") : setStack((x) => [...x, make(n, p)])),
+    back: () => setStack((x) => (x.length > 1 ? x.slice(0, -1) : x[0].n === first ? x : [make(first)])),
+    tab: (n, p) => setStack([make(n, p)]), replace: (n, p) => setStack((x) => [...x.slice(0, -1), make(n, p)]),
+  };
+  return (
+    <Nav.Provider value={nav}>
+      <View style={{ flex: 1 }}>
+        {stack.map((x, i) => {
+          const X = SUP[x.n] ?? Sup.Home; const on = x === top;
+          return <View key={x.k} style={{ flex: 1, display: on ? 'flex' : 'none' }}><Guard onReset={() => nav.tab(first)}>{on || stack.length - i < 7 ? <Hidden.Provider value={!on}><X {...x.p} tabs={Sup.TABS} /></Hidden.Provider> : null}</Guard></View>;
+        })}
+      </View>
+      {Sup.TABS.some((x) => x[0] === top.n) ? (
+        <View style={{ flexDirection: 'row', backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.line, paddingTop: 5, paddingBottom: 5 }}>
+          {bar.map(([n, l, i]) => {
+            const on = n === top.n;
+            return (
+              <Pressable key={n} onPress={() => nav.tab(n)} accessibilityRole="tab" accessibilityState={{ selected: on }} style={{ flex: 1, alignItems: 'center', gap: 2, minHeight: 48, justifyContent: 'center' }}>
+                <Icon n={i} size={24} color={on ? C.accent : C.muted} />
+                <Tx size={11} grow={0.15} bold={on ? '700' : '500'} color={on ? C.accent : C.muted} numberOfLines={1}>{l}</Tx>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+      <Host />
+    </Nav.Provider>
+  );
+}
 // a hidden screen does not register the phone's back button: only the top one answers it
 function Frozen({ children, on }) { const kept = useRef(children); if (on) kept.current = children; return <Hidden.Provider value={!on}>{kept.current}</Hidden.Provider>; }
 
@@ -114,11 +160,13 @@ function Root() {
   useEffect(() => onSettings(() => tick((x) => x + 1)), []);
   useEffect(() => { api.refreshBrand(); }, []);
   if (!session) return <Login onDone={() => setSession(api.getSession())} />;
-  if (!session.user.permissions.includes('sales.agent')) {
+  const has = (k) => session.user.permissions.includes(k);
+  if (!has('sales.agent') && has('sales.supervisor')) return <SupMain key={session.user.id} />;
+  if (!has('sales.agent')) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 14 }}>
-        <Text style={s.h2}>Bu ilova faqat agentlar uchun</Text>
-        <Text style={s.muted}>Sizning hisobingizda "Agent" roli yo'q. Rahbarga ayting yoki boshqa hisob bilan kiring.</Text>
+        <Text style={s.h2}>Bu ilova agentlar va supervayzerlar uchun</Text>
+        <Text style={s.muted}>Sizning hisobingizda "Agent" yoki "Supervayzer" roli yo'q. Rahbarga ayting yoki boshqa hisob bilan kiring.</Text>
         <Pressable onPress={() => api.logout()} style={s.btn}><Text style={s.btnText}>Boshqa hisob bilan kirish</Text></Pressable>
       </View>
     );

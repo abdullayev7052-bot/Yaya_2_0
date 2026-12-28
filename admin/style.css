@@ -66,7 +66,8 @@ h2 { margin: 0 0 14px; font-size: 19px; font-weight: 800; letter-spacing: -.2px;
 .grid2 > .card { margin-bottom: 0; }
 .presets { display: flex; flex-wrap: wrap; gap: 6px; }
 .presets button { border-radius: 99px; }
-.presets button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.presets a.btnlike { border-radius: 99px; padding: 6px 14px; text-decoration: none; }
+.presets button.on, .presets a.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 tr.voided td { text-decoration: line-through; color: var(--muted); }
 tr.voided td:last-child { text-decoration: none; }

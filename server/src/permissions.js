@@ -72,6 +72,13 @@ export const PERMISSIONS = [
 
   // --- sales (Yaya 2.0, stage 11)
   { key: 'sales.agent', group: 'Savdo', label: "Agent: do'konlarga sotuv, qaytarish, to'lov va buyurtma (telefonda)" },
+  { key: 'sales.supervisor', group: 'Savdo', label: "Supervayzer: agentlar va do'konlar nazorati (Yaya Agent ilovasida)" },
+  { key: 'sup.shop_edit', group: 'Savdo', label: "Supervayzer: do'kon ma'lumotini o'zgartirish" },
+  { key: 'sup.shop_add', group: 'Savdo', label: "Supervayzer: yangi do'kon ochish" },
+  { key: 'sup.task', group: 'Savdo', label: 'Supervayzer: agentlarga vazifa berish' },
+  { key: 'sup.sums', group: 'Savdo', label: 'Supervayzer: agentning kompaniya bilan hisobida summalar' },
+  { key: 'sup.prices', group: 'Savdo', label: "Supervayzer: do'kon narxlarini ko'rish" },
+  { key: 'sup.order', group: 'Savdo', label: "Supervayzer: do'konga buyurtma yozish" },
   { key: 'sales.view', group: 'Savdo', label: "Do'konlar, agentlar, mashinalar va buyurtmalarni ko'rish" },
   { key: 'sales.manage', group: 'Savdo', label: "Do'konlar (import bilan), mashinalar, agentlarni biriktirish, savdo sozlamalari" },
   { key: 'sales.load', group: 'Savdo', label: "Omborchi: agentlarga ertalabki yuklama berish va chek chiqarish" },
@@ -196,6 +203,13 @@ export const PERMISSION_ITEMS = [
   { no: '6.5', label: "Do'konlar, mashinalar, agentlarni boshqarish", keys: ['sales.manage'] },
   { no: '6.6', label: "Agentlar kassasi va foydasini ko'rish", hint: "Har bir agentning kassasidagi puli, topgan va olgan foydasi. Omborchiga odatda berilmaydi", keys: ['sales.agent_money'] },
   { no: '6.7', label: "Buyurtmalar bo'limi (ilovada)", hint: "Qaysi mahsulotdan nechta buyurtma borligi: do'konlar va summalar ko'rinmaydi", keys: ['sales.totals'] },
+  { no: '6.8', label: "Supervayzer: agentlar, do'konlar va vazifalar nazorati", hint: "Yaya Agent ilovasida o'z oynalari ochiladi. Sotuv, qaytarish va to'lov qila olmaydi, agent foydasi ko'rinmaydi", keys: ['sales.supervisor'] },
+  { no: '6.9', label: "Supervayzer: do'kon ma'lumotini o'zgartirish", keys: ['sup.shop_edit'] },
+  { no: '6.10', label: "Supervayzer: yangi do'kon ochish va agentga biriktirish", keys: ['sup.shop_add'] },
+  { no: '6.11', label: "Supervayzer: agentlarga vazifa berish", keys: ['sup.task'] },
+  { no: '6.12', label: "Supervayzer: agentning kompaniya bilan hisobida summalar", hint: "O'chirilsa akt sverka va mahsulot harakatida faqat mahsulot va soni qoladi", keys: ['sup.sums'] },
+  { no: '6.13', label: "Supervayzer: do'kon narxlarini ko'rish", hint: "Faqat ko'rish, o'zgartirish yo'q", keys: ['sup.prices'] },
+  { no: '6.14', label: "Supervayzer: do'konga buyurtma yozish", hint: "Standart holatda o'chiq", keys: ['sup.order'] },
   { no: '7.1', label: "Kassaga kirim qilish", hint: "Mas'ul bo'lmagan kassaga kirim kutib turadi — kassa mas'uli qabul qiladi", keys: ['finance.cash_in'] },
   { no: '7.2', label: "O'zi qilgan kirim, chiqim va to'lovlarni ko'rish", keys: ['finance.own'] },
   { no: '7.3', label: "O'zi mas'ul kassa: qoldiq va kirim-chiqimlari", hint: "Faqat mas'ul qilingan kassasi; boshqa kassalar ko'rinmaydi", keys: ['finance.keeper'] },
@@ -242,7 +256,10 @@ export const COLLECT_PERMS = ['collect.shift', 'collect.edit_own', 'collect.dele
 // never offers an admin a shift to open. Losing collect.* cannot lock anyone out.
 // Selling from a vehicle is a field job too (the agent's screen).
 export const AGENT_PERMS = ['sales.agent'];
-const ADMIN_PERMS = ALL.filter((k) => !COLLECT_PERMS.includes(k) && !AGENT_PERMS.includes(k));
+// The supervisor of the agents (2026-12-28): the same app, screens and rights of their own, apart
+// from both the agent and the admin. The first key opens the app, the others are ticked one by one.
+export const SUP_PERMS = ['sales.supervisor', 'sup.shop_edit', 'sup.shop_add', 'sup.task', 'sup.sums', 'sup.prices', 'sup.order'];
+const ADMIN_PERMS = ALL.filter((k) => !COLLECT_PERMS.includes(k) && !AGENT_PERMS.includes(k) && !SUP_PERMS.includes(k));
 // What a warehouse or workshop worker needs: hand over / accept, count, write off.
 export const STOCK_WORKER_PERMS = ['stock.transfer', 'stock.inventory', 'stock.writeoff'];
 // Every production worker sees and (until the next stage takes it) undoes their own work.
@@ -254,7 +271,7 @@ export const BUILTIN_ROLES = [
   { code: 'admin', name: 'Admin', locked: 1, perms: ADMIN_PERMS },
   { code: 'manager', name: 'Menejer', locked: 0,
     perms: ALL.filter((k) => !['panel.access', 'staff.manage', 'settings.manage', 'integrations.manage', 'audit.view', 'data.backup', 'tester.use',
-      ...COLLECT_PERMS, ...AGENT_PERMS, 'sales.prices', 'reports.dashboard'].includes(k)) },
+      ...COLLECT_PERMS, ...AGENT_PERMS, ...SUP_PERMS, 'sales.prices', 'reports.dashboard'].includes(k)) },
   { code: 'storekeeper', name: 'Omborchi', locked: 0,
     perms: ['shifts.view_all', 'shifts.accept', 'shifts.cancel', 'shifts.copy', 'diff.view', 'suppliers.view', 'debts.view', 'payments.create', 'reports.view',
       ...STOCK_WORKER_PERMS, 'stock.expire', 'stock.received', 'stock.docs_own', 'stock.cancel_own', 'sales.load', 'sales.totals', 'sales.pos', 'sales.pos_any', 'sales.pos_return', 'sales.pos_own', 'sales.pos_cancel_own', 'sales.pos_balance',
@@ -272,7 +289,7 @@ export const BUILTIN_ROLES = [
   { code: 'reprocessor', name: 'Qayta ishlovchi', locked: 0, perms: ['prod.reprocess', ...OWN_WORK, 'stock.transfer', 'stock.writeoff'] },
   { code: 'capper', name: 'Qopqoq yopuvchi', locked: 0, perms: ['prod.cap', ...OWN_WORK, 'stock.transfer', 'stock.writeoff'] },
   { code: 'agent', name: 'Agent', locked: 0, perms: ['sales.agent'] },
-  { code: 'supervisor', name: 'Supervayzer', locked: 0, perms: ['sales.agent', 'sales.view'] },
+  { code: 'supervisor', name: 'Supervayzer', locked: 0, perms: SUP_PERMS.filter((k) => k !== 'sup.order') },
 ];
 
 // v3 permission keys -> v4 keys (used once by the v3 -> v4 migration).

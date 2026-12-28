@@ -1,0 +1,182 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import bcrypt from 'bcryptjs';
+import { setup, call, login, boss, putPrice } from './helpers.js';
+import { roleIdByCode, ensureDeviceSlots, openDb } from '../src/db/index.js';
+
+const S = '/api/erp/sales'; const U = `${S}/sup`;
+const localToday = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
+const plus = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+
+// Two agents with a vehicle and shops of their own, a supervisor, one product at 7 000 / 10 000.
+async function world() {
+  const { app, db } = setup();
+  const add = (l, code, name) => {
+    const id = Number(db.prepare('INSERT INTO users (login, name, password_hash, role_id) VALUES (?, ?, ?, ?)').run(l, name, bcrypt.hashSync('pass1234', 4), roleIdByCode(db, code)).lastInsertRowid);
+    ensureDeviceSlots(db, id); return id;
+  };
+  const b = await boss(app);
+  const ok = async (p, what = 'ok') => { const r = await p; assert.ok(r.status === 200, `${what}: ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
+  const bad = async (p, re, st = 400) => { const r = await p; assert.equal(r.status, st, JSON.stringify(r.body)); assert.match(r.body.error, re); return r.body; };
+  const a1 = add('ag1', 'agent', 'Ali'); const a2 = add('ag2', 'agent', 'Vali'); const sv = add('sup', 'supervisor', 'Bekzod'); add('keep', 'storekeeper', 'Aziz');
+  const [TA, TV, TS, TK] = await Promise.all(['ag1', 'ag2', 'sup', 'keep'].map((l) => login(app, l, 'pass1234')));
+  const fin = (await ok(call(app, 'GET', '/api/erp/warehouses', b))).find((x) => x.stage_code === 'finished').id;
+  const p = (await ok(call(app, 'POST', '/api/erp/products', b, { name: 'Qatiq', kind: 'finished', unit: 'dona' }))).id;
+  for (const [s, x] of [['base', 10000], ['a', 7000]]) await ok(putPrice(app, b, p, s, x));
+  await ok(call(app, 'POST', '/api/erp/docs', b, { type: 'opening', to: { warehouseId: fin }, lines: [{ productId: p, qty: 200, unitCost: 5000 }] }));
+  const shop = async (name, agentId, x = {}) => (await ok(call(app, 'POST', `${S}/shops`, b, { name, agentId, ...x }), name)).id;
+  const A = await shop('Baraka', a1, { phone: '901112233', address: 'Bobur 1', lat: 40.78, lng: 72.34 }); const B = await shop('Nur', a1); const C = await shop('Zamzam', a2);
+  await ok(call(app, 'POST', `${S}/vehicles`, b, { name: 'Damas', agentId: a1 })); await ok(call(app, 'POST', `${S}/vehicles`, b, { name: 'Labo', agentId: a2 }));
+  const today = localToday();
+  return { app, db, add, b, ok, bad, a1, a2, sv, TA, TV, TS, TK, p, A, B, C, today,
+    get: (path, t = TS) => ok(call(app, 'GET', `${U}${path}`, t), path), post: (path, body, t = TS) => call(app, 'POST', `${U}${path}`, t, body),
+    order: (customerId, qty, day = today) => ok(call(app, 'PUT', `${S}/orders`, b, { customerId, deliveryDate: day, lines: [{ productId: p, qty }] }), 'order'),
+    confirm: () => ok(call(app, 'POST', `${S}/orders/confirm`, b, { to: today }), 'confirm'),
+    load: async (agentId, orderQty, reserveQty, t) => { const l = await ok(call(app, 'POST', `${S}/loads`, TK, { agentId, crates: 0, lines: [{ productId: p, orderQty, reserveQty }] }), 'load'); if (t) await ok(call(app, 'POST', `${S}/loads/${l.id}/accept`, t, {}), 'accept'); return l; } };
+}
+const deepKeys = (x, out = new Set()) => { if (Array.isArray(x)) x.forEach((y) => deepKeys(y, out)); else if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) { out.add(k); deepKeys(v, out); } return out; };
+
+test('the supervisor is a job of its own: no agent, no admin rights; an agent and the admin have no such screens', async () => {
+  const { app, db, b, ok, bad, TA, TS, A, p, get } = await world();
+  const me = (await ok(call(app, 'GET', '/api/auth/me', TS))).permissions;
+  assert.ok(me.includes('sales.supervisor') && me.includes('sup.shop_edit') && !me.includes('sup.order'));
+  assert.ok(!me.some((k) => ['sales.agent', 'sales.view', 'sales.manage'].includes(k)));
+  assert.ok(!(await ok(call(app, 'GET', '/api/auth/me', b))).permissions.some((k) => k.startsWith('sup.') || k === 'sales.supervisor'));
+  for (const t of [TA, b]) assert.equal((await call(app, 'GET', `${U}/home`, t)).status, 403);
+  // no sale, return, payment, visit, load; no panel lists
+  for (const [m, path, body] of [['POST', '/actions', { kind: 'sale', customerId: A, lines: [{ productId: p, qty: 1 }] }], ['POST', '/visits', { customerId: A }], ['POST', '/my/shops', { name: 'x' }], ['PUT', '/orders', {}], ['GET', '/shops', null], ['GET', '/my/sync', null], ['GET', '/shop-log', null]]) {
+    await bad(call(app, m, `${S}${path}`, TS, body ?? undefined), /ruxsat/, 403);
+  }
+  assert.equal((await get('/agents')).rows.length, 2);
+});
+
+test('an old database: the untouched supervisor template is renewed, a changed one stays', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'yaya-sup-')); const file = join(dir, 'a.db');
+  const perms = (v) => { const db = openDb(file); if (v) db.prepare("UPDATE roles SET permissions = ? WHERE code = 'supervisor'").run(v); const r = db.prepare("SELECT permissions p FROM roles WHERE code = 'supervisor'").get().p; db.close(); return r; };
+  perms('["sales.agent","sales.view"]'); assert.ok(perms().includes('sales.supervisor') && !perms().includes('sales.agent'));
+  perms('["sales.view"]'); assert.equal(perms(), '["sales.view"]');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('a shop: the supervisor edits any and opens new ones for an agent; same name refused, same phone asked; the agent of a shop stays; every change is in the journal', async () => {
+  const { app, db, b, ok, bad, TA, TS, a1, a2, sv, A, B, C, get, post } = await world();
+  const edit = (id, x) => call(app, 'PATCH', `${U}/shops/${id}`, TS, x);
+  const log = async (q = '') => ok(call(app, 'GET', `${S}/shop-log?${q}`, b), 'log');
+  const start = (await log()).total; assert.equal(start, 3, 'the panel opened three');
+  const s = await ok(edit(C, { owner: 'Karim', phone: '93 444 55 66', address: 'Navoiy 4', lat: 40.7, lng: 72.3 }), 'edit');
+  assert.deepEqual([s.owner, s.phone, s.address, s.missing], ['Karim', '+998934445566', 'Navoiy 4', ['photo']]);
+  const row = (await log()).rows[0];
+  assert.deepEqual([row.who, row.role, row.action, row.shop, row.agent, row.changes.map((c) => [c.label, c.old, c.new])],
+    ['Bekzod', 'supervisor', 'edit', 'Zamzam', 'Vali', [['Telefon', null, '+998934445566'], ['Egasi', null, 'Karim'], ['Manzil', null, 'Navoiy 4'], ['Joylashuv', null, '40.7, 72.3']]]);
+  await ok(edit(C, { owner: 'Karim' }), 'nothing new'); assert.equal((await log()).total, start + 1, 'no change, no row');
+  await bad(edit(C, { agentId: a1 }), /faqat admin/); await bad(edit(C, { name: ' baraka ' }), /allaqachon mavjud/); await bad(edit(C, { phone: '12' }), /to'liq/); await bad(edit(C, {}), /O'zgarish yo'q/);
+  const d = await bad(edit(B, { phone: '901112233' }), /boshqa do'konda bor: Baraka \(Ali\)/); assert.equal(d.details.dup.id, A);
+  await ok(edit(B, { phone: '901112233', dupOk: true }), 'one owner, two shops'); assert.match((await log()).rows[0].dup, /Baraka/);
+  // a new shop: the agent is a must, it works at once, the same request twice is one shop
+  await bad(post('/shops', { name: 'Yangi', phone: '935556677' }), /Agentni tanlang/); await bad(post('/shops', { name: 'NUR', agentId: a2 }), /allaqachon mavjud/);
+  await ok(call(app, 'PUT', `${S}/settings`, b, { shop_approval: 1 }), 'only the agents wait for the approval');
+  const n = await ok(post('/shops', { uuid: 'u1', name: 'Yangi', phone: '935556677', agentId: a2, creditLimit: 5 }), 'new'); assert.equal((await ok(post('/shops', { uuid: 'u1', name: 'Yangi', agentId: a2 }))).id, n.id);
+  assert.deepEqual([db.prepare('SELECT agent_id, active, credit_limit FROM customers WHERE id = ?').get(n.id)], [{ agent_id: a2, active: 1, credit_limit: null }]);
+  // the panel and the agent write there, too; the panel is warned the same way
+  await bad(call(app, 'POST', `${S}/shops`, b, { name: 'yangi', agentId: a1 }), /allaqachon mavjud/); await bad(call(app, 'POST', `${S}/shops`, b, { name: 'Lola', phone: '935556677', agentId: a1 }), /boshqa do'konda bor/);
+  await ok(call(app, 'PATCH', `${S}/my/shops/${A}`, TA, { address: 'Bobur 7' }), 'agent'); await ok(call(app, 'POST', `${S}/shops/assign`, b, { ids: [n.id], agentId: a1 }), 'assign');
+  await bad(call(app, 'POST', `${S}/shops/assign`, b, { ids: [n.id], agentId: null }), /agentsiz qolmaydi/);
+  const all = await log(); assert.deepEqual(all.rows.slice(0, 3).map((r) => [r.who, r.role, r.action, r.changes[0].old, r.changes[0].new]), [['boss', 'panel', 'edit', 'Vali', 'Ali'], ['Ali', 'agent', 'edit', 'Bobur 1', 'Bobur 7'], ['Bekzod', 'supervisor', 'create', null, 'Yangi']]);
+  assert.deepEqual([(await log('role=agent')).total, (await log(`userId=${sv}&action=create`)).total, (await log(`shopId=${A}`)).total, (await log(`from=${plus(localToday(), 1)}`)).total], [1, 1, 2, 0]);
+  assert.deepEqual((await get('/log?action=create')).rows.map((r) => [r.shop, r.agent]), [['Yangi', 'Vali']], 'their own rows, the agent of that moment');
+  // each right on its own
+  const only = (list) => db.prepare('UPDATE users SET permissions = ? WHERE id = ?').run(JSON.stringify(list), sv);
+  only(['sales.supervisor']); await bad(edit(C, { owner: 'X' }), /ruxsatingiz yo'q/); await bad(post('/shops', { name: 'Z', agentId: a1 }), /ruxsatingiz yo'q/); await bad(post('/tasks', {}), /ruxsatingiz yo'q/); await bad(call(app, 'GET', `${U}/shops/${A}/prices`, TS), /ruxsatingiz yo'q/);
+  // a deleted shop leaves its trace
+  await ok(call(app, 'DELETE', `${S}/shops/${n.id}`, b), 'delete'); assert.deepEqual([(await log()).rows[0].action, (await log()).rows[0].shop], ['delete', 'Yangi']);
+});
+
+test('the day of the agents: started = a load accepted, orders by state, the route, the timeline, the goods and the account; never the profit', async () => {
+  const { app, db, b, ok, bad, a1, a2, TA, TS, p, A, B, C, sv, today, get, order, confirm, load } = await world();
+  const o1 = await order(A, 10); const o2 = await order(B, 5); await order(C, 3); await confirm();
+  let h = await get('/home');
+  assert.deepEqual([h.sale, h.done, h.orders, h.started, h.agents], [0, 0, 3, 0, 2]);
+  const n = (x, k) => x.problems.find((q) => q.key === k)?.n;
+  assert.deepEqual([n(h, 'start'), n(h, 'late'), n(h, 'far'), n(h, 'visit'), n(h, 'debt'), n(h, 'data')], [2, 3, undefined, 0, 0, 3]);
+  // "Keldim" alone does not start the day
+  await ok(call(app, 'POST', `${S}/my/arrive`, TA, { customerId: A, day: today, at: new Date(Date.now() - 20 * 6e4).toISOString() }), 'arrive');
+  assert.equal((await get('/agents')).rows[0].started_at, null);
+  await load(a1, 15, 10, TA); await load(a2, 3, 0, null);
+  const ag = (await get('/agents')).rows; assert.ok(ag[0].started_at); assert.deepEqual([ag[1].started_at, ag[1].load_waiting], [null, true]);
+  assert.match((await get('/problem/start')).rows[0].why, /hali qabul qilmagan/);
+  // the place comes a little later and does not move the moment
+  const at0 = db.prepare('SELECT at FROM visit_marks').get().at;
+  await ok(call(app, 'POST', `${S}/my/arrive`, TA, { customerId: A, day: today, lat: 40.79, lng: 72.34 }), 'place');
+  const m = db.prepare('SELECT * FROM visit_marks').get(); assert.equal(m.at, at0); assert.ok(m.dist > 1000 && m.dist < 1200, `${m.dist}`);
+  const next = { lines: [{ productId: p, qty: 1 }] };
+  await ok(call(app, 'POST', `${S}/visits`, TA, { customerId: A, day: today, sale: [{ productId: p, qty: 10 }], payment: { cash: 40000 }, nextOrder: next, place: { lat: 40.78, lng: 72.34 } }), 'visit');
+  await ok(call(app, 'POST', `${S}/visits`, TA, { customerId: B, day: today, skip: true, skipReason: "Do'kon yopiq", nextOrder: next }), 'skip');
+  await ok(call(app, 'POST', `${S}/actions`, TA, { kind: 'sale', customerId: B, lines: [{ productId: p, qty: 2 }] }), 'direct');
+  h = await get('/home'); assert.deepEqual([h.sale, h.done, h.orders, h.started, h.debt, n(h, 'late')], [120000, 1, 3, 1, 80000, 2]);
+  assert.deepEqual((await get('/problem/late')).rows.map((r) => [r.name, r.why]), [['Nur', "Borilmadi: Do'kon yopiq"], ['Zamzam', 'Tasdiqlangan, yuklanmagan']]);
+  assert.deepEqual((await get('/agents')).rows.map((r) => [r.name, r.sale, r.done, r.orders]), [['Ali', 120000, 1, 2], ['Vali', 0, 0, 1]]);
+  const c = await get(`/agents/${a1}`); assert.deepEqual([c.sale, c.done, c.orders, c.on_time, c.shops, c.shops_debt, c.debt], [120000, 1, 2, 1, 2, 80000, 175000]);
+  // the orders: every state, the order's own lines
+  const os = await get(`/orders?from=${today}&to=${plus(today, 5)}`);
+  assert.deepEqual(os.counts, { done: 1, car: 0, toload: 1, wait: 2, cancelled: 1 });
+  assert.equal((await get(`/orders?from=${today}&to=${today}&agentId=${a1}&state=done`)).rows[0].sold, 100000);
+  const o = await get(`/orders/${o1.id}`); assert.deepEqual([o.shop, o.state, o.lines, o.sum, o.sold], ['Baraka', 'done', [{ product_id: p, product: 'Qatiq', unit: 'dona', qty: 10, price: 10000, sum: 100000 }], 100000, 100000]);
+  assert.match((await get(`/orders/${o2.id}`)).cancel_reason, /yopiq/);
+  const rt = (await get(`/agents/${a1}/route`)).rows; assert.deepEqual(rt.map((r) => [r.shop, r.state, !!r.start_at, !!r.done_at, r.far]), [['Baraka', 'done', true, true, null], ['Nur', 'skipped', false, false, null]]);
+  // the timeline: the load, the visit from "Keldim" to "Yakunlash", the trip that failed; no trade, no profit
+  await ok(call(app, 'POST', `${S}/my/cash`, TA, { amount: 30000 }), 'cash');
+  const tl = await get(`/agents/${a1}/timeline`); assert.deepEqual(tl.rows.map((r) => r.title).sort(), ['Baraka: tashrif boshlandi', 'Baraka: tashrif yakunlandi', "Kompaniyaga to'lov", 'Nur: borilmadi', 'Yuklama qabul qilindi'].sort());
+  assert.deepEqual(tl.rows.find((r) => /yakunlandi/.test(r.title)).text, '20 daqiqa'); assert.equal(tl.rows.find((r) => /Yuklama/.test(r.title)).lines[0].qty, 25);
+  assert.deepEqual((await get(`/actions?agentId=${a1}`)).rows.map((r) => r.kind).sort(), ['order', 'order', 'order', 'order', 'sale', 'visit', 'visit']);
+  // far away: only once it is switched on
+  await ok(call(app, 'PUT', `${S}/supervisor-settings`, b, { far_on: true }), 'far on'); assert.equal((await get('/problem/far')).rows.length, 1); assert.ok((await get(`/agents/${a1}/route`)).rows[0].far > 1000);
+  const g = await get(`/agents/${a1}/goods`); assert.deepEqual([g.rows[0].took, g.rows[0].sold, g.rows[0].left, g.rows[0].took_sum], [25, 12, 13, 175000]);
+  const st = await get(`/agents/${a1}/statement`); assert.deepEqual([st.after, st.rows.length], [175000, 1]);
+  const py = await get(`/agents/${a1}/pays`); assert.deepEqual([py.total, py.waiting], [0, 30000]);
+  db.prepare('UPDATE users SET permissions = ? WHERE id = ?').run(JSON.stringify(['sales.supervisor']), sv);
+  for (const x of ['goods', 'statement']) { const keys = deepKeys(await get(`/agents/${a1}/${x}`)); for (const k of ['price', 'amount', 'balance', 'after', 'took_sum', 'took']) if (!(x === 'goods' && k === 'took')) assert.ok(!keys.has(k), `${x}: ${k}`); }
+  const dash = await get(`/dash?from=${today}&to=${today}`); assert.deepEqual([dash.total.sale, dash.agents.map((x) => [x.name, x.sale]), dash.orders.total, dash.orders.sold, dash.orders.cancelled, dash.orders.confirmed], [120000, [['Ali', 120000], ['Vali', 0]], 3, 1, 1, 3]);
+  assert.deepEqual([(await get(`/dash?from=${today}&to=${today}&agentId=${a2}`)).total.sale, (await get(`/dash?agentId=${a1}`)).agents], [0, undefined]);
+  for (const path of ['/home', '/agents', `/agents/${a1}`, `/agents/${a1}/timeline`, `/actions?agentId=${a1}`, `/dash`, `/shops`, `/orders`]) { const keys = [...deepKeys(await get(path))]; assert.ok(!keys.some((k) => /profit|price1|cogs|unit_cost/.test(k)), `${path}: ${keys}`); }
+  await bad(call(app, 'GET', `${U}/agents/${sv}`, TS), /Agent topilmadi/);
+});
+
+test('tasks: a push and the agent\'s list; done on the phone, late, cancelled; which shop data is asked and which problems are shown are the panel\'s', async () => {
+  const { app, db, b, ok, bad, a1, a2, TA, TV, TS, A, C, today, get, post } = await world();
+  await bad(post('/tasks', { agentId: a1, due: today }), /Vazifani yozing/); await bad(post('/tasks', { agentId: a1, text: 'x', due: plus(today, -1) }), /o'tgan kun/); await bad(post('/tasks', { agentId: a1, customerId: C, text: 'x', due: today }), /boshqa agentga/);
+  const t = await ok(post('/tasks', { uuid: 't1', agentId: a1, customerId: A, text: 'Rasmini oling', due: today }), 'task'); assert.equal((await ok(post('/tasks', { uuid: 't1', agentId: a1, text: 'x', due: today }))).id, t.id);
+  const sync = await ok(call(app, 'GET', `${S}/my/sync`, TA), 'sync');
+  assert.deepEqual(sync.tasks.map((x) => [x.text, x.shop, x.by, x.state]), [['Rasmini oling', 'Baraka', 'Bekzod', 'open']]);
+  assert.match(sync.push.items.find((x) => x.go === 'tasks').text, /Rasmini oling/);
+  await bad(call(app, 'POST', `${S}/my/tasks/${t.id}/done`, TV, {}), /topilmadi/);
+  db.prepare('UPDATE sup_tasks SET due = ?').run(plus(today, -2)); assert.equal((await get('/problem/task')).rows.length, 1); assert.equal((await get('/tasks?state=late')).length, 1);
+  assert.equal((await ok(call(app, 'POST', `${S}/my/tasks/${t.id}/done`, TA, { note: 'Oldim' }), 'done')).state, 'done'); assert.deepEqual([(await get(`/tasks/${t.id}`)).note, (await get('/tasks?state=open')).length], ['Oldim', 0]);
+  const t2 = await ok(post('/tasks', { agentId: a2, text: 'Qarz', due: plus(today, 1) }), 't2'); await bad(post(`/tasks/${t.id}/cancel`, {}), /bajarilgan/); assert.equal((await ok(post(`/tasks/${t2.id}/cancel`, {}))).state, 'cancelled');
+  assert.deepEqual((await ok(call(app, 'GET', `${S}/my/sync`, TV))).tasks, []);
+  // which fields count as "to'liq": ticked in the panel
+  const set = (x) => call(app, 'PUT', `${S}/supervisor-settings`, b, x);
+  let d = await get('/data'); assert.deepEqual([d.shops, d.full, d.rows.find((r) => r.name === 'Baraka').missing], [3, 0, ['rasm']]);
+  await ok(set({ data: { photo: false } }), 'no photo'); d = await get('/data'); assert.deepEqual([d.full, d.fields.map((f) => f.key), d.rows.map((r) => r.name)], [1, ['phone', 'address', 'place'], ['Nur', 'Zamzam']]);
+  assert.deepEqual((await get(`/shops/${A}`)).missing, []);
+  await ok(set({ data: { phone: false, address: false, place: false } }), 'none asked'); assert.ok(!(await get('/home')).problems.some((p) => p.key === 'data'));
+  await ok(set({ problems: { late: false }, visit_days: 7 }), 'late off'); assert.ok(!(await get('/home')).problems.some((p) => p.key === 'late')); await bad(call(app, 'GET', `${U}/problem/late`, TS), /ro'yxat yo'q/); await bad(set({ visit_days: 0 }), /1 dan 365/);
+  assert.equal((await call(app, 'PUT', `${S}/supervisor-settings`, TS, { far_on: true })).status, 403);
+});
+
+test('an order by the supervisor only with its right; the panel sees the supervisors\' work and how new shops trade', async () => {
+  const { app, db, b, ok, bad, a1, sv, TA, TS, p, today, get, post, load } = await world();
+  const n = await ok(post('/shops', { name: 'Yangi', phone: '935556677', agentId: a1 }), 'new');
+  const o = { uuid: 'so1', customerId: n.id, deliveryDate: plus(today, 3), lines: [{ productId: p, qty: 4 }] };
+  await bad(post('/orders', o), /ruxsatingiz yo'q/);
+  db.prepare('UPDATE users SET permissions = ? WHERE id = ?').run(JSON.stringify(['sales.supervisor', 'sup.order']), sv);
+  await bad(post('/orders', { ...o, deliveryDate: today }), /ertadan/); const r = await ok(post('/orders', o), 'order'); assert.deepEqual([r.state, r.agent, r.sum], ['wait', 'Ali', 40000]); assert.equal((await ok(post('/orders', o))).id, r.id);
+  await bad(post('/orders', { ...o, uuid: 'so2' }), /buyurtmasi bor/); assert.equal((await get('/order-options')).products.length, 1);
+  await load(a1, 0, 10, TA); await ok(call(app, 'POST', `${S}/actions`, TA, { kind: 'sale', customerId: n.id, lines: [{ productId: p, qty: 3 }] }), 'sale');
+  const s = await ok(call(app, 'GET', `${S}/supervisors`, b), 'stats'); assert.deepEqual(s.rows.map((x) => [x.name, x.created, x.edited, x.tasks]), [['Bekzod', 1, 0, 0]]);
+  const w = await ok(call(app, 'GET', `${S}/reports/new-shops`, b), 'new shops'); const x = w.rows.find((y) => y.id === n.id);
+  assert.deepEqual([x.by, x.by_role, x.agent, x.sale, x.balance, x.state, x.change], ['Bekzod', 'supervisor', 'Ali', 30000, 30000, 'live', null]);
+  assert.deepEqual([w.total.shops, w.total.live, w.total.none, w.by.map((g) => [g.name, g.shops])], [4, 1, 3, [['boss', 3], ['Bekzod', 1]]]);
+});

@@ -41,7 +41,8 @@ views.shops = async (v) => {
   const [{ shops, regions, waiting, invTypes = [] }, types, agents, stops] = await Promise.all([
     salesApi('GET', `/shops?${new URLSearchParams(Object.entries(f).filter(([, x]) => x))}`), salesApi('GET', '/shop-types'), salesApi('GET', '/agents'), salesApi('GET', '/stops?status=waiting')]);
   const manage = can('sales.manage');
-  const agentOpts = [['', '— biriktirilmagan —'], ...agents.map((a) => [a.id, a.name])];
+  // a shop always has its agent (2026-12-28)
+  const agentOpts = [['', '— agentni tanlang —'], ...agents.map((a) => [a.id, a.name])];
   const typeOpts = [['', '— tanlanmagan —'], ...types.filter((t) => t.active).map((t) => [t.id, t.name])];
   const opt = (list, cur) => list.map(([k, t]) => `<option value="${esc(k)}" ${String(k) === String(cur) ? 'selected' : ''}>${esc(t)}</option>`).join('');
   v.innerHTML = `
@@ -114,7 +115,7 @@ views.shops = async (v) => {
     { name: 'region', label: 'Hudud', type: 'select', options: [['', '— tanlanmagan —'], ...[...new Set([...regions, ...(s.region ? [s.region] : [])])].map((x) => [x, x])], value: s.region ?? '',
       hint: "Ro'yxat: Savdo sozlamalari → Hududlar" },
     { name: 'typeId', label: "Do'kon turi", type: 'select', options: typeOpts, value: s.type_id ?? '' },
-    { name: 'agentId', label: 'Agent', type: 'select', options: agentOpts, value: s.agent_id ?? '',
+    { name: 'agentId', label: 'Agent', type: 'select', required: true, options: agentOpts, value: s.agent_id ?? '',
       hint: fixedAgent(s) ? `Do'kon balansi ${fmtMoney(s.balance)} — balans 0 bo'lmaguncha agentini almashtirib bo'lmaydi` : "Do'kon narxi — shu agentning 2-narxi (standart), agent o'zgartirguncha" },
     { name: 'nextVisit', label: 'Keyingi tashrif sanasi', type: 'date', value: s.next_visit },
     { name: 'creditLimit', label: "Qarz limiti (so'm, bo'sh = cheklanmagan)", type: 'number', step: 'any', min: 0, value: s.credit_limit },
@@ -122,10 +123,17 @@ views.shops = async (v) => {
     ...(s.id && !s.approval ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: s.active }] : []),
   ];
   const body = (d) => ({ ...d, typeId: d.typeId || null, agentId: d.agentId || null, nextVisit: d.nextVisit || null, creditLimit: d.creditLimit === '' ? null : d.creditLimit });
-  $('#add', v).onclick = () => openForm({ title: "Yangi do'kon", fields: form(), onSubmit: async (d) => { await salesApi('POST', '/shops', body(d)); flash("Do'kon qo'shildi"); } });
+  // the same phone at another shop is only a warning: it may still be saved, the journal marks it
+  const saveShop = async (method, path, b) => {
+    try { await salesApi(method, path, b); } catch (e) {
+      if (!e.data?.details?.dup || !confirm(`${e.message}. Baribir saqlansinmi?`)) throw e;
+      await salesApi(method, path, { ...b, dupOk: true });
+    }
+  };
+  $('#add', v).onclick = () => openForm({ title: "Yangi do'kon", fields: form(), onSubmit: async (d) => { await saveShop('POST', '/shops', body(d)); flash("Do'kon qo'shildi"); } });
   $$('[data-edit]', v).forEach((b) => { b.onclick = () => {
     const s = [...shops, ...waiting].find((x) => x.id === Number(b.dataset.edit));
-    openForm({ title: `${s.name} — tahrirlash`, fields: form(s), onSubmit: async (d) => { await salesApi('PATCH', `/shops/${s.id}`, body(fixedAgent(s) ? { ...d, agentId: s.agent_id } : d)); flash('Saqlandi'); } });
+    openForm({ title: `${s.name} — tahrirlash`, fields: form(s), onSubmit: async (d) => { await saveShop('PATCH', `/shops/${s.id}`, body(fixedAgent(s) ? { ...d, agentId: s.agent_id } : d)); flash('Saqlandi'); } });
     if (fixedAgent(s)) $('#dlg select[name=agentId]').disabled = true;
   }; });
   $$('[data-yes]', v).forEach((b) => { b.onclick = act(async () => { await salesApi('POST', `/shops/${b.dataset.yes}/decide`, { ok: true }); flash("Do'kon tasdiqlandi"); route(); }); });
@@ -156,6 +164,7 @@ views.shops = async (v) => {
   $$('[data-chk]', v).forEach((x) => { x.onchange = sync; });
   $('#chkAll', v).onchange = (e) => { $$('[data-chk]', v).forEach((x) => { x.checked = e.target.checked; }); sync(); };
   $('#bulkGo', v).onclick = act(async () => {
+    if (!$('#bulkAgent', v).value) throw new Error('Agentni tanlang');
     const r = await salesApi('POST', '/shops/assign', { ids: checked(), agentId: $('#bulkAgent', v).value || null });
     flash(`${r.n} ta do'kon biriktirildi`);
     route();
@@ -1776,7 +1785,7 @@ views['agent-statement'] = async (v) => {
 };
 
 // ------------------------------------------------------------------ Savdo hisobotlari (11.6)
-const REP_TABS = [['trade', 'Kompaniya → agent (1-narx)'], ['ovs', 'Buyurtma ↔ sotuv'], ['sales', "Agent → do'kon"], ['cash', 'Agent kassasi'], ['profit', 'Agent foydasi'], ['expenses', 'Agent xarajatlari'], ['debts', "Do'konlar qarzi"], ['shop', "Do'kon akt-sverkasi"], ['returns', 'Qaytarishlar'], ['shops', "Do'kon analitikasi"], ['inv', "Inventarli do'konlar"]];
+const REP_TABS = [['trade', 'Kompaniya → agent (1-narx)'], ['ovs', 'Buyurtma ↔ sotuv'], ['sales', "Agent → do'kon"], ['cash', 'Agent kassasi'], ['profit', 'Agent foydasi'], ['expenses', 'Agent xarajatlari'], ['debts', "Do'konlar qarzi"], ['shop', "Do'kon akt-sverkasi"], ['returns', 'Qaytarishlar'], ['shops', "Do'kon analitikasi"], ['new', "Yangi do'konlar"], ['inv', "Inventarli do'konlar"]];
 const diffCell = (d) => (Math.abs(d) < 0.0005 ? '<span class="muted">0</span>'
   : `<b style="color:${d > 0 ? 'var(--ok)' : 'var(--err)'}">${d > 0 ? '+' : ''}${fmtNum(d, 3)}</b>`);
 views['sales-reports'] = async (v) => {
@@ -1798,7 +1807,8 @@ views['sales-reports'] = async (v) => {
       ${f.tab === 'shop' ? `<label>Do'kon<select id="shop"><option value="">— tanlang —</option>${shopsList.map((s) => `<option value="${s.id}" ${String(s.id) === f.shopId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
     </div></div>`;
   let body = '';
-  if (f.tab === 'trade') {
+  if (f.tab === 'new') body = await newShopsReport(qs); // sup.js
+  else if (f.tab === 'trade') {
     const r = await salesApi('GET', `/reports/agent-trade?${qs}&group=${f.group}`);
     const c = costs() && r.total.profit !== undefined;
     body = `<div class="card tiles"><div class="tile"><div class="k">Agentlarga sotildi</div><div class="v">${fmtMoney(r.total.sale)}</div></div><div class="tile"><div class="k">Qaytdi (toza)</div><div class="v">${fmtMoney(r.total.ret)}</div></div>

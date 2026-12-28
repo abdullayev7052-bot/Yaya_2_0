@@ -10,8 +10,13 @@ import { addAgentOps } from '../erp/agentops.js';
 import { agentNotices, agentSync } from '../erp/agentsync.js';
 import {
   AGENT_RULES, SALES_SETTINGS, agentSettings, assignShops, deleteRegion, deleteShop, deleteShopType, importShops, listAgents, listRegions, listShopTypes, listShops, listVehicles, moveRegion,
-  agentAddShop, agentEditShop, agentMay, decideShop, isAgent, salesOverview, salesSettings, saveAgentSettings, saveRegion, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
+  agentAddShop, agentEditShop, agentMay, checkDup, decideShop, isAgent, salesOverview, salesSettings, saveAgentSettings, saveRegion, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
 } from '../erp/sales.js';
+import { SHOP_DATA, SUP_PROBLEMS, doneTask, listTasks, saveMark, saveSupCfg, supCfg } from '../erp/suptasks.js';
+import { LOG_ACTIONS, LOG_ROLES, listShopLog, logPeople } from '../erp/shoplog.js';
+import supRoutes from './supervisor.js';
+import { newShops, supStats } from '../erp/supervisor.js';
+import { permsOf } from '../permissions.js';
 import { cancelVisit, listVisits, saveVisit } from '../erp/visits.js';
 import { actionHistory, cancelAction, saveDirect, unvisitedShops } from '../erp/shopops.js';
 import { cancelPosDoc, editPosDoc, listPersons, listPosDocs, personDetail, posDoc, posPreviewReceipt, posProducts, posReceipt, posReturn, posSale, posView, posViewProducts, savePerson, savePosView } from '../erp/pos.js';
@@ -109,17 +114,19 @@ export default async function salesRoutes(app, { db }) {
     return s ? { ...s, balance: shopBalance(db, s.id) } : reply.code(404).send({ error: 'Topilmadi' });
   });
   app.post('/shops', need('sales.manage'), async (req, reply) => run(reply, () => {
+    checkDup(db, null, req.body ?? {});
     const id = saveShop(db, null, req.body ?? {}, req.actor);
     log(req, 'shop.create', { id, name: req.body?.name });
     return { id };
   }));
   app.patch('/shops/:id', need('sales.manage'), async (req, reply) => run(reply, () => {
+    checkDup(db, Number(req.params.id), req.body ?? {});
     saveShop(db, Number(req.params.id), req.body ?? {}, req.actor);
     log(req, 'shop.update', { id: Number(req.params.id), ...req.body, ...(req.body?.photo === undefined ? {} : { photo: !!req.body.photo }) });
     return { ok: true };
   }));
   app.delete('/shops/:id', need('sales.manage'), async (req, reply) => run(reply, () => {
-    deleteShop(db, Number(req.params.id));
+    deleteShop(db, Number(req.params.id), req.actor);
     log(req, 'shop.delete', { id: Number(req.params.id) });
     return { ok: true };
   }));
@@ -309,6 +316,8 @@ export default async function salesRoutes(app, { db }) {
   // ---------------------------------------------------------------- visits (11.4)
   app.post('/visits', need('sales.agent', 'sales.manage'), async (req, reply) => run(reply, () => {
     const v = saveVisit(db, req.body ?? {}, agentBy(req));
+    // where "Yakunlash" was pressed, if the phone knew it
+    if (req.body?.place && req.me.perms.has('sales.agent')) try { saveMark(db, req.me.id, { customerId: v.customer_id, day: v.day, at: v.at, ...req.body.place }, 'finish'); } catch (e) { if (!(e instanceof StockError)) throw e; }
     log(req, 'visit.save', { id: v.id, shop: v.shop, status: v.status, sale: v.sale_sum, returns: v.returns_sum, paid: v.paid });
     return v;
   }));
@@ -701,6 +710,23 @@ export default async function salesRoutes(app, { db }) {
     log(req, 'shop.update', { id: Number(req.params.id), ...f, ...(f.photo === undefined ? {} : { photo: !!f.photo }), agent: true });
     return { ok: true };
   }));
+  // "Keldim" (sent at once, the place may follow), the supervisor's tasks
+  app.post('/my/arrive', need('sales.agent'), async (req, reply) => run(reply, () => saveMark(db, req.me.id, req.body ?? {})));
+  app.post('/my/tasks/:id/done', need('sales.agent'), async (req, reply) => run(reply, () => {
+    const t = doneTask(db, Number(req.params.id), req.me.id, req.body ?? {});
+    log(req, 'task.done', { id: t.id, text: t.text });
+    return t;
+  }));
+  // ---------------------------------------------------------------- the supervisors (panel) and the journal of shop data
+  const supervisors = () => db.prepare('SELECT id, login, COALESCE(name, login) AS name, phone, active, COALESCE(no_login, 0) AS no_login FROM users WHERE active = 1').all()
+    .map((u) => ({ ...u, perms: [...permsOf(db, u.id)] })).filter((u) => u.perms.includes('sales.supervisor')).sort((a, b) => a.name.localeCompare(b.name));
+  app.get('/supervisors', need(...VIEW), async (req, reply) => run(reply, () => supStats(db, supervisors(), req.query)));
+  app.get('/supervisor-tasks', need(...VIEW), async (req) => listTasks(db, { byId: req.query.byId, agentId: req.query.agentId, state: req.query.state }));
+  app.get('/supervisor-settings', need(...VIEW), async () => ({ values: supCfg(db), problems: SUP_PROBLEMS, data: SHOP_DATA }));
+  app.put('/supervisor-settings', need('sales.manage'), async (req, reply) => run(reply, () => { const values = saveSupCfg(db, req.body ?? {}); log(req, 'supervisor.settings', values); return { values }; }));
+  app.get('/shop-log', need(...VIEW, 'audit.view'), async (req) => ({ ...listShopLog(db, req.query), people: logPeople(db), roles: LOG_ROLES, actions: LOG_ACTIONS }));
+  app.get('/reports/new-shops', need(...VIEW, 'reports.view'), async (req, reply) => run(reply, () => newShops(db, req.query)));
+  app.register(supRoutes, { prefix: '/sup', db, need, run, log });
   const mayPrice = (req) => { if (!agentMay(db, req.me.id, 'shop_price')) throw new StockError("Narxni o'zgartirishga ruxsatingiz yo'q"); };
   // the agent app never gets the range
   app.get('/my/shops/:id/prices', need('sales.agent'), async (req, reply) => run(reply, () => hideRange(shopPriceList(db, myShop(req)))));

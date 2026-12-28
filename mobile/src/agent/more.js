@@ -431,7 +431,7 @@ export function ShopInfo({ shopId }) {
 }
 
 // ---------------------------------------------------------------- Sozlama
-function Sorter({ list, onChange }) {
+export function Sorter({ list, onChange }) {
   const move = (i, n) => { const a = list.map((x) => x[0]); const [k] = a.splice(i, 1); a.splice(i + n, 0, k); onChange(a); };
   return <View style={{ gap: 6 }}>{list.map(([k, l, icon], i) => (
     <View key={k} style={[box, { flexDirection: 'row', alignItems: 'center', paddingLeft: 12, minHeight: 50, gap: 10 }]}>
@@ -491,7 +491,7 @@ export function ProductOrder() {
 const VIEWS = [['row', 'Oddiy'], ['compact', 'Ixcham'], ['step', '+ / − tugmali'], ['grid', 'Rasmli plitka'], ['cat', 'Katalog']];
 const CATS = [['list', "Ro'yxat"], ['big', 'Katta rasm'], ['tile', 'Plitka']];
 // the version of the app and its last update (Avto yangilanish)
-function AppVersion() {
+export function AppVersion() {
   const me = appInfo(); const [busy, setBusy] = useState(false); const [ready, setReady] = useState(false);
   if (!me.on) return null;
   const check = async () => {
@@ -545,6 +545,26 @@ export function Settings({ tabs }) {
 const SY = { wait: ['Sinxronlanmagan', 'warn'], hold: ['Sinxronlanmagan', 'warn'], send: ['Yuborilmoqda', 'info'], err: ['Rad etildi', 'err'], ok: ['Sinxronlangan', 'ok'] };
 // ---------------------------------------------------------------- Xabarlar (the bell of Asosiy)
 // The push messages of the company. Seen here = read; "Hammasini o'qidim" empties the list.
+// Vazifalarim (konstruktor 40): what the supervisor asked for
+const TASK_ST = { open: ['Ochiq', 'info'], late: ["Muddati o'tgan", 'err'], done: ['Bajarildi', 'ok'] };
+export function MyTasks() {
+  const st = useAgent(); const nav = useNav();
+  const done = (x) => askReason('Vazifa bajarildimi?', raw(x.text), ['Bajarildi'], (note) => { enqueue({ kind: 'taskDone', title: `Vazifa bajarildi: ${x.text}`, method: 'POST', path: `/my/tasks/${x.id}/done`, body: { note: note === 'Bajarildi' ? '' : note, at: new Date().toISOString() }, ref: { id: x.id } }); toast('Bajarildi deb belgilandi'); }, 'Izoh bilan bajarildi');
+  return (
+    <Screen title="Vazifalarim">
+      {!st.tasks.length ? <Empty icon="checklist" text="Vazifa yo'q" /> : st.tasks.map((x) => (
+        <View key={x.id} style={[box, { padding: 12, gap: 8 }, x.state === 'late' && { borderColor: C.err }]}>
+          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}><Tx bold="700" size={16} style={{ flex: 1 }}>{raw(x.text)}</Tx><Badge text={TASK_ST[x.state][0]} tone={TASK_ST[x.state][1]} /></View>
+          <Muted>{[`Muddati: ${dm(x.due)}`, x.done_at && `bajarildi: ${dm(dayOf(Date.parse(x.done_at)))}, ${hm(x.done_at)}`, `bergan: ${raw(x.by)}`].filter(Boolean).join(' · ')}</Muted>
+          {x.note ? <Muted>{`Izoh: ${raw(x.note)}`}</Muted> : null}
+          {x.customer_id && st.shop(x.customer_id) ? <Row icon="building-store" label={raw(x.shop)} onPress={() => nav.go('shop', { shopId: x.customer_id })} /> : null}
+          {x.state !== 'done' ? <Btn icon="check" label="Bajarildi" onPress={() => done(x)} /> : null}
+        </View>
+      ))}
+    </Screen>
+  );
+}
+
 const TABS_GO = ['home', 'route', 'shops', 'trade', 'kassa', 'me'];
 export function Inbox() {
   const st = useAgent(); const nav = useNav();
