@@ -38,7 +38,7 @@ export function PosHistory({ tick, onReturn, onDone }) {
   // 5.9 Tahrirlash: the till opens with this receipt's goods (at its prices) and customer
   const canEdit = d && d.status === 'posted' && api.can(d.type === 'sale' ? 'sales.pos' : 'sales.pos_return')
     && (api.can('sales.pos_all') || (api.can('sales.pos_edit_own') && d.created_by_id === api.me()?.id));
-  const goEdit = () => onReturn({ edit: { id: d.id, label: d.label, type: d.type, kind: d.kind, personId: d.person?.id ?? null, personName: d.person?.name ?? null }, person: d.person ? { ...d.person, balance: null } : null,
+  const goEdit = () => onReturn({ edit: { id: d.id, label: d.label, type: d.type, kind: d.kind, note: d.note ?? '', personId: d.person?.id ?? null, personName: d.person?.name ?? null }, person: d.person ? { ...d.person, balance: null } : null,
     lines: d.lines.map((l) => ({ productId: l.product_id, qty: l.qty, price: l.price })) });
 
   const list = (
@@ -63,7 +63,10 @@ export function PosHistory({ tick, onReturn, onDone }) {
               <Pressable key={x.id} onPress={() => setSel(x.id)} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 14, borderBottomWidth: 1, borderColor: C.line, backgroundColor: sel === x.id ? C.accentSoft : 'transparent' }}>
                 <Text style={[s.text, { flex: 0.6, fontWeight: '700' }]}>{x.label}</Text>
                 <View style={{ flex: 1.2 }}><StatusPill x={x} /></View>
-                <Text style={[s.text, { flex: 1.6 }]} numberOfLines={1}>{x.person?.name ?? '—'}</Text>
+                <View style={{ flex: 1.6, paddingRight: 8 }}>
+                  <Text style={s.text} numberOfLines={1}>{x.person?.name ?? '—'}</Text>
+                  {!!x.note && <Text style={[s.muted, { fontSize: 13 }]} numberOfLines={1}>{x.note}</Text>}
+                </View>
                 <Text style={[s.text, { flex: 1.2, fontWeight: '700' }]}>{fmtMoney(x.total)}</Text>
                 <Text style={[s.muted, { flex: 1.5 }]}>{fmtDT(x.doc_date)}</Text>
               </Pressable>
@@ -82,6 +85,7 @@ export function PosHistory({ tick, onReturn, onDone }) {
                 <Text style={[s.text, { flex: 1, textAlign: 'right', fontWeight: '800', color: C.accent }]}>{fmtMoney(x.total)} so'm</Text>
               </View>
               <Text style={s.muted} numberOfLines={1}>{x.person?.name ?? 'Mijozsiz'} · {fmtDT(x.doc_date)}</Text>
+              {!!x.note && <Text style={s.muted} numberOfLines={2}>Izoh: {x.note}</Text>}
             </Pressable>
           ))}
           {data && !data.length && <Text style={[s.muted, { padding: 16 }]}>{type === 'sale' ? 'Sotuv' : 'Qaytarish'} yo'q</Text>}
@@ -101,6 +105,7 @@ export function PosHistory({ tick, onReturn, onDone }) {
         <Row k="Mijoz" v={d.person?.name ?? '—'} />
         {!!d.person?.phone && <Row k="Telefon" v={d.person.phone} />}
         <Row k="Sana" v={fmtDT(d.doc_date)} />
+        {!!d.note && <Text style={s.text}>Izoh: <Text style={{ fontWeight: '700' }}>{d.note}</Text></Text>}
         <View style={{ borderTopWidth: 1, borderStyle: 'dashed', borderColor: C.line, marginVertical: 6 }} />
         {d.lines.map((l, i) => (
           <View key={i} style={{ gap: 2 }}>

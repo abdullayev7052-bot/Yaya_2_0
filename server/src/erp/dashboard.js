@@ -203,7 +203,7 @@ export function dashSales(db, { from, to }) {
         t: ret ? 'return' : 'sale', kind, kind_label: kind === 'clean' ? 'Toza' : kind === 'expired' ? "Muddati o'tgan" : null,
         product_id: x.product_id, product: x.product, unit: x.unit, qty, price: r2(x.price ?? 0), sum, cost, profit: r2(sum - cost),
         customer: x.customer_id ? shop.get(x.customer_id) ?? `Do'kon #${x.customer_id}` : x.person_id ? person.get(x.person_id) ?? `Mijoz #${x.person_id}` : 'Oddiy mijoz',
-        customer_type: x.customer_id ? "Do'kon" : 'Mijoz', seller: who(x.created_by_id) ?? '—', at: x.doc_date, doc: docLabel(x.type, x.number),
+        customer_type: x.customer_id ? "Do'kon" : 'Mijoz', seller: who(x.created_by_id) ?? '—', at: x.doc_date, doc: docLabel(x.type, x.number), note: !ret && x.source === 'pos' ? x.dnote ?? null : null,
       };
     });
   // the agents: what they loaded and gave back, at the 1-narx (what they sell to shops is theirs)

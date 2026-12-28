@@ -88,7 +88,8 @@ function CustomerPicker({ visible, onPick, onClose }) {
 }
 
 // Payment lines (sale) or refund lines (return without a customer).
-function PayModal({ visible, title, total, allowDebt, onClose, onFinish, busy, extra }) {
+// note / onNote: a sale's Izoh (not for a return)
+function PayModal({ visible, title, total, allowDebt, onClose, onFinish, busy, extra, note, onNote }) {
   const narrow = useWindowDimensions().width < 760;
   const [amount, setAmount] = useState('');
   const [lines, setLines] = useState([]);
@@ -126,6 +127,8 @@ function PayModal({ visible, title, total, allowDebt, onClose, onFinish, busy, e
               </Pressable>
             ))}
           </View>
+          {/* words, not a number: the on-screen number pad lets go of the sum */}
+          {!!onNote && <TextInput style={[s.input, { fontSize: 16 }]} value={note} onChangeText={onNote} onFocus={() => kioskClear()} maxLength={300} placeholder="Izoh (ixtiyoriy)" placeholderTextColor={C.placeholder} />}
           <ScrollView style={{ flex: 1 }}>
             {lines.map((l, i) => (
               <View key={i} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8 }}>
@@ -226,7 +229,9 @@ export function Pos({ onDone, preset, onPresetUsed }) {
   const [editing, setEditing] = useState(draft.editing ?? null);
   // the seller picks / clears the customer by hand: an edited receipt follows only that
   const choosePerson = (p) => { setPerson(p); setEditing((e) => (e ? { ...e, personId: p?.id ?? null, personName: p?.name ?? null } : e)); };
-  useEffect(() => { api.setLocal(draftKey(), cart.length || person || editing ? { cart, person, editing } : null); }, [cart, person, editing]);
+  const [note, setNote] = useState(draft.note ?? ''); // Izoh of the sale
+  useEffect(() => { if (!cart.length && !editing) setNote(''); }, [cart.length, editing]);
+  useEffect(() => { api.setLocal(draftKey(), cart.length || person || editing ? { cart, person, editing, note } : null); }, [cart, person, editing, note]);
   const cartRef = useRef(null);
   const lineY = useRef({}); // productId → its y in the cart
   const scrollTo = (pid) => { const y = lineY.current[pid]; if (y != null) cartRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true }); };
@@ -248,6 +253,7 @@ export function Pos({ onDone, preset, onPresetUsed }) {
     if (!preset) return;
     setCart(preset.lines);
     setEditing(preset.edit ?? null);
+    setNote(preset.edit?.note ?? '');
     if (preset.person) {
       setPerson(preset.person);
       api.erp('GET', `/sales/pos/persons?q=${encodeURIComponent(preset.person.name)}`).then((l) => { const p = l.find((x) => x.id === preset.person.id); if (p) setPerson(p); }).catch(() => {});
@@ -475,8 +481,8 @@ export function Pos({ onDone, preset, onPresetUsed }) {
           </View>
         </View>
       </Modal>
-      <PayModal visible={pay} title="Yakunlash — sotuv" total={total} allowDebt={!!person} busy={busy} onClose={() => setPay(false)}
-        onFinish={(ls) => finish('sale', { payments: ls }, 'Sotuv')} />
+      <PayModal visible={pay} title="Yakunlash — sotuv" total={total} allowDebt={!!person} busy={busy} onClose={() => setPay(false)} note={note} onNote={setNote}
+        onFinish={(ls) => finish('sale', { payments: ls, note: note.trim() }, 'Sotuv')} />
       {/* return: first Toza / Muddati o'tgan; with a customer off the balance, else paid back */}
       <Modal visible={!!ret && !ret.kind} transparent animationType="fade" onRequestClose={() => setRet(null)}>
         <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={() => setRet(null)} />

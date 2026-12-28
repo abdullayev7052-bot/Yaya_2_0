@@ -110,7 +110,7 @@ function Record({ title, sub, value, value2, color }) {
 const D = (name, key) => ({ name, key });
 const when = (r) => [fmtDT(r.at), r.doc].filter(Boolean).join(' · ');
 const qtyRow = (title) => (r) => ({ title: title(r), sub: [when(r), r.who !== '—' ? r.who : null].filter(Boolean).join(' · '), value: `${fmtQty(r.qty)} ${r.unit ?? ''}`, value2: som(r.cost) });
-const saleRow = (r) => ({ title: `${r.t === 'return' ? `Qaytarish (${r.kind_label})` : 'Sotuv'} · ${r.product}`, sub: `${when(r)} · ${r.customer} · ${r.seller}`,
+const saleRow = (r) => ({ title: `${r.t === 'return' ? `Qaytarish (${r.kind_label})` : 'Sotuv'} · ${r.product}`, sub: `${when(r)} · ${r.customer} · ${r.seller}${r.note ? ` · Izoh: ${r.note}` : ''}`,
   value: `${r.qty < 0 || r.t === 'return' ? '−' : ''}${fmtQty(Math.abs(r.qty))} ${r.unit ?? ''} × ${fmtMoney(r.price)}`, value2: `${signed(r.sum)} so'm · tannarx ${signed(r.cost)}` });
 // "Agent harajati" opens by its types (fuel, oil change...)
 const PART = { ...D('Turi', (r) => r.part), only: (rows) => rows.length > 0 && rows.every((r) => r.part) };

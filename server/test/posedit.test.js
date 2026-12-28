@@ -116,3 +116,30 @@ test('5.9 Tahrirlash keeps the receipt\'s own customer when none is sent; a cust
   assert.equal((await ok(call(app, 'GET', '/api/erp/finance/cash', b), 'cash 2')).defaultCashbox, seh.id);
   assert.equal((await ok(call(app, 'GET', '/api/erp/finance/pos-cashbox', b), 'pc')).defaultId, seh.id);
 });
+
+test("Izoh of a sale: kept, seen in Savdolar, the customer's page, the counterparty, the Kassa and the Dashboard; never on the receipt; an edit keeps or changes it", async () => {
+  const { app, b, ok, p1, user } = await base();
+  user('s1', ['sales.pos', 'sales.pos_return', 'sales.pos_own', 'sales.pos_edit_own']);
+  const S1 = await login(app, 's1', 'pass1234');
+  const per = await ok(call(app, 'POST', '/api/erp/sales/pos/persons', S1, { name: 'Vali' }), 'person');
+  const sale = (x) => ok(call(app, 'POST', '/api/erp/sales/pos/sale', S1, { personId: per.id, lines: [{ productId: p1, qty: 1 }], payments: [{ method: 'cash', amount: 10000 }], ...x }), 'sale');
+  assert.equal((await sale({ note: '   ' })).note, null);
+  assert.equal((await sale({ note: 'x'.repeat(400) })).note.length, 300);
+  const s = await sale({ note: "  Ertaga olib ketadi <b>  " });
+  assert.equal(s.note, 'Ertaga olib ketadi <b>');
+  assert.equal((await ok(call(app, 'GET', '/api/erp/sales/pos/docs?type=sale', S1), 'list'))[0].note, s.note);
+  assert.equal((await ok(call(app, 'GET', `/api/erp/sales/customers/${per.id}`, b), 'customer')).docs[0].note, s.note);
+  const feed = (await ok(call(app, 'GET', '/api/erp/finance/cash/feed', b), 'feed')).find((r) => r.label === s.label);
+  assert.deepEqual([feed.type, feed.note], ['Oddiy savdo', s.note]);
+  const cp = (await ok(call(app, 'GET', '/api/erp/sales/counterparties?all=1', b), 'cps')).find((c) => c.members.some((m) => m.role === 'person' && m.id === per.id));
+  assert.equal((await ok(call(app, 'GET', `/api/erp/sales/counterparties/${cp.key}/profile`, b), 'profile')).trades.find((t) => t.doc_id === s.id).note, s.note);
+  assert.ok(!(await ok(call(app, 'GET', `/api/erp/sales/pos/receipt/${s.id}`, S1), 'receipt')).html.includes('Ertaga'));
+  // edited: not sent = kept, sent = changed, empty = removed
+  const edit = (id, x) => ok(call(app, 'POST', `/api/erp/sales/pos/docs/${id}/edit`, S1, { lines: [{ productId: p1, qty: 1 }], payments: [{ method: 'cash', amount: 10000 }], ...x }), 'edit');
+  const e1 = await edit(s.id, {}); assert.equal(e1.note, s.note);
+  const e2 = await edit(e1.id, { note: 'Boshqa' }); assert.equal(e2.note, 'Boshqa');
+  assert.equal((await edit(e2.id, { note: '' })).note, null);
+  // a return's note stays its kind, not an Izoh
+  const r = await ok(call(app, 'POST', '/api/erp/sales/pos/return', S1, { kind: 'clean', personId: per.id, lines: [{ productId: p1, qty: 1 }], note: 'x' }), 'return');
+  assert.equal(r.note, null);
+});

@@ -8,6 +8,8 @@
 // - Money: cash → the cashbox set in Savdo sozlamalari (Seh kassa by default), card / bank → the main cashbox,
 //   "Qarzdorlik" → the customer's balance (a customer must be chosen). Several
 //   payment methods in one sale.
+// - Izoh: the seller's own words about a sale (docs.note); shown in Savdolar and the panel, never on
+//   the customer's receipt.
 // - Return: "Toza" → back to its own warehouse (status Yangi), "Muddati o'tgan" →
 //   the Vozvrat ombori (status Muddati o'tgan). With a customer the money comes off
 //   their balance; without one it is paid back from the cashboxes.
@@ -267,6 +269,7 @@ function linePrice(db, l, person, keepPrices) {
   if (rule.max != null && a > rule.max + 0.005) fail(`"${l.p.name}": narx ${rule.max} dan ko'p bo'lmaydi`);
   return a;
 }
+const saleNote = (v) => String(v ?? '').trim().slice(0, 300) || null;
 // at: only for a sale written in place of something else of an earlier moment (loadtosale.js)
 export function posSale(db, b, { actor, userId, any = false, keepPrices = null, at = undefined }) {
   const uuid = String(b?.uuid || randomUUID()).slice(0, 80);
@@ -289,7 +292,7 @@ export function posSale(db, b, { actor, userId, any = false, keepPrices = null, 
   if (pay.debt && !person) fail('Qarzga sotish uchun mijozni tanlang');
   if (Math.abs(paid - total) > 0.005) fail(`To'lov jami summaga teng bo'lishi kerak: ${total} (kiritildi ${paid})`);
   return db.transaction(() => {
-    const { doc, ctx } = newDoc(db, 'sale', { uuid, actor, userId, personId: person?.id, note: b.note, at });
+    const { doc, ctx } = newDoc(db, 'sale', { uuid, actor, userId, personId: person?.id, note: saleNote(b.note), at });
     const before = person ? personOverall(db, person.id) : null;
     let cost = 0;
     lines.forEach((l, i) => {
@@ -382,6 +385,7 @@ export function posDoc(db, id) {
   return { id: d.id, type: d.type, label: `${d.type === 'sale' ? 'S' : 'Q'}-${d.number}`, number: d.number, status: d.status, doc_date: d.doc_date, created_by: d.created_by, created_by_id: d.created_by_id,
     seller: d.created_by_id ? db.prepare('SELECT COALESCE(name, login) n FROM users WHERE id = ?').get(d.created_by_id)?.n : null,
     cancelled_by: d.cancelled_by, cancelled_at: d.cancelled_at, cancel_reason: d.cancel_reason,
+    note: d.type === 'sale' ? d.note ?? null : null, // a return's note is its kind
     person, total: m.total ?? 0, payments: m.payments ?? null, refunds: m.refunds ?? null, kind: m.kind ?? null, balance_before: m.balance_before, balance_after: m.balance_after, lines,
     edited_from: m.edited_from ?? null, edited_to: m.edited_to ?? null };
 }
@@ -403,7 +407,8 @@ export function editPosDoc(db, id, b, { actor, userId, any = false }) {
     const had = new Map(db.prepare('SELECT cashbox_id b, COALESCE(method_id, ?) m, SUM(amount) a FROM cash_entries GROUP BY 1, 2').all(naqdId(db)).map((r) => [`${r.b}:${r.m}`, r.a]));
     cancelDocTx(db, old, actor, 'Tahrirlandi');
     // no personId sent: the receipt keeps its customer (null = sent as "no customer")
-    const body = { ...b, uuid, note: undefined, personId: b.personId === undefined ? old.person_id : b.personId };
+    // no note sent (an older app): the receipt keeps its own
+    const body = { ...b, uuid, note: b.note === undefined ? oldDoc.note : b.note, personId: b.personId === undefined ? old.person_id : b.personId };
     const d = old.type === 'sale'
       ? posSale(db, body, { actor, userId, any, keepPrices })
       : posReturn(db, { ...body, kind: b.kind ?? oldDoc.kind }, { actor, userId, keepPrices });

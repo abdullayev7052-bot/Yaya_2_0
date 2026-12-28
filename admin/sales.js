@@ -504,7 +504,7 @@ views.customer = async (v) => {
     <p>Balans: <b style="font-size:20px" class="${c.balance > 0 ? 'err' : ''}">${fmtMoney(c.balance)}</b> · xaridlar ${fmtMoney(c.totals.sales)} · qaytarishlar ${fmtMoney(c.totals.returns)}</p>
     ${Math.abs(c.balance - c.own_balance) >= 0.01 ? `<p class="muted">Shundan mijoz sifatida ${fmtMoney(c.own_balance)}, boshqa hisoblari (agent, xodim, xonadon, ta'minotchi) ${fmtMoney(c.balance - c.own_balance)}${c.cp_id ? ` · <a href="#counterparty?key=cp:${c.cp_id}">Kontragent kartasi</a>` : ''}</p>` : ''}</div>
     <div class="card"><h2>Xaridlar va qaytarishlar</h2><div class="table-wrap"><table><thead><tr><th>Hujjat</th><th>Sana</th><th>Mahsulotlar</th><th>To'lov</th><th class="num">Summa</th></tr></thead><tbody>
-    ${c.docs.map((d) => `<tr class="${d.status === 'posted' ? '' : 'voided'}"><td><b>${esc(d.label)}</b>${d.status === 'posted' ? '' : ' (bekor)'}<div class="muted">${d.type === 'sale' ? 'Sotuv' : 'Qaytarish'}</div></td>
+    ${c.docs.map((d) => `<tr class="${d.status === 'posted' ? '' : 'voided'}"><td><b>${esc(d.label)}</b>${d.status === 'posted' ? '' : ' (bekor)'}<div class="muted">${d.type === 'sale' ? 'Sotuv' : 'Qaytarish'}</div>${d.note ? `<div class="muted">Izoh: ${esc(d.note)}</div>` : ''}</td>
       <td>${fmtDate(d.doc_date)}<div class="muted">${esc(d.seller ?? '')}</div></td><td>${d.lines.map((l) => `${esc(l.product)} × ${fmtNum(l.qty, 3)}`).join('<br>')}</td>
       <td class="muted">${Object.entries(d.payments ?? d.refunds ?? {}).filter(([, a]) => a).map(([k, a]) => `${({ cash: 'Naqd', card: 'Karta', bank: 'Bank', debt: 'Qarz', balance: 'Balansdan' })[k] ?? k} ${fmtMoney(a)}`).join(', ')}</td>
       <td class="num"><b>${fmtMoney(d.total)}</b></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Yo\'q</td></tr>'}
@@ -614,7 +614,7 @@ views.counterparty = async (v) => {
     trade() {
       return `<div class="card table-wrap"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Savdo tarixi</h2><button class="ghost small" id="csv">⬇ Excel (CSV)</button></div>
         <table><thead><tr><th>№</th><th>Hujjat</th><th>Turi</th><th>Vaqt</th><th>Kim bajardi</th><th class="num">To'langan</th><th class="num">Qarzga</th><th class="num">Summa</th></tr></thead><tbody>
-        ${c.trades.map((t, i) => `<tr data-open="${i}" style="cursor:pointer"><td>${i + 1}</td><td><span class="muted">▸</span> ${esc(t.label)}</td>
+        ${c.trades.map((t, i) => `<tr data-open="${i}" style="cursor:pointer"><td>${i + 1}</td><td><span class="muted">▸</span> ${esc(t.label)}${t.type === 'sale' && t.role === 'person' && t.note ? `<div class="muted">Izoh: ${esc(t.note)}</div>` : ''}</td>
           <td><span class="badge ${t.sign < 0 ? 'warn' : ''}">${esc(t.type === 'sale' ? 'Sotuv' : t.type === 'return' ? 'Qaytarish' : t.type_label)}</span></td><td>${fmtDate(t.at)}</td><td class="muted">${esc(t.by_name ?? '')}</td>
           <td class="num">${t.paid == null ? '' : fmtMoney(t.paid)}</td><td class="num">${t.debt == null ? '' : fmtMoney(t.debt)}</td>
           <td class="num"><b>${t.sign < 0 ? '−' : ''}${fmtMoney(t.total)}</b></td></tr>

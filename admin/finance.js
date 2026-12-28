@@ -76,7 +76,7 @@ views.finance = async (v) => {
       <p class="muted" style="margin:8px 0 0">${feed.length} ta harakat · Kirim: <b style="color:var(--ok)">+${fmtMoney(sumIn)}</b> · Chiqim: <b style="color:var(--err)">−${fmtMoney(sumOut)}</b> · Farq: <b>${fmtMoney(sumIn - sumOut)}</b> <span style="font-size:12px">(bekor qilinganlar jamiga kirmaydi)</span></p></div>
     <div class="card table-wrap"><table><thead><tr><th>Vaqt</th><th>Hujjat</th><th></th><th>To'lov turi</th><th>To'lov usuli</th><th>Kontragent</th><th>Kassa</th><th>Kim bajardi</th><th class="num">Summa</th></tr></thead><tbody>
       ${feed.map((r) => `<tr class="${r.cancelled ? 'voided' : ''}" data-tx="${esc(r.key)}" style="cursor:pointer"><td>${fmtDate(r.at)}</td><td>${esc(r.label)}</td><td>${dirBadge(r.dir)}</td>
-        <td>${esc(r.type ?? '')}</td><td>${esc(r.method)}</td><td>${esc(r.party ?? '')}${r.role_label ? ` <span class="muted">(${esc(r.role_label)})</span>` : ''}</td><td class="muted">${esc(r.cashbox)}</td><td>${esc(r.by_name ?? '')}</td>
+        <td>${esc(r.type ?? '')}${r.type === 'Oddiy savdo' && r.note ? `<div class="muted">Izoh: ${esc(r.note)}</div>` : ''}</td><td>${esc(r.method)}</td><td>${esc(r.party ?? '')}${r.role_label ? ` <span class="muted">(${esc(r.role_label)})</span>` : ''}</td><td class="muted">${esc(r.cashbox)}</td><td>${esc(r.by_name ?? '')}</td>
         <td class="num"><b style="color:${r.dir === 'in' ? 'var(--ok)' : 'var(--err)'}">${r.dir === 'in' ? '+' : '−'}${fmtMoney(r.amount)}</b></td></tr>`).join('')
         || '<tr><td colspan="9" class="muted">Bu davrda harakat yo\'q</td></tr>'}
     </tbody></table></div>

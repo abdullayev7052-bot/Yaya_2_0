@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Sotuvda izoh, 2026-12-28
+- Sotuv → "Yakunlash" oynasida to'lov tugmalari tagida "Izoh (ixtiyoriy)" maydoni bor (Desktop, monoblok, ilova).
+- Izoh ko'rinadi: Savdolar ro'yxati va chek oynasi; panelda Mijoz sahifasi, Kontragent → Savdo tarixi, Kassa; Dashboard'dagi sotuv qatorlari. Mijozga beriladigan chekka chiqmaydi.
+- Chek tahrirlanganda izoh saqlanadi, o'zgartirsa ham bo'ladi.
+
 ## Yaya Agent 1.0.7 (8) APK: Supervayzer yangi telefonda ham darrov kiradi, 2026-12-28
 - Oldingi APK (1.0.6) ichida Supervayzer qo'shilishidan oldingi ilova bor edi: yangi o'rnatilganda birinchi ochilishda "Agent roli yo'q" chiqarardi. Yangi APK Supervayzer bilan birga keladi.
 - Roli to'g'ri kelmagan hisobda ilova avval yangilanishni tekshiradi va topsa, o'zi yangilanib ochiladi.
