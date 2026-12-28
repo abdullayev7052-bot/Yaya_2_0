@@ -2,6 +2,9 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent: hisobotda qisqa yozuv, 2026-12-28
+- Hisobotlar: "Kutilgan tashriflar" tagidagi izoh olib tashlandi, faqat soni (4 / 7) va foizi qoladi.
+
 ## Yaya Agent: Supervayzer, tuzatishlar, 2026-12-28
 - Bugun: qo'ng'iroqcha va xabarlar. Hozircha agent vazifani bajargani va javobi keladi. Buyurtmalar va muammolar bitta ustunda, "E'tibor kerak" sarlavhasi olib tashlandi.
 - Harakatlar tarixi: bitta do'konga tashrif bitta qatorda (boshlangani, yakunlangani, qancha turgani, sotuv, qaytarish, to'lov). Yuklamada qaysi omborchi va qachon yuborgani, mahsulotlari alohida oynada: Band, Yangi, Jami.

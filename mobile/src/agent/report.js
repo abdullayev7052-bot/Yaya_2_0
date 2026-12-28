@@ -231,8 +231,7 @@ export function SupReport({ agentId: a0 }) {
             </View>) : <View key={key}>{bar}</View>; })}
           <Muted>{`Jami ${num(o.total)} ta buyurtmadan. Tasdiqlanganlarning bir qismi keyin savdoga aylanadi yoki bekor bo'ladi, shuning uchun foizlar yig'indisi 100 emas.`}</Muted>
           <View style={{ height: 1, backgroundColor: C.line }} />
-          <Share label="Kutilgan tashriflar" n={`${num(d.expected?.done)} / ${num(d.expected?.total)} ta`} v={share(d.expected?.done, d.expected?.total)} color={C.ok} />
-          <Muted>Tasdiqlanib, agentga yuklangan buyurtmalarning nechtasiga tashrif amalga oshgani.</Muted>
+          <Share label="Kutilgan tashriflar" n={`${num(d.expected?.done)} / ${num(d.expected?.total)}`} v={share(d.expected?.done, d.expected?.total)} color={C.ok} />
         </View>
         <View style={[box, { padding: 12, gap: 4 }]}>
           <Tx bold="800" size={16}>{`O'sish: ${T[0]}`}</Tx>
