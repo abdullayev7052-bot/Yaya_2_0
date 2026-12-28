@@ -10,6 +10,7 @@ import { agentIds } from './sales.js';
 import { eveningSheet } from './evening.js';
 import { localDay } from './loads.js';
 import { StockError } from './stock.js';
+import { permsOf } from '../permissions.js';
 
 const som = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -21,7 +22,8 @@ const inTime = (clock, at) => { const d = mins(clock) - mins(at); return d >= 0 
 const fail = (msg) => { throw new StockError(msg); };
 
 // key, what the panel calls it, when it is sent, its words; {..} are filled in. at: the hour of a
-// timed kind, minutes: how long to wait. go: the app's screen opened by a tap.
+// timed kind, minutes: how long to wait. go: the app's screen opened by a tap. to: 'supervisor' —
+// a kind of the supervisors (agent_push.agent_id is any user's id); the others are the agents'.
 export const PUSH_TYPES = [
   { key: 'load_sent', name: 'Yangi yuklama', when: "Ombor agentga yuklama jo'natganda", title: 'Yangi yuklama', text: "Sizga yangi yuklama jo'natildi. Iltimos mahsulotni tekshirib qabul qiling", vars: ['raqam', 'summa'], go: 'load' },
   { key: 'return_ok', name: 'Qaytarish qabul qilindi', when: 'Ombor agentning omborga qaytarishini qabul qilganda', title: 'Qaytarish', text: 'Qaytarish qabul qilindi', vars: ['raqam'], go: 'back' },
@@ -35,6 +37,7 @@ export const PUSH_TYPES = [
   { key: 'car_left', name: 'Mashinada qoldiq', when: "Belgilangan soatda mashinada qoldiq bo'lsa va omborga qaytarish yuborilmagan bo'lsa", title: 'Mashinada qoldiq', text: "Mashinangizda omborga qaytarilmagan mahsulotlar bor. Iltimos Omborga qaytarish amalini qiling", vars: [], at: '23:00', go: 'back' },
   { key: 'load_wait', name: 'Yuklama qabul qilinmadi', when: "Ombor yuklama jo'natganidan keyin belgilangan vaqt ichida agent qabul qilmasa", title: 'Yuklama kutmoqda', text: 'Iltimos Yuklamani qabul qiling', vars: ['raqam'], minutes: 60, go: 'load' },
   { key: 'task_new', name: 'Yangi vazifa', when: 'Supervayzer agentga vazifa berganda', title: 'Yangi vazifa', text: '{vazifa} (muddati {muddat})', vars: ['vazifa', 'muddat', 'dokon'], go: 'tasks' },
+  { key: 'task_done', to: 'supervisor', name: 'Vazifa bajarildi', when: 'Agent supervayzer bergan vazifani bajarildi deb belgilaganda (vazifani bergan supervayzerga boradi)', title: 'Vazifa bajarildi', text: '{agent}: {vazifa}. Javobi: {javob}', vars: ['agent', 'vazifa', 'javob', 'dokon'], go: 'tasks' },
   // the answers the app showed before (2026-12-18), kept
   { key: 'return_no', name: 'Qaytarish rad etildi', when: 'Ombor qaytarishni rad etganda', title: 'Qaytarish rad etildi', text: 'Ombor qaytarishni rad etdi: {sabab}', vars: ['raqam', 'sabab'], go: 'back' },
   { key: 'cash_no', name: 'Pul qabul qilinmadi', when: 'Topshirilgan naqd pul rad etilganda', title: 'Pul qabul qilinmadi', text: '{summa} so\'m qabul qilinmadi: {sabab}', vars: ['summa', 'sabab'], go: 'cash' },
@@ -43,6 +46,8 @@ export const PUSH_TYPES = [
   { key: 'shop_ok', name: "Do'kon tasdiqlandi", when: "Agent qo'shgan yangi do'kon tasdiqlanganda", title: "Do'kon tasdiqlandi", text: '{dokon}', vars: ['dokon'], go: 'shops' },
   { key: 'shop_no', name: "Do'kon tasdiqlanmadi", when: "Agent qo'shgan yangi do'kon rad etilganda", title: "Do'kon tasdiqlanmadi", text: '{dokon}: {sabab}', vars: ['dokon', 'sabab'], go: 'shops' },
 ];
+export const isSupervisor = (db, id) => { const u = db.prepare('SELECT active FROM users WHERE id = ?').get(id); const p = u?.active ? permsOf(db, id) : null; return !!p?.has('sales.supervisor') && !p.has('sales.agent'); };
+const supervisorIds = (db) => db.prepare('SELECT id FROM users WHERE active = 1').all().map((u) => u.id).filter((id) => isSupervisor(db, id));
 const TYPE = Object.fromEntries(PUSH_TYPES.map((t) => [t.key, t]));
 
 // the leader's changes over the defaults
@@ -105,19 +110,20 @@ export function clearPush(db, agentId) {
 // ---------------------------------------------------------------- the leader's own messages
 // To all agents or the chosen ones: now, at a moment (once) or every day at an hour.
 export function listBroadcasts(db) {
-  return db.prepare('SELECT * FROM push_broadcasts ORDER BY id DESC LIMIT 100').all().map((b) => ({ ...b, agents: b.agents ? JSON.parse(b.agents) : null, active: !!b.active }));
+  return db.prepare('SELECT * FROM push_broadcasts ORDER BY id DESC LIMIT 100').all().map((b) => ({ ...b, agents: b.agents ? JSON.parse(b.agents) : null, active: !!b.active, supervisors: b.audience === 'supervisor' }));
 }
 export function saveBroadcast(db, b, actor) {
   const title = String(b?.title ?? '').trim().slice(0, 80); const text = String(b?.text ?? '').trim().slice(0, 600);
   if (!title) fail('Sarlavhani yozing'); if (!text) fail('Matnni yozing');
-  const agents = Array.isArray(b.agents) && b.agents.length ? b.agents.map(Number).filter((x) => agentIds(db).includes(x)) : null;
-  if (Array.isArray(b.agents) && b.agents.length && !agents.length) fail('Agent tanlanmagan');
+  const sup = b.to === 'supervisor';
+  const agents = !sup && Array.isArray(b.agents) && b.agents.length ? b.agents.map(Number).filter((x) => agentIds(db).includes(x)) : null;
+  if (!sup && Array.isArray(b.agents) && b.agents.length && !agents.length) fail('Agent tanlanmagan');
   const repeat = b.repeat === 'daily' ? 'daily' : 'once';
   let sendAt = null; let at = null;
   if (repeat === 'daily') { at = String(b.at ?? ''); if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(at)) fail('Soatni SS:DD ko\'rinishida yozing'); }
   else if (b.sendAt) { const t = Date.parse(b.sendAt); if (!Number.isFinite(t)) fail('Vaqt noto\'g\'ri'); sendAt = new Date(t).toISOString(); }
-  const id = Number(db.prepare(`INSERT INTO push_broadcasts (title, text, agents, repeat, at, send_at, active, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`)
-    .run(title, text, agents ? JSON.stringify(agents) : null, repeat, at, sendAt, actor, new Date().toISOString()).lastInsertRowid);
+  const id = Number(db.prepare(`INSERT INTO push_broadcasts (title, text, agents, audience, repeat, at, send_at, active, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`)
+    .run(title, text, agents ? JSON.stringify(agents) : null, sup ? 'supervisor' : null, repeat, at, sendAt, actor, new Date().toISOString()).lastInsertRowid);
   if (repeat === 'once' && (!sendAt || Date.parse(sendAt) <= Date.now())) sendBroadcast(db, id);
   return listBroadcasts(db).find((x) => x.id === id);
 }
@@ -128,7 +134,7 @@ export function stopBroadcast(db, id) {
 function sendBroadcast(db, id, day = null) {
   const b = db.prepare('SELECT * FROM push_broadcasts WHERE id = ?').get(id);
   if (!b) return 0;
-  const to = b.agents ? JSON.parse(b.agents) : agentIds(db);
+  const to = b.audience === 'supervisor' ? supervisorIds(db) : b.agents ? JSON.parse(b.agents) : agentIds(db);
   let n = 0;
   for (const a of to) if (addPush(db, a, { type: 'news', title: b.title, text: b.text, ref: `b${b.id}-${day ?? 'once'}` })) n += 1;
   db.prepare('UPDATE push_broadcasts SET sent_at = ?, sent = sent + ? WHERE id = ?').run(new Date().toISOString(), n, id);

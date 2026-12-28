@@ -1,9 +1,10 @@
 // Agent → Supervayzerlar (2026-12-28): the supervisors and what each of them may do, what they
-// have done, the settings of the control ("Nazorat sozlamalari"), the tasks and the journal of
+// have done, the settings of the control ("Nazorat sozlamalari"), the tasks and their ready texts,
+// the push messages that come to the supervisors and the journal of
 // shop data. The supervisor themself works in the Yaya Agent app.
 const SUP_KEYS = ['sales.supervisor', 'sup.shop_edit', 'sup.shop_add', 'sup.task', 'sup.sums', 'sup.prices', 'sup.order'];
 const SUP_ON = SUP_KEYS.slice(1).filter((k) => k !== 'sup.order');
-const supTabs = (on) => `<div class="presets">${[['supervisors', 'Supervayzerlar'], ['supervisor-tasks', 'Vazifalar'], ['supervisor-settings', 'Nazorat sozlamalari']]
+const supTabs = (on) => `<div class="presets">${[['supervisors', 'Supervayzerlar'], ['supervisor-tasks', 'Vazifalar'], ['supervisor-settings', 'Nazorat sozlamalari'], ['supervisor-templates', 'Vazifa shablonlari'], ['supervisor-push', 'Push xabarlar']]
   .map(([k, t]) => `<a class="btnlike ${k === on ? 'on' : ''}" href="#${k}">${t}</a>`).join(' ')}</div>`;
 const periodHtml = (f) => `<label>Dan<input type="date" id="from" value="${f.from}"></label><label>Gacha<input type="date" id="to" value="${f.to}"></label>`;
 
@@ -59,14 +60,16 @@ views['supervisor-tasks'] = async (v) => {
 views['supervisor-settings'] = async (v) => {
   const { values: s, problems, data } = await salesApi('GET', '/supervisor-settings'); const edit = can('sales.manage');
   const chk = (g, k, on, text, hint = '') => `<label style="display:flex;flex-direction:row;align-items:center;gap:10px;color:var(--text);font-size:15px"><input type="checkbox" data-g="${g}" data-k="${k}" ${on ? 'checked' : ''} ${edit ? '' : 'disabled'} style="width:20px;height:20px;flex:none"><span>${esc(text)}${hint ? `<span class="muted" style="display:block;font-size:13px">${esc(hint)}</span>` : ''}</span></label>`;
-  const num = (k, text, unit) => `<label>${esc(text)}<span class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><input type="number" data-n="${k}" value="${s[k]}" min="0" step="1" style="max-width:160px" ${edit ? '' : 'disabled'}> <span class="muted">${unit}</span></span></label>`;
+  const num = (k, text, unit, empty = '') => `<label>${esc(text)}<span class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><input type="number" data-n="${k}" value="${s[k] ?? ''}" placeholder="${empty}" min="0" step="1" style="max-width:160px" ${edit ? '' : 'disabled'}> <span class="muted">${unit}</span></span></label>`;
   const HINT = { start: "Bugun kompaniyadan yuklama qabul qilmaganlar", late: "Bugunga buyurtmasi bor, hali yetkazilmagan", far: "Pastdagi masofa tekshiruvi yoqilganda ishlaydi" };
   v.innerHTML = `<div class="card"><h2>Nazorat sozlamalari</h2>${supTabs('supervisor-settings')}<p class="muted">Supervayzer ilovasida nimalar ko'rinishi. Saqlangach darhol ishlaydi, ilovani yangilash kerak emas.</p></div>
     <div class="grid2" id="box">
       <div class="card"><h3>Do'konda qaysi ma'lumotlar to'liq bo'lishi kerak</h3><p class="muted">Belgilangani yo'q do'kon "Ma'lumoti to'liq bo'lmagan do'konlar"ga tushadi. Foizi ham shundan hisoblanadi. Belgilanmagani so'ralmaydi.</p>
         <div style="display:grid;gap:10px">${Object.entries(data).map(([k, t]) => chk('data', k, s.data[k], t[0].toUpperCase() + t.slice(1))).join('')}</div></div>
-      <div class="card"><h3>"E'tibor kerak" ro'yxatida nimalar chiqadi</h3><div style="display:grid;gap:10px">${Object.entries(problems).map(([k, t]) => chk('problems', k, s.problems[k], t, HINT[k])).join('')}</div></div>
-      <div class="card"><h3>Chegaralar</h3><div style="display:grid;gap:12px">${num('visit_days', "Do'konga necha kun borilmasa ko'rsatilsin", 'kun')}${num('debt_max', "Do'kon qarzi qanchadan oshsa ko'rsatilsin", "so'm")}</div></div>
+      <div class="card"><h3>"Bugun" oynasida qaysi ro'yxatlar chiqadi</h3><div style="display:grid;gap:10px">${Object.entries(problems).map(([k, t]) => chk('problems', k, s.problems[k], t, HINT[k])).join('')}</div></div>
+      <div class="card"><h3>Chegaralar</h3><div style="display:grid;gap:12px">${num('visit_days', "Do'konga necha kun borilmasa ko'rsatilsin", 'kun')}</div></div>
+      <div class="card"><h3>Do'konlar uchun umumiy qarz limiti</h3><p class="muted">O'z limiti qo'yilmagan barcha do'konlarga amal qiladi. Do'kon kartasida shaxsiy limit yozilgan bo'lsa, avval o'sha amal qiladi. Qarzi limitdan oshgan do'kon supervayzerda "Qarzi oshgan do'konlar"ga tushadi.
+        Bo'sh qoldirilsa, faqat shaxsiy limiti bor do'konlar tekshiriladi. Limit sotuvni to'xtatmaydi.</p>${num('debt_max', 'Umumiy qarz limiti', "so'm", "qo'yilmagan")}</div>
       <div class="card"><h3>"Keldim" masofasi</h3><p class="muted">Agent "Keldim"ni do'kondan uzoqda bossa, supervayzer qizil belgi ko'radi. Agentning ishi to'xtamaydi. Joylashuvi belgilanmagan do'konlar tekshirilmaydi.</p>
         <div style="display:grid;gap:12px">${chk('', 'far_on', s.far_on, 'Masofani tekshirish')}${num('far_m', "Shundan uzoq bo'lsa belgilansin", 'metr')}</div></div>
     </div>${edit ? '<div class="card row"><button id="save" disabled>Saqlash</button></div>' : ''}`;
@@ -77,6 +80,34 @@ views['supervisor-settings'] = async (v) => {
     await salesApi('PUT', '/supervisor-settings', { ...g(''), data: g('data'), problems: g('problems'), ...Object.fromEntries($$('[data-n]', v).map((i) => [i.dataset.n, i.value])) });
     flash('Saqlandi'); route();
   });
+};
+
+// ready texts of tasks: the supervisor picks one in "Yangi vazifa" or writes by hand
+views['supervisor-templates'] = async (v) => {
+  const { rows } = await salesApi('GET', '/supervisor-templates'); const edit = can('sales.manage'); const list = rows.map((x) => ({ ...x }));
+  v.innerHTML = `<div class="card"><h2>Vazifa shablonlari</h2>${supTabs('supervisor-templates')}<p class="muted">Supervayzer vazifa berayotganda matnni qo'lda yozadi yoki shu ro'yxatdan tayyorini tanlaydi (tanlagach o'zgartirsa ham bo'ladi). Ro'yxat bo'sh bo'lsa ilovada tanlash tugmasi ko'rinmaydi. O'zgarish ilovani yangilamasdan ishlaydi.</p></div>
+    <div class="card"><div id="tl" style="display:grid;gap:8px"></div>${edit ? '<div class="row" style="margin-top:12px"><button class="ghost" id="add">+ Shablon</button><button id="save" disabled>Saqlash</button></div>' : ''}</div>`;
+  const box = $('#tl', v); const dirty = () => { $('#save', v).disabled = false; };
+  const draw = () => {
+    box.innerHTML = list.map((x, i) => `<div class="row" data-i="${i}" style="flex-wrap:nowrap;align-items:center;gap:8px"><input value="${esc(x.text)}" maxlength="500" placeholder="Masalan: Do'kon rasmini oling" aria-label="Shablon matni" style="flex:1;min-width:0" ${edit ? '' : 'disabled'}>
+      ${edit ? `<button class="ghost small" data-up title="Yuqoriga" ${i ? '' : 'disabled'}>↑</button><button class="ghost small" data-del>O'chirish</button>` : ''}</div>`).join('') || "<p class='muted'>Hali shablon yo'q.</p>";
+  };
+  draw(); if (!edit) return;
+  box.oninput = (e) => { list[e.target.closest('[data-i]').dataset.i].text = e.target.value; dirty(); };
+  box.onclick = (e) => {
+    const i = Number(e.target.closest('[data-i]')?.dataset.i);
+    if (e.target.hasAttribute('data-del')) list.splice(i, 1); else if (e.target.hasAttribute('data-up')) list.splice(i - 1, 0, ...list.splice(i, 1)); else return;
+    draw(); dirty();
+  };
+  $('#add', v).onclick = () => { list.push({ text: '' }); draw(); dirty(); $$('input', box).pop().focus(); };
+  $('#save', v).onclick = act(async () => { await salesApi('PUT', '/supervisor-templates', { rows: list }); flash('Shablonlar saqlandi'); route(); });
+};
+// the messages of the supervisors' bell; their sounds and the leader's own messages are in Agent → Push xabarlar
+views['supervisor-push'] = async (v) => {
+  const r = await salesApi('GET', '/push'); const edit = can('sales.manage');
+  v.innerHTML = `<div class="card"><h2>Supervayzer push xabarlari</h2>${supTabs('supervisor-push')}<p class="muted">Supervayzer ilovasiga keladigan xabarlar: telefonga bildirishnoma bo'lib keladi va "Bugun" oynasidagi qo'ng'iroqchada turadi. Matnini o'zgartirish, yoqish va o'chirish ilovani yangilamasdan ishlaydi.</p>
+      <p class="muted">Tovushi: <a href="#agent-push?tab=sound">Push xabarlar → Tovush</a>. Supervayzerlarga o'zingiz xabar yuborish: <a href="#agent-push?tab=send">Push xabarlar → E'lon yuborish</a> ("Barcha supervayzerlarga").</p></div><div id="pb"></div>`;
+  pushTypeCards($('#pb', v), r.types.filter((t) => t.to === 'supervisor'), edit, pushText(edit));
 };
 
 views['shop-log'] = async (v) => {
@@ -117,6 +148,6 @@ async function newShopsReport(qs) {
       </tbody></table></div>`;
 }
 
-Object.assign(PAGE_PARENT, { 'supervisor-tasks': 'supervisors', 'supervisor-settings': 'supervisors' });
+Object.assign(PAGE_PARENT, { 'supervisor-tasks': 'supervisors', 'supervisor-settings': 'supervisors', 'supervisor-templates': 'supervisors', 'supervisor-push': 'supervisors' });
 PAGES.splice(PAGES.findIndex((p) => p[0] === 'agents') + 1, 0, ['supervisors', 'Supervayzerlar', SALES_VIEW, 'agent']);
 PAGES.splice(PAGES.findIndex((p) => p[0] === 'shops') + 1, 0, ['shop-log', "Do'konlar jurnali", [...SALES_VIEW, 'audit.view'], 'agent']);

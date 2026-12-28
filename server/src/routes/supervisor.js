@@ -4,7 +4,8 @@ import { StockError } from '../erp/stock.js';
 import { shopStatement } from '../erp/salesReports.js';
 import { listShopLog } from '../erp/shoplog.js';
 import { sellable } from '../erp/sales.js';
-import { addTask, cancelTask, listTasks, taskOf } from '../erp/suptasks.js';
+import { addTask, cancelTask, listTasks, taskOf, taskTemplates } from '../erp/suptasks.js';
+import { agentPushList, fcmState, pushChannel, pushChannels, pushSound } from '../erp/push.js';
 import {
   supActions, supAgent, supAgents, supDash, supData, supGoods, supHome, supOrder, supOrders, supPays, supPrices, supProblem, supRoute, supSaveOrder, supSaveShop, supShop, supShops, supStatement, supTimeline,
 } from '../erp/supervisor.js';
@@ -23,7 +24,7 @@ export default async function supRoutes(app, { db, need, run, log }) {
   get('/agents/:id', (req) => supAgent(db, id(req), req.query));
   get('/agents/:id/route', (req) => supRoute(db, id(req), req.query.day));
   get('/agents/:id/timeline', (req) => supTimeline(db, id(req), req.query.day));
-  get('/agents/:id/goods', (req) => supGoods(db, id(req), req.query, has(req, 'sup.sums')));
+  get('/agents/:id/goods', (req) => supGoods(db, id(req), req.query));
   get('/agents/:id/pays', (req) => supPays(db, id(req), req.query));
   get('/agents/:id/statement', (req) => supStatement(db, id(req), req.query, has(req, 'sup.sums')));
   get('/actions', (req) => supActions(db, req.query));
@@ -38,6 +39,9 @@ export default async function supRoutes(app, { db, need, run, log }) {
   get('/log', (req) => listShopLog(db, { ...req.query, userId: req.me.id, role: 'supervisor' }));
   get('/tasks', (req) => listTasks(db, { agentId: req.query.agentId, state: req.query.state }));
   get('/tasks/:id', (req) => taskOf(db, id(req)) ?? (() => { throw new StockError('Vazifa topilmadi'); })());
+  get('/task-templates', () => ({ rows: taskTemplates(db) }));
+  // the bell: read, clear, the token and the sounds are the same /my/push/* as the agents'
+  get('/push', (req) => ({ push: { items: agentPushList(db, req.me.id, req.user?.did), sound: pushSound(db)?.v ?? null, channel: pushChannel(db), channels: pushChannels(db), fcm: fcmState().on } }));
   // what can be ordered (for "Buyurtma yozish")
   get('/order-options', (req) => { may(req, 'sup.order', "Buyurtma yozishga ruxsatingiz yo'q"); return { days: salesSettings(db).next_order_days, products: sellable(db).map((p) => ({ id: p.id, name: p.name, unit: p.unit, box: p.box, photo: p.photo ?? null })) }; });
 

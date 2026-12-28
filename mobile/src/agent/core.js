@@ -277,7 +277,7 @@ export function state() {
   st.drafts = get('drafts', {}); st.net = { ...net };
   // the push messages of the bell: what the phone read or cleared shows at once, also before it is sent
   const ack = get('pushAck', { read: [], clear: 0 }); const rd = new Set(ack.read);
-  st.push = (st.snap?.push?.items ?? []).filter((x) => x.id > ack.clear).map((x) => (rd.has(x.id) ? { ...x, read: true } : x));
+  st.push = ((isSup() ? get('supPush', null) : st.snap?.push)?.items ?? []).filter((x) => x.id > ack.clear).map((x) => (rd.has(x.id) ? { ...x, read: true } : x));
   st.unread = st.push.filter((x) => !x.read);
   st.app = st.snap?.app ?? null; // the APK of the newest runtime, when it is out
   const by = new Map(st.shops.map((s) => [s.id, s]));
@@ -371,10 +371,28 @@ export const onNotices = (fn) => { noticeSubs.add(fn); return () => noticeSubs.d
 // the supervisor has no snapshot and no queue: a refresh asks the open screens' questions again
 let stamp = 0; const isSup = () => !(api.getSession()?.user?.permissions ?? []).includes('sales.agent');
 export const touch = () => { stamp += 1; changed(); };
+// the supervisor's bell: what was read here goes first, then the messages; notify.js shows the new ones
+let asking = null;
+function supNews() {
+  asking ??= (async () => {
+    if (!api.getSession()) return;
+    const who = uid();
+    try {
+      await sendAck();
+      const r = await api.request('GET', `${S}/sup/push`, null, { timeoutMs: 15000 });
+      if (!api.getSession() || uid() !== who || !r?.push) return;
+      put('supPush', r.push); changed();
+      noticeSubs.forEach((f) => f(r));
+    } catch { /* asked again in half a minute */ }
+  })().finally(() => { asking = null; });
+  return asking;
+}
+// where a message leads: 'tasks', or one task ('task:12')
+export const goOf = (go) => { const [n, id] = String(go).split(':'); return [n, id ? { taskId: Number(id) } : {}]; };
 let running = null; let again = false;
 // Sends what waits, one by one, then asks for the new state. Never two at the same time.
 export function sync({ refresh = true } = {}) {
-  if (isSup()) { touch(); return Promise.resolve(); }
+  if (isSup()) { if (refresh) touch(); return supNews(); }
   if (running) { again = again || refresh; return running; }
   running = (async () => {
     if (!api.getSession()) return;
@@ -513,10 +531,12 @@ export function useRemote(path) {
 let started = false;
 let supOn = false;
 export function startSup() {
+  sync();
   if (supOn) return; supOn = true;
   const active = () => AppState.currentState !== 'background' && AppState.currentState !== 'inactive';
   NetInfo.addEventListener((s) => { if (isSup()) setNet({ online: !!s.isConnected && s.isInternetReachable !== false }); });
-  AppState.addEventListener('change', (s) => { if (s === 'active' && isSup()) touch(); });
+  AppState.addEventListener('change', (s) => { if (s === 'active' && isSup()) sync(); });
+  setInterval(() => { if (active() && isSup() && api.getSession()) supNews(); }, 30000);
   setInterval(() => { if (active() && isSup() && api.getSession()) touch(); }, 60000);
 }
 export function start() {

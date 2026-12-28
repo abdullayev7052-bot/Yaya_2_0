@@ -9,7 +9,7 @@ import * as api from '../api';
 import { getOnce } from '../geo';
 import { C } from '../ui';
 import { newId, sumOf, touch, useAgent, useRemote } from './core';
-import { Badge, Btn, Chips, DayBar, Field, Figure, Grid, HeadBtn, Icon, Muted, Period, Photo, ProductInput, Row, Screen, Search, ShopPhoto, Table, Title, Total, Tx, Warn, ask, box, choose, pickDate, toast, useNav } from './kit';
+import { Badge, Bell, Btn, Chips, DayBar, Field, Figure, Grid, HeadBtn, Icon, Muted, Period, Photo, ProductInput, Row, Screen, Search, ShopPhoto, Table, Title, Total, Tx, Warn, ask, box, choose, pickDate, toast, useNav } from './kit';
 import { Empty } from './forms';
 import { call, ordered, wayTo } from './main';
 import { AppVersion, OLD, Sorter } from './more';
@@ -39,7 +39,7 @@ const Pick = ({ icon, label, on, onPress, onClear }) => <Row icon={icon} tone={o
   badge={on && onClear ? <Pressable onPress={onClear} hitSlop={12} accessibilityLabel="Filtrni olib tashlash"><Icon n="x" size={20} color={C.muted} /></Pressable> : null} />;
 const agentPhoto = (a, size = 42) => <Photo photo={a?.photo} size={size}><Icon n="user-circle" /></Photo>;
 export const chooseAgent = (rows, fn) => choose({ title: 'Agentni tanlang', items: (rows ?? []).map((a) => ({ key: a.id, label: a.name, left: agentPhoto(a, 38) })), fn, empty: "Agent yo'q" });
-export const chooseShop = (rows, fn) => choose({ title: "Do'konni tanlang", items: (rows ?? []).map((s) => ({ key: s.id, label: s.name, sub: raw([s.agent, s.address ?? s.region].filter(Boolean).join(' · ')), left: <ShopPhoto shop={s} size={38} /> })), fn, empty: "Do'kon yo'q" });
+export const chooseShop = (rows, fn) => choose({ title: "Do'konni tanlang", search: "Do'kon nomini qidirish", items: (rows ?? []).map((s) => ({ key: s.id, label: s.name, sub: raw([s.agent, s.address ?? s.region].filter(Boolean).join(' · ')), left: <ShopPhoto shop={s} size={38} /> })), fn, empty: "Do'kon yo'q" });
 const useAgents = () => useRemote('/sup/agents');
 const useShops = () => useRemote('/sup/shops');
 
@@ -48,7 +48,7 @@ const PB = { start: 'user-circle', late: 'truck-delivery', far: 'map-pin', visit
 export function Home() {
   useAgent(); const nav = useNav(); const r = useRemote('/sup/home'); const d = r.data; const x = (v) => (d ? v : '…'); const t = dayOf();
   return (
-    <Screen title="Bugun" back={false}>
+    <Screen title="Bugun" back={false} right={<Bell />}>
       <Net r={r} />
       <Grid>
         <Figure label="Bugungi savdo" value={x(som(d?.sale))} onPress={() => nav.go('report')} />
@@ -57,7 +57,6 @@ export function Home() {
         <Figure label="Do'konlar qarzi" value={x(som(d?.debt))} onPress={() => nav.tab('shops', { state: 'debt' })} />
       </Grid>
       <Row icon="checklist" label="Buyurtmalar" sub="Hamma agentlarning buyurtmalari" onPress={() => nav.go('orders')} />
-      {d?.problems.length ? <Title>E'tibor kerak</Title> : null}
       {d?.problems.map((p) => <Row key={p.key} icon={PB[p.key]} label={p.label} badge={<Badge text={String(p.n)} tone={p.n ? 'err' : 'ok'} />} onPress={() => nav.go(p.key === 'data' ? 'data' : 'problem', { pkey: p.key })} />)}
     </Screen>
   );
@@ -157,7 +156,7 @@ export function Timeline({ agentId }) {
               <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: C[`${INK[x.tone] ?? 'accent'}Soft`] }}><Icon n={x.icon} size={16} color={C[INK[x.tone] ?? 'accent']} /></View>
               <View style={{ width: 2, flex: 1, backgroundColor: i < d.rows.length - 1 ? C.line : 'transparent' }} />
             </View>
-            <View style={{ flex: 1, paddingVertical: 10 }}><Tx bold="600">{x.shop ? x.title : raw(x.title)}</Tx>{x.text ? <Tx size={13} color={x.tone === 'err' ? C.err : C.muted}>{raw(x.text)}</Tx> : null}</View>
+            <View style={{ flex: 1, paddingVertical: 10 }}><Tx bold="600">{x.shop && !x.title.startsWith(x.shop) ? x.title : raw(x.title)}</Tx>{x.text ? <Tx size={13} color={x.tone === 'err' ? C.err : C.muted}>{raw(x.text)}</Tx> : null}</View>
             <View style={{ justifyContent: 'center' }}><Icon n="chevron-right" size={18} color={C.placeholder} /></View>
           </Pressable>
         ))}
@@ -175,9 +174,19 @@ export function Event({ row, agentId, agent }) {
       <Row icon="user-circle" label={raw(agent)} sub={at(row.at)} onPress={() => nav.go('agent', { agentId })} />
       {row.text ? <Warn tone={row.tone ?? 'info'} icon={row.icon} text={raw(row.text)} /> : null}
       {row.info.length ? <Lines rows={row.info.map(([l, v]) => [l, said(v)])} /> : null}
-      {row.lines.length ? <Table title="Mahsulotlar" head={['Mahsulot', 'Soni']} rows={row.lines.map((l) => [raw(l.product), `${num(l.qty)} ${unitOf(l.unit)}`])} /> : null}
-      {row.shop_id ? <Row icon="building-store" label="Do'kon kartasi" onPress={() => nav.go('shop', { shopId: row.shop_id })} /> : null}
+      {row.goods ? <Row icon="box" label="Mahsulotlar" sub={`${row.goods.n} xil, ${num(row.goods.qty)} ta`} onPress={() => nav.go('eventGoods', { title: row.title, at: row.at, goods: row.goods })} /> : null}
+      {row.shop_id ? <Row icon="building-store" label={row.shop ? raw(row.shop) : "Do'kon kartasi"} sub={row.shop ? "Do'kon kartasi" : null} onPress={() => nav.go('shop', { shopId: row.shop_id })} /> : null}
       {can('sup.task') ? <Btn icon="plus" label="Shu bo'yicha vazifa berish" onPress={() => nav.go('taskNew', { agentId, shopId: row.shop_id })} /> : null}
+    </Screen>
+  );
+}
+// the goods of a load (Band / Yangi / Jami), a return or a write-off
+export function EventGoods({ title, at: when, goods }) {
+  return (
+    <Screen title="Mahsulotlar">
+      <Muted>{`${raw(title)} · ${at(when)}`}</Muted>
+      <Table head={goods.head} rows={goods.rows.map((r) => r.map((v, i) => (i ? num(v) : raw(v))))} />
+      <Muted>{`Jami ${goods.n} xil, ${num(goods.qty)} ta`}</Muted>
     </Screen>
   );
 }
@@ -242,7 +251,7 @@ export function Orders({ agentId: a0, from: f0, to: t0 }) {
   );
 }
 export function Order({ orderId }) {
-  useAgent(); const nav = useNav(); const r = useRemote(`/sup/orders/${orderId}`); const o = r.data;
+  useAgent(); const nav = useNav(); const r = useRemote(`/sup/orders/${orderId}`); const o = r.data; const [open, setOpen] = useState(false);
   if (!o) return <Screen title="Buyurtma"><Net r={r} /></Screen>;
   const [l, tone] = ST[o.state];
   return (
@@ -255,7 +264,10 @@ export function Order({ orderId }) {
       {o.state === 'cancelled' ? <Warn tone="err" icon="x" text={raw(o.skip_reason ? `Borilmadi: ${o.skip_reason}` : o.cancel_reason || 'Sababi yozilmagan')} /> : null}
       <Row icon="building-store" label={raw(o.shop)} sub="Do'kon" onPress={() => nav.go('shop', { shopId: o.customer_id })} />
       {o.agent_id ? <Row icon="user-circle" label={raw(o.agent)} sub="Agent" onPress={() => nav.go('agent', { agentId: o.agent_id })} /> : null}
-      <Goods title="Buyurtma qilingan mahsulotlar" lines={o.lines} />
+      <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }} style={({ pressed }) => [box, { minHeight: 54, paddingHorizontal: 12, paddingVertical: 9, gap: 12, flexDirection: 'row', alignItems: 'center' }, pressed && { opacity: 0.65 }]}>
+        <Icon n="box" /><View style={{ flex: 1, gap: 1 }}><Tx bold="600">Buyurtma qilingan mahsulotlar</Tx><Muted>{`${o.lines.length} xil`}</Muted></View><Icon n={open ? 'chevron-up' : 'chevron-down'} />
+      </Pressable>
+      {open ? <Goods title={null} lines={o.lines} /> : null}
       <Total icon="checklist" label="Jami buyurtma" qty={Math.round(o.lines.reduce((x, y) => x + y.qty, 0) * 1000) / 1000} sum={o.sum} />
       <Lines rows={[o.sold != null && ['Sotilgani', `${som(o.sold)} so'm`, C.ok], ['Yozilgan', `${at(o.created_at)}${o.created_by ? `, ${raw(o.created_by)}` : ''}`], o.confirmed_at && ['Tasdiqlangan', at(o.confirmed_at)], o.visit_at && o.state === 'done' && ['Yetkazilgan', at(o.visit_at)], o.cancelled_at && ['Bekor qilingan', at(o.cancelled_at)], o.note && ['Izoh', raw(o.note)]]} />
     </Screen>
@@ -269,10 +281,8 @@ export function AgentGoods({ agentId }) {
   return (
     <Screen title="Mahsulot harakati">
       {d ? <Muted>{raw(d.agent.name)}</Muted> : null}{period}<Net r={r} />
-      {d?.sums ? <Grid><Figure label="Olgani, 1-narxda" value={som(d.took)} /><Figure label="Qaytargani, 1-narxda" value={som(d.gave)} /></Grid> : null}
-      {d ? <Table title="Kompaniyadan" head={['Mahsulot', 'Oldi', 'Qaytardi', 'Qoldi']} empty="Bu davrda mahsulot yo'q" rows={d.rows.map((x) => [raw(x.product), num(x.took), num(x.gave), num(x.left)])} /> : null}
-      {d ? <Table title="Do'konlarga" head={['Mahsulot', 'Sotdi', "Do'kon qaytardi"]} empty="Bu davrda sotuv yo'q" rows={d.rows.filter((x) => x.sold || x.back).map((x) => [raw(x.product), num(x.sold), num(x.back)])} /> : null}
-      <Muted>"Qoldi" agentning mashinasida hozir turgani, davrga bog'liq emas.</Muted>
+      {d ? <Table head={['Mahsulot', 'Yuklama', 'Sotuv', 'Qaytarish', 'Omborga qaytarish']} empty="Bu davrda mahsulot yo'q" rows={d.rows.map((x) => [raw(x.product), num(x.load), num(x.sold), num(x.back), { t: num(x.gave), sub: x.gave_exp ? `${num(x.gave_new)} + ${num(x.gave_exp)}` : null }])} /> : null}
+      {d?.rows.some((x) => x.gave_exp) ? <Muted>{"Omborga qaytarish tagidagi kichik raqam: yangi + muddati o'tgan."}</Muted> : null}
     </Screen>
   );
 }
@@ -472,6 +482,7 @@ export function TaskView({ taskId }) {
 }
 export function TaskNew({ agentId: a0, shopId: s0 }) {
   const st = useAgent(); const nav = useNav(); const people = useAgents(); const shops = useShops(); const [uuid] = useState(newId); const [busy, setBusy] = useState(false);
+  const ready = useRemote('/sup/task-templates').data?.rows ?? [];
   const [v, set] = useState({ agentId: a0 ?? null, shopId: s0 ?? null, text: '', due: st.today }); const up = (p) => set((x) => ({ ...x, ...p })); const shop = shops.data?.rows.find((s) => s.id === v.shopId);
   const save = async () => {
     if (!v.agentId) { toast('Agentni tanlang'); return; } if (!v.text.trim()) { toast('Vazifani yozing'); return; }
@@ -483,6 +494,7 @@ export function TaskNew({ agentId: a0, shopId: s0 }) {
     <Screen title="Yangi vazifa" foot={<Btn icon="send" label="Yuborish" disabled={busy} onPress={save} />}>
       <Row icon="user-circle" tone={v.agentId ? 'ok' : undefined} label={v.agentId ? raw(people.data?.rows.find((a) => a.id === v.agentId)?.name ?? '…') : 'Agentni tanlang'} sub="Agent" onPress={() => chooseAgent(people.data?.rows, (x) => up({ agentId: x, ...(shop && shop.agent_id !== x ? { shopId: null } : {}) }))} />
       <Pick icon="building-store" on={!!v.shopId} label={v.shopId ? raw(shop?.name ?? '…') : "Do'kon (majburiy emas)"} onClear={() => up({ shopId: null })} onPress={() => chooseShop((shops.data?.rows ?? []).filter((s) => s.agent_id && (!v.agentId || s.agent_id === v.agentId)), (x) => up({ shopId: x, agentId: shops.data.rows.find((s) => s.id === x).agent_id }))} />
+      {ready.length ? <Row icon="checklist" label="Tayyor shablondan tanlash" sub="Tanlagach matnini o'zgartirsa bo'ladi" onPress={() => choose({ title: 'Vazifa shablonlari', items: ready.map((x) => ({ key: x.id, label: x.text })), fn: (k) => up({ text: ready.find((x) => x.id === k).text }) })} /> : null}
       <Field label="Nima qilish kerak" icon="message" placeholder="Vazifani yozing" multiline value={v.text} onChange={(x) => up({ text: x })} />
       <Tx bold="800">Muddati</Tx><DayBar value={v.due} min={st.today} title="Muddati" onChange={(x) => up({ due: x })} />
       <Muted>Agent telefoniga xabar boradi va vazifa uning asosiy oynasida turadi.</Muted>

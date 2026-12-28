@@ -5,6 +5,8 @@
 //   cost (1-narx) and profit (2-narx − 1-narx); the company's result is agentTrade (agentacc.js);
 // - shops' debts: per agent, the total and each shop (no debt "by vehicle");
 // - a shop's statement (akt-sverka); returns by shop and product; shop analytics.
+import { debtLimit, supCfg } from './suptasks.js';
+
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const r3 = (n) => Math.round((Number(n) + Number.EPSILON) * 1000) / 1000;
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
@@ -108,10 +110,10 @@ export function shopDebts(db, f = {}) {
       (SELECT MAX(day) FROM sales_visits v WHERE v.customer_id = c.id AND v.status = 'done') AS last_visit,
       (SELECT MAX(at) FROM party_entries p WHERE p.party_type = 'customer' AND p.party_id = c.id AND p.kind = 'payment') AS last_payment
     FROM customers c WHERE ${where.join(' AND ')} ORDER BY c.name`).all(...args);
-  const groups = new Map();
+  const groups = new Map(); const cfg = supCfg(db);
   for (const s of shops) {
     const g = groups.get(s.agent_id ?? 0) ?? { agent_id: s.agent_id, agent: s.agent_id ? name(db, s.agent_id) : "Agent biriktirilmagan", shops: [], total: 0, debtors: 0, over_limit: 0 };
-    const over = s.credit_limit != null && s.balance > s.credit_limit;
+    const lim = debtLimit(s.credit_limit, cfg); const over = lim != null && s.balance > lim;
     g.shops.push({ ...s, over_limit: over });
     g.total = r2(g.total + s.balance);
     if (s.balance > 0.005) g.debtors += 1;
@@ -165,7 +167,7 @@ export function returnsReport(db, f = {}) {
 
 // ---------------------------------------------------------------- shop analytics
 export function shopAnalytics(db, f = {}) {
-  const { from, to } = range(f);
+  const { from, to } = range(f); const cfg = supCfg(db);
   const where = ['c.active = 1']; const args = [];
   if (f.agentId) { where.push('c.agent_id = ?'); args.push(Number(f.agentId)); }
   const shops = db.prepare(`SELECT c.id, c.name, c.region, c.agent_id, c.credit_limit,
@@ -187,7 +189,7 @@ export function shopAnalytics(db, f = {}) {
     return { id: s.id, shop: s.name, region: s.region, agent: name(db, s.agent_id), visits: trips, skipped, sale, ret, net: r2(sale - ret),
       paid: r2(vs.reduce((a, v) => a + v.paid_cash + v.paid_card + v.paid_bank, 0)), avg: trips ? r2(sale / trips) : null,
       return_pct: soldQ ? Math.round((retQ / soldQ) * 1000) / 10 : null, order_pct: ordered ? Math.round((soldOrd / ordered) * 1000) / 10 : null,
-      balance: s.balance, over_limit: s.credit_limit != null && s.balance > s.credit_limit, last_visit: last };
+      balance: s.balance, over_limit: (debtLimit(s.credit_limit, cfg) ?? Infinity) < s.balance, last_visit: last };
   }).sort((a, b) => b.net - a.net);
   return { from, to, rows };
 }

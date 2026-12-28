@@ -2,6 +2,15 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent: Supervayzer, tuzatishlar, 2026-12-28
+- Bugun: qo'ng'iroqcha va xabarlar. Hozircha agent vazifani bajargani va javobi keladi. Buyurtmalar va muammolar bitta ustunda, "E'tibor kerak" sarlavhasi olib tashlandi.
+- Harakatlar tarixi: bitta do'konga tashrif bitta qatorda (boshlangani, yakunlangani, qancha turgani, sotuv, qaytarish, to'lov). Yuklamada qaysi omborchi va qachon yuborgani, mahsulotlari alohida oynada: Band, Yangi, Jami.
+- Vazifa: tashrif yoki do'kon ichidan berilsa, do'kon tanlangan bo'ladi. Do'kon tanlashda qidiruv bor. Matnni tayyor shablondan tanlasa bo'ladi.
+- Mahsulot harakati: Yuklama, Sotuv, Qaytarish, Omborga qaytarish (yangi va muddati o'tgan). Summa yo'q.
+- Hisobotlar: Eng yaxshi sotilayotgan mahsulotlar, Kutilgan tashriflar foizi, bekor qilish sabablari foizda. Buyurtma ichida mahsulotlar yig'ilgan turadi.
+- Qarz limiti: do'konning o'z limiti bo'lmasa, paneldagi umumiy limit amal qiladi. Ikkalasi ham bo'lmasa do'kon "Qarzi oshgan"ga tushmaydi. Limit sotuvni to'xtatmaydi.
+- Panel → Agent → Supervayzerlar: Vazifa shablonlari, Push xabarlar va umumiy qarz limiti. E'lonni barcha supervayzerlarga ham yuborsa bo'ladi.
+
 ## Yaya Agent: Supervayzer, 2026-12-28
 - Yaya Agent ilovasida yangi rol: Supervayzer, o'z logini va o'z menyusi bilan (Bugun, Agentlar, Do'konlar, Vazifalar, Boshqa). Sotmaydi, qaytarish va to'lov olmaydi, agentning foydasini ko'rmaydi.
 - Bugun: savdo, yetkazilgan buyurtmalar, ish boshlagan agentlar (bugun yuklama qabul qilgan), qarz va "E'tibor kerak" ro'yxati.

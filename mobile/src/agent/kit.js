@@ -328,11 +328,12 @@ export function Total({ label, qty, sum, icon = 'shopping-cart' }) {
 
 // rows: [[cell, …], …]; the first column is wide. A cell may be { t, sub, color }.
 export function Table({ title, head, rows, empty = "Hozircha yo'q", onRow }) {
+  const gap = head.length > 4 ? 4 : 8;
   const cell = (c, i, n, hd) => {
     const o = c && typeof c === 'object' ? c : { t: c };
     return (
-      <View key={i} style={{ flex: i === 0 ? (n > 3 ? 1.9 : 1.7) : 1 }}>
-        <Tx size={hd ? 12 : 14} grow={hd ? 0.3 : 0.6} bold={hd ? '600' : i === 0 ? '600' : '500'} color={hd ? C.muted : o.color ?? C.text} style={{ textAlign: i === 0 ? 'left' : 'right' }}>{o.t}</Tx>
+      <View key={i} style={{ flex: i === 0 ? (n > 4 ? 1.35 : n > 3 ? 1.9 : 1.7) : 1 }}>
+        <Tx size={hd ? (n > 4 ? 11 : 12) : 14} grow={hd ? (n > 4 ? 0.1 : 0.3) : 0.6} bold={hd ? '600' : i === 0 ? '600' : '500'} color={hd ? C.muted : o.color ?? C.text} style={{ textAlign: i === 0 ? 'left' : 'right' }}>{o.t}</Tx>
         {o.sub ? <Tx size={12} grow={0.6} color={C.muted} style={{ textAlign: i === 0 ? 'left' : 'right' }}>{o.sub}</Tx> : null}
       </View>
     );
@@ -340,10 +341,10 @@ export function Table({ title, head, rows, empty = "Hozircha yo'q", onRow }) {
   return (
     <View style={[box, { padding: 12, gap: 2 }]}>
       {title ? <Tx bold="800" size={16} style={{ marginBottom: 4 }}>{title}</Tx> : null}
-      {rows.length ? <View style={{ flexDirection: 'row', gap: 8, paddingBottom: 4 }}>{head.map((c, i) => cell(c, i, head.length, true))}</View> : <Muted>{empty}</Muted>}
+      {rows.length ? <View style={{ flexDirection: 'row', gap, paddingBottom: 4 }}>{head.map((c, i) => cell(c, i, head.length, true))}</View> : <Muted>{empty}</Muted>}
       {rows.map((r, k) => {
         const Wrap = onRow ? Pressable : View;
-        return <Wrap key={k} onPress={onRow ? () => onRow(k) : undefined} style={{ flexDirection: 'row', gap: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: C.line, alignItems: 'center' }}>{r.map((c, i) => cell(c, i, r.length))}</Wrap>;
+        return <Wrap key={k} onPress={onRow ? () => onRow(k) : undefined} style={{ flexDirection: 'row', gap, paddingVertical: 8, borderTopWidth: 1, borderTopColor: C.line, alignItems: 'center' }}>{r.map((c, i) => cell(c, i, r.length))}</Wrap>;
       })}
     </View>
   );
@@ -438,7 +439,7 @@ export const toast = (text) => host?.toast(text);
 // opts: [{ t, kind: 'main'|'red'|'ghost', fn }]
 export const ask = (o) => openSheet({ ...o, kind: 'ask' });
 export const alertBox = (title, text) => ask({ title, text, opts: [{ t: 'Tushunarli', kind: 'main' }] });
-// items: [{ key, label, sub, right, left, raw }]; fn(key)
+// items: [{ key, label, sub, right, left, raw }]; fn(key); search: its words (the field is always there)
 export const choose = (o) => openSheet({ ...o, kind: 'list' });
 // a reason: quick answers or the agent's own words
 export const askReason = (title, text, reasons, fn, field = 'Boshqa sabab') => openSheet({ kind: 'reason', title, text, reasons, fn, field });
@@ -459,7 +460,7 @@ function ListBody({ o, close }) {
   const items = o.items.filter((x) => found(`${x.label} ${x.sub ?? ''}`, q));
   return (
     <View style={{ gap: 8, flexShrink: 1 }}>
-      {o.items.length > 7 ? <Search value={q} onChange={setQ} /> : null}
+      {o.search || o.items.length > 7 ? <Search value={q} onChange={setQ} placeholder={o.search} /> : null}
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
         {items.map((x) => <Row key={x.key} left={x.left} icon={x.icon} label={x.raw === false ? x.label : raw(x.label)} sub={x.sub} right={x.right} rightColor={x.rightColor} onPress={() => { close(); o.fn(x.key); }} />)}
         {!items.length ? <Muted>{o.empty ?? 'Topilmadi'}</Muted> : null}
@@ -545,6 +546,17 @@ export function Screen({ title, rawTitle, back = true, right, children, pad = tr
 export const HeadBtn = ({ icon, onPress, label, fill }) => (
   <Pressable onPress={onPress} accessibilityLabel={label} style={(p) => [{ width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: fill ? C.accent : C.accentSoft }, down(p)]}><Icon n={icon} color={fill ? '#fff' : C.accent} /></Pressable>
 );
+// the bell of the push messages, on the first screen of the agent and of the supervisor
+export function Bell() {
+  const st = useAgent(); const nav = useNav();
+  return (
+    <Pressable onPress={() => nav.go('inbox')} accessibilityLabel="Xabarlar" style={(p) => [{ width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.accentSoft }, p.pressed && { opacity: 0.6 }]}>
+      <Icon n="bell" color={C.accent} />
+      {st.unread.length ? <View style={{ position: 'absolute', top: 3, right: 3, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: C.err, alignItems: 'center', justifyContent: 'center' }}>
+        <Tx size={11} bold="800" color="#fff" grow={0}>{st.unread.length > 99 ? '99+' : st.unread.length}</Tx></View> : null}
+    </Pressable>
+  );
+}
 export { Photo };
 // the shop's photo, also one not sent yet
 export function ShopPhoto({ shop, size = 46 }) {

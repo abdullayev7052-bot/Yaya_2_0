@@ -6,7 +6,7 @@ import { distanceM, fmtDistance, getOnce, openRoute, startLocation, useMyLocatio
 import { C, onThemeChange } from '../ui';
 import { draftKey, enqueue, markArrive, lateOf, nextOrderOf, openVisits, priceOf, r2, routeOf, saleMax, saveDraft, sumOf, useAgent } from './core';
 import { ShopsFilterBtn, shopPass, shopsFilter, shopsFilterOn } from './inv';
-import { Badge, Btn, DayBar, Figure, Grid, HeadBtn, Icon, Muted, Row, Screen, Search, ShopPhoto, Table, Tile, Title, Tx, Warn, ask, askReason, box, choose, toast, useNav } from './kit';
+import { Bell, Badge, Btn, DayBar, Figure, Grid, HeadBtn, Icon, Muted, Row, Screen, Search, ShopPhoto, Table, Tile, Title, Tx, Warn, ask, askReason, box, choose, toast, useNav } from './kit';
 import { Empty, count, draftOf, toLines } from './forms';
 import { dayName, dayOf, digits, dm, found, hm, num, raw, settings, som, unitOf } from './t';
 import { appInfo, applyUpdate, onUpdate, updateReady } from './updates';
@@ -32,15 +32,8 @@ export function Home() {
   if (!st.hasData) return <Screen title="Asosiy" back={false}><Empty icon="cloud-upload" text={st.net.online ? (st.net.error ?? "Ma'lumotlar yuklanmoqda…") : "Internet yo'q. Birinchi marta ochilganda internet kerak."} /></Screen>;
   const go = (k) => (TABS.includes(k) ? nav.tab(k) : nav.go(k));
   const me = appInfo(); const apk = me.on && st.app?.url && st.app.runtime !== me.runtime ? st.app : null;
-  const bell = (
-    <Pressable onPress={() => nav.go('inbox')} accessibilityLabel="Xabarlar" style={(p) => [{ width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.accentSoft }, p.pressed && { opacity: 0.6 }]}>
-      <Icon n="bell" color={C.accent} />
-      {st.unread.length ? <View style={{ position: 'absolute', top: 3, right: 3, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: C.err, alignItems: 'center', justifyContent: 'center' }}>
-        <Tx size={11} bold="800" color="#fff" grow={0}>{st.unread.length > 99 ? '99+' : st.unread.length}</Tx></View> : null}
-    </Pressable>
-  );
   return (
-    <Screen title="Asosiy" back={false} right={bell}>
+    <Screen title="Asosiy" back={false} right={<Bell />}>
       {apk ? <Warn tone="info" icon="download" text={`Ilovaning yangi versiyasi bor${apk.version ? ` (${apk.version})` : ''}. Yuklab olib o'rnating`} onPress={() => Linking.openURL(apk.url).catch(() => toast("Havolani ochib bo'lmadi"))} />
         : upd ? <Warn tone="ok" icon="refresh" text="Ilova yangilandi. Qo'llash uchun bosing" onPress={() => applyUpdate()} /> : null}
       {waiting ? <Warn icon="truck-delivery" text="Ombordan yangi yuklama keldi" onPress={() => nav.go('load')} /> : null}

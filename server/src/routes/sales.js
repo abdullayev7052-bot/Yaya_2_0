@@ -12,7 +12,7 @@ import {
   AGENT_RULES, SALES_SETTINGS, agentSettings, assignShops, deleteRegion, deleteShop, deleteShopType, importShops, listAgents, listRegions, listShopTypes, listShops, listVehicles, moveRegion,
   agentAddShop, agentEditShop, agentMay, checkDup, decideShop, isAgent, salesOverview, salesSettings, saveAgentSettings, saveRegion, saveSalesSettings, saveShop, saveShopType, saveVehicle, sellable, setVehicleAgent, shopBalance, shopRegions, shopsXlsx,
 } from '../erp/sales.js';
-import { SHOP_DATA, SUP_PROBLEMS, doneTask, listTasks, saveMark, saveSupCfg, supCfg } from '../erp/suptasks.js';
+import { SHOP_DATA, SUP_PROBLEMS, doneTask, listTasks, saveMark, saveSupCfg, saveTaskTemplates, supCfg, taskTemplates } from '../erp/suptasks.js';
 import { LOG_ACTIONS, LOG_ROLES, listShopLog, logPeople } from '../erp/shoplog.js';
 import supRoutes from './supervisor.js';
 import { newShops, supStats } from '../erp/supervisor.js';
@@ -251,10 +251,10 @@ export default async function salesRoutes(app, { db }) {
   app.get('/app-updates', need(...VIEW), async () => otaPanel(db));
   app.put('/app-updates/mode', need('sales.manage'), async (req, reply) => run(reply, () => { const r = setOtaMode(db, req.body?.mode); log(req, 'ota.mode', r); return r; }));
   // Push xabarlar: the bell of the app; "Hammasini o'qidim" clears it
-  app.post('/my/push/read', need('sales.agent'), async (req) => readPush(db, req.me.id, req.body?.ids));
-  app.post('/my/push/clear', need('sales.agent'), async (req) => clearPush(db, req.me.id));
-  app.post('/my/push/token', need('sales.agent'), async (req, reply) => run(reply, () => savePushToken(db, req.me.id, req.user?.did, req.body?.token)));
-  app.get('/my/push/sound', need('sales.agent'), async (req, reply) => sendSound(req, reply));
+  app.post('/my/push/read', need('sales.agent', 'sales.supervisor'), async (req) => readPush(db, req.me.id, req.body?.ids));
+  app.post('/my/push/clear', need('sales.agent', 'sales.supervisor'), async (req) => clearPush(db, req.me.id));
+  app.post('/my/push/token', need('sales.agent', 'sales.supervisor'), async (req, reply) => run(reply, () => savePushToken(db, req.me.id, req.user?.did, req.body?.token)));
+  app.get('/my/push/sound', need('sales.agent', 'sales.supervisor'), async (req, reply) => sendSound(req, reply));
   // the light question of the open app; push: the newest message, so a new one asks for the whole state
   app.get('/my/notices', need('sales.agent'), async (req) => ({ notices: agentNotices(db, req.me.id),
     push: db.prepare('SELECT MAX(id) m FROM agent_push WHERE agent_id = ?').get(req.me.id).m ?? 0 }));
@@ -724,6 +724,8 @@ export default async function salesRoutes(app, { db }) {
   app.get('/supervisor-tasks', need(...VIEW), async (req) => listTasks(db, { byId: req.query.byId, agentId: req.query.agentId, state: req.query.state }));
   app.get('/supervisor-settings', need(...VIEW), async () => ({ values: supCfg(db), problems: SUP_PROBLEMS, data: SHOP_DATA }));
   app.put('/supervisor-settings', need('sales.manage'), async (req, reply) => run(reply, () => { const values = saveSupCfg(db, req.body ?? {}); log(req, 'supervisor.settings', values); return { values }; }));
+  app.get('/supervisor-templates', need(...VIEW), async () => ({ rows: taskTemplates(db) }));
+  app.put('/supervisor-templates', need('sales.manage'), async (req, reply) => run(reply, () => { const rows = saveTaskTemplates(db, req.body?.rows); log(req, 'supervisor.templates', { count: rows.length }); return { rows }; }));
   app.get('/shop-log', need(...VIEW, 'audit.view'), async (req) => ({ ...listShopLog(db, req.query), people: logPeople(db), roles: LOG_ROLES, actions: LOG_ACTIONS }));
   app.get('/reports/new-shops', need(...VIEW, 'reports.view'), async (req, reply) => run(reply, () => newShops(db, req.query)));
   app.register(supRoutes, { prefix: '/sup', db, need, run, log });

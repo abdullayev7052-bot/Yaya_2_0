@@ -186,6 +186,13 @@ export function Report() {
   );
 }
 
+// a share of the whole: its name, count, percent and bar
+const Share = ({ label, n, v, color, icon }) => (
+  <View style={{ gap: 4 }}>
+    <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}><View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 4 }}><Tx bold="600" style={{ flexShrink: 1 }}>{label}</Tx>{icon ? <Icon n={icon} size={18} color={C.muted} /> : null}</View><Muted>{n}</Muted><Tx bold="800" style={{ minWidth: 58, textAlign: 'right' }} grow={0.5}>{v == null ? '—' : `${num(v)}%`}</Tx></View>
+    <View style={{ height: 6, borderRadius: 3, backgroundColor: C.accentSoft }}><View style={{ height: 6, borderRadius: 3, backgroundColor: color, width: `${v ?? 0}%` }} /></View>
+  </View>
+);
 // The supervisor's "Hisobotlar": the same dashboards for all the agents together or for one of them,
 // with what became of the orders; the profit is not there (the server does not send it either).
 export function SupReport({ agentId: a0 }) {
@@ -196,7 +203,7 @@ export function SupReport({ agentId: a0 }) {
   const r = useRemote(`/sup/dash?from=${p.from}&to=${p.to}&prevFrom=${p.prevFrom}&prevTo=${p.prevTo}${agentId ? `&agentId=${agentId}` : ''}${shopId ? `&shopId=${shopId}` : ''}${pid ? `&productId=${pid}` : ''}`);
   const d = r.data; const now = d?.total ?? {}; const prev = d?.prev ?? {}; const o = d?.orders ?? {}; const was = d?.orders_prev ?? {};
   const share = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null); const pct = (x) => (x == null ? '—' : `${num(x)}%`);
-  const names = Object.fromEntries([...(d?.shops ?? []).map((x) => [`s${x.id}`, x.name]), ...(d?.products ?? []).map((x) => [`p${x.id}`, x.name])]);
+  const names = Object.fromEntries([...(d?.shops ?? []).map((x) => [`s${x.id}`, x.name]), ...(d?.products ?? []).map((x) => [`p${x.id}`, x.name])]); const [why, setWhy] = useState(false);
   const best = (key, id) => (d?.cells ?? []).filter((c) => c[key] === id && c[m] > 0).sort((a, b) => b[m] - a[m])[0];
   const pick = (icon, on, label, onPress, clear) => <Row icon={icon} tone={on ? 'ok' : undefined} label={label} onPress={onPress} badge={on ? <Pressable onPress={clear} hitSlop={12} accessibilityLabel="Filtrni olib tashlash"><Icon n="x" size={20} color={C.muted} /></Pressable> : null} />;
   const T = { sale: ['savdo', 'Eng yaxshi sotayotgan'], qty: ['soni', "Ko'p sotgan"], returns: ['qaytarish', "Ko'p qaytargan"], orders: ['buyurtmalar', "Ko'p buyurtma yozgan"] }[m];
@@ -217,12 +224,15 @@ export function SupReport({ agentId: a0 }) {
       {d ? <>
         <View style={[box, { padding: 12, gap: 8 }]}>
           <Tx bold="800" size={16}>Buyurtmalar natijasi</Tx>
-          {[['Savdoga aylangan', 'sold', C.ok], ['Tasdiqlangan', 'confirmed', C.accent], ['Tasdiqlanmagan', 'unconfirmed', C.warn], ['Bekor qilingan', 'cancelled', C.err]].map(([l, key, color]) => { const v = share(o[key], o.total); return (
-            <View key={key} style={{ gap: 4 }}>
-              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'baseline' }}><Tx bold="600" style={{ flex: 1 }}>{l}</Tx><Muted>{`${num(o[key])} ta`}</Muted><Tx bold="800" style={{ minWidth: 58, textAlign: 'right' }} grow={0.5}>{pct(v)}</Tx></View>
-              <View style={{ height: 6, borderRadius: 3, backgroundColor: C.accentSoft }}><View style={{ height: 6, borderRadius: 3, backgroundColor: color, width: `${v ?? 0}%` }} /></View>
-            </View>); })}
+          {[['Savdoga aylangan', 'sold', C.ok], ['Tasdiqlangan', 'confirmed', C.accent], ['Tasdiqlanmagan', 'unconfirmed', C.warn], ['Bekor qilingan', 'cancelled', C.err]].map(([l, key, color]) => { const x = key === 'cancelled' && d.reasons?.length > 0; const bar = <Share label={l} n={`${num(o[key])} ta`} v={share(o[key], o.total)} color={color} icon={x ? (why ? 'chevron-up' : 'chevron-down') : null} />; return x ? (
+            <View key={key} style={{ gap: 8 }}>
+              <Pressable onPress={() => setWhy(!why)} accessibilityRole="button" accessibilityLabel="Bekor qilish sabablari" accessibilityState={{ expanded: why }} style={({ pressed }) => (pressed ? { opacity: 0.6 } : null)}>{bar}</Pressable>
+              {why ? <View style={{ gap: 6, padding: 10, borderRadius: 10, backgroundColor: C.errSoft }}><Tx size={13} bold="700">Sabablari</Tx>{d.reasons.map((w) => <View key={w.reason} style={{ flexDirection: 'row', gap: 8 }}><Tx bold="800" size={14} style={{ minWidth: 54 }}>{pct(share(w.n, o.cancelled))}</Tx><Tx size={14} style={{ flex: 1 }}>{raw(w.reason)}</Tx><Muted>{`${num(w.n)} ta`}</Muted></View>)}</View> : null}
+            </View>) : <View key={key}>{bar}</View>; })}
           <Muted>{`Jami ${num(o.total)} ta buyurtmadan. Tasdiqlanganlarning bir qismi keyin savdoga aylanadi yoki bekor bo'ladi, shuning uchun foizlar yig'indisi 100 emas.`}</Muted>
+          <View style={{ height: 1, backgroundColor: C.line }} />
+          <Share label="Kutilgan tashriflar" n={`${num(d.expected?.done)} / ${num(d.expected?.total)} ta`} v={share(d.expected?.done, d.expected?.total)} color={C.ok} />
+          <Muted>Tasdiqlanib, agentga yuklangan buyurtmalarning nechtasiga tashrif amalga oshgani.</Muted>
         </View>
         <View style={[box, { padding: 12, gap: 4 }]}>
           <Tx bold="800" size={16}>{`O'sish: ${T[0]}`}</Tx>
@@ -235,9 +245,9 @@ export function SupReport({ agentId: a0 }) {
           ))}
         </View>
         <Columns days={d.days} m={m} from={d.from} to={d.to} />
+        {!pid ? <Rank key={`p${m}${shopId}${agentId}`} m={m} rows={d.products} title={{ sale: 'Eng yaxshi sotilayotgan mahsulotlar', qty: "Ko'p sotilgan mahsulotlar", returns: "Ko'p qaytgan mahsulotlar", orders: "Ko'p buyurtma qilingan mahsulotlar" }[m]} empty="Bu davrda savdo yo'q" note={(x) => { const c = !shopId && best('product', x.id); return c ? `Birinchi: ${raw(names[`s${c.shop}`])}, ${show(m, c[m])}` : null; }} onPick={(x) => setPid(x.id)} /> : null}
         {!agentId && d.agents ? <Rank key={`a${m}`} m={m} rows={d.agents} title={`${T[1]} agentlar`} empty="Bu davrda savdo yo'q" note={() => null} onPick={(x) => setAgent(x.id)} /> : null}
         {!shopId ? <Rank key={`s${m}${pid}${agentId}`} m={m} rows={d.shops} title={{ sale: "Yaxshi olayotgan do'konlar", qty: "Ko'p mahsulot olgan do'konlar", returns: "Ko'p qaytargan do'konlar", orders: "Ko'p buyurtma bergan do'konlar" }[m]} empty="Bu davrda savdo yo'q" note={(x) => { const c = !pid && best('shop', x.id); return c ? `Birinchi: ${raw(names[`p${c.product}`])}, ${show(m, c[m])}` : null; }} onPick={(x) => setShop(x.id)} /> : null}
-        {!pid ? <Rank key={`p${m}${shopId}${agentId}`} m={m} rows={d.products} title={{ sale: 'Yaxshi ketayotgan mahsulotlar', qty: "Ko'p sotilgan mahsulotlar", returns: "Ko'p qaytgan mahsulotlar", orders: "Ko'p buyurtma qilingan mahsulotlar" }[m]} empty="Bu davrda savdo yo'q" note={(x) => { const c = !shopId && best('product', x.id); return c ? `Birinchi: ${raw(names[`s${c.shop}`])}, ${show(m, c[m])}` : null; }} onPick={(x) => setPid(x.id)} /> : null}
         {shopId ? <Row icon="building-store" label="Do'kon kartasini ochish" onPress={() => nav.go('shop', { shopId })} /> : null}
         {agentId ? <Row icon="user-circle" label="Agent kartasini ochish" onPress={() => nav.go('agent', { agentId })} /> : null}
       </> : r.busy ? <Muted>Yuklanmoqda…</Muted> : null}

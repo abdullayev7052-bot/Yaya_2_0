@@ -7,7 +7,7 @@ import Constants from 'expo-constants';
 import * as api from '../api';
 import { getOnce, mapPickerUrl } from '../geo';
 import { C } from '../ui';
-import { clearSent, draftKey, pushClear, pushRead, enqueue, flat, heldBy, lateOf, newId, openVisits, removeOp, retryOp, routeOf, sumOf, sync, useAgent, useRemote } from './core';
+import { clearSent, draftKey, goOf, pushClear, pushRead, enqueue, flat, heldBy, lateOf, newId, openVisits, removeOp, retryOp, routeOf, sumOf, sync, useAgent, useRemote } from './core';
 import { Badge, Btn, Chips, DayBar, Field, Figure, Grid, HeadBtn, Icon, Muted, Period, ProductInput, Row, Screen, Search, ShopPhoto, Table, Title, Total, Tx, Warn, alertBox, ask, askReason, box, choose, toast, useNav } from './kit';
 import { Empty, pickShop } from './forms';
 import { HAND, TILES, atOf, call, nameOf, ordered, wayTo, whenOf } from './main';
@@ -570,7 +570,7 @@ export function Inbox() {
   const st = useAgent(); const nav = useNav();
   const ids = st.unread.map((x) => x.id).join();
   useEffect(() => { if (ids) pushRead(ids.split(',').map(Number)); }, [ids]);
-  const open = (x) => { if (!x.go) return; if (TABS_GO.includes(x.go)) nav.tab(x.go); else nav.go(x.go); };
+  const open = (x) => { if (!x.go) return; if (TABS_GO.includes(x.go)) nav.tab(x.go); else nav.go(...goOf(x.go)); };
   return (
     <Screen title="Xabarlar" foot={st.push.length ? <Btn kind="ghost" icon="checks" label="Hammasini o'qidim" onPress={() => { pushClear(); toast("Xabarlar tozalandi"); nav.back(); }} /> : null}>
       {!st.push.length ? <Empty icon="bell" text="Yangi xabar yo'q" /> : st.push.map((x) => (

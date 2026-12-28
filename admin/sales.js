@@ -118,7 +118,7 @@ views.shops = async (v) => {
     { name: 'agentId', label: 'Agent', type: 'select', required: true, options: agentOpts, value: s.agent_id ?? '',
       hint: fixedAgent(s) ? `Do'kon balansi ${fmtMoney(s.balance)} — balans 0 bo'lmaguncha agentini almashtirib bo'lmaydi` : "Do'kon narxi — shu agentning 2-narxi (standart), agent o'zgartirguncha" },
     { name: 'nextVisit', label: 'Keyingi tashrif sanasi', type: 'date', value: s.next_visit },
-    { name: 'creditLimit', label: "Qarz limiti (so'm, bo'sh = cheklanmagan)", type: 'number', step: 'any', min: 0, value: s.credit_limit },
+    { name: 'creditLimit', label: "Qarz limiti (so'm, bo'sh = umumiy limit)", type: 'number', step: 'any', min: 0, value: s.credit_limit },
     { name: 'note', label: 'Izoh', value: s.note },
     ...(s.id && !s.approval ? [{ name: 'active', label: 'Faol', type: 'checkbox', value: s.active }] : []),
   ];
@@ -1139,12 +1139,39 @@ views['agent-perms'] = async (v) => {
 // Agent → Push xabarlar (2026-12-22): every kind with its reason, words, hour and on / off; the
 // sound of the notification; the leader's own messages; what went out. All of it reaches the
 // phones without a new build of the app.
+// the cards of the kinds of messages: the agents' (here) and the supervisors' (admin/sup.js)
+const PUSH_VAR = { raqam: 'hujjat raqami', summa: 'summa', turi: 'xarajat turi', dokon: "do'kon nomi", sabab: 'rad etish sababi', qurilma: 'qurilma nomi', N: "do'konlar soni", sana: 'sana', vazifa: 'vazifa matni', muddat: 'muddati', agent: 'agent ismi', javob: 'agentning javobi' };
+const pushText = (edit) => (name, val, rows = 2) => `<textarea data-f="${name}" rows="${rows}" style="width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text)" ${edit ? '' : 'disabled'}>${esc(val ?? '')}</textarea>`;
+function pushTypeCards(box, types, edit, ta) {
+  box.innerHTML = types.map((t) => `<div class="card" data-k="${t.key}" style="${t.on ? '' : 'opacity:.65'}">
+    <div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(t.name)}</h3>
+      <label style="display:flex;flex-direction:row;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" data-f="on" ${t.on ? 'checked' : ''} ${edit ? '' : 'disabled'} style="width:20px;height:20px"> Yoqilgan</label></div>
+    <p class="muted" style="margin:6px 0"><b>Qachon:</b> ${esc(t.when)}</p>
+    <div class="grid2"><label>Sarlavha<input data-f="title" value="${esc(t.title)}" maxlength="80" ${edit ? '' : 'disabled'}></label>
+      ${t.at ? `<label>Soat<input data-f="at" type="time" value="${esc(t.at)}" ${edit ? '' : 'disabled'}></label>` : t.minutes ? `<label>Necha daqiqadan keyin<input data-f="minutes" type="number" min="5" max="1440" value="${t.minutes}" ${edit ? '' : 'disabled'}></label>` : '<div></div>'}</div>
+    <label style="margin-top:8px">Matn${ta('text', t.text)}</label>
+    ${t.vars.length ? `<p class="muted" style="margin:4px 0">Matnga qo'yish mumkin: ${t.vars.map((x) => `<code>{${x}}</code>`).join(' ')} — o'rniga ${t.vars.map((x) => PUSH_VAR[x] ?? x).join(', ')} yoziladi.</p>` : ''}
+    ${edit ? `<div class="row" style="margin-top:8px"><button class="small" data-save disabled>Saqlash</button>${t.title !== t.def.title || t.text !== t.def.text || t.at !== t.def.at || t.minutes !== t.def.minutes ? '<button class="ghost small" data-reset>Standart matnga qaytarish</button>' : ''}</div>` : ''}</div>`).join('');
+  $$('[data-k]', box).forEach((c) => {
+    const key = c.dataset.k; const b = $('[data-save]', c);
+    const val = (f) => $(`[data-f="${f}"]`, c);
+    $('[data-f=on]', c).onchange = act(async (e) => { await salesApi('PUT', `/push/types/${key}`, { on: e.target.checked }); flash(e.target.checked ? 'Yoqildi' : "O'chirildi"); route(); });
+    if (!b) return;
+    c.oninput = (e) => { if (e.target.dataset.f !== 'on') b.disabled = false; };
+    b.onclick = act(async () => {
+      await salesApi('PUT', `/push/types/${key}`, { title: val('title').value, text: val('text').value, ...(val('at') ? { at: val('at').value } : {}), ...(val('minutes') ? { minutes: val('minutes').value } : {}) });
+      flash('Saqlandi'); route();
+    });
+    const rs = $('[data-reset]', c);
+    if (rs) rs.onclick = act(async () => { if (!confirm("Standart matn va soatga qaytarilsinmi?")) return; await salesApi('PUT', `/push/types/${key}`, { reset: true }); flash('Standartga qaytdi'); route(); });
+  });
+}
 views['agent-push'] = async (v) => {
   const q = hashParams(); const tab = q.get('tab') || 'types';
   const r = await salesApi('GET', '/push');
   const edit = can('sales.manage');
   const tabs = [['types', 'Xabar turlari'], ['send', "E'lon yuborish"], ['sound', 'Tovush'], ['log', 'Yuborilganlar']];
-  const ta = (name, val, rows = 2) => `<textarea data-f="${name}" rows="${rows}" style="width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text)" ${edit ? '' : 'disabled'}>${esc(val ?? '')}</textarea>`;
+  const ta = pushText(edit);
   v.innerHTML = `<div class="card"><h2>Push xabarlar</h2>
       <p class="muted">Agent ilovasiga keladigan xabarlar. Har biri telefonga bildirishnoma bo'lib keladi, agent ilovani ochganda avval qalqib chiqadi va Asosiy ekrandagi
         qo'ng'iroqchada saqlanadi ("Hammasini o'qidim" bosilsa tozalanadi). Matn, soat, yoqish / o'chirish, tovush va e'lonlar ilovani qayta o'rnatmasdan ishlaydi.</p>
@@ -1154,33 +1181,12 @@ views['agent-push'] = async (v) => {
   $$('[data-tab]', v).forEach((b) => { b.onclick = () => setHash('agent-push', { tab: b.dataset.tab }); });
   const box = $('#pb', v);
   if (tab === 'types') {
-    box.innerHTML = r.types.map((t) => `<div class="card" data-k="${t.key}" style="${t.on ? '' : 'opacity:.65'}">
-      <div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(t.name)}</h3>
-        <label style="display:flex;flex-direction:row;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" data-f="on" ${t.on ? 'checked' : ''} ${edit ? '' : 'disabled'} style="width:20px;height:20px"> Yoqilgan</label></div>
-      <p class="muted" style="margin:6px 0"><b>Qachon:</b> ${esc(t.when)}</p>
-      <div class="grid2"><label>Sarlavha<input data-f="title" value="${esc(t.title)}" maxlength="80" ${edit ? '' : 'disabled'}></label>
-        ${t.at ? `<label>Soat<input data-f="at" type="time" value="${esc(t.at)}" ${edit ? '' : 'disabled'}></label>` : t.minutes ? `<label>Necha daqiqadan keyin<input data-f="minutes" type="number" min="5" max="1440" value="${t.minutes}" ${edit ? '' : 'disabled'}></label>` : '<div></div>'}</div>
-      <label style="margin-top:8px">Matn${ta('text', t.text)}</label>
-      ${t.vars.length ? `<p class="muted" style="margin:4px 0">Matnga qo'yish mumkin: ${t.vars.map((x) => `<code>{${x}}</code>`).join(' ')} — o'rniga ${t.vars.map((x) => ({ raqam: 'hujjat raqami', summa: 'summa', turi: 'xarajat turi', dokon: "do'kon nomi", sabab: 'rad etish sababi', qurilma: 'qurilma nomi', N: "do'konlar soni", sana: 'sana' }[x])).join(', ')} yoziladi.</p>` : ''}
-      ${edit ? `<div class="row" style="margin-top:8px"><button class="small" data-save disabled>Saqlash</button>${t.title !== t.def.title || t.text !== t.def.text || t.at !== t.def.at || t.minutes !== t.def.minutes ? '<button class="ghost small" data-reset>Standart matnga qaytarish</button>' : ''}</div>` : ''}</div>`).join('');
-    $$('[data-k]', box).forEach((c) => {
-      const key = c.dataset.k; const b = $('[data-save]', c);
-      const val = (f) => $(`[data-f="${f}"]`, c);
-      $('[data-f=on]', c).onchange = act(async (e) => { await salesApi('PUT', `/push/types/${key}`, { on: e.target.checked }); flash(e.target.checked ? 'Yoqildi' : "O'chirildi"); route(); });
-      if (!b) return;
-      c.oninput = (e) => { if (e.target.dataset.f !== 'on') b.disabled = false; };
-      b.onclick = act(async () => {
-        await salesApi('PUT', `/push/types/${key}`, { title: val('title').value, text: val('text').value, ...(val('at') ? { at: val('at').value } : {}), ...(val('minutes') ? { minutes: val('minutes').value } : {}) });
-        flash('Saqlandi'); route();
-      });
-      const rs = $('[data-reset]', c);
-      if (rs) rs.onclick = act(async () => { if (!confirm("Standart matn va soatga qaytarilsinmi?")) return; await salesApi('PUT', `/push/types/${key}`, { reset: true }); flash('Standartga qaytdi'); route(); });
-    });
+    pushTypeCards(box, r.types.filter((t) => !t.to), edit, ta);
   }
   if (tab === 'send') {
     box.innerHTML = `${edit ? `<div class="card"><h2>Yangi e'lon</h2>
       <div class="grid2"><label>Sarlavha<input id="bT" maxlength="80" placeholder="Masalan: E'lon"></label>
-        <label>Kimga<select id="bTo"><option value="all">Barcha agentlarga</option><option value="some">Tanlangan agentlarga</option></select></label></div>
+        <label>Kimga<select id="bTo"><option value="all">Barcha agentlarga</option><option value="some">Tanlangan agentlarga</option><option value="sup">Barcha supervayzerlarga</option></select></label></div>
       <div id="bAg" class="checks" style="display:none;margin-top:8px">${r.agents.map((a) => `<label><input type="checkbox" value="${a.id}"> ${esc(a.name)}</label>`).join('') || '<span class="muted">Agent yo\'q</span>'}</div>
       <label style="margin-top:8px">Matn${ta('bx', '', 3).replace('data-f="bx"', 'id="bX"')}</label>
       <div class="grid2" style="margin-top:8px"><label>Qachon<select id="bW"><option value="now">Hozir</option><option value="at">Belgilangan vaqtda (bir marta)</option><option value="daily">Har kuni belgilangan soatda</option></select></label>
@@ -1188,7 +1194,7 @@ views['agent-push'] = async (v) => {
       <div class="row" style="margin-top:10px"><button id="bGo">Yuborish</button></div></div>` : ''}
       <div class="card"><h2>E'lonlar</h2><div class="table-wrap"><table><thead><tr><th>Sarlavha va matn</th><th>Kimga</th><th>Qachon</th><th class="num">Yuborildi</th><th></th></tr></thead><tbody>
       ${r.broadcasts.map((b) => `<tr class="${b.active ? '' : 'muted'}"><td><b>${esc(b.title)}</b><div>${esc(b.text)}</div><div class="muted">${esc((b.created_by ?? '').replace(/^user:/, ''))} · ${fmtDate(b.created_at)}</div></td>
-        <td>${b.agents ? esc(b.agents.map((id) => r.agents.find((a) => a.id === id)?.name ?? `#${id}`).join(', ')) : 'Barcha agentlar'}</td>
+        <td>${b.supervisors ? 'Barcha supervayzerlar' : b.agents ? esc(b.agents.map((id) => r.agents.find((a) => a.id === id)?.name ?? `#${id}`).join(', ')) : 'Barcha agentlar'}</td>
         <td>${b.repeat === 'daily' ? `Har kuni ${esc(b.at)}` : b.send_at ? fmtDate(b.send_at) : 'Darhol'}${b.active ? '' : ' (to\'xtatilgan)'}</td><td class="num">${b.sent}${b.sent_at ? `<div class="muted">${fmtDate(b.sent_at)}</div>` : ''}</td>
         <td>${edit && b.active && (b.repeat === 'daily' || !b.sent_at) ? `<button class="ghost small" data-stop="${b.id}">To'xtatish</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">E\'lon yo\'q</td></tr>'}</tbody></table></div></div>`;
     if (edit) {
@@ -1198,11 +1204,12 @@ views['agent-push'] = async (v) => {
         const w = $('#bW', box).value; const some = $('#bTo', box).value === 'some';
         const agents = some ? $$('#bAg input:checked', box).map((x) => Number(x.value)) : null;
         if (some && !agents.length) { flash('Agentlarni tanlang', 'err'); return; }
-        const body = { title: $('#bT', box).value, text: $('#bX', box).value, agents, repeat: w === 'daily' ? 'daily' : 'once', at: $('#bH', box).value,
+        const sup = $('#bTo', box).value === 'sup';
+        const body = { title: $('#bT', box).value, text: $('#bX', box).value, agents, to: sup ? 'supervisor' : undefined, repeat: w === 'daily' ? 'daily' : 'once', at: $('#bH', box).value,
           sendAt: w === 'at' && $('#bAt', box).value ? new Date($('#bAt', box).value).toISOString() : null };
         if (w === 'at' && !body.sendAt) { flash('Vaqtni tanlang', 'err'); return; }
         const b = await salesApi('POST', '/push/broadcasts', body);
-        flash(w === 'now' ? `Yuborildi: ${b.sent} ta agentga` : 'Saqlandi — belgilangan vaqtda yuboriladi'); route();
+        flash(w === 'now' ? `Yuborildi: ${b.sent} ta ${sup ? 'supervayzerga' : 'agentga'}` : 'Saqlandi — belgilangan vaqtda yuboriladi'); route();
       });
       $$('[data-stop]', box).forEach((b) => { b.onclick = act(async () => { await salesApi('POST', `/push/broadcasts/${b.dataset.stop}/stop`); flash("To'xtatildi"); route(); }); });
     }
@@ -1210,7 +1217,7 @@ views['agent-push'] = async (v) => {
   if (tab === 'sound') {
     // one general sound and an own one for any kind; a kind with none plays the general one
     const own = Object.fromEntries((r.sounds ?? []).map((s) => [s.type, s]));
-    const kinds = [['', 'Umumiy tovush', "O'z tovushi yuklanmagan barcha xabarlar uchun"], ...r.types.map((t) => [t.key, t.name, t.when]), ['news', "E'lonlar", "Panel orqali yuborilgan e'lonlar"]];
+    const kinds = [['', 'Umumiy tovush', "O'z tovushi yuklanmagan barcha xabarlar uchun"], ...r.types.map((t) => [t.key, t.to ? `Supervayzer: ${t.name}` : t.name, t.when]), ['news', "E'lonlar", "Panel orqali yuborilgan e'lonlar"]];
     const row = ([k, name, when]) => {
       const s = own[k];
       return `<tr data-t="${k}"><td><b>${esc(name)}</b><div class="muted">${esc(when)}</div></td>

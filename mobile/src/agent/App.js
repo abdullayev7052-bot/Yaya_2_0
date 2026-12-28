@@ -7,7 +7,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as api from '../api';
 import Login from '../screens/Login';
 import { C, isDark, s, setTheme } from '../ui';
-import { pushRead, start, startSup, useAgent } from './core';
+import { goOf, pushRead, start, startSup, useAgent } from './core';
 import { Order, Pay, Return, Sale, VisitOrder, VisitPay, VisitReturn, VisitSale } from './forms';
 import { Hidden, Host, Icon, Nav, Tx, ask, toast } from './kit';
 import { Car, Home, Kassa, Load, Me, Route, Shop, Shops, Trade, Visit, ordered } from './main';
@@ -27,9 +27,9 @@ const SCREENS = { home: Home, route: Route, shops: Shops, trade: Trade, kassa: K
   shopNew: ShopNew, shopInfo: ShopInfo, map: MapPick, settings: Settings, prodOrder: ProductOrder, info: Info, sync: Sync, inbox: Inbox,
   orders: Orders, ordersFilter: OrdersFilter, orderView: OrderView, writeoff: Writeoff, woView: WoView, shopsFilter: ShopsFilter, tasks: MyTasks };
 // the supervisor's own screens (sup.js)
-const SUP = { home: Sup.Home, problem: Sup.Problem, agents: Sup.Agents, agent: Sup.Agent, route: Sup.RouteDay, timeline: Sup.Timeline, event: Sup.Event, actions: Sup.Actions, action: Sup.Action, orders: Sup.Orders, order: Sup.Order,
+const SUP = { home: Sup.Home, problem: Sup.Problem, agents: Sup.Agents, agent: Sup.Agent, route: Sup.RouteDay, timeline: Sup.Timeline, event: Sup.Event, eventGoods: Sup.EventGoods, actions: Sup.Actions, action: Sup.Action, orders: Sup.Orders, order: Sup.Order,
   goods: Sup.AgentGoods, pays: Sup.Pays, agentStatement: Sup.AgentStatement, shopStatement: Sup.ShopStatement, entry: Sup.Entry, shops: Sup.Shops, shopList: Sup.Shops, shop: Sup.Shop, prices: Sup.Prices, shopEdit: Sup.ShopEdit, shopNew: Sup.ShopNew, orderNew: Sup.OrderNew,
-  tasks: Sup.Tasks, taskList: Sup.Tasks, task: Sup.TaskView, taskNew: Sup.TaskNew, more: Sup.Boshqa, data: Sup.Data, log: Sup.Log, report: SupReport, settings: Sup.Settings, map: MapPick };
+  tasks: Sup.Tasks, taskList: Sup.Tasks, task: Sup.TaskView, taskNew: Sup.TaskNew, more: Sup.Boshqa, data: Sup.Data, log: Sup.Log, report: SupReport, settings: Sup.Settings, map: MapPick, inbox: Inbox };
 const isTab = (n) => TABS.some((x) => x[0] === n);
 
 class Guard extends Component {
@@ -48,6 +48,24 @@ class Guard extends Component {
   }
 }
 
+function usePopup(st, free, name, goTo) {
+  const popped = useRef(new Set());
+  const fresh = st.unread.filter((x) => !popped.current.has(x.id));
+  useEffect(() => {
+    if (!fresh.length || !free) return;
+    const list = fresh.slice(0, 5); list.forEach((x) => popped.current.add(x.id));
+    const one = list.length === 1 ? list[0] : null;
+    ask({
+      title: one ? one.title : `Yangi xabarlar (${fresh.length})`,
+      text: one ? one.text : list.map((x) => `• ${x.title}: ${x.text}`).join('\n\n'),
+      opts: [
+        ...(one?.go ? [{ t: 'Ochish', kind: 'main', fn: () => { pushRead([one.id]); goTo(...goOf(one.go)); } }] : []),
+        ...(!one ? [{ t: "Barcha xabarlar", kind: 'main', fn: () => goTo('inbox') }] : []),
+        { t: 'Tushunarli', kind: one?.go ? 'ghost' : !one ? 'ghost' : 'main', fn: () => pushRead(list.map((x) => x.id)) },
+      ],
+    });
+  }, [fresh.map((x) => x.id).join(), name]);
+}
 function Main() {
   const st = useAgent();
   const [stack, setStack] = useState(() => [{ n: ordered(TABS, settings().nav)[0][0], p: {}, k: 0 }]);
@@ -62,23 +80,7 @@ function Main() {
   useEffect(() => { start(); let off = null; startNotify((n) => setStack((x) => [x[0], make(n)])).then((f) => { off = f; }); return () => off?.(); }, []);
   const top = stack[stack.length - 1];
   // a new message pops up first: on entry, and later on a main section (never over a form being filled)
-  const popped = useRef(new Set());
-  const fresh = st.unread.filter((x) => !popped.current.has(x.id));
-  useEffect(() => {
-    if (!fresh.length || !isTab(top.n)) return;
-    const list = fresh.slice(0, 5); list.forEach((x) => popped.current.add(x.id));
-    const one = list.length === 1 ? list[0] : null;
-    const goTo = (g) => (g ? setStack((x) => [x[0], make(g)]) : null);
-    ask({
-      title: one ? one.title : `Yangi xabarlar (${fresh.length})`,
-      text: one ? one.text : list.map((x) => `• ${x.title}: ${x.text}`).join('\n\n'),
-      opts: [
-        ...(one?.go ? [{ t: 'Ochish', kind: 'main', fn: () => { pushRead([one.id]); goTo(one.go); } }] : []),
-        ...(!one ? [{ t: "Barcha xabarlar", kind: 'main', fn: () => goTo('inbox') }] : []),
-        { t: 'Tushunarli', kind: one?.go ? 'ghost' : !one ? 'ghost' : 'main', fn: () => pushRead(list.map((x) => x.id)) },
-      ],
-    });
-  }, [fresh.map((x) => x.id).join(), top.n]);
+  usePopup(st, isTab(top.n), top.n, (g) => setStack((x) => [x[0], make(g)]));
   const first = ordered(TABS, settings().nav)[0][0];
   const nav = useMemo(() => ({ go, back, tab, replace, name: top.n, canBack: stack.length > 1 || top.n !== first }), [go, back, tab, replace, top.n, stack.length, first]);
   // the screens under the top one stay as they are: what was typed there is not lost
@@ -109,16 +111,17 @@ function Main() {
     </Nav.Provider>
   );
 }
-// The same frame for the supervisor: no snapshot, no queue, no notifications of the agents.
+// The same frame for the supervisor: no snapshot, no queue; the bell has the messages of their own.
 function SupMain() {
-  useAgent();
+  const st = useAgent();
   const bar = Sup.barOf();
   const [stack, setStack] = useState(() => [{ n: bar[0][0], p: {}, k: 0 }]);
   const keys = useRef(1);
   const make = (n, p) => ({ n, p: p ?? {}, k: keys.current++ });
   const first = bar[0][0]; const top = stack[stack.length - 1];
   useEffect(() => startUpdates(), []);
-  useEffect(() => startSup(), []);
+  useEffect(() => { startSup(); let off = null; startNotify((g) => setStack((x) => [x[0], make(...goOf(g))])).then((f) => { off = f; }); return () => off?.(); }, []);
+  usePopup(st, Sup.TABS.some((x) => x[0] === top.n), top.n, (n, p) => setStack((x) => [x[0], make(n, p)]));
   const nav = {
     name: top.n, canBack: stack.length > 1 || top.n !== first,
     go: (n, p) => (n === 'sync' ? toast("Internet yo'q. Internet kelganda o'zi yangilanadi.") : setStack((x) => [...x, make(n, p)])),

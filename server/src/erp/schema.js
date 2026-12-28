@@ -1277,6 +1277,7 @@ export function setupErp(db, addColumn) {
     ['lapsed_at', 'TEXT'], ['was_confirmed', 'TEXT']]) addColumn('sales_orders', c, d);
   for (const [c, d] of [['next_order_id', 'INTEGER'], ['cancelled_at', 'TEXT'], ['cancelled_by', 'TEXT'], ['cancel_reason', 'TEXT']]) addColumn('sales_visits', c, d);
   addColumn('agent_settings', 'perms', 'TEXT');
+  addColumn('push_broadcasts', 'audience', 'TEXT');
   addColumn('users', 'is_staff', 'INTEGER NOT NULL DEFAULT 1');
   setupCounterparties(db);
   migratePriceTypes(db);

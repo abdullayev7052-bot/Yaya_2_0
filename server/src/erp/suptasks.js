@@ -1,7 +1,7 @@
 // Tasks a supervisor gives to the agents (2026-12-28), and the agents' marks at a shop.
 import { getSetting, setSetting } from '../settings.js';
 import { StockError } from './stock.js';
-import { addPush } from './push.js';
+import { addPush, isSupervisor } from './push.js';
 import { isAgent } from './sales.js';
 import { madeAt } from './agentops.js';
 
@@ -14,7 +14,7 @@ const dmy = (d) => d.split('-').reverse().join('.');
 export const SUP_PROBLEMS = { start: 'Ish boshlamagan agentlar', late: 'Buyurtma yetkazilmagan', far: 'Uzoqdan "Keldim" bosilgan', visit: "Uzoq vaqt borilmagan do'konlar", debt: "Qarzi oshgan do'konlar",
   data: "Ma'lumoti to'liq bo'lmagan do'konlar", task: "Muddati o'tgan vazifalar" };
 export const SHOP_DATA = { phone: 'telefon', address: 'manzil', place: 'joylashuv', photo: 'rasm' };
-const NUMS = { visit_days: [5, 1, 365, 'Necha kun borilmasa'], debt_max: [2000000, 0, 1e12, 'Qarz summasi'], far_m: [200, 20, 5000, 'Masofa'] };
+const NUMS = { visit_days: [5, 1, 365, 'Necha kun borilmasa'], debt_max: [null, 0, 1e12, 'Umumiy qarz limiti'], far_m: [200, 20, 5000, 'Masofa'] };
 export function supCfg(db) {
   let s = {}; try { s = JSON.parse(getSetting(db, 'sup_cfg') || '{}') ?? {}; } catch { s = {}; }
   const on = (o, saved) => Object.fromEntries(Object.keys(o).map((k) => [k, saved?.[k] ?? true]));
@@ -24,6 +24,8 @@ export function saveSupCfg(db, b) {
   const s = supCfg(db);
   if (b?.far_on !== undefined) s.far_on = !!b.far_on;
   for (const [k, [, min, max, label]] of Object.entries(NUMS)) if (b?.[k] !== undefined) {
+    // no general debt limit: only the shops with a limit of their own are watched
+    if (k === 'debt_max' && (b[k] === '' || b[k] === null)) { s[k] = null; continue; }
     const n = Number(b[k]);
     if (b[k] === '' || !Number.isFinite(n) || n < min || n > max || (k !== 'debt_max' && !Number.isInteger(n))) fail(`${label}: ${min} dan ${max} gacha son yozing`);
     s[k] = n;
@@ -31,6 +33,25 @@ export function saveSupCfg(db, b) {
   for (const [g, all] of [['problems', SUP_PROBLEMS], ['data', SHOP_DATA]]) for (const k of Object.keys(all)) if (b?.[g]?.[k] !== undefined) s[g][k] = !!b[g][k];
   setSetting(db, 'sup_cfg', JSON.stringify(s));
   return supCfg(db);
+}
+
+// how much a shop may owe: its own limit first, else the general one of the panel; null: no limit
+export const debtLimit = (own, cfg) => own ?? cfg.debt_max ?? null;
+
+// ---------------------------------------------------------------- ready texts of tasks (the panel writes them, the supervisor picks one)
+export function taskTemplates(db) { try { const l = JSON.parse(getSetting(db, 'sup_templates') || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } }
+export function saveTaskTemplates(db, list) {
+  if (!Array.isArray(list)) fail("Shablonlar ro'yxati noto'g'ri");
+  const old = taskTemplates(db); let next = Math.max(0, ...old.map((x) => x.id)) + 1; const out = [];
+  for (const x of list) {
+    const text = String(x?.text ?? '').trim().slice(0, 500);
+    if (!text || out.some((o) => o.text.toLowerCase() === text.toLowerCase())) continue;
+    const id = old.some((o) => o.id === Number(x.id)) && !out.some((o) => o.id === Number(x.id)) ? Number(x.id) : next++;
+    out.push({ id, text });
+  }
+  if (out.length > 100) fail("Shablonlar 100 tadan oshmasin");
+  setSetting(db, 'sup_templates', JSON.stringify(out));
+  return out;
 }
 
 // ---------------------------------------------------------------- tasks
@@ -74,7 +95,10 @@ export function doneTask(db, id, agentId, b) {
   if (!t || t.agent_id !== agentId) fail('Vazifa topilmadi');
   if (t.status === 'cancelled') fail('Bu vazifa bekor qilingan');
   if (t.status === 'open') db.prepare("UPDATE sup_tasks SET status = 'done', done_at = ?, done_note = ? WHERE id = ?").run(new Date(madeAt(b?.at)).toISOString(), String(b?.note ?? '').trim().slice(0, 300) || null, t.id);
-  return taskOf(db, t.id);
+  const x = taskOf(db, t.id);
+  // the answer goes to the supervisor who gave the task
+  if (t.status === 'open' && t.created_by_id && isSupervisor(db, t.created_by_id)) addPush(db, t.created_by_id, { type: 'task_done', ref: `taskdone-${t.id}`, go: `task:${t.id}`, vars: { agent: x.agent, vazifa: x.text, javob: x.note ?? 'Bajarildi', dokon: x.shop ?? '' } });
+  return x;
 }
 export function cancelTask(db, id, me) {
   const t = db.prepare('SELECT * FROM sup_tasks WHERE id = ?').get(Number(id));
