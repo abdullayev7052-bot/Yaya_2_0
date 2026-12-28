@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import bcrypt from 'bcryptjs';
 import { setup, call, login, boss, putPrice } from './helpers.js';
+import { scan } from '../src/erp/push.js';
 import { roleIdByCode, ensureDeviceSlots, openDb } from '../src/db/index.js';
 
 const S = '/api/erp/sales'; const U = `${S}/sup`;
@@ -240,4 +241,53 @@ test('the supervisor is an employee: Xodim among the counterparties (also after 
   assert.equal((await call(app, 'GET', `${S}/my/sync`, TV)).status, 403);
   await ok(call(app, 'POST', `${S}/counterparties/${c.key}/roles`, b, { role: 'person' }));
   assert.deepEqual((await card(a2)).roles.sort(), ['person', 'staff']);
+});
+
+test('Inventar by the supervisor: asked in any shop and with a new shop, only the leader changes it; the agent sees it, cancel is for whoever asked; push with the answer', async () => {
+  const { app, db, b, ok, bad, a1, sv, TA, TS, TV, A, C, get, post } = await world();
+  scan(db); // push begins
+  const fr = await ok(call(app, 'POST', `${S}/inv/types`, b, { name: 'Xolodilnik', price: 4500000 }));
+  assert.deepEqual((await get('/shops')).inv_types, [{ id: fr.id, name: 'Xolodilnik' }]);
+  const ask = (shop, x) => post(`/shops/${shop}/inv`, x);
+  await bad(ask(A, { kind: 'take' }), /inventar yo'q/);
+  await bad(ask(A, { kind: 'put' }), /turini tanlang/);
+  await bad(ask(99999, { kind: 'put', typeId: fr.id }), /topilmadi/);
+  const r = await ok(ask(A, { uuid: 'q1', kind: 'put', typeId: fr.id }));
+  assert.deepEqual([r.type, r.rows.length, r.rows[0].status, r.rows[0].mine], [null, 1, 'waiting', true]);
+  assert.ok(!JSON.stringify(r).includes('4500000'));
+  assert.equal((await ok(ask(A, { uuid: 'q1', kind: 'put', typeId: fr.id }))).rows.length, 1);
+  // the agent of the shop sees it waiting, may not cancel it or ask again; another agent does not see it
+  const seen = (await ok(call(app, 'GET', `${S}/my/sync`, TA))).inv.rows;
+  assert.deepEqual(seen.map((x) => [x.customer_id, x.agent, x.mine]), [[A, 'Bekzod', false]]);
+  assert.equal((await ok(call(app, 'GET', `${S}/my/sync`, TV))).inv.rows.length, 0);
+  await bad(call(app, 'POST', `${S}/my/inv/${r.rows[0].id}/cancel`, TA, {}), /topilmadi/);
+  await bad(call(app, 'POST', `${S}/my/inv`, TA, { shopId: A, kind: 'put', typeId: fr.id }), /tasdiq kutmoqda/);
+  // the leader
+  const w = (await ok(call(app, 'GET', `${S}/inv`, b))).waiting;
+  assert.deepEqual([w.length, w[0].agent, w[0].supervisor], [1, 'Bekzod', true]);
+  await bad(call(app, 'POST', `${S}/inv/requests/${w[0].id}/approve`, TS, {}), /ruxsat/, 403);
+  await ok(call(app, 'POST', `${S}/inv/requests/${w[0].id}/approve`, b, {}));
+  assert.equal((await get(`/shops/${A}`)).inv, 'Xolodilnik');
+  const t = await ok(ask(A, { kind: 'take' }));
+  await ok(call(app, 'POST', `${S}/inv/requests/${t.rows[0].id}/reject`, b, { reason: 'Kerak' }));
+  assert.equal((await get(`/shops/${A}/inv`)).type, 'Xolodilnik');
+  scan(db); scan(db);
+  const push = db.prepare("SELECT agent_id, type, text FROM agent_push WHERE type LIKE 'inv_%' ORDER BY id").all();
+  assert.deepEqual(push, [{ agent_id: sv, type: 'inv_ok', text: "Baraka: Xolodilnik qo'yish" }, { agent_id: sv, type: 'inv_no', text: 'Baraka: Xolodilnik yechib olish. Sababi: Kerak' }]);
+  // one's own request is cancelled; an agent's is not
+  const own = await ok(ask(C, { kind: 'put', typeId: fr.id }));
+  assert.equal((await ok(post(`/inv/${own.rows[0].id}/cancel`, {}))).rows[0].status, 'cancelled');
+  const ag = await ok(call(app, 'POST', `${S}/my/inv`, TV, { shopId: C, kind: 'put', typeId: fr.id }));
+  await bad(post(`/inv/${ag.id}/cancel`, {}), /topilmadi/);
+  // with a new shop: opened at once, the inventory waits; a re-send makes nothing more; a wrong type opens nothing
+  const n = { name: 'Yangi', agentId: a1, uuid: 'n1', invTypeId: fr.id };
+  const shop = await ok(post('/shops', n)); assert.equal((await ok(post('/shops', n))).id, shop.id);
+  const inv = await get(`/shops/${shop.id}/inv`);
+  assert.deepEqual([shop.inv, inv.rows.map((x) => [x.kind, x.status])], [null, [['put', 'waiting']]]);
+  await bad(post('/shops', { name: 'Yana', agentId: a1, invTypeId: 999 }), /turini tanlang/);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM customers WHERE name = 'Yana'").get().n, 0);
+  // without the right to change shops: only seen
+  db.prepare('UPDATE users SET permissions = ? WHERE id = ?').run(JSON.stringify(['sales.supervisor']), sv);
+  await bad(ask(A, { kind: 'take' }), /ruxsat/);
+  assert.equal((await get(`/shops/${A}/inv`)).type, 'Xolodilnik');
 });

@@ -36,7 +36,7 @@ import {
 import { loadToSale } from '../erp/loadtosale.js';
 import { decideNoncash, listNoncash } from '../erp/shopdocs.js';
 import { apkOffer, noteApp, otaPanel, setOtaMode } from '../updates.js';
-import { agentPushList, clearPush, dropPushSound, fcmState, listBroadcasts, pushChannel, pushChannels, pushConfig, pushLog, pushSound, pushSoundFile, pushSounds, readPush, saveBroadcast, savePushConfig, savePushSound, savePushToken, stopBroadcast } from '../erp/push.js';
+import { agentPushList, clearPush, dropPushSound, fcmState, listBroadcasts, pushChannel, pushChannels, pushConfig, pushLog, pushSound, pushSoundFile, pushSounds, readPush, saveBroadcast, savePushConfig, savePushSound, savePushToken, stopBroadcast, isSupervisor } from '../erp/push.js';
 import { PRICE_TARGETS, agentPriceList, agentStdList, deletePriceType, hideRange, listPriceTypes, priceTargetOptions, priceTypeDetail, saveAgentPrices, saveAgentStd, saveShopPrices, shopPriceList, savePriceType } from '../erp/prices.js';
 import { balanceSet, createBalanceSet, listBalanceSets } from '../erp/balances.js';
 import { deleteCashType, listCashTypes, saveCashType } from '../erp/cash.js';
@@ -397,7 +397,7 @@ export default async function salesRoutes(app, { db }) {
   }));
   app.get('/wo-reasons', need(...VIEW), async () => woReasons(db));
   // Inventar (konstruktor 55 / 56)
-  app.get('/inv', need(...VIEW), async () => ({ types: listInvTypes(db, { all: true }), waiting: listInvRequests(db, { status: 'waiting' }), shops: invShops(db), history: listInvRequests(db, { limit: 100 }) }));
+  app.get('/inv', need(...VIEW), async () => ({ types: listInvTypes(db, { all: true }), waiting: listInvRequests(db, { status: 'waiting' }).map((r) => ({ ...r, supervisor: isSupervisor(db, r.agent_id) })), shops: invShops(db), history: listInvRequests(db, { limit: 100 }) }));
   app.post('/inv/types', need('sales.manage'), async (req, reply) => run(reply, () => { const id = saveInvType(db, null, req.body ?? {}); log(req, 'inv.type', { id, ...req.body }); return { id }; }));
   app.put('/inv/types/:id', need('sales.manage'), async (req, reply) => run(reply, () => { saveInvType(db, Number(req.params.id), req.body ?? {}); log(req, 'inv.type', { id: Number(req.params.id), ...req.body }); return { ok: true }; }));
   app.delete('/inv/types/:id', need('sales.manage'), async (req, reply) => run(reply, () => { const r = deleteInvType(db, Number(req.params.id)); log(req, 'inv.type_delete', { id: Number(req.params.id), ...r }); return r; }));

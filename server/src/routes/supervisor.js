@@ -2,6 +2,7 @@
 // "sales.supervisor"; what changes something or shows sums and prices also its own right.
 import { StockError } from '../erp/stock.js';
 import { shopStatement } from '../erp/salesReports.js';
+import { agentInvRequest, cancelInvRequest, supInv } from '../erp/shopinv.js';
 import { listShopLog } from '../erp/shoplog.js';
 import { sellable } from '../erp/sales.js';
 import { addTask, cancelTask, listTasks, taskOf, taskTemplates } from '../erp/suptasks.js';
@@ -34,6 +35,7 @@ export default async function supRoutes(app, { db, need, run, log }) {
   get('/shops/:id', (req) => supShop(db, id(req)));
   get('/shops/:id/statement', (req) => { const s = shopStatement(db, id(req), req.query); if (!s) throw new StockError("Do'kon topilmadi"); return s; });
   get('/shops/:id/prices', (req) => { may(req, 'sup.prices', "Do'kon narxlarini ko'rishga ruxsatingiz yo'q"); return supPrices(db, id(req)); });
+  get('/shops/:id/inv', (req) => supInv(db, req.me.id, id(req)));
   get('/data', () => supData(db));
   get('/dash', (req) => supDash(db, req.query));
   get('/log', (req) => listShopLog(db, { ...req.query, userId: req.me.id, role: 'supervisor' }));
@@ -58,6 +60,14 @@ export default async function supRoutes(app, { db, need, run, log }) {
     log(req, 'shop.update', { id: id(req), ...req.body, ...(req.body?.photo === undefined ? {} : { photo: !!req.body.photo }), supervisor: true });
     return supShop(db, id(req));
   });
+  // Inventar: a request to the leader, as the agents' (sales.js /my/inv)
+  save('post', '/shops/:id/inv', (req) => {
+    may(req, 'sup.shop_edit', "Do'kon ma'lumotini o'zgartirishga ruxsatingiz yo'q");
+    const r = agentInvRequest(db, req.me.id, { ...req.body, shopId: id(req) }, { any: true });
+    log(req, 'inv.request', { id: r.id, shop: r.shop, kind: r.kind, type: r.type, supervisor: true });
+    return supInv(db, req.me.id, id(req));
+  });
+  save('post', '/inv/:id/cancel', (req) => supInv(db, req.me.id, cancelInvRequest(db, req.me.id, id(req)).customer_id));
   save('post', '/tasks', (req) => {
     may(req, 'sup.task', "Vazifa berishga ruxsatingiz yo'q");
     const t = addTask(db, req.body, req.me);

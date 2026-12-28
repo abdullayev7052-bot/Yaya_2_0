@@ -3,7 +3,8 @@
 // ask to put one (choosing the type) or to take it away, the leader approves or rejects; only
 // then the shop changes. The admin sets or removes it directly. The type's price is for
 // information only: never in the app, the sums or the reports. Every request and direct change
-// is kept (inv_requests), shown in that shop's own history.
+// is kept (inv_requests), shown in that shop's own history. A supervisor asks the same way, for
+// any shop (inv_requests.agent_id is whoever asked).
 import { StockError } from './stock.js';
 
 const fail = (m) => { throw new StockError(m); };
@@ -47,18 +48,30 @@ export function listInvRequests(db, { status, agentId, shopId, limit = 200 } = {
   if (shopId) { w.push('r.customer_id = ?'); a.push(Number(shopId)); }
   return db.prepare(`${REQ} ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY r.id DESC LIMIT ?`).all(...a, limit);
 }
+// what an agent's app shows: their own requests and those of a supervisor in their shops
+export const agentInvRows = (db, agentId, limit = 100) => db.prepare(`${REQ} WHERE r.agent_id = @id OR (c.agent_id = @id AND r.agent_id IS NOT NULL) ORDER BY r.id DESC LIMIT @limit`).all({ id: agentId, limit })
+  .map(({ decided_by, created_by, ...r }) => ({ ...r, mine: r.agent_id === agentId }));
+// the supervisor's look at one shop: what stands there, what can be put, its requests
+export function supInv(db, userId, shopId) {
+  const s = shopRow(db, Number(shopId));
+  if (!s?.active) fail("Do'kon topilmadi");
+  return { type_id: s.inv_type_id ?? null, type: s.inv_type_id ? db.prepare('SELECT name FROM inv_types WHERE id = ?').get(s.inv_type_id)?.name ?? null : null,
+    types: listInvTypes(db).map((t) => ({ id: t.id, name: t.name })),
+    rows: listInvRequests(db, { shopId: s.id, limit: 20 }).map(({ decided_by, created_by, ...r }) => ({ ...r, mine: r.agent_id === userId })) };
+}
 const reqOf = (db, id) => db.prepare(`${REQ} WHERE r.id = ?`).get(id);
 const shopRow = (db, id) => db.prepare('SELECT id, name, agent_id, active, inv_type_id FROM customers WHERE id = ?').get(id);
 const waitingOf = (db, shopId) => db.prepare("SELECT id FROM inv_requests WHERE customer_id = ? AND status = 'waiting'").get(shopId);
 
-// the agent asks: kind 'put' (typeId) when the shop has none, 'take' when it has one
-export function agentInvRequest(db, agentId, b) {
+// the agent asks: kind 'put' (typeId) when the shop has none, 'take' when it has one; any: a supervisor, for any shop
+export function agentInvRequest(db, agentId, b, { any = false } = {}) {
   const shopId = Number(b.shopId);
   const kind = b.kind === 'take' ? 'take' : b.kind === 'put' ? 'put' : fail("So'rov turi noto'g'ri");
   return db.transaction(() => {
     if (b.uuid) { const had = db.prepare('SELECT id FROM inv_requests WHERE uuid = ?').get(String(b.uuid)); if (had) return reqOf(db, had.id); }
     const s = shopRow(db, shopId);
-    if (!s || s.agent_id !== agentId || !s.active) fail("Bu do'kon sizga biriktirilmagan");
+    if (any && !s?.active) fail("Do'kon topilmadi");
+    if (!any && (!s || s.agent_id !== agentId || !s.active)) fail("Bu do'kon sizga biriktirilmagan");
     if (waitingOf(db, shopId)) fail("Bu do'kon uchun so'rov allaqachon tasdiq kutmoqda");
     let typeId = null;
     if (kind === 'put') {

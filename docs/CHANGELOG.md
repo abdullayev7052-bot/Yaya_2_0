@@ -2,6 +2,11 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Supervayzer: do'kon inventari, 2026-12-28
+- Yaya Agent → Supervayzer: do'kon → Ma'lumotlar ichida "Inventar" bo'limi (nima turibdi, "Qo'yish" / "Yechib olish", so'rovlar tarixi); yangi do'kon ochishda ham inventar tanlanadi. 6.9 / 6.10 ruxsatlari bilan ishlaydi.
+- Har ikkisi rahbar tasdig'i bilan: panel → Agent → Inventar'da "Kim so'radi" ustunida supervayzer ko'rinadi. Tasdiqlanmaguncha do'konda hech narsa o'zgarmaydi.
+- Do'kon agenti ham kutayotgan so'rovni ko'radi. Supervayzerga javob xabari keladi (Push xabarlar: "Inventar tasdiqlandi" / "Inventar rad etildi").
+
 ## Sotuvda izoh, 2026-12-28
 - Sotuv → "Yakunlash" oynasida to'lov tugmalari tagida "Izoh (ixtiyoriy)" maydoni bor (Desktop, monoblok, ilova).
 - Izoh ko'rinadi: Savdolar ro'yxati va chek oynasi; panelda Mijoz sahifasi, Kontragent → Savdo tarixi, Kassa; Dashboard'dagi sotuv qatorlari. Mijozga beriladigan chekka chiqmaydi.

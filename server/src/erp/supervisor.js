@@ -12,7 +12,7 @@ import { listWriteoffs } from './agentwo.js';
 import { agentOverall } from './counterparties.js';
 import { agentStatement, listHandovers, listReturns } from './evening.js';
 import { listLoads, localDay } from './loads.js';
-import { listInvRequests } from './shopinv.js';
+import { agentInvRequest, listInvRequests, listInvTypes } from './shopinv.js';
 import { listShopLog, whoOf } from './shoplog.js';
 import { listNoncash } from './shopdocs.js';
 import { listStops } from './shopstop.js';
@@ -106,7 +106,7 @@ export function supShops(db, f = {}) {
     return { id: s.id, name: s.name, owner: s.owner, phone: s.phone, address: s.address, region: s.region, lat: s.lat, lng: s.lng, photo: s.photo, agent_id: s.agent_id, agent: s.agent_name, type: s.type_name,
       balance: s.balance, limit: debtLimit(s.credit_limit, cfg), stopped: !!s.stopped_at, stop_reason: s.stop_reason ?? null, inv: s.inv_type ?? null, last_visit: last.get(s.id) ?? null, idle: since ? daysBetween(since, today) : null, missing: missingOf(s, cfg) };
   });
-  return { rows, regions: shopRegions(db) };
+  return { rows, regions: shopRegions(db), inv_types: listInvTypes(db).map((t) => ({ id: t.id, name: t.name })) };
 }
 export function supShop(db, id) { return supShops(db).rows.find((s) => s.id === Number(id)) ?? fail("Do'kon topilmadi"); }
 
@@ -311,6 +311,8 @@ export function supSaveShop(db, me, id, b) {
   return db.transaction(() => {
     const sid = saveShop(db, id, f, null, { id: me.id, role: 'supervisor' });
     if (uuid) db.prepare('UPDATE customers SET app_uuid = ? WHERE id = ?').run(uuid, sid);
+    // Inventar chosen for a new shop: a request, the leader decides
+    if (!id && b?.invTypeId) agentInvRequest(db, me.id, { shopId: sid, kind: 'put', typeId: b.invTypeId }, { any: true });
     return sid;
   })();
 }

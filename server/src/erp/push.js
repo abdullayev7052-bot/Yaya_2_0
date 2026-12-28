@@ -38,6 +38,8 @@ export const PUSH_TYPES = [
   { key: 'load_wait', name: 'Yuklama qabul qilinmadi', when: "Ombor yuklama jo'natganidan keyin belgilangan vaqt ichida agent qabul qilmasa", title: 'Yuklama kutmoqda', text: 'Iltimos Yuklamani qabul qiling', vars: ['raqam'], minutes: 60, go: 'load' },
   { key: 'task_new', name: 'Yangi vazifa', when: 'Supervayzer agentga vazifa berganda', title: 'Yangi vazifa', text: '{vazifa} (muddati {muddat})', vars: ['vazifa', 'muddat', 'dokon'], go: 'tasks' },
   { key: 'task_done', to: 'supervisor', name: 'Vazifa bajarildi', when: 'Agent supervayzer bergan vazifani bajarildi deb belgilaganda (vazifani bergan supervayzerga boradi)', title: 'Vazifa bajarildi', text: '{agent}: {vazifa}. Javobi: {javob}', vars: ['agent', 'vazifa', 'javob', 'dokon'], go: 'tasks' },
+  { key: 'inv_ok', to: 'supervisor', name: 'Inventar tasdiqlandi', when: "Rahbar supervayzer so'ragan inventarni tasdiqlaganda (so'ragan supervayzerga boradi)", title: 'Inventar tasdiqlandi', text: '{dokon}: {inventar} {amal}', vars: ['dokon', 'inventar', 'amal'], go: 'shops' },
+  { key: 'inv_no', to: 'supervisor', name: 'Inventar rad etildi', when: "Rahbar supervayzer so'ragan inventarni rad etganda", title: 'Inventar rad etildi', text: '{dokon}: {inventar} {amal}. Sababi: {sabab}', vars: ['dokon', 'inventar', 'amal', 'sabab'], go: 'shops' },
   // the answers the app showed before (2026-12-18), kept
   { key: 'return_no', name: 'Qaytarish rad etildi', when: 'Ombor qaytarishni rad etganda', title: 'Qaytarish rad etildi', text: 'Ombor qaytarishni rad etdi: {sabab}', vars: ['raqam', 'sabab'], go: 'back' },
   { key: 'cash_no', name: 'Pul qabul qilinmadi', when: 'Topshirilgan naqd pul rad etilganda', title: 'Pul qabul qilinmadi', text: '{summa} so\'m qabul qilinmadi: {sabab}', vars: ['summa', 'sabab'], go: 'cash' },
@@ -168,6 +170,9 @@ export function scan(db, now = Date.now()) {
     (r) => addPush(db, r.agent_id, { type: r.status === 'accepted' ? 'noncash_ok' : 'noncash_no', ref: `nc-${r.id}-${r.status}`, vars: { summa: som(r.sum), dokon: r.shop, sabab: r.reject_reason ?? '' } }));
   each(`SELECT id, agent_id, name, approval, approval_note FROM customers WHERE agent_id IS NOT NULL AND approval_at IS NOT NULL AND ${after('approval_at')} AND (approval IS NULL OR approval = 'rejected')`,
     (r) => addPush(db, r.agent_id, { type: r.approval ? 'shop_no' : 'shop_ok', ref: `shop-${r.id}-${r.approval ?? 'ok'}`, vars: { dokon: r.name, sabab: r.approval_note ?? '' } }));
+  each(`SELECT r.id, r.agent_id, r.kind, r.status, r.reject_reason, c.name shop, t.name type FROM inv_requests r JOIN customers c ON c.id = r.customer_id LEFT JOIN inv_types t ON t.id = r.type_id
+    WHERE r.agent_id IS NOT NULL AND r.status IN ('approved', 'rejected') AND ${after('r.decided_at')}`, (r) => { if (isSupervisor(db, r.agent_id)) addPush(db, r.agent_id, { type: r.status === 'approved' ? 'inv_ok' : 'inv_no', ref: `inv-${r.id}-${r.status}`,
+    vars: { dokon: r.shop, inventar: r.type ?? '', amal: r.kind === 'put' ? "qo'yish" : 'yechib olish', sabab: r.reject_reason ?? '' } }); });
   // a day whose orders are all confirmed now (the last one after the start of push)
   each(`SELECT agent_id, delivery_date day, COUNT(DISTINCT customer_id) n FROM sales_orders WHERE status <> 'cancelled' AND agent_id IS NOT NULL AND delivery_date >= '${today}'
     GROUP BY agent_id, delivery_date HAVING SUM(confirmed_at IS NULL) = 0 AND julianday(MAX(confirmed_at)) >= julianday(@from)`,

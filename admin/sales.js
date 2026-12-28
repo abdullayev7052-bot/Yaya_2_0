@@ -1576,13 +1576,13 @@ views['agent-inv'] = async (v) => {
   const kind = (x) => (x.kind === 'put' ? "qo'yish" : 'yechib olish');
   v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Inventar</h2>
       ${manage ? '<div class="row"><button id="invSet">Do\'konga inventar qo\'yish / olish</button><button class="ghost" id="invAdd">+ Yangi tur</button></div>' : ''}</div>
-      <p class="muted">Do'konlarga qo'yiladigan kompaniya mulki (Xolodilnik, Vitrina…). Agent ilovada do'kon → Ma'lumotlar → Inventar orqali qo'yish yoki yechib olishni so'raydi, rahbar shu yerda tasdiqlaydi.
+      <p class="muted">Do'konlarga qo'yiladigan kompaniya mulki (Xolodilnik, Vitrina…). Agent ilovada do'kon → Ma'lumotlar → Inventar orqali qo'yish yoki yechib olishni so'raydi, Supervayzer esa istalgan do'kon uchun (yangi do'kon ochayotganda ham); rahbar shu yerda tasdiqlaydi.
         Narxi faqat ma'lumot uchun: ilovada ko'rinmaydi, summalarga va hisobotlarga kirmaydi.</p></div>
     <div class="card table-wrap"><h3>Inventar turlari</h3><table><thead><tr><th>Turi</th><th class="num">Narxi</th><th class="num">Do'konlarda</th><th></th></tr></thead><tbody>
       ${r.types.map((t) => `<tr ${t.active ? '' : 'class="muted"'}><td><b>${esc(t.name)}</b>${t.active ? '' : ' (o\'chirilgan)'}</td><td class="num">${t.price == null ? '—' : fmtMoney(t.price)}</td><td class="num">${t.shops}</td>
         <td class="row">${manage ? `<button class="ghost small" data-tedit="${t.id}">Tahrirlash</button>${t.active ? `<button class="ghost small" data-tdel="${t.id}" title="O'chirish">🗑</button>` : ''}` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Tur yo\'q. "+ Yangi tur" bilan qo\'shing.</td></tr>'}</tbody></table></div>
-    <div class="card table-wrap"><h3>Tasdiq kutayotganlar ${r.waiting.length ? `<span class="badge pending">${r.waiting.length}</span>` : ''}</h3><table><thead><tr><th>Vaqt</th><th>Do'kon</th><th>So'rov</th><th>Agent</th><th></th></tr></thead><tbody>
-      ${r.waiting.map((x) => `<tr><td>${fmtDate(x.created_at)}</td><td><b>${esc(x.shop)}</b></td><td>${esc(x.type ?? '')} ${kind(x)}${x.note ? `<div class="muted">${esc(x.note)}</div>` : ''}</td><td>${esc(x.agent ?? '')}</td>
+    <div class="card table-wrap"><h3>Tasdiq kutayotganlar ${r.waiting.length ? `<span class="badge pending">${r.waiting.length}</span>` : ''}</h3><table><thead><tr><th>Vaqt</th><th>Do'kon</th><th>So'rov</th><th>Kim so'radi</th><th></th></tr></thead><tbody>
+      ${r.waiting.map((x) => `<tr><td>${fmtDate(x.created_at)}</td><td><b>${esc(x.shop)}</b></td><td>${esc(x.type ?? '')} ${kind(x)}${x.note ? `<div class="muted">${esc(x.note)}</div>` : ''}</td><td>${esc(x.agent ?? '')}${x.supervisor ? '<div class="muted">supervayzer</div>' : ''}</td>
         <td class="row">${manage ? `<button class="small" data-iok="${x.id}">Tasdiqlash</button><button class="ghost small danger" data-ino="${x.id}">Rad etish</button>` : '<span class="muted">rahbar tasdiqlaydi</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">So\'rov yo\'q</td></tr>'}</tbody></table></div>
     <div class="card table-wrap"><h3>Inventarli do'konlar <span class="muted">(${r.shops.length})</span></h3><table><thead><tr><th>Do'kon</th><th>Agent</th><th>Inventar</th><th>Qo'yilgan</th></tr></thead><tbody>
       ${r.shops.map((s) => `<tr><td><b>${esc(s.name)}</b></td><td>${esc(s.agent ?? '—')}</td><td>${esc(s.type)}</td><td>${s.inv_at ? fmtDate(s.inv_at) : '—'}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Hali yo\'q</td></tr>'}</tbody></table></div>
@@ -1599,12 +1599,12 @@ views['agent-inv'] = async (v) => {
   }); });
   $$('[data-iok]', v).forEach((b) => { b.onclick = act(async () => { await salesApi('POST', `/inv/requests/${b.dataset.iok}/approve`, {}); flash('Tasdiqlandi'); route(); }); });
   $$('[data-ino]', v).forEach((b) => { b.onclick = act(async () => {
-    const reason = prompt("Rad etish sababi (agent ko'radi):"); if (!reason?.trim()) return;
+    const reason = prompt("Rad etish sababi (so'ragan xodim ko'radi):"); if (!reason?.trim()) return;
     await salesApi('POST', `/inv/requests/${b.dataset.ino}/reject`, { reason }); flash("Rad etildi — do'kon avvalgi holatida"); route();
   }); });
   if ($('#invSet', v)) $('#invSet', v).onclick = act(async () => {
     const { shops } = await salesApi('GET', '/shops');
-    openForm({ title: "Do'konga inventar qo'yish / olish", intro: "Tasdiq kerak emas. Agentning shu do'kon uchun kutayotgan so'rovi bo'lsa, rad etilgan bo'ladi.",
+    openForm({ title: "Do'konga inventar qo'yish / olish", intro: "Tasdiq kerak emas. Shu do'kon uchun kutayotgan so'rov bo'lsa, rad etilgan bo'ladi.",
       fields: [{ name: 'shop', label: "Do'kon", type: 'select', required: true, options: [['', '— tanlang —'], ...shops.map((s) => [s.id, `${s.name}${s.inv_type ? ` (hozir: ${s.inv_type})` : ''}`])] },
         { name: 'type', label: 'Inventar', type: 'select', options: [['', "Yo'q (olib qo'yish)"], ...r.types.filter((t) => t.active).map((t) => [t.id, t.name])] }],
       onSubmit: async (d) => { await salesApi('PUT', `/inv/shops/${d.shop}`, { typeId: d.type || null }); flash('Saqlandi'); } });

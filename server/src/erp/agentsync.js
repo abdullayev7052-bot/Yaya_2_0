@@ -3,7 +3,7 @@
 // phone shows as notifications. The app has no Google push: it asks for /my/notices by itself,
 // in the background too.
 import { listWriteoffs, woReasons } from './agentwo.js';
-import { listInvRequests, listInvTypes } from './shopinv.js';
+import { agentInvRows, listInvRequests, listInvTypes } from './shopinv.js';
 import { STOP_REASONS, listStops } from './shopstop.js';
 import { actionHistory } from './shopops.js';
 import { agentBoard, agentRoute } from './orders.js';
@@ -41,7 +41,7 @@ export function agentSync(db, me, actor) {
     tasks: [...listTasks(db, { agentId: id, state: 'open' }), ...listTasks(db, { agentId: id, state: 'done', limit: 60 }).filter((t) => t.done_at >= new Date(Date.now() - 14 * 864e5).toISOString())],
     pending_shops: pendingShops(db, id),
     stops: { reasons: STOP_REASONS, rows: listStops(db, { agentId: id, limit: 60 }).map(({ decided_by, ...r }) => r) },
-    inv: { types: listInvTypes(db).map((t) => ({ id: t.id, name: t.name })), rows: listInvRequests(db, { agentId: id, limit: 100 }).map(({ decided_by, created_by, ...r }) => r) },
+    inv: { types: listInvTypes(db).map((t) => ({ id: t.id, name: t.name })), rows: agentInvRows(db, id) },
     wo: { reasons: woReasons(db), crate_price: Number(salesSettings(db).crate_price) || 0, rows: listWriteoffs(db, { agentId: id, limit: 60 }) },
   };
 }

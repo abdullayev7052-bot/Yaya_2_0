@@ -11,6 +11,7 @@ import { C } from '../ui';
 import { newId, sumOf, touch, useAgent, useRemote } from './core';
 import { Badge, Bell, Btn, Chips, DayBar, Field, Figure, Grid, HeadBtn, Icon, Muted, Period, Photo, ProductInput, Row, Screen, Search, ShopPhoto, Table, Title, Total, Tx, Warn, ask, box, choose, pickDate, toast, useNav } from './kit';
 import { Empty } from './forms';
+import { InvView } from './inv';
 import { call, ordered, wayTo } from './main';
 import { AppVersion, OLD, Sorter } from './more';
 import { pickPhoto } from './photo';
@@ -357,6 +358,7 @@ export function Shop({ shopId }) {
       {s.stopped ? <Warn tone="err" icon="ban" text={`Bu do'kon bilan ish to'xtatilgan${s.stop_reason ? `: ${raw(s.stop_reason)}` : ''}`} /> : null}
       {s.agent_id ? <Row icon="user-circle" label={raw(s.agent)} sub="Agent" onPress={() => nav.go('agent', { agentId: s.agent_id })} /> : null}
       <Row icon="info-circle" label="Ma'lumotlar" sub={s.missing.length ? `Yo'q: ${s.missing.map((k) => MISS[k]).join(', ')}` : raw([s.owner, tel(s.phone), s.address].filter(Boolean).join(' · '))} tone={s.missing.length ? 'warn' : undefined} onPress={() => nav.go('shopEdit', { shop: s })} />
+      {s.inv ? <Row icon="box" label={raw(s.inv)} sub="Inventar: do'konda turibdi" onPress={() => nav.go('shopEdit', { shop: s })} /> : null}
       <Row icon="history" label="Savdo tarixi" sub="Sotuv, qaytarish, to'lov, buyurtma" onPress={() => nav.go('actions', { shopId, title: 'Savdo tarixi' })} />
       <Row icon="file-invoice" label="Akt sverka" onPress={() => nav.go('shopStatement', { shopId })} />
       {can('sup.prices') ? <Row icon="tags" label="Do'kon narxlari" onPress={() => nav.go('prices', { shopId })} /> : null}
@@ -376,10 +378,10 @@ export function Prices({ shopId }) {
   );
 }
 // a shop's data: changed here, or a new shop (the agent is a must)
-function ShopForm({ title, shop, agentId: a0, label, onSave }) {
+function ShopForm({ title, shop, agentId: a0, label, onSave, children }) {
   const nav = useNav(); const people = useAgents(); const shops = useShops(); const [busy, setBusy] = useState(false); const [uuid] = useState(newId);
   const may = shop ? can('sup.shop_edit') : can('sup.shop_add');
-  const [v, set] = useState({ name: shop?.name ?? '', phone: tel(shop?.phone ?? ''), owner: shop?.owner ?? '', region: shop?.region ?? null, address: shop?.address ?? '', lat: shop?.lat ?? null, lng: shop?.lng ?? null, photo: undefined, agentId: shop?.agent_id ?? a0 ?? null });
+  const [v, set] = useState({ name: shop?.name ?? '', phone: tel(shop?.phone ?? ''), owner: shop?.owner ?? '', region: shop?.region ?? null, address: shop?.address ?? '', lat: shop?.lat ?? null, lng: shop?.lng ?? null, photo: undefined, agentId: shop?.agent_id ?? a0 ?? null, inv: null });
   const up = (p) => set((x) => ({ ...x, ...p })); const agent = people.data?.rows.find((a) => a.id === v.agentId)?.name ?? shop?.agent;
   const photo = async () => { try { const p = await pickPhoto(); if (p) up({ photo: p }); } catch (e) { toast(e.message || "Rasmni ochib bo'lmadi"); } };
   const here = async () => { setBusy(true); const p = await getOnce(); setBusy(false); if (p) { up({ lat: p.lat, lng: p.lng }); toast('Joylashuv belgilandi: hozir turgan joyingiz'); } else toast("Joylashuvni olib bo'lmadi. Telefonda GPS yoqilganini tekshiring"); };
@@ -394,7 +396,7 @@ function ShopForm({ title, shop, agentId: a0, label, onSave }) {
     if (v.photo !== undefined) body.photo = v.photo;
     if (shop && !Object.keys(body).length) { nav.back(); return; }
     setBusy(true);
-    try { await onSave({ ...body, ...(shop ? {} : { agentId: v.agentId, uuid }), ...(dupOk ? { dupOk: true } : {}) }); } catch (e) {
+    try { await onSave({ ...body, ...(shop ? {} : { agentId: v.agentId, uuid, ...(v.inv ? { invTypeId: v.inv.id } : {}) }), ...(dupOk ? { dupOk: true } : {}) }); } catch (e) {
       const dup = e.details?.dup;
       if (!dup) no(e); else ask({ title: "Bu telefon boshqa do'konda bor", text: `${raw(dup.name)}${dup.agent ? `, ${raw(dup.agent)}` : ''}${dup.address ? `. ${raw(dup.address)}` : ''}`,
         opts: [{ t: "O'sha do'konni ko'rish", kind: 'main', fn: () => nav.go('shop', { shopId: dup.id }) }, { t: 'Baribir saqlash', fn: () => send(true) }, { t: 'Yopish' }] });
@@ -418,16 +420,33 @@ function ShopForm({ title, shop, agentId: a0, label, onSave }) {
       {shop ? <Row icon="user-circle" label={raw(agent ?? "Agent yo'q")} sub="Agent (faqat admin almashtiradi)" /> : <Row icon="user-circle" tone={v.agentId ? 'ok' : 'warn'} label={v.agentId ? raw(agent) : 'Agentni tanlang'} sub="Majburiy: do'kon shu agentga biriktiriladi" onPress={() => chooseAgent(people.data?.rows, (x) => up({ agentId: x }))} />}
       {may ? <Btn kind="ghost" icon="current-location" disabled={busy} label={busy ? 'Kuting…' : 'Turgan joyimni belgilash'} onPress={here} /> : null}
       <Row icon="map-pin" tone={v.lat != null ? 'ok' : undefined} label={v.lat != null ? "Do'kon joyi belgilangan" : "Do'kon joyi belgilanmagan"} sub={may ? "Xaritada ko'rish yoki to'g'rilash" : null} onPress={may ? () => nav.go('map', { lat: v.lat, lng: v.lng, name: v.name, onPick: up }) : undefined} />
+      {/* a new shop: the inventory is only asked for, the leader decides */}
+      {!shop && may ? <>
+        <Tx bold="800">Inventar</Tx>
+        <Pick icon="box" on={!!v.inv} label={v.inv ? `${raw(v.inv.name)} qo'yish` : "Inventar qo'yish (ixtiyoriy)"} onClear={() => up({ inv: null })}
+          onPress={() => choose({ title: "Qaysi inventar qo'yiladi?", empty: 'Inventar turlari panelda yozilmagan', items: (shops.data?.inv_types ?? []).map((t) => ({ key: t.id, label: t.name, icon: 'box' })), fn: (x) => up({ inv: shops.data.inv_types.find((t) => t.id === x) }) })} />
+        {v.inv ? <Muted>Do'kon ochilgach so'rov rahbar tasdig'iga yuboriladi</Muted> : null}
+      </> : null}
+      {children}
     </Screen>
   );
 }
+// Inventar of a shop: put or taken away only with the leader's yes
+function ShopInv({ shopId }) {
+  const r = useRemote(`/sup/shops/${shopId}/inv`); const d = r.data; const [busy, setBusy] = useState(false);
+  const go = async (path, body, done) => { if (busy) return; setBusy(true); try { await post(path, body); toast(done); } catch (e) { no(e); } setBusy(false); };
+  if (!d) return <><Tx bold="800">Inventar</Tx><Net r={r} /></>;
+  return <><InvView type={d.type} typeId={d.type_id} types={d.types} rows={d.rows} hint={busy ? 'Yuborilmoqda…' : null}
+    onSend={can('sup.shop_edit') ? (kind, typeId) => go(`/shops/${shopId}/inv`, { uuid: newId(), kind, typeId }, "So'rov rahbar tasdig'iga yuborildi") : null}
+    onUndo={(w) => go(`/inv/${w.id}/cancel`, {}, "So'rov bekor qilindi")} /></>;
+}
 export function ShopEdit({ shop }) {
   const nav = useNav();
-  return <ShopForm title="Ma'lumotlar" shop={shop} label="Saqlash" onSave={async (b) => { await post(`/shops/${shop.id}`, b, 'PATCH'); toast("Do'kon ma'lumoti saqlandi"); nav.back(); }} />;
+  return <ShopForm title="Ma'lumotlar" shop={shop} label="Saqlash" onSave={async (b) => { await post(`/shops/${shop.id}`, b, 'PATCH'); toast("Do'kon ma'lumoti saqlandi"); nav.back(); }}><ShopInv shopId={shop.id} /></ShopForm>;
 }
 export function ShopNew({ agentId }) {
   const nav = useNav();
-  return <ShopForm title="Yangi do'kon" agentId={agentId} label="Do'konni ochish" onSave={async (b) => { const s = await post('/shops', b); toast(`Do'kon ochildi: ${s.agent}`); nav.replace('shop', { shopId: s.id }); }} />;
+  return <ShopForm title="Yangi do'kon" agentId={agentId} label="Do'konni ochish" onSave={async (b) => { const s = await post('/shops', b); toast(b.invTypeId ? "Do'kon ochildi. Inventar so'rovi rahbar tasdig'iga yuborildi" : `Do'kon ochildi: ${s.agent}`); nav.replace('shop', { shopId: s.id }); }} />;
 }
 export function OrderNew({ shop }) {
   const st = useAgent(); const nav = useNav(); const o = useRemote('/sup/order-options'); const pr = useRemote(can('sup.prices') ? `/sup/shops/${shop.id}/prices` : null); const [uuid] = useState(newId);
