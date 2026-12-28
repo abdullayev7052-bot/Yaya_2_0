@@ -1,7 +1,7 @@
 // Yaya Agent — the app of the agents (docs/AGENT_ILOVA.md). Built from the same project as
 // Yaya 2.0 with EXPO_PUBLIC_VARIANT=agent (index.js, app.config.js).
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as api from '../api';
@@ -18,7 +18,7 @@ import { OrderView, Orders, OrdersFilter } from './orders';
 import { WoView, Writeoff } from './wo';
 import { ShopsFilter } from './inv';
 import { startNotify } from './notify';
-import { startUpdates } from './updates';
+import { applyUpdate, checkUpdate, startUpdates } from './updates';
 import { onSettings, settings } from './t';
 
 const TABS = [['home', 'Asosiy', 'home'], ['route', 'Marshrut', 'route'], ['shops', "Do'konlar", 'building-store'], ['trade', 'Savdo', 'shopping-cart'], ['kassa', 'Kassa', 'wallet'], ['me', 'Profil', 'user-circle']];
@@ -156,6 +156,25 @@ function SupMain() {
 // a hidden screen does not register the phone's back button: only the top one answers it
 function Frozen({ children, on }) { const kept = useRef(children); if (on) kept.current = children; return <Hidden.Provider value={!on}>{kept.current}</Hidden.Provider>; }
 
+// The account is neither an agent nor a supervisor — or this copy of the app is older than the role
+// (an APK just installed runs the JS it carries): look for the newer one first and go on with it.
+function NoRole() {
+  const [busy, setBusy] = useState(true);
+  useEffect(() => {
+    let on = true; const end = () => on && setBusy(false); const t = setTimeout(end, 30000);
+    checkUpdate().then((r) => (r && on ? applyUpdate() : end())).catch(end);
+    return () => { on = false; clearTimeout(t); };
+  }, []);
+  if (busy) return <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 14 }}><ActivityIndicator color={C.accent} /><Text style={[s.muted, { textAlign: 'center' }]}>Ilova yangilanishi tekshirilmoqda…</Text></View>;
+  return (
+    <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 14 }}>
+      <Text style={s.h2}>Bu ilova agentlar va supervayzerlar uchun</Text>
+      <Text style={s.muted}>Sizning hisobingizda "Agent" yoki "Supervayzer" roli yo'q. Rahbarga ayting yoki boshqa hisob bilan kiring.</Text>
+      <Pressable onPress={() => api.logout()} style={s.btn}><Text style={s.btnText}>Boshqa hisob bilan kirish</Text></Pressable>
+    </View>
+  );
+}
+
 function Root() {
   const [session, setSession] = useState(api.getSession());
   const [, tick] = useState(0);
@@ -166,13 +185,7 @@ function Root() {
   const has = (k) => session.user.permissions.includes(k);
   if (!has('sales.agent') && has('sales.supervisor')) return <SupMain key={session.user.id} />;
   if (!has('sales.agent')) {
-    return (
-      <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 14 }}>
-        <Text style={s.h2}>Bu ilova agentlar va supervayzerlar uchun</Text>
-        <Text style={s.muted}>Sizning hisobingizda "Agent" yoki "Supervayzer" roli yo'q. Rahbarga ayting yoki boshqa hisob bilan kiring.</Text>
-        <Pressable onPress={() => api.logout()} style={s.btn}><Text style={s.btnText}>Boshqa hisob bilan kirish</Text></Pressable>
-      </View>
-    );
+    return <NoRole />;
   }
   return <Main key={session.user.id} />;
 }

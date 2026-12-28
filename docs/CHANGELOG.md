@@ -2,6 +2,10 @@
 
 Eng yangisi tepada. Qavs ichida Android `versionCode`.
 
+## Yaya Agent 1.0.7 (8) APK: Supervayzer yangi telefonda ham darrov kiradi, 2026-12-28
+- Oldingi APK (1.0.6) ichida Supervayzer qo'shilishidan oldingi ilova bor edi: yangi o'rnatilganda birinchi ochilishda "Agent roli yo'q" chiqarardi. Yangi APK Supervayzer bilan birga keladi.
+- Roli to'g'ri kelmagan hisobda ilova avval yangilanishni tekshiradi va topsa, o'zi yangilanib ochiladi.
+
 ## Supervayzer xodim, agent mashinasi, Agent to'lovi va Agent harajati, 2026-12-28
 - Supervayzer kontragentlarda "Xodim" turida turadi, oldin agent bo'lgan bo'lsa ham (balansi yo'qolmaydi). Mijoz sifatida ham qo'shsa bo'ladi. Ilovasiga o'z balansi yuborilmaydi.
 - Ombor → Qoldiqlar, Mahsulotlar tannarxi va ombor hisobotlarida agent mashinasidagi mahsulot yo'q: u agentga sotilgan. Mahsulot harakatida yuklama chiqim, agent qaytargani kirim. Uni agentning o'zidan boshqa hech kim inventarizatsiya qila olmaydi va hisobdan chiqara olmaydi.
